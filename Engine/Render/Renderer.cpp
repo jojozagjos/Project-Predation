@@ -244,6 +244,10 @@ bool Renderer::Init(const RendererDesc& desc)
     PRED_LOG_INFO(Render, "Renderer: {} | {}x{} | vsync {} | msaa {} | homogeneousDepth {} | maxTexture {}",
                   bgfx::getRendererName(caps->rendererType), width, height, desc.vsync, desc.msaa,
                   caps->homogeneousDepth, caps->limits.maxTextureSize);
+    PRED_LOG_INFO(Render, "Graphics card: {}", caps->vendorId == BGFX_PCI_ID_NVIDIA  ? "NVIDIA"
+                                               : caps->vendorId == BGFX_PCI_ID_AMD   ? "AMD"
+                                               : caps->vendorId == BGFX_PCI_ID_INTEL ? "Intel"
+                                                                                     : "other");
     // How many of each it can hold
     PRED_LOG_INFO(Render, "Renderer limits: {} vertex buffers, {} index buffers, {} dynamic vertex buffers, {} textures, {} draw calls a frame",
                   caps->limits.maxVertexBuffers, caps->limits.maxIndexBuffers, caps->limits.maxDynamicVertexBuffers, caps->limits.maxTextures,
@@ -547,11 +551,6 @@ double Renderer::BgfxCpuFrameMs() const
         return 0.0;
     }
     return static_cast<double>(stats->cpuTimeFrame) * 1000.0 / static_cast<double>(stats->cpuTimerFreq);
-}
-
-uint32_t Renderer::FrameNumber() const
-{
-    return m_impl->frameNumber;
 }
 
 } // namespace pred

@@ -51,7 +51,7 @@ KindLook LookOf(LightKind kind)
     case LightKind::Emergency:
         return {{1.0f, 0.1f, 0.06f}, 7.0f, 11.0f, 180.0f, 180.0f, 0.25f, {0.18f, 0.12f, 0.18f}, {0.22f, 0.05f, 0.05f}};
     case LightKind::Flood:
-        return {{0.95f, 0.97f, 1.0f}, 55.0f, 32.0f, 22.0f, 42.0f, 0.6f, {0.55f, 0.35f, 0.3f}, {0.25f, 0.26f, 0.27f}};
+        return {{0.95f, 0.97f, 1.0f}, 55.0f, 32.0f, 22.0f, 42.0f, 1.2f, {0.55f, 0.35f, 0.3f}, {0.25f, 0.26f, 0.27f}};
     case LightKind::Area:
         // As a floodlight, a little wider
         return {{0.95f, 0.96f, 0.98f}, 55.0f, 32.0f, 30.0f, 55.0f, 0.4f, {0.46f, 0.03f, 0.24f}, {0.85f, 0.86f, 0.88f}};
@@ -274,7 +274,7 @@ int LevelLights::Add(Scene& scene, MeshLibrary& meshes, LightKind kind, LightMoo
         {
             renderer->castsShadow = false;
             // A dark shell round the lamp, under its glow
-            renderer->drawDistance = 35.0f;
+            renderer->drawDistance = 110.0f;
         }
     }
     m_lights.push_back(light);
@@ -319,7 +319,7 @@ void LevelLights::Retune(int index, const glm::vec3& at, const glm::vec3& direct
     ++m_generation;
 }
 
-void LevelLights::Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, int circuit)
+void LevelLights::Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, int circuit, float yaw)
 {
     if (index < 0 || static_cast<size_t>(index) >= m_lights.size())
     {
@@ -342,7 +342,7 @@ void LevelLights::Refit(Scene& scene, int index, const glm::vec3& at, const glm:
             transform->position = at;
             const glm::vec3 down(0.0f, -1.0f, 0.0f);
             const float along = glm::dot(down, light.direction);
-            transform->rotation = along > 0.999f  ? glm::quat(1.0f, 0.0f, 0.0f, 0.0f)
+            transform->rotation = along > 0.999f  ? glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f))
                                   : along < -0.999f ? glm::angleAxis(3.14159265f, glm::vec3(1.0f, 0.0f, 0.0f))
                                                     : glm::rotation(down, light.direction);
         }

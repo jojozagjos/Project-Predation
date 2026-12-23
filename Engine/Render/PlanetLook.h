@@ -2,6 +2,9 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
+#include <array>
 
 namespace pred
 {
@@ -25,6 +28,17 @@ struct PlanetLook
     float seed = 0.0f; // moves the pattern
     glm::vec2 rings{0.0f}; // inside and outside, in its radii
     glm::vec3 ringColor{0.7f, 0.66f, 0.6f};
+
+    // What is blowing over parts of it now: which way out from its middle and how much, then its colour and how wide in radians
+    struct Weather
+    {
+        glm::vec4 at{0.0f};
+        glm::vec4 look{0.0f};
+        bool storm = false;
+    };
+    static constexpr int kMostWeather = 8;
+    std::array<Weather, kMostWeather> weather{};
+    int weatherCount = 0;
 
     static PlanetLook Plain(const glm::vec3& color, float air)
     {

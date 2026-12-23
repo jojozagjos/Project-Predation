@@ -189,23 +189,6 @@ ParticleLook Particles::FlareSmoke()
     return look;
 }
 
-ParticleLook Particles::Embers()
-{
-    ParticleLook look = Sparks();
-    look.colour = {1.0f, 0.46f, 0.12f};
-    look.endColour = {1.0f, 0.12f, 0.02f};
-    look.glow = 7.0f;
-    look.size = 0.007f;
-    look.endSize = 0.003f;
-    look.life = 1.5f;
-    look.speed = 1.3f;
-    look.spread = 0.8f;
-    look.gravity = -1.6f;
-    look.drag = 0.9f;
-    look.smear = 0.02f;
-    return look;
-}
-
 ParticleLook Particles::Exhaust()
 {
     // An engine's
@@ -413,7 +396,7 @@ void Particles::Sprites(std::vector<Sprite>& out, const std::function<glm::vec3(
                 // What it throws back as it turns through the light
                 const glm::vec3 face = particle.turned * glm::vec3(0.0f, 1.0f, 0.0f);
                 const glm::vec3 half = glm::normalize(glm::normalize(eye - particle.at + glm::vec3(1.0e-4f)) + glm::vec3(0.3f, 0.9f, 0.2f));
-                sprite.glow = 5.0f * std::pow(std::abs(glm::dot(face, half)), 24.0f);
+                sprite.glow = (particle.resting ? 0.25f : 5.0f) * std::pow(std::abs(glm::dot(face, half)), 24.0f);
             }
         }
         else if (thrown)

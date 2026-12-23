@@ -39,7 +39,6 @@ set(PRED_GAME_SOURCES
     PredationGameContracts.cpp
     PredationGameSeats.cpp
     PredationGameShuttle.cpp
-    PredationGameRain.cpp
     PredationGameCinematics.cpp
     PredationGameShip.cpp
     PredationGameBriefing.cpp
@@ -102,6 +101,7 @@ set(PRED_GAME_SOURCES
     Player/SupportDrone.cpp
     Player/PlayerBody.h
     Player/PlayerBody.cpp
+    Player/HandFit.cpp
     Player/SuitAsset.h
     Player/SuitAsset.cpp
     Player/SuitChoice.h
@@ -192,12 +192,15 @@ set(PRED_GAME_SOURCES
     World/SiteMap.h
     World/SiteMap.cpp
     World/SitePrints.cpp
+    World/SeaFloor.cpp
     World/SiteScatter.cpp
     World/SiteStructures.cpp
     World/SitePads.cpp
     World/Landmark.h
     World/Landmark.cpp
     World/Vents.h
+    World/Falls.cpp
+    World/SiteTubes.cpp
     World/Vents.cpp
     World/Signs.h
     World/SiteFauna.h
@@ -215,10 +218,13 @@ set(PRED_GAME_SOURCES
     World/WeatherField.cpp
     World/Footprints.h
     World/Footprints.cpp
+    World/PaneBreak.cpp
     World/Particles.cpp
     World/Flames.h
     World/Flames.cpp
     World/GasLeaks.cpp
+    World/Exhaust.h
+    World/Exhaust.cpp
     World/Splashes.h
     World/Splashes.cpp
     World/ShipLayout.h

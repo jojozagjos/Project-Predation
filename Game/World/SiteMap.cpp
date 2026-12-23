@@ -22,8 +22,10 @@
 #include "Game/World/Foliage.h"
 #include "Game/World/MapBuilder.h"
 #include "Game/World/ShipMap.h"
+#include "Game/World/SeaFloor.h"
 #include "Game/World/SiteScatter.h"
 #include "Game/World/SiteStructures.h"
+#include "Game/World/SiteTubes.h"
 #include "Game/World/Surfaces.h"
 
 #include <glm/gtc/constants.hpp>
@@ -58,8 +60,6 @@ const Material kPolePlain = Material::Metal({0.25f, 0.25f, 0.26f}, 0.55f);
 // Freight containers come in the colours they always do, faded
 const glm::vec3 kContainerColours[] = {{0.32f, 0.12f, 0.08f}, {0.1f, 0.18f, 0.27f}, {0.23f, 0.25f, 0.14f}, {0.36f, 0.35f, 0.33f}};
 
-// Open ground is drawn in big pieces
-constexpr float kOutdoorTile = 24.0f;
 // On the sea's floor
 constexpr float kSeabedLift = SitePlan::kSeabedLift;
 constexpr float kPontoonHalf = 12.5f; // half that deck, each way
@@ -966,9 +966,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         low = glm::min(low, glm::vec3(opening.first.x - 2.0f, bottom - 3.0f, opening.first.y - 2.0f));
         high = glm::max(high, glm::vec3(opening.second.x + 2.0f, top + 2.0f, opening.second.y + 2.0f));
     }
-    const DistanceGrid grid = SampleDistance(low, high, kCellSize, field);
-    LoadingPulse();
-    MeshData surface = SurfaceNets(grid);
+    MeshData surface = LoadingAside([&] { return SurfaceNets(SampleDistance(low, high, kCellSize, field)); });
     const auto everyVertex = [&surface](const auto& each)
     {
         ParallelFor(surface.vertices.size(), [&](size_t from, size_t to)
@@ -979,7 +977,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
                         }
                     }, 512);
     };
-    everyVertex([&](MeshVertex& vertex)
+    const auto settle = [&](MeshVertex& vertex)
     {
         const auto gradient = [&](const glm::vec3& at)
         {
@@ -993,8 +991,8 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         p -= gradient(p) * field(p);
         vertex.position = p;
         vertex.normal = gradient(p);
-    });
-    LoadingPulse();
+    };
+    LoadingAside([&] { everyVertex(settle); });
     // Rock, not a smooth tube in one colour
     {
         const bool flooded = cave.water > cave.bottom;
@@ -1012,7 +1010,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
             }
             return false;
         };
-        everyVertex([&](MeshVertex& vertex)
+        const auto shape = [&](MeshVertex& vertex)
         {
             glm::vec3 p = vertex.position;
             const glm::vec3 n = vertex.normal; // Out of the rock, into the cave
@@ -1053,7 +1051,8 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
                 rough = glm::mix(1.0f, 0.45f, wet);
             }
             vertex.color = (PaintVertex(colour) & 0x00FFFFFFu) | (static_cast<uint32_t>(rough * 255.0f + 0.5f) << 24);
-        });
+        };
+        LoadingAside([&] { everyVertex(shape); });
         std::vector<glm::vec3> normals(surface.vertices.size(), glm::vec3(0.0f));
         for (size_t t = 0; t + 2 < surface.indices.size(); t += 3)
         {
@@ -1429,7 +1428,9 @@ std::vector<TunnelLamp> BuildTunnel(const SitePlan& plan, const SitePlan::Tunnel
 
 void SiteMap::Build(uint16_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights)
 {
-    BuildFrom(SitePlan::Generate(seed, m_look.water == SiteTerrain::Water::Seabed), seed, false, scene, meshes, physics, lights);
+    const bool seabed = m_look.water == SiteTerrain::Water::Seabed;
+    const SitePlan plan = LoadingAside([seed, seabed] { return SitePlan::Generate(seed, seabed); });
+    BuildFrom(plan, seed, false, scene, meshes, physics, lights);
 }
 
 void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights)
@@ -1443,8 +1444,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     {
         const auto now = std::chrono::steady_clock::now();
         timings += fmt::format(" {} {:.0f}", what, std::chrono::duration<double, std::milli>(now - previous).count());
-        LoadingPulse();
-        previous = now;
+        LoadingRest();
+        previous = std::chrono::steady_clock::now();
     };
     m_plan = plan;
     // What lives here, and so where its signs are (SiteFauna)
@@ -1560,6 +1561,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             {
                 for (size_t k = 0; k < two.exits.size(); ++k)
                 {
+                    // A bay's door is wider than a tube
+                    if (one.exits[i].bay || two.exits[k].bay)
+                    {
+                        continue;
+                    }
                     const glm::vec3 a3 = FacilityMap::ExitOutside(one, one.exits[i], 0.05f);
                     const glm::vec3 b3 = FacilityMap::ExitOutside(two, two.exits[k], 0.05f);
                     const glm::vec2 a{a3.x, a3.z};
@@ -1600,7 +1606,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     {
                         const float leg = glm::distance(way[w], way[w + 1]);
                         length += leg;
-                        fits = (leg >= 2.8f || way.size() == 2) && clear(way[w], way[w + 1], w == 0 ? 2.0f : 0.0f, w + 2 == way.size() ? 2.0f : 0.0f);
+                        fits = (leg >= SiteTubes::kBend * 2.0f + 0.4f || way.size() == 2) && clear(way[w], way[w + 1], w == 0 ? 2.0f : 0.0f, w + 2 == way.size() ? 2.0f : 0.0f);
                     }
                     if (!fits || length >= best)
                     {
@@ -1669,7 +1675,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                           chosen.exitB, best, chosen.points.size() - 1, chosen.points.front().x, chosen.points.front().z);
         }
     }
-    m_terrain.Plan(m_plan, m_look.terrain, m_look.dunes, m_look.water, stream && !submerged);
+    LoadingAside([&] { m_terrain.Plan(m_plan, m_look.terrain, m_look.dunes, m_look.water, stream && !submerged); });
     // On the sea's floor, the pad stands in the sea on its legs
     if (submerged)
     {
@@ -1786,10 +1792,16 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     const glm::vec3 grown = Growing(m_look) * 0.78f;
     const glm::vec3 tint = m_terrain.DrawnColour(siteMiddle.x, siteMiddle.y, m_look.ground, m_look.rock * 0.88f, Grassy(m_look) ? &grown : nullptr);
     const Material earth = Surfaces::Apply(Material::Diffuse(tint, 1.0f), m_look.surface, 2.5f, 0.6f, true);
+    // Each of them settled, and drawn up on a thread of its own
+    struct Drawn
+    {
+        FacilityLayout layout;
+        std::future<std::shared_ptr<FacilityMap::Prepared>> prepared;
+    };
+    std::vector<Drawn> drawings;
+    drawings.reserve(m_plan.buildings.size());
     for (size_t b = 0; b < m_plan.buildings.size(); ++b)
     {
-        auto building = std::make_unique<FacilityMap>();
-        building->SetEarth(earth);
         // Its windows as the world it stands on would have them
         FacilityLayout made = m_plan.buildings[b];
         const bool cold = m_look.biome == "frozen" || m_look.weather == "snow" || m_look.liquid == Look::Liquid::Ice || m_look.airless;
@@ -1849,8 +1861,17 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
         }
         m_floods.emplace_back(made.flooded, made.floodDepth);
-        building->Build(made, Mix(seed, static_cast<uint32_t>(b) + 1u), scene, meshes, physics, lights,
-                        "site" + std::to_string(b) + "_", ground);
+        Drawn& drawing = drawings.emplace_back();
+        drawing.layout = std::move(made);
+        drawing.prepared = LoadingThread( [&drawing] { return FacilityMap::Prepare(drawing.layout); });
+    }
+    for (size_t b = 0; b < drawings.size(); ++b)
+    {
+        const std::shared_ptr<FacilityMap::Prepared> prepared = LoadingAwait(drawings[b].prepared);
+        auto building = std::make_unique<FacilityMap>();
+        building->SetEarth(earth);
+        building->Build(std::move(drawings[b].layout), Mix(seed, static_cast<uint32_t>(b) + 1u), scene, meshes, physics, lights,
+                        "site" + std::to_string(b) + "_", ground, prepared);
         const size_t doorsBefore = m_placements.doors.size();
         Append(m_placements, building->Placements());
         m_mirrors.insert(m_mirrors.end(), building->Mirrors().begin(), building->Mirrors().end());
@@ -1899,6 +1920,49 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
 
     ++m_seatsMade;
     mark("buildings");
+    // What grows on the sea's floor, worked out meanwhile
+    std::future<std::vector<SeaFloor::Cell>> seaGrowth;
+    if (!groundOnly && m_terrain.Submerged())
+    {
+        seaGrowth = LoadingThread(
+                               [this, seed]
+                               {
+                                   SeaFloor::Ground bed;
+                                   bed.middle = glm::vec2(m_plan.origin.x, m_plan.origin.z) + glm::vec2(m_plan.size * 0.5f);
+                                   bed.reach = m_plan.size * 0.5f + 25.0f;
+                                   bed.surface = m_terrain.WaterLevel();
+                                   for (const FacilityLayout& building : m_plan.buildings)
+                                   {
+                                       const glm::vec2 half = glm::vec2(static_cast<float>(building.width), static_cast<float>(building.depth)) * (FacilityLayout::kCell * 0.5f);
+                                       bed.round.emplace_back(building.origin.x + half.x, building.origin.z + half.y, glm::length(half));
+                                   }
+                                   bed.round.emplace_back(m_plan.landing.x, m_plan.landing.z, 14.0f);
+                                   bed.height = [this](float x, float z) { return m_terrain.Height(x, z); };
+                                   bed.clear = [this](const glm::vec2& at)
+                                   {
+                                       if (m_plan.OnBuilding(at, 1.5f) || glm::distance(at, glm::vec2(m_plan.landing.x, m_plan.landing.z)) < 14.0f)
+                                       {
+                                           return false;
+                                       }
+                                       // Nor where a tube runs between the buildings
+                                       for (const SitePlan::Tube& tube : m_plan.tubes)
+                                       {
+                                           for (size_t w = 0; w + 1 < tube.points.size(); ++w)
+                                           {
+                                               const glm::vec2 a{tube.points[w].x, tube.points[w].z};
+                                               const glm::vec2 d = glm::vec2(tube.points[w + 1].x, tube.points[w + 1].z) - a;
+                                               const float t = glm::clamp(glm::dot(at - a, d) / std::max(glm::dot(d, d), 1.0e-4f), 0.0f, 1.0f);
+                                               if (glm::distance(at, a + d * t) < 4.0f)
+                                               {
+                                                   return false;
+                                               }
+                                           }
+                                       }
+                                       return true;
+                                   };
+                                   return SeaFloor::Grow(seed, bed);
+                               });
+    }
     // Outside
     MapBuilder builder(scene, meshes, &physics, m_tag + "_");
     m_meshLibrary = &meshes;
@@ -2014,7 +2078,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         std::vector<std::future<void>> rows;
         for (int cz = 0; cz < chunks; ++cz)
         {
-            rows.push_back(std::async(std::launch::async, [&, cz]
+            rows.push_back(LoadingThread( [&, cz]
                                       {
                                           for (int cx = 0; cx < chunks; ++cx)
                                           {
@@ -2029,7 +2093,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         for (std::future<void>& row : rows)
         {
-            row.get();
+            LoadingAwait(row);
         }
     }
     for (const Piece& piece : pieces)
@@ -2054,7 +2118,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     // The earth banked against any building set into a hillside
     for (const FacilityLayout& building : m_plan.buildings)
     {
-        const MeshData bank = m_terrain.Bank(building, m_look.ground, cliffColour, grassy ? &grownOver : nullptr);
+        const MeshData bank = LoadingAside([&] { return m_terrain.Bank(building, m_look.ground, cliffColour, grassy ? &grownOver : nullptr); });
         if (!bank.indices.empty())
         {
             builder.AddMesh("site_bank", Transform{}, bank, terrainMaterial, true);
@@ -2063,7 +2127,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     mark("ground");
     // The land round it to the horizon (SiteTerrain::FarMesh)
     {
-        const MeshData far = m_terrain.FarMesh(m_look.ground, cliffColour, grassy ? &grownOver : nullptr);
+        const MeshData far = LoadingAside([&] { return m_terrain.FarMesh(m_look.ground, cliffColour, grassy ? &grownOver : nullptr); });
         // Its edge: the ground's height along it on average
         m_farRimHeight = m_plan.origin.y;
         m_farRimReach = 0.0f;
@@ -2127,7 +2191,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         // Snow from its foot up where it freezes, higher the warmer it is
         const bool snows = !m_look.airless && m_look.temperature < 24.0f && m_look.liquid != Look::Liquid::Lava && m_look.liquid != Look::Liquid::Acid;
         const float snowLine = snows ? std::max(m_look.temperature, 0.0f) * 45.0f + 40.0f : 1.0e6f;
-        const MeshData range = m_terrain.RangeMesh(m_look.ground, cliffColour, grassy ? &grownOver : nullptr, snowLine);
+        const MeshData range = LoadingAside([&] { return m_terrain.RangeMesh(m_look.ground, cliffColour, grassy ? &grownOver : nullptr, snowLine); });
         if (!range.indices.empty())
         {
             Material high = terrainMaterial;
@@ -2262,27 +2326,31 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             constexpr float kStep = 0.5f;
             const auto open = [&](float x, float z) { return cave.Distance({x, cave.water - 0.02f, z}) < 0.0f; };
             size_t squares = 0;
-            for (float z = cave.min.z; z < cave.max.z; z += kStep)
+            const auto fill = [&]
             {
-                for (float x = cave.min.x; x < cave.max.x; x += kStep)
+                for (float z = cave.min.z; z < cave.max.z; z += kStep)
                 {
-                    if (!open(x, z) && !open(x + kStep, z) && !open(x, z + kStep) && !open(x + kStep, z + kStep))
+                    for (float x = cave.min.x; x < cave.max.x; x += kStep)
                     {
-                        continue;
+                        if (!open(x, z) && !open(x + kStep, z) && !open(x, z + kStep) && !open(x + kStep, z + kStep))
+                        {
+                            continue;
+                        }
+                        const auto first = static_cast<uint32_t>(indoor.vertices.size());
+                        for (const glm::vec2 corner : {glm::vec2(x, z), glm::vec2(x + kStep, z), glm::vec2(x, z + kStep), glm::vec2(x + kStep, z + kStep)})
+                        {
+                            MeshVertex vertex;
+                            vertex.position = {corner.x, cave.water, corner.y};
+                            vertex.normal = {0.0f, 1.0f, 0.0f};
+                            vertex.uv = {std::clamp(-cave.Distance({corner.x, cave.water - 0.02f, corner.y}), 0.0f, cave.water - cave.bottom), 0.0f};
+                            indoor.vertices.push_back(vertex);
+                        }
+                        indoor.indices.insert(indoor.indices.end(), {first, first + 2, first + 1, first + 1, first + 2, first + 3});
+                        ++squares;
                     }
-                    const auto first = static_cast<uint32_t>(indoor.vertices.size());
-                    for (const glm::vec2 corner : {glm::vec2(x, z), glm::vec2(x + kStep, z), glm::vec2(x, z + kStep), glm::vec2(x + kStep, z + kStep)})
-                    {
-                        MeshVertex vertex;
-                        vertex.position = {corner.x, cave.water, corner.y};
-                        vertex.normal = {0.0f, 1.0f, 0.0f};
-                        vertex.uv = {std::clamp(-cave.Distance({corner.x, cave.water - 0.02f, corner.y}), 0.0f, cave.water - cave.bottom), 0.0f};
-                        indoor.vertices.push_back(vertex);
-                    }
-                    indoor.indices.insert(indoor.indices.end(), {first, first + 2, first + 1, first + 1, first + 2, first + 3});
-                    ++squares;
                 }
-            }
+            };
+            LoadingAside(fill);
             PRED_LOG_INFO(Gameplay, "Site cave {} flooded: its surface at {:.2f}, {:.2f} over its lowest floor, {} squares", c, cave.water,
                           cave.water - cave.bottom, squares);
         }
@@ -2316,7 +2384,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     m_waterMesh = MeshHandle{};
     if (m_terrain.HasWater() || m_terrain.HasStreams())
     {
-        const MeshData water = m_terrain.WaterMesh();
+        m_terrain.FindFalls();
+        m_terrain.FreezeFalls(m_look.liquid == Look::Liquid::Ice);
+        const MeshData water = LoadingAside([this] { return m_terrain.WaterMesh(); });
         if (!water.indices.empty())
         {
             m_waterMesh = meshes.Upload(water, m_tag + "_water");
@@ -2378,9 +2448,10 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 }
                 if (!walked.indices.empty())
                 {
-                    const BodyHandle ice = physics.CreateMeshBody(walked, Transform{});
-                    physics.SetTag(ice, Surfaces::StepOfSet("ice_cliff", false));
-                    m_bodies.push_back(ice);
+                    m_iceBody = physics.CreateMeshBody(walked, Transform{});
+                    physics.SetTag(m_iceBody, Surfaces::StepOfSet("ice_cliff", false));
+                    m_bodies.push_back(m_iceBody);
+                    m_iceWalked = std::move(walked);
                 }
             }
         }
@@ -2898,7 +2969,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         const glm::vec3 growth = glm::mix(m_look.ground, lush ? glm::vec3(0.12f, 0.3f, 0.08f) : glm::vec3(0.2f, 0.34f, 0.12f), 0.65f);
         // The trees of the land round it, past the height field, made meanwhile, in blocks of ground three hundred metres across
         using FarBlocks = std::map<std::pair<int, int>, MeshData>;
-        std::future<FarBlocks> farTrees = std::async(std::launch::async, [&, growth]
+        std::future<FarBlocks> farTrees = LoadingThread( [&, growth]
                                                      {
                                                          constexpr float kBlock = 300.0f;
                                                          const MeshData far = SiteScatter::FarTrees(seed, m_look.biome, m_plan, m_terrain, growth * 0.5f, clearings);
@@ -2943,6 +3014,19 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         Material ice = Surfaces::Apply(Material::Diffuse({0.7f, 0.8f, 0.9f}, 0.35f), "ice_cliff", 3.0f, 0.4f, true);
         // A frozen fall glossier and paler, its ice laid on larger
         Material icefall = Surfaces::Apply(Material::Diffuse({0.78f, 0.87f, 0.96f}, 0.18f), "ice_cliff", 9.0f, 0.25f, true);
+        if (m_look.liquid == Look::Liquid::Ice)
+        {
+            for (const Fall& fall : m_terrain.Falls())
+            {
+                MeshData hung = LoadingAside([&fall, seed] { return fall.Frozen(seed); });
+                for (MeshVertex& vertex : hung.vertices)
+                {
+                    vertex.position -= fall.foot;
+                }
+                builder.AddMesh("site_frozen_fall", Transform{fall.foot}, hung, icefall, true);
+                PRED_LOG_INFO(Gameplay, "Site frozen fall {:.1f} m high at {:.0f} {:.0f} {:.0f}", fall.Drop(), fall.foot.x, fall.foot.y, fall.foot.z);
+            }
+        }
         // Crystal catches the light
         Material crystal = Material::Diffuse({0.62f, 0.72f, 0.95f}, 0.08f);
         crystal.metallic = 0.1f;
@@ -3027,7 +3111,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             std::vector<std::future<void>> work;
             for (size_t slice = 0; slice < kSlices; ++slice)
             {
-                work.push_back(std::async(std::launch::async, [&, slice, first, count]
+                work.push_back(LoadingThread( [&, slice, first, count]
                 {
                     for (size_t i = slice; i < count; i += kSlices)
                     {
@@ -3037,7 +3121,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
             for (std::future<void>& done : work)
             {
-                done.get();
+                LoadingAwait(done);
             }
             for (size_t i = 0; i < count; ++i)
             {
@@ -3067,104 +3151,27 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
         }
         mark("near scatter");
-        // On the sea's floor, kelp
-        if (!groundOnly && m_terrain.Submerged())
+        // What grows on the sea's floor
+        if (seaGrowth.valid())
         {
-            MeshData kelp;
-            uint32_t draws = 0;
-            const auto range = [&](float low, float high) { return low + (high - low) * Hash01(seed, 0x4BE19u, draws++); };
-            const auto count = [&](int low, int high) { return low + std::min(static_cast<int>(range(0.0f, 1.0f) * static_cast<float>(high - low + 1)), high - low); };
-            const glm::vec2 middle = glm::vec2(m_plan.origin.x, m_plan.origin.z) + glm::vec2(m_plan.size * 0.5f);
-            const float waterTop = m_terrain.WaterLevel();
-            // Nor where a tube runs between the buildings, through it
-            const auto byTube = [&](glm::vec2 p)
+            const Material living = Material::Diffuse(glm::vec3(1.0f), 0.85f);
+            builder.SetShadows(false);
+            const std::vector<SeaFloor::Cell> bed = LoadingAwait(seaGrowth);
+            mark("sea floor grown");
+            for (const SeaFloor::Cell& cell : bed)
             {
-                for (const SitePlan::Tube& tube : m_plan.tubes)
+                if (!cell.mesh.vertices.empty())
                 {
-                    for (size_t w = 0; w + 1 < tube.points.size(); ++w)
-                    {
-                        const glm::vec2 a{tube.points[w].x, tube.points[w].z};
-                        const glm::vec2 d = glm::vec2(tube.points[w + 1].x, tube.points[w + 1].z) - a;
-                        const float t = glm::clamp(glm::dot(p - a, d) / std::max(glm::dot(d, d), 1.0e-4f), 0.0f, 1.0f);
-                        if (glm::distance(p, a + d * t) < 4.0f)
-                        {
-                            return true;
-                        }
-                    }
+                    builder.AddMesh("site_seafloor", Transform{cell.at}, cell.mesh, living, false);
                 }
-                return false;
-            };
-            for (int clump = 0; clump < 140; ++clump)
-            {
-                const glm::vec2 at = middle + glm::vec2(range(-0.6f, 0.6f), range(-0.6f, 0.6f)) * m_plan.size;
-                if (m_plan.OnBuilding(at, 6.0f) || byTube(at) || glm::distance(at, glm::vec2(m_plan.landing.x, m_plan.landing.z)) < 16.0f)
+                for (const glm::vec4& ball : cell.solid)
                 {
-                    continue;
-                }
-                const float floor = m_terrain.Height(at.x, at.y);
-                const float room = waterTop - floor - 1.5f;
-                if (room < 3.0f)
-                {
-                    continue;
-                }
-                const int strands = count(3, 7);
-                for (int s = 0; s < strands; ++s)
-                {
-                    const glm::vec2 foot = at + glm::vec2(range(-1.4f, 1.4f), range(-1.4f, 1.4f));
-                    const float base = m_terrain.Height(foot.x, foot.y) - 0.1f;
-                    const float tall = std::min(range(2.5f, 7.0f), room);
-                    const float turn = range(0.0f, 6.2831853f);
-                    const glm::vec3 shade = glm::vec3(0.46f, 0.42f, 0.18f) * range(0.75f, 1.15f);
-                    const uint32_t colour = PaintVertex(shade);
-                    // One long frond from the floor to its top, in one piece
-                    const int lengths = std::max(3, static_cast<int>(tall / 0.45f));
-                    const float bend = range(0.0f, 6.2831853f);
-                    const glm::vec3 right{std::cos(turn), 0.0f, std::sin(turn)};
-                    const glm::vec3 across{-right.z, 0.0f, right.x};
-                    const uint32_t first = static_cast<uint32_t>(kelp.vertices.size());
-                    for (int k = 0; k <= lengths; ++k)
-                    {
-                        const float t = static_cast<float>(k) / static_cast<float>(lengths);
-                        const float y = t * tall;
-                        const glm::vec3 centre = glm::vec3(foot.x, base + y, foot.y) + across * (std::sin(y * 0.7f + bend) * 0.35f * t);
-                        const float width = (0.06f + 0.2f * std::sin(glm::pi<float>() * std::min(t * 1.3f, 1.0f))) * (1.0f - 0.6f * t);
-                        const glm::vec3 normal = glm::normalize(glm::cross(right, glm::vec3(0.0f, 1.0f, 0.0f)));
-                        for (const float side : {-1.0f, 1.0f})
-                        {
-                            MeshVertex vertex;
-                            vertex.position = centre + right * (width * side);
-                            vertex.normal = normal;
-                            vertex.uv = {side < 0.0f ? 0.0f : 1.0f, 1.0f - t};
-                            vertex.color = colour;
-                            kelp.vertices.push_back(vertex);
-                        }
-                    }
-                    // Both faces
-                    const uint32_t rows = static_cast<uint32_t>(lengths);
-                    const uint32_t back = static_cast<uint32_t>(kelp.vertices.size());
-                    for (uint32_t v = first; v < back; ++v)
-                    {
-                        MeshVertex vertex = kelp.vertices[v];
-                        vertex.normal = -vertex.normal;
-                        kelp.vertices.push_back(vertex);
-                    }
-                    for (uint32_t k = 0; k < rows; ++k)
-                    {
-                        const uint32_t a0 = first + k * 2;
-                        const uint32_t b0 = back + k * 2;
-                        kelp.indices.insert(kelp.indices.end(), {a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3});
-                        kelp.indices.insert(kelp.indices.end(), {b0, b0 + 1, b0 + 2, b0 + 1, b0 + 3, b0 + 2});
-                    }
+                    m_bodies.push_back(physics.CreateSphere(ball.w, Transform{glm::vec3(ball)}, BodyMotion::Static));
                 }
             }
-            if (!kelp.vertices.empty())
-            {
-                builder.SetShadows(false);
-                Material fronds = Material::Diffuse(glm::vec3(1.0f), 0.75f);
-                builder.AddMesh("site_kelp", Transform{}, kelp, fronds, false);
-                builder.SetShadows(true);
-            }
+            builder.SetShadows(true);
         }
+        mark("sea floor");
         // On a cold sea, ice
         if (!groundOnly && m_look.liquid == Look::Liquid::Water && m_look.temperature < 5.0f &&
             (m_look.water == SiteTerrain::Water::Seabed || m_look.water == SiteTerrain::Water::Coast || m_look.water == SiteTerrain::Water::Island))
@@ -3390,9 +3397,17 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             Material stone = SkinMaterial(kind, 1.1f);
             stone.surfaceOnRest = false;
             stone.organic = {1.0f, 1.0e6f, -1.0e6f, 0.0f};
-            for (const Signs::Formation& formation : Signs::Make(seed, m_signStrength, m_plan, m_terrain, m_fauna))
+            struct Made
             {
-                MeshData data = Signs::Rock(formation, m_signStrength, m_terrain, m_plan);
+                MeshData data;
+                PhysicsWorld::PreparedMesh shape;
+            };
+            // Each made on a thread of its own
+            const auto make = [&](const Signs::Formation& formation)
+            {
+                Made sign;
+                MeshData& data = sign.data;
+                data = Signs::Rock(formation, m_signStrength, m_terrain, m_plan);
                 for (MeshVertex& vertex : data.vertices)
                 {
                     const float marked = SkinMarkingAt(kind, vertex.position - formation.at, vertex.normal, 0.14f * kind.patternScale * std::max(formation.size * 0.35f, 1.0f));
@@ -3406,6 +3421,23 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
                     vertex.color = channel(colour.r) | (channel(colour.g) << 8) | (channel(colour.b) << 16) | (channel(glm::mix(1.0f, 0.6f, clear)) << 24);
                 }
+                if (!data.indices.empty())
+                {
+                    sign.shape = PhysicsWorld::PrepareMesh(data);
+                }
+                return sign;
+            };
+            const std::vector<Signs::Formation> formations = LoadingAside([&] { return Signs::Make(seed, m_signStrength, m_plan, m_terrain, m_fauna); });
+            std::vector<std::future<Made>> making;
+            for (const Signs::Formation& formation : formations)
+            {
+                making.push_back(LoadingThread([&make, &formation] { return make(formation); }));
+            }
+            for (size_t i = 0; i < formations.size(); ++i)
+            {
+                const Signs::Formation& formation = formations[i];
+                const Made sign = LoadingAwait(making[i]);
+                const MeshData& data = sign.data;
                 PRED_LOG_INFO(Gameplay, "Site sign at {:.0f} {:.0f} {:.0f}, {:.0f} m across", formation.at.x, formation.at.y, formation.at.z, formation.size);
                 if (data.indices.empty())
                 {
@@ -3418,7 +3450,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 m_entities.push_back(entity);
                 m_signs.push_back(entity);
                 // Solid: walked over and round, stood on, stopping rounds
-                const BodyHandle body = physics.CreateMeshBody(data, Transform{});
+                const BodyHandle body = physics.CreateMeshBody(sign.shape, Transform{});
                 physics.SetTag(body, Surfaces::StepOfSet("rock_cliff", false));
                 m_bodies.push_back(body);
             }
@@ -3446,7 +3478,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         mound.weathering = 0.0f; // no snow lies on it
         for (const Vents::Vent& vent : m_vents)
         {
-            builder.AddMesh("site_vent", Transform{}, Vents::Mound(vent, m_look.biome, seed, m_terrain), mound, false);
+            builder.AddMesh("site_vent", Transform{}, Vents::Mound(vent, m_look.biome, seed, m_terrain), mound);
         }
         mark("glass");
         builder.SetShadows(false);
@@ -3524,7 +3556,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             std::vector<std::future<void>> work;
             for (int row = 0; row < rows; ++row)
             {
-                work.push_back(std::async(std::launch::async, [&, row]
+                work.push_back(LoadingThread( [&, row]
                 {
                     const int bz = row * kBlockCells;
                     for (int bx = 0; bx < cells; bx += kBlockCells)
@@ -3580,7 +3612,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
             for (std::future<void>& done : work)
             {
-                done.get();
+                LoadingAwait(done);
             }
             builder.BeginBatching(kCell * kBlockCells, true);
             builder.SetDrawDistance(60.0f);
@@ -3853,12 +3885,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         builder.SetShadows(true);
         mark("drifts");
         // The far trees, made by now
-        while (farTrees.wait_for(std::chrono::milliseconds(300)) != std::future_status::ready)
-        {
-            LoadingPulse();
-        }
+        const FarBlocks farBlocks = LoadingAwait(farTrees);
         m_farTrees.clear();
-        for (const auto& [key, block] : farTrees.get())
+        for (const auto& [key, block] : farBlocks)
         {
             const MeshHandle mesh = meshes.Upload(block, m_tag + "_far_trees_" + std::to_string(key.first) + "_" + std::to_string(key.second));
             m_meshHandles.push_back(mesh);
@@ -3939,6 +3968,17 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         if (lamp.kind != SitePlan::LampKind::Flood)
         {
             continue;
+        }
+        for (const SitePlan::Tube& tube : m_plan.tubes)
+        {
+            for (const glm::vec3& end : {tube.points.front(), tube.points.back()})
+            {
+                // Up over the tube built onto that door
+                if (glm::distance(glm::vec2(lamp.position.x, lamp.position.z), glm::vec2(end.x, end.z)) < 2.2f)
+                {
+                    lamp.position.y = std::max(lamp.position.y, tube.points.front().y + SiteTubes::kTop + 0.75f);
+                }
+            }
         }
         for (const FacilityLayout& building : m_plan.buildings)
         {
@@ -4037,230 +4077,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                         lamp.range);
         }
     }
-    // The covered ways between buildings on a cold world (SitePlan::Tube)
+    // The tubes between buildings on a cold world (SitePlan::Tube)
     builder.SetShadows(true);
-    if (!m_plan.tubes.empty())
-    {
-        constexpr float kHalf = 1.3f;   // inside, from its middle to a wall
-        constexpr float kWall = 1.9f;   // up its walls to where the roof bevels in
-        constexpr float kTop = 2.7f;    // to its roof
-        constexpr float kFlat = 0.75f;  // the roof's flat, from the middle
-        constexpr float kShell = 0.14f; // insulated, the shell's thickness
-        const Material outer = Surfaces::ApplyWorn(Material::Diffuse({0.8f, 0.81f, 0.78f}, 0.55f), "painted_metal", 2.0f, 0.35f);
-        Material lining = Surfaces::Apply(Material::Diffuse({0.95f, 0.96f, 0.98f}, 0.55f), "habitat_shell", 6.0f, 0.55f);
-        lining.weathering = 0.0f;
-        const Material joint = Surfaces::ApplyWorn(Material::Diffuse({0.56f, 0.58f, 0.58f}, 0.5f), "painted_metal", 2.0f, 0.45f);
-        Material grating = Surfaces::ApplyWorn(Material::Diffuse({0.3f, 0.31f, 0.32f}, 0.55f), "deck_plate", 2.0f, 0.4f);
-        grating.weathering = 0.0f;
-        const glm::vec2 section[6] = {{-kHalf, 0.0f}, {-kHalf, kWall}, {-kFlat, kTop}, {kFlat, kTop}, {kHalf, kWall}, {kHalf, 0.0f}};
-        const auto placeAt = [&](const char* name, const glm::vec3& at, MeshData mesh, const Material& material)
-        {
-            for (MeshVertex& vertex : mesh.vertices)
-            {
-                vertex.position -= at;
-            }
-            builder.AddMesh(name, Transform{at}, mesh, material, false);
-        };
-        const auto run = [&](const glm::vec3& p, const glm::vec3& q, uint32_t key, bool endsAtP, bool endsAtQ)
-        {
-            const float length = glm::distance(glm::vec2(p.x, p.z), glm::vec2(q.x, q.z));
-            if (length < 0.05f)
-            {
-                return;
-            }
-            const glm::vec3 along = glm::normalize(glm::vec3(q.x - p.x, 0.0f, q.z - p.z));
-            const glm::vec3 across{-along.z, 0.0f, along.x};
-            const float y0 = p.y;
-            const auto offset = [&](int k, float grow)
-            {
-                const auto normalOf = [&](int e)
-                {
-                    const glm::vec2 d = section[e + 1] - section[e];
-                    return glm::normalize(glm::vec2(-d.y, d.x));
-                };
-                const glm::vec2 n = k == 0 ? normalOf(0) : k == 5 ? normalOf(4) : normalOf(k - 1) + normalOf(k);
-                const glm::vec2 miter = k == 0 || k == 5 ? n : n / std::max(glm::dot(n, normalOf(k)), 1.0e-3f);
-                return section[k] + miter * grow;
-            };
-            const auto at = [&](float s, int k, float grow)
-            {
-                const glm::vec2 placed = offset(k, grow);
-                return p + along * s + across * placed.x + glm::vec3(0.0f, placed.y, 0.0f);
-            };
-            constexpr float kPiece = 6.0f;
-            for (float s0 = 0.0f; s0 < length - 1.0e-3f; s0 += kPiece)
-            {
-                const float s1 = std::min(s0 + kPiece, length);
-                MeshData inside;
-                MeshData skin;
-                for (int k = 0; k < 5; ++k)
-                {
-                    const glm::vec2 a = section[k];
-                    const glm::vec2 b = section[k + 1];
-                    const glm::vec2 n2 = glm::normalize(glm::vec2(b.y - a.y, -(b.x - a.x))); // Towards its middle
-                    const glm::vec3 inward = across * n2.x + glm::vec3(0.0f, n2.y, 0.0f);
-                    AddQuad(inside, at(s0, k, 0.0f), at(s1, k, 0.0f), at(s1, k + 1, 0.0f), at(s0, k + 1, 0.0f), inward);
-                    AddQuad(skin, at(s0, k, kShell), at(s1, k, kShell), at(s1, k + 1, kShell), at(s0, k + 1, kShell), -inward);
-                }
-                placeAt("site_tube", p + along * s0, inside, lining);
-                placeAt("site_tube", p + along * s0, skin, outer);
-            }
-            // Its floor, and what is felt
-            Transform part;
-            part.rotation = glm::angleAxis(std::atan2(along.x, along.z), glm::vec3(0.0f, 1.0f, 0.0f));
-            // Up to a building's outside, not on into it
-            constexpr float kInto = FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall - 0.04f;
-            const float solidFrom = endsAtP ? 0.0f : kInto;
-            const float solidLong = std::max(length - solidFrom - (endsAtQ ? 0.0f : kInto), 0.1f);
-            const float solidMid = solidFrom + solidLong * 0.5f;
-            part.position = p + along * solidMid + glm::vec3(0.0f, -0.1f, 0.0f);
-            builder.AddBox("site_tube_floor", part, {kHalf * 2.0f, 0.2f, solidLong}, grating);
-            for (const float side : {-1.0f, 1.0f})
-            {
-                Transform wall = part;
-                wall.position = p + along * solidMid + across * (side * (kHalf + kShell * 0.5f)) + glm::vec3(0.0f, kTop * 0.5f, 0.0f);
-                builder.AddSolid(wall, {kShell, kTop, solidLong});
-            }
-            Transform roof = part;
-            roof.position = p + along * solidMid + glm::vec3(0.0f, kTop + kShell * 0.5f, 0.0f);
-            builder.AddSolid(roof, {kHalf * 2.0f + kShell * 2.0f, kShell, solidLong});
-            // Its inside, dry (Sealed, WaterAt)
-            {
-                const glm::vec3 lo = glm::min(p, q) - glm::vec3(kHalf, 0.05f, kHalf);
-                const glm::vec3 hi = glm::max(p, q) + glm::vec3(kHalf, kTop, kHalf);
-                m_tubeInsides.emplace_back(glm::vec3(lo.x, y0 - 0.05f, lo.z), glm::vec3(hi.x, y0 + kTop, hi.z));
-            }
-            if (m_terrain.Submerged())
-            {
-                for (float s = 1.0f; s < length; s += 5.0f)
-                {
-                    for (const float side : {-1.0f, 1.0f})
-                    {
-                        const glm::vec3 top = p + along * s + across * (side * (kHalf - 0.2f));
-                        const float ground = m_terrain.Height(top.x, top.z) - 0.4f;
-                        if (top.y - 0.2f - ground < 0.1f)
-                        {
-                            continue;
-                        }
-                        Transform leg;
-                        leg.position = glm::vec3(top.x, (top.y - 0.2f + ground) * 0.5f, top.z);
-                        builder.AddBox("site_tube_leg", leg, {0.2f, top.y - 0.2f - ground, 0.2f}, supportMaterial);
-                    }
-                }
-            }
-            // Its joints every four metres
-            for (float s = 2.0f; s < length - 0.5f; s += 4.0f)
-            {
-                MeshData ring;
-                constexpr float kProud = 0.05f;
-                constexpr float kWide = 0.11f;
-                for (int k = 0; k < 5; ++k)
-                {
-                    const glm::vec2 a = section[k];
-                    const glm::vec2 b = section[k + 1];
-                    const glm::vec2 n2 = glm::normalize(glm::vec2(b.y - a.y, -(b.x - a.x)));
-                    const glm::vec3 outward = -(across * n2.x + glm::vec3(0.0f, n2.y, 0.0f));
-                    AddQuad(ring, at(s - kWide, k, kShell + kProud), at(s + kWide, k, kShell + kProud), at(s + kWide, k + 1, kShell + kProud), at(s - kWide, k + 1, kShell + kProud), outward);
-                    AddQuad(ring, at(s - kWide, k, kShell + kProud), at(s - kWide, k + 1, kShell + kProud), at(s - kWide, k + 1, kShell), at(s - kWide, k, kShell), -along);
-                    AddQuad(ring, at(s + kWide, k + 1, kShell + kProud), at(s + kWide, k, kShell + kProud), at(s + kWide, k, kShell), at(s + kWide, k + 1, kShell), along);
-                }
-                placeAt("site_tube_frame", p + along * s, ring, joint);
-            }
-            for (const bool far : {false, true})
-            {
-                if ((far ? !endsAtQ : !endsAtP))
-                {
-                    continue;
-                }
-                const float s = far ? length : 0.0f;
-                const glm::vec3 faces = far ? along : -along;
-                const auto flat = [&](glm::vec2 c) { return p + along * s + across * c.x + glm::vec3(0.0f, c.y, 0.0f); };
-                const float o = kHalf + kShell;
-                const float t = kTop + kShell;
-                const glm::vec2 outer6[6] = {{-o, 0.0f}, {-o, kWall}, {-kFlat, t}, {kFlat, t}, {o, kWall}, {o, 0.0f}};
-                MeshData plateIn;
-                MeshData plateOut;
-                for (int k = 0; k < 5; ++k)
-                {
-                    for (MeshData* plate : {&plateIn, &plateOut})
-                    {
-                        AddQuad(*plate, flat(section[k]), flat(section[k + 1]), flat(outer6[k + 1]), flat(outer6[k]), plate == &plateIn ? faces : -faces);
-                    }
-                }
-                for (const glm::vec2 corner : {glm::vec2(-o, t), glm::vec2(o, t)})
-                {
-                    const int side = corner.x < 0.0f ? 1 : 3;
-                    for (MeshData* plate : {&plateIn, &plateOut})
-                    {
-                        AddQuad(*plate, flat(outer6[side]), flat(corner), flat(outer6[side + 1]), flat(outer6[side + 1]), plate == &plateIn ? faces : -faces);
-                    }
-                }
-                placeAt("site_tube_end", p + along * s, plateIn, lining);
-                placeAt("site_tube_end", p + along * s, plateOut, outer);
-            }
-            for (float s = 3.5f; lights != nullptr && s < length - 1.0f; s += 7.0f)
-            {
-                const glm::vec3 lamp = p + along * s + glm::vec3(0.0f, kTop - 0.06f, 0.0f);
-                const int made = lights->Add(scene, meshes, LightKind::Ceiling, LightMood::Steady, lamp, glm::vec3(0.0f, -1.0f, 0.0f), 0, Mix(seed, key + static_cast<uint32_t>(s * 10.0f)) | 1u, 5.5f);
-                // Kept to the inside of its run
-                const glm::vec3 c0 = p - across * kHalf + glm::vec3(0.0f, -0.05f, 0.0f);
-                const glm::vec3 c1 = p + along * length + across * kHalf + glm::vec3(0.0f, kTop + 0.05f, 0.0f);
-                lights->Bound(made, glm::min(c0, c1), glm::max(c0, c1));
-            }
-        };
-        for (size_t t = 0; t < m_plan.tubes.size(); ++t)
-        {
-            const SitePlan::Tube& tube = m_plan.tubes[t];
-            builder.SetStructure(physics.NewOverlapGroup());
-            const std::vector<glm::vec3>& points = tube.points;
-            const float floorAt = points.front().y;
-            const auto flatAt = [&](const glm::vec3& p) { return glm::vec3(p.x, floorAt, p.z); };
-            // Each run, short of each turn by the junction's half
-            for (size_t w = 0; w + 1 < points.size(); ++w)
-            {
-                const glm::vec3 p = flatAt(points[w]);
-                const glm::vec3 q = flatAt(points[w + 1]);
-                const glm::vec3 way = glm::normalize(q - p);
-                run(w == 0 ? p : p + way * kHalf, w + 2 == points.size() ? q : q - way * kHalf, 0x70BE0u + static_cast<uint32_t>(t * 64u + w), w > 0, w + 2 < points.size());
-            }
-            for (size_t w = 1; w + 1 < points.size(); ++w)
-            {
-                const glm::vec3 corner = flatAt(points[w]);
-                const glm::vec3 in = glm::normalize(corner - flatAt(points[w - 1]));
-                const glm::vec3 out = glm::normalize(flatAt(points[w + 1]) - corner);
-                // The junction
-                Transform square;
-                square.position = corner + glm::vec3(0.0f, -0.1f, 0.0f);
-                builder.AddBox("site_tube_floor", square, {kHalf * 2.0f, 0.2f, kHalf * 2.0f}, grating);
-                m_tubeInsides.emplace_back(corner - glm::vec3(kHalf, 0.05f, kHalf), corner + glm::vec3(kHalf, kTop, kHalf));
-                square.position = corner + glm::vec3(0.0f, kTop + kShell * 0.5f, 0.0f);
-                builder.AddBox("site_tube_junction", square, {kHalf * 2.0f + kShell * 2.0f, kShell, kHalf * 2.0f + kShell * 2.0f}, outer);
-                for (const glm::vec3& side : {in, -out})
-                {
-                    Transform wall;
-                    wall.position = corner + side * (kHalf + kShell * 0.5f) + glm::vec3(0.0f, kTop * 0.5f, 0.0f);
-                    wall.rotation = glm::angleAxis(std::atan2(side.x, side.z), glm::vec3(0.0f, 1.0f, 0.0f));
-                    builder.AddBox("site_tube_junction", wall, {kHalf * 2.0f + kShell * 2.0f, kTop, kShell}, outer);
-                }
-                {
-                    MeshData liningFaces;
-                    const glm::vec3 x{1.0f, 0.0f, 0.0f};
-                    const glm::vec3 z{0.0f, 0.0f, 1.0f};
-                    const glm::vec3 up{0.0f, kTop - 0.004f, 0.0f};
-                    AddQuad(liningFaces, corner + up + (-x - z) * kHalf, corner + up + (x - z) * kHalf, corner + up + (x + z) * kHalf, corner + up + (-x + z) * kHalf,
-                            glm::vec3(0.0f, -1.0f, 0.0f));
-                    for (const glm::vec3& side : {in, -out})
-                    {
-                        const glm::vec3 face = corner + side * (kHalf - 0.004f);
-                        const glm::vec3 span = glm::vec3(-side.z, 0.0f, side.x) * kHalf;
-                        AddQuad(liningFaces, face - span, face + span, face + span + glm::vec3(0.0f, kTop, 0.0f), face - span + glm::vec3(0.0f, kTop, 0.0f), -side);
-                    }
-                    placeAt("site_tube_junction_lining", corner, liningFaces, lining);
-                }
-            }
-        }
-        builder.SetStructure(0);
-    }
+    SiteTubes::Build({scene, meshes, physics, builder, lights}, m_plan.tubes, seed, [this](float x, float z) { return m_terrain.Height(x, z); }, m_tubeInsides);
     // The signs: one by each building's main door with its name on it
     {
         const Material letterMaterial = Material::Diffuse({0.8f, 0.8f, 0.76f}, 0.7f);
@@ -4538,6 +4357,8 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
     m_seaPosts.clear();
     m_ice.clear();
     m_iceSheet = MeshData{};
+    m_iceWalked = MeshData{};
+    m_iceBody = BodyHandle{};
     m_iceHoles = MeshHandle{};
     m_mirrors.clear();
     m_tubeInsides.clear();
@@ -4715,6 +4536,20 @@ bool SiteMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const
         window -= here;
     }
     return false;
+}
+
+void SiteMap::ShowGlassDown(Scene& scene, int window, float share)
+{
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        const int here = building ? static_cast<int>(building->Windows().size()) : 0;
+        if (window >= 0 && window < here)
+        {
+            building->ShowGlassDown(scene, window, share);
+            return;
+        }
+        window -= here;
+    }
 }
 
 bool SiteMap::InShed(const glm::vec3& at, float margin) const
@@ -5266,19 +5101,66 @@ float SiteMap::WaterAt(const glm::vec3& at, float& surface, bool* standing) cons
     return depth;
 }
 
+int SiteMap::ShootIce(const glm::vec2& at, float reach)
+{
+    // As many as can be told of (WorldEventKind::IceCracked)
+    constexpr size_t kMost = 60;
+    if (!m_iceBody.IsValid() || m_ice.size() >= kMost)
+    {
+        return -1;
+    }
+    IcePlace place;
+    place.ice = ThinIce::Shot(at, reach);
+    place.shot = true;
+    m_ice.push_back(std::move(place));
+    return static_cast<int>(m_ice.size()) - 1;
+}
+
+bool SiteMap::IsIce(BodyHandle body) const
+{
+    return body.IsValid() && (body == m_iceBody || std::any_of(m_ice.begin(), m_ice.end(), [&](const IcePlace& place) { return place.body == body; }));
+}
+
 void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settled)
 {
-    if (index < 0 || index >= static_cast<int>(m_ice.size()) || !m_ice[static_cast<size_t>(index)].body.IsValid())
+    if (index < 0 || index >= static_cast<int>(m_ice.size()))
     {
         return;
     }
     IcePlace& place = m_ice[static_cast<size_t>(index)];
+    if (place.shot ? !place.slabs.empty() : !place.body.IsValid())
+    {
+        return;
+    }
     place.ice.strain = 1.0f;
     place.shown = 1.0f;
     place.since = settled ? 60.0f : 0.0f;
-    std::erase(m_bodies, place.body);
-    physics.DestroyBody(place.body);
-    place.body = BodyHandle{};
+    if (place.shot)
+    {
+        // Out of the sound ice itself
+        std::vector<ThinIce> gone;
+        for (const IcePlace& each : m_ice)
+        {
+            if (each.shot && each.ice.Open())
+            {
+                gone.push_back(each.ice);
+            }
+        }
+        MeshData stands;
+        std::vector<MeshData> out;
+        ThinIce::Cut(m_iceWalked, gone, stands, out);
+        const BodyHandle whole = m_iceBody;
+        m_iceBody = physics.CreateMeshBody(stands, Transform{});
+        physics.SetTag(m_iceBody, Surfaces::StepOfSet("ice_cliff", false));
+        std::replace(m_bodies.begin(), m_bodies.end(), whole, m_iceBody);
+        physics.DestroyBody(whole);
+    }
+    else
+    {
+        std::erase(m_bodies, place.body);
+        physics.DestroyBody(place.body);
+        place.body = BodyHandle{};
+    }
     // The sheet drawn with its holes, and the water in them
     std::vector<ThinIce> open;
     for (const IcePlace& each : m_ice)
@@ -5327,17 +5209,22 @@ void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settl
     }
     Material broken = Material::Diffuse(glm::vec3(1.0f), 0.3f);
     broken.weathering = 0.0f; // No snow lying on it
+    // What floats is seen into
+    Material clear = Material::Diffuse(glm::vec3(1.0f), 0.08f);
+    clear.glass = 0.5f;
+    clear.glassDepth = true; // the water behind it, not over it
+    clear.weathering = 0.0f;
     int pieceCount = 0;
-    const auto stand = [&](const MeshData& data, const Transform& at)
+    const auto stand = [&](const MeshData& data, const Transform& at, const Material& made)
     {
         const MeshHandle mesh = m_meshLibrary->Upload(data, m_tag + "_broken_ice_" + std::to_string(index) + "_" + std::to_string(++pieceCount));
         m_meshHandles.push_back(mesh);
-        const Entity entity = scene.CreateMeshEntity("site_broken_ice", at, mesh, broken);
+        const Entity entity = scene.CreateMeshEntity("site_broken_ice", at, mesh, made);
         m_entities.push_back(entity);
         return entity;
     };
     const float level = m_terrain.WaterLevel();
-    stand(place.ice.Rim(level), Transform{});
+    stand(place.ice.Rim(level), Transform{}, broken);
     for (ThinIce::Slab& slab : place.ice.Slabs(level))
     {
         if (settled && slab.sinks)
@@ -5346,25 +5233,183 @@ void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settl
         }
         Transform at;
         at.position = slab.at;
-        place.slabs.push_back(stand(slab.mesh, at));
+        place.slabs.push_back(stand(slab.mesh, at, clear));
         slab.mesh = MeshData{};
         place.afloat.push_back(std::move(slab));
     }
-    UpdateIce(scene, 0.0f);
+    place.adrift.assign(place.slabs.size(), IcePlace::Adrift{});
+    // Their tops, drawn as the sheet they broke out of is
+    MeshData tops;
+    for (const ThinIce::Slab& slab : place.afloat)
+    {
+        const auto first = static_cast<uint32_t>(tops.vertices.size());
+        for (const glm::vec3& corner : slab.face)
+        {
+            MeshVertex vertex;
+            vertex.position = slab.at + corner;
+            tops.vertices.push_back(vertex);
+        }
+        for (uint32_t k = 1; k < static_cast<uint32_t>(slab.face.size()); ++k)
+        {
+            const uint32_t n = k + 1 < static_cast<uint32_t>(slab.face.size()) ? k + 1 : 1;
+            tops.indices.insert(tops.indices.end(), {first, first + k, first + n});
+        }
+    }
+    if (!tops.indices.empty())
+    {
+        place.topMesh = m_meshLibrary->CreateDynamic(tops, m_tag + "_ice_tops_" + std::to_string(index));
+        m_meshHandles.push_back(place.topMesh);
+    }
+    UpdateIce(scene, 0.0f, {});
 }
 
-void SiteMap::UpdateIce(Scene& scene, float dt)
+void SiteMap::ShoveIce(const glm::vec3& at, const glm::vec2& way, float hard)
+{
+    for (IcePlace& place : m_ice)
+    {
+        if (!place.ice.Open() || glm::distance(place.ice.at, glm::vec2(at.x, at.z)) > place.ice.reach + 0.5f || std::abs(at.y - m_terrain.WaterLevel()) > 0.6f)
+        {
+            continue;
+        }
+        for (size_t k = 0; k < place.adrift.size(); ++k)
+        {
+            const ThinIce::Slab& slab = place.afloat[k];
+            IcePlace::Adrift& one = place.adrift[k];
+            const glm::vec2 from = glm::vec2(at.x, at.z) - glm::vec2(slab.at.x, slab.at.z) - one.off;
+            const float off = glm::length(from);
+            if (slab.sinks || off > slab.across + 0.25f)
+            {
+                continue;
+            }
+            // The small ones thrown further; hit off its middle it tips and turns
+            const float light = hard / (0.35f + 2.2f * slab.across * slab.across);
+            const glm::vec2 aside = off > 0.02f ? -from / off : way;
+            one.vel += (glm::length(way) > 0.01f ? glm::normalize(way) * 0.7f + aside * 0.3f : aside) * std::min(light * 0.6f, 1.6f);
+            one.spin += (from.x * way.y - from.y * way.x) * std::min(light, 3.0f);
+            one.tip += glm::vec2(from.y, -from.x) * std::min(light * 0.9f, 0.7f) / std::max(slab.across, 0.15f);
+            one.loose = true;
+        }
+    }
+}
+
+void SiteMap::DriftIce(IcePlace& place, float dt, const std::vector<glm::vec3>& feet)
+{
+    const float water = m_terrain.WaterLevel() - ThinIce::kFreeboard;
+    const auto at = [&](size_t k) { return glm::vec2(place.afloat[k].at.x, place.afloat[k].at.z) + place.adrift[k].off; };
+    // Pushed aside by whoever is in the water with it
+    for (const glm::vec3& foot : feet)
+    {
+        if (foot.y > water + 0.15f || foot.y < water - 1.9f || glm::distance(glm::vec2(foot.x, foot.z), place.ice.at) > place.ice.reach + 1.0f)
+        {
+            continue;
+        }
+        for (size_t k = 0; k < place.adrift.size(); ++k)
+        {
+            const ThinIce::Slab& slab = place.afloat[k];
+            IcePlace::Adrift& one = place.adrift[k];
+            const glm::vec2 from = at(k) - glm::vec2(foot.x, foot.z);
+            const float off = glm::length(from);
+            const float over = slab.across * 0.75f + 0.34f - off;
+            if (slab.sinks || over <= 0.0f)
+            {
+                continue;
+            }
+            const glm::vec2 way = off > 0.01f ? from / off : glm::vec2(1.0f, 0.0f);
+            const float heavy = 1.0f / (0.5f + 1.5f * slab.across * slab.across);
+            one.vel += way * std::min(over * 14.0f * heavy, 9.0f) * dt;
+            one.off += way * over * std::min(dt * 5.0f, 1.0f);
+            one.tip += glm::vec2(way.y, -way.x) * (over * dt * 1.6f * heavy);
+            one.spin += (way.x * 0.3f + way.y * 0.2f) * dt;
+            one.loose = true;
+        }
+    }
+    for (size_t k = 0; k < place.adrift.size(); ++k)
+    {
+        IcePlace::Adrift& one = place.adrift[k];
+        const float across = place.afloat[k].across;
+        if (!one.loose || place.afloat[k].sinks)
+        {
+            continue;
+        }
+        // Against the others, which it sets going
+        for (size_t n = 0; n < place.adrift.size(); ++n)
+        {
+            if (n == k || place.afloat[n].sinks)
+            {
+                continue;
+            }
+            const glm::vec2 from = at(n) - at(k);
+            const float off = glm::length(from);
+            const float over = (across + place.afloat[n].across) * 0.7f - off;
+            if (over > 0.0f && off > 0.01f && glm::length(one.vel) > 0.03f)
+            {
+                const float share = across * across / (across * across + place.afloat[n].across * place.afloat[n].across + 1.0e-4f);
+                const glm::vec2 push = from / off * (over * std::min(dt * 3.0f, 1.0f));
+                place.adrift[n].off += push * share;
+                place.adrift[n].vel += push * share * 1.5f;
+                place.adrift[n].loose = true;
+                one.vel -= push * (1.0f - share) * 1.5f;
+            }
+        }
+        one.off += one.vel * dt;
+        one.turn += one.spin * dt;
+        one.vel *= std::exp(-dt * 1.1f);
+        one.spin *= std::exp(-dt * 0.9f);
+        // Rocking back level
+        one.tipping += (-one.tip * 16.0f - one.tipping * 2.2f) * dt;
+        one.tip = glm::clamp(one.tip + one.tipping * dt, glm::vec2(-0.6f), glm::vec2(0.6f));
+        // Kept in its hole
+        const glm::vec2 out = at(k) - place.ice.at;
+        const float far = glm::length(out);
+        const float most = std::max(place.ice.reach * 0.92f - across * 0.8f, glm::distance(glm::vec2(place.afloat[k].at.x, place.afloat[k].at.z), place.ice.at));
+        if (far > most && far > 0.01f)
+        {
+            one.off -= out / far * (far - most);
+            one.vel -= out / far * std::max(glm::dot(one.vel, out / far), 0.0f) * 1.3f;
+        }
+    }
+}
+
+void SiteMap::UpdateIce(Scene& scene, float dt, const std::vector<glm::vec3>& feet)
 {
     for (IcePlace& place : m_ice)
     {
         // Fast, but seen to run
         place.drawn = place.ice.Open() || place.shown < place.drawn ? place.shown : std::min(place.drawn + dt * 0.9f, place.shown);
+        if (place.drawn != place.cracked)
+        {
+            place.cracked = place.drawn;
+            const bool first = !place.crackMesh.IsValid();
+            if (first)
+            {
+                place.shatter = place.ice.Broken();
+            }
+            const MeshData cracks = place.ice.Cracks(place.shatter, place.drawn, m_terrain.WaterLevel());
+            if (first)
+            {
+                place.crackMesh = m_meshLibrary->CreateDynamic(cracks, m_tag + "_ice_cracks_" + std::to_string(&place - m_ice.data()));
+                m_meshHandles.push_back(place.crackMesh);
+                Material white = Material::Diffuse({0.8f, 0.87f, 0.92f}, 0.5f);
+                white.weathering = 0.0f;
+                const Entity entity = scene.CreateMeshEntity("site_ice_cracks", Transform{}, place.crackMesh, white);
+                m_entities.push_back(entity);
+                if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+                {
+                    renderer->castsShadow = false;
+                }
+            }
+            else
+            {
+                m_meshLibrary->UpdateDynamic(place.crackMesh, cracks.vertices, cracks.ComputeBounds());
+            }
+        }
         if (place.slabs.empty())
         {
             continue;
         }
         place.since += dt;
-        const float t = place.since;
+        DriftIce(place, std::min(dt, 0.05f), feet);
+        std::vector<MeshVertex> tops;
         for (size_t k = 0; k < place.slabs.size(); ++k)
         {
             Transform* at = scene.GetTransform(place.slabs[k]);
@@ -5374,15 +5419,39 @@ void SiteMap::UpdateIce(Scene& scene, float dt)
             }
             const ThinIce::Slab& slab = place.afloat[k];
             const float own = static_cast<float>(k) * 1.7f;
+            // Where it was in the sheet until it comes loose
+            const float t = std::max(place.since - slab.lets, 0.0f);
+            const float lies = slab.whole * (1.0f - glm::smoothstep(0.0f, 0.3f, t));
             // Dropped, thrown about and settling, then only the water's own slow lift
             const float loose = std::exp(-t * 0.7f);
             const float swing = std::sin(t * 3.1f + own) * loose * 0.5f + std::sin(t * 0.9f + own) * 0.012f;
             const float bob = -0.35f * loose * std::abs(std::cos(t * 2.6f + own * 0.3f)) * std::min(t * 5.0f, 1.0f) + 0.012f * std::sin(t * 1.1f + own);
             const float over = slab.sinks ? 1.0f + t * 0.8f : 1.0f;
             const float settledLean = glm::smoothstep(0.0f, 0.5f, t);
-            at->position = slab.at + glm::vec3(0.0f, bob - (slab.sinks ? 0.32f * t * std::min(t, 3.0f) : 0.0f), 0.0f);
-            at->rotation = glm::angleAxis((slab.lean.x * over + swing) * settledLean, glm::vec3(1.0f, 0.0f, 0.0f)) *
-                           glm::angleAxis((slab.lean.y * over - swing * 0.7f) * settledLean, glm::vec3(0.0f, 0.0f, 1.0f));
+            const IcePlace::Adrift& adrift = place.adrift[k];
+            at->position = slab.at + glm::vec3(adrift.off.x, lies + bob - (slab.sinks ? 0.32f * t * std::min(t, 3.0f) : 0.0f), adrift.off.y);
+            at->rotation = glm::angleAxis((slab.lean.x * over + swing) * settledLean + adrift.tip.x, glm::vec3(1.0f, 0.0f, 0.0f)) *
+                           glm::angleAxis((slab.lean.y * over - swing * 0.7f) * settledLean + adrift.tip.y, glm::vec3(0.0f, 0.0f, 1.0f)) *
+                           glm::angleAxis(adrift.turn, glm::vec3(0.0f, 1.0f, 0.0f));
+            for (const glm::vec3& corner : slab.face)
+            {
+                MeshVertex vertex;
+                vertex.position = at->position + at->rotation * corner;
+                // Where in the sheet it was
+                vertex.normal = {-1.0f, slab.at.x + corner.x, slab.at.z + corner.z};
+                vertex.uv = {4.0f, 0.0f};
+                tops.push_back(vertex);
+            }
+        }
+        if (place.topMesh.IsValid())
+        {
+            AABB bounds{place.slabs.empty() ? glm::vec3(0.0f) : tops.front().position, tops.front().position};
+            for (const MeshVertex& vertex : tops)
+            {
+                bounds.min = glm::min(bounds.min, vertex.position);
+                bounds.max = glm::max(bounds.max, vertex.position);
+            }
+            m_meshLibrary->UpdateDynamic(place.topMesh, tops, bounds);
         }
     }
 }

@@ -39,7 +39,6 @@ struct LobbyEndpoint
 };
 
 inline constexpr size_t kLobbyMaxCandidates = 6;
-inline constexpr size_t kLobbyMaxNameLength = 24;
 
 // Why the lobby server said no. Its answers are words in JSON
 enum class LobbyRejection : uint8_t

@@ -1,0 +1,352 @@
+#include "Game/World/PaneBreak.h"
+
+#include "Game/Creature/CreatureTraits.h"
+
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+
+namespace pred
+{
+namespace
+{
+constexpr float kThick = 0.008f;
+constexpr float kBevel = 0.0022f; // the pale line of a crack, half of it
+
+// `shape` cut to the side of the line through `on` that `keep` points to
+std::vector<glm::vec2> Cut(const std::vector<glm::vec2>& shape, const glm::vec2& on, const glm::vec2& keep)
+{
+    std::vector<glm::vec2> out;
+    for (size_t k = 0; k < shape.size(); ++k)
+    {
+        const glm::vec2& a = shape[k];
+        const glm::vec2& b = shape[(k + 1) % shape.size()];
+        const float da = glm::dot(a - on, keep);
+        const float db = glm::dot(b - on, keep);
+        if (da >= 0.0f)
+        {
+            out.push_back(a);
+        }
+        if ((da >= 0.0f) != (db >= 0.0f))
+        {
+            out.push_back(glm::mix(a, b, da / (da - db)));
+        }
+    }
+    return out;
+}
+
+float Area(const std::vector<glm::vec2>& shape)
+{
+    float twice = 0.0f;
+    for (size_t k = 0; k < shape.size(); ++k)
+    {
+        const glm::vec2& a = shape[k];
+        const glm::vec2& b = shape[(k + 1) % shape.size()];
+        twice += a.x * b.y - a.y * b.x;
+    }
+    return twice * 0.5f;
+}
+} // namespace
+
+std::vector<std::vector<glm::vec2>> PaneBreak::Pieces(const glm::vec2& half, const glm::vec2& struck, uint32_t seed)
+{
+    SeededRandom random(seed * 2654435761u + 77u);
+    const glm::vec2 from = glm::clamp(struck, -half * 0.94f, half * 0.94f);
+    const float most = 2.2f * glm::length(half) + 0.2f;
+    // Cracks out from where it was struck, and others round it, wider apart the further out
+    const int spokes = 10 + static_cast<int>(random.Unit() * 5.0f);
+    std::vector<float> rings{0.0f};
+    for (float r = random.Range(0.05f, 0.08f); r < most; r *= random.Range(1.75f, 2.3f))
+    {
+        rings.push_back(r);
+    }
+    rings.push_back(most * 1.6f);
+    std::vector<float> ways;
+    for (int s = 0; s < spokes; ++s)
+    {
+        ways.push_back(glm::two_pi<float>() * (static_cast<float>(s) + random.Range(-0.32f, 0.32f)) / static_cast<float>(spokes));
+    }
+    // Where each crack meets each ring
+    std::vector<std::vector<glm::vec2>> meet(rings.size(), std::vector<glm::vec2>(static_cast<size_t>(spokes)));
+    for (size_t r = 0; r < rings.size(); ++r)
+    {
+        for (int s = 0; s < spokes; ++s)
+        {
+            const float wander = r > 1 && r + 1 < rings.size() ? random.Range(-0.07f, 0.07f) : 0.0f;
+            const float a = ways[static_cast<size_t>(s)] + wander;
+            const float far = rings[r] * (r + 1 < rings.size() ? random.Range(0.82f, 1.18f) : 1.0f);
+            meet[r][static_cast<size_t>(s)] = from + glm::vec2(std::cos(a), std::sin(a)) * far;
+        }
+    }
+    std::vector<std::vector<glm::vec2>> pieces;
+    const auto add = [&](std::vector<glm::vec2> shape)
+    {
+        shape = Cut(shape, {-half.x, 0.0f}, {1.0f, 0.0f});
+        shape = Cut(shape, {half.x, 0.0f}, {-1.0f, 0.0f});
+        shape = Cut(shape, {0.0f, -half.y}, {0.0f, 1.0f});
+        shape = Cut(shape, {0.0f, half.y}, {0.0f, -1.0f});
+        if (shape.size() >= 3 && std::abs(Area(shape)) > 1.0e-6f)
+        {
+            pieces.push_back(std::move(shape));
+        }
+    };
+    for (int s = 0; s < spokes; ++s)
+    {
+        const auto a = static_cast<size_t>(s);
+        const auto b = static_cast<size_t>((s + 1) % spokes);
+        add({from, meet[1][a], meet[1][b]});
+        for (size_t r = 1; r + 1 < rings.size(); ++r)
+        {
+            // Now and then a crack goes corner to corner of what would be one piece
+            const bool split = rings[r] > 0.15f && random.Unit() < 0.45f;
+            if (split)
+            {
+                add({meet[r][a], meet[r + 1][a], meet[r + 1][b]});
+                add({meet[r][a], meet[r + 1][b], meet[r][b]});
+            }
+            else
+            {
+                add({meet[r][a], meet[r + 1][a], meet[r + 1][b], meet[r][b]});
+            }
+        }
+    }
+    return pieces;
+}
+
+PaneBreak::PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, const glm::vec3& at, float hard, bool burst, uint32_t seed)
+    : m_scene(scene), m_meshes(meshes), m_sheet(sheet)
+{
+    SeededRandom random(seed * 40503u + 11u);
+    const glm::vec3 up{0.0f, 1.0f, 0.0f};
+    const glm::vec3 through = glm::normalize(sheet.through);
+    const glm::vec3 across = glm::normalize(glm::cross(up, through));
+    const glm::vec2 struck{glm::dot(at - sheet.centre, across), glm::dot(at - sheet.centre, up)};
+    const glm::vec2 half = sheet.size * 0.5f;
+    const float punched = burst ? 0.7f : 0.13f;
+    // Shot, now and then the whole sheet lets go at once; else it slips out a piece at a time and some is left in the frame
+    const bool sheer = !burst && random.Unit() < 0.35f;
+    for (const std::vector<glm::vec2>& shape : Pieces(half, struck, seed))
+    {
+        glm::vec2 middle{0.0f};
+        for (const glm::vec2& p : shape)
+        {
+            middle += p / static_cast<float>(shape.size());
+        }
+        Piece piece;
+        piece.at = sheet.centre + across * middle.x + up * middle.y;
+        piece.face = static_cast<uint32_t>(m_faces.vertices.size());
+        piece.edge = static_cast<uint32_t>(m_edges.vertices.size());
+        const size_t n = shape.size();
+        std::vector<glm::vec3> rim(n);
+        std::vector<glm::vec3> inset(n);
+        for (size_t k = 0; k < n; ++k)
+        {
+            const glm::vec2 off = shape[k] - middle;
+            const float length = glm::length(off);
+            piece.reach = std::max(piece.reach * (k > 0 ? 1.0f : 0.0f), length);
+            rim[k] = across * off.x + up * off.y;
+            inset[k] = rim[k] * std::max(1.0f - kBevel * 1.6f / std::max(length, 1.0e-4f), 0.3f);
+        }
+        const auto put = [&](MeshData& mesh, const std::array<glm::vec3, 3>& corners, const glm::vec3& normal)
+        {
+            const auto first = static_cast<uint32_t>(mesh.vertices.size());
+            const bool out = glm::dot(glm::cross(corners[1] - corners[0], corners[2] - corners[0]), normal) >= 0.0f;
+            for (const glm::vec3& corner : corners)
+            {
+                MeshVertex vertex;
+                vertex.position = corner;
+                vertex.normal = normal;
+                mesh.vertices.push_back(vertex);
+            }
+            mesh.indices.insert(mesh.indices.end(), {first, first + (out ? 1u : 2u), first + (out ? 2u : 1u)});
+        };
+        for (const float side : {1.0f, -1.0f})
+        {
+            const glm::vec3 deep = through * (side * kThick * 0.5f);
+            for (size_t k = 1; k + 1 < n; ++k)
+            {
+                put(m_faces, {inset[0] + deep, inset[k] + deep, inset[k + 1] + deep}, through * side);
+            }
+            for (size_t k = 0; k < n; ++k)
+            {
+                const size_t next = (k + 1) % n;
+                const glm::vec3 along = rim[next] - rim[k];
+                if (glm::length(along) < 1.0e-4f)
+                {
+                    continue;
+                }
+                glm::vec3 beside = glm::normalize(glm::cross(along, through));
+                beside = glm::dot(beside, rim[k] + rim[next]) < 0.0f ? -beside : beside;
+                const glm::vec3 normal = glm::normalize(beside + through * (side * 0.8f));
+                put(m_edges, {rim[k], rim[next], inset[next] + deep}, normal);
+                put(m_edges, {rim[k], inset[next] + deep, inset[k] + deep}, normal);
+            }
+        }
+        piece.faces = static_cast<uint32_t>(m_faces.vertices.size()) - piece.face;
+        piece.edges = static_cast<uint32_t>(m_edges.vertices.size()) - piece.edge;
+
+        // Knocked clean out where it was struck; the rest holds a moment, then lets go from there outward
+        const float off = glm::distance(middle, struck);
+        const float high = middle.y / std::max(half.y, 0.01f) * 0.5f + 0.5f;
+        if (off < punched)
+        {
+            piece.falls = 0.02f * random.Unit();
+        }
+        else if (sheer)
+        {
+            piece.falls = 0.16f + 0.1f * off + 0.12f * random.Unit();
+        }
+        else if (burst)
+        {
+            piece.falls = 0.05f + 0.22f * off + 0.3f * random.Unit() * random.Unit();
+        }
+        else
+        {
+            piece.falls = (0.22f + 0.62f * off + 1.1f * random.Unit() * random.Unit()) * glm::mix(1.15f, 0.8f, high);
+        }
+        if (!burst && !sheer && off > 0.3f)
+        {
+            float low = 1.0e9f;
+            float side = 1.0e9f;
+            float top = 1.0e9f;
+            for (const glm::vec2& p : shape)
+            {
+                low = std::min(low, p.y + half.y);
+                top = std::min(top, half.y - p.y);
+                side = std::min(side, half.x - std::abs(p.x));
+            }
+            piece.stays = random.Unit() < (low < 0.002f ? 0.6f : side < 0.002f ? 0.4f : top < 0.002f ? 0.2f : 0.0f);
+        }
+        const float thrown = hard * std::exp(-(burst ? 1.1f : 3.5f) * off);
+        const float side = random.Unit() < 0.78f ? 1.0f : -1.0f;
+        piece.velocity = through * (thrown * random.Range(0.6f, 1.2f) + side * random.Range(0.25f, 0.6f)) + across * (random.Range(-0.25f, 0.25f) + thrown * (middle.x - struck.x) * 0.5f) +
+                         up * (thrown * random.Range(-0.1f, 0.25f));
+        // Tipped out over its own foot
+        piece.spin = across * (side * random.Range(0.8f, 2.6f) * (1.0f + 0.6f * thrown)) + through * random.Range(-1.6f, 1.6f) * (1.0f + thrown * 0.5f) + up * random.Range(-0.8f, 0.8f);
+        // Each lies a hair out of true once it is cracked, so each catches the light its own way
+        piece.turn = glm::normalize(glm::quat(glm::vec3(random.Range(-0.014f, 0.014f), random.Range(-0.014f, 0.014f), random.Range(-0.014f, 0.014f))));
+        m_pieces.push_back(piece);
+    }
+    static uint32_t made = 0;
+    const std::string name = "breaking_glass_" + std::to_string(++made);
+    m_faceMesh = meshes.CreateDynamic(m_faces, name);
+    m_edgeMesh = meshes.CreateDynamic(m_edges, name + "_edges");
+    Transform place;
+    place.position = sheet.centre;
+    m_faceEntity = scene.CreateMeshEntity(name, place, m_faceMesh, sheet.glass);
+    m_edgeEntity = scene.CreateMeshEntity(name + "_edges", place, m_edgeMesh, Material::Diffuse({0.62f, 0.74f, 0.7f}, 0.22f));
+    for (const Entity entity : {m_faceEntity, m_edgeEntity})
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+        {
+            renderer->castsShadow = false;
+        }
+    }
+    Pose();
+}
+
+PaneBreak::~PaneBreak()
+{
+    m_scene.Destroy(m_faceEntity);
+    m_scene.Destroy(m_edgeEntity);
+    m_meshes.Release(m_faceMesh);
+    m_meshes.Release(m_edgeMesh);
+}
+
+bool PaneBreak::Update(float dt, float gravity, std::vector<Landing>& landed)
+{
+    m_age += dt;
+    const glm::vec3 through = glm::normalize(m_sheet.through);
+    const float sill = m_sheet.centre.y - m_sheet.size.y * 0.5f;
+    bool any = false;
+    for (Piece& piece : m_pieces)
+    {
+        if (piece.down || piece.stays)
+        {
+            continue;
+        }
+        any = true;
+        if (m_age < piece.falls)
+        {
+            // Slipping a little before it goes
+            const float slip = glm::smoothstep(piece.falls - 0.14f, piece.falls, m_age);
+            piece.at.y -= slip * dt * 0.09f;
+            continue;
+        }
+        const glm::vec3 was = piece.at;
+        piece.velocity.y -= gravity * dt;
+        piece.velocity *= std::exp(-0.25f * dt);
+        piece.at += piece.velocity * dt;
+        const float turned = glm::length(piece.spin) * dt;
+        if (turned > 1.0e-5f)
+        {
+            piece.turn = glm::normalize(glm::angleAxis(turned, glm::normalize(piece.spin)) * piece.turn);
+        }
+        // Off the sill, to one side of the wall or the other
+        const float off = glm::dot(piece.at - m_sheet.centre, through);
+        if (piece.at.y - piece.reach * 0.5f < sill && std::abs(off) < 0.16f)
+        {
+            piece.at += through * ((off < 0.0f ? -1.0f : 1.0f) * dt * 1.6f);
+            piece.at.y = std::min(std::max(piece.at.y, was.y - 1.1f * dt), was.y);
+            piece.velocity.y = std::max(piece.velocity.y, -1.1f);
+        }
+        const float floor = off < 0.0f ? m_sheet.floorNear : m_sheet.floorFar;
+        if (piece.at.y < floor + piece.reach * 0.35f || m_age > 8.0f)
+        {
+            piece.down = true;
+            landed.push_back({{piece.at.x, floor + 0.02f, piece.at.z}, piece.reach * 2.0f});
+        }
+    }
+    Pose();
+    return any;
+}
+
+bool PaneBreak::Standing() const
+{
+    return std::any_of(m_pieces.begin(), m_pieces.end(), [](const Piece& piece) { return piece.stays; });
+}
+
+void PaneBreak::LetGo()
+{
+    m_age = 0.0f;
+    for (Piece& piece : m_pieces)
+    {
+        piece.falls = piece.stays ? 0.06f * piece.reach : piece.falls;
+        piece.stays = false;
+    }
+}
+
+void PaneBreak::Pose()
+{
+    const auto pose = [&](const MeshData& rest, MeshHandle mesh, bool edges)
+    {
+        m_posed = rest.vertices;
+        AABB bounds;
+        bool first = true;
+        for (const Piece& piece : m_pieces)
+        {
+            const uint32_t from = edges ? piece.edge : piece.face;
+            const uint32_t count = edges ? piece.edges : piece.faces;
+            const glm::vec3 at = piece.at - m_sheet.centre;
+            for (uint32_t v = from; v < from + count; ++v)
+            {
+                MeshVertex& vertex = m_posed[v];
+                vertex.position = piece.down ? at : at + piece.turn * vertex.position;
+                vertex.normal = piece.turn * vertex.normal;
+                bounds.min = first ? vertex.position : glm::min(bounds.min, vertex.position);
+                bounds.max = first ? vertex.position : glm::max(bounds.max, vertex.position);
+                first = false;
+            }
+        }
+        m_meshes.UpdateDynamic(mesh, m_posed, bounds);
+    };
+    pose(m_faces, m_faceMesh, false);
+    pose(m_edges, m_edgeMesh, true);
+}
+
+} // namespace pred

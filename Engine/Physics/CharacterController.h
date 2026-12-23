@@ -59,8 +59,6 @@ public:
 
     // Swaps the capsule, for crouching and going prone
     bool TryResize(float height, float radius);
-    float GetHeight() const;
-    float GetRadius() const;
 
     const Settings& GetSettings() const;
 

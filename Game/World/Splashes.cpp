@@ -11,6 +11,8 @@ namespace pred
 namespace
 {
 constexpr size_t kMost = 600;
+constexpr size_t kMostHeaved = 1400;
+constexpr size_t kMostHeavedDrops = 900; // of them, room left for the white water
 constexpr float kGravity = 9.81f;
 } // namespace
 
@@ -48,6 +50,41 @@ void Splashes::Emit(const glm::vec3& at, float strength, const glm::vec3& tint)
         foam.level = at.y - 1.0f;
         foam.life = 0.35f + 0.25f * Random();
         foam.size = 0.12f + 0.13f * hard;
+        foam.foam = true;
+        m_drops.push_back(foam);
+    }
+}
+
+void Splashes::Heave(const glm::vec3& at, float across, float strength, const glm::vec3& tint)
+{
+    const float hard = std::clamp(strength, 0.0f, 1.0f);
+    const float wide = std::clamp(across, 0.5f, 12.0f);
+    const float lift = std::sqrt(wide) * (1.1f + 2.4f * hard);
+    const int drops = 6 + static_cast<int>(hard * 26.0f);
+    for (int i = 0; i < drops && m_drops.size() < kMostHeavedDrops; ++i)
+    {
+        const float angle = Random() * 6.2831853f;
+        const glm::vec3 way{std::cos(angle), 0.0f, std::sin(angle)};
+        Drop drop;
+        drop.at = at + way * (wide * (0.3f + 0.25f * Random()));
+        drop.velocity = way * (lift * (0.25f + 0.45f * Random())) + glm::vec3(0.0f, lift * (0.5f + 0.9f * Random()), 0.0f);
+        drop.tint = tint;
+        drop.level = at.y;
+        drop.life = 0.9f + 1.1f * Random();
+        drop.size = 0.03f + 0.05f * Random() * std::sqrt(wide);
+        m_drops.push_back(drop);
+    }
+    // White water where it broke, and mist hung over it
+    const int foams = 4 + static_cast<int>(hard * 7.0f);
+    for (int i = 0; i < foams && m_drops.size() < kMostHeaved; ++i)
+    {
+        const float angle = Random() * 6.2831853f;
+        Drop foam;
+        foam.at = at + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * (wide * 0.45f * Random()) + glm::vec3(0.0f, wide * 0.12f * Random(), 0.0f);
+        foam.tint = glm::mix(tint, glm::vec3(1.0f), 0.6f);
+        foam.level = at.y - 1.0f;
+        foam.life = (0.7f + 0.8f * Random()) * std::max(std::sqrt(wide) * 0.8f, 1.0f);
+        foam.size = wide * (0.18f + 0.2f * hard);
         foam.foam = true;
         m_drops.push_back(foam);
     }

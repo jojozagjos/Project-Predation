@@ -1378,3 +1378,80 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1319 | (Your note) No site behind the menu | Leaving a test site or a job for the menu shows the ship alone, as a fresh start does. |
 | 1320 | (Your note) Clean ground on storm worlds | The black and white specks over far ground, worst on storm worlds, were the ground shader taking a blurred copy away from ground already blurrier than it. Every world's far ground is cleaner. |
 | 1321 | (Your note) Creature sounds taken out | Warning 3 and 4, hurt 5, death 2, and all of the sniffing, rage and muttering. Death 3 is now death 2. No other set of sounds has a number missing. |
+| 1322 | (Your note) Voice in menus | Talking to people near you carries on with a menu, the inventory or a terminal open. |
+| 1323 | (Your note) Player list | Redrawn: who is here, how they are and how good their line is. |
+| 1324 | (Your note) Screens others are using | A terminal somebody is at shows everyone else what they have open, as they move through it. |
+| 1325 | (Your note) Ammunition for everybody | Taking ammunition works every time for the host and for anyone joined. |
+| 1326 | (Your note) Radio in the pack | You hear the radio with it anywhere on you, and it is held further from your face. |
+| 1327 | (Your note) One person steers | Whoever takes the navigation screen has it until they leave. Anyone else who opens it is only shown it. |
+| 1328 | (Your note) Seats counted right | The line about sitting down counts people, not presses: 2 of 2 and never 3 of 2. |
+| 1329 | (Your note) Two torches together | Two people's torches light a place as two torches, each with its own shadows. |
+| 1330 | (Your note) Objective line | It follows what is next, and a survey counts its markers from the first one placed. The shuttle's screen says the same. |
+| 1331 | (Your note) Markers packed up | A marker packed up leaves no prompt behind it. |
+| 1332 | (Your note) Smoother when joined | Moving on somebody else's game no longer jitters. |
+| 1333 | (Your note) Records drive aboard | Putting the drive in the shuttle finishes that objective for everybody. |
+| 1334 | (Your note) Leaving while seated | The shuttle's leave button works from your seat. |
+| 1335 | (Your note) Front left seat | Anyone can sit in it. |
+| 1336 | (Your note) Transmitter for everybody | It can be used by whoever comes to it, before it is done and after. |
+| 1337 | (Your note) Floating things in step | Things floating on water are in the same place for everybody. |
+| 1338 | (Your note) Storm command | It reaches everyone in the game. |
+| 1339 | (Your note) Shuttle's tools go back | The multitool and circuit tester you took off the shuttle's shelf go back from your pack, so there is only ever one of each. |
+| 1340 | (Your note) Course to an outpost | An outpost picked as the course counts as a course. |
+| 1341 | (Your note) Outpost mirrors | They show the room. |
+| 1342 | (Your note) Workbench board | The pegboard stands on two uprights off the bench. |
+| 1343 | (Your note) Landing gear painted | It follows the ship's colours. |
+| 1344 | (Your note) Visors | A visor no longer tints what you see. |
+| 1345 | (Your note) Bullet holes last | Many more are kept, and they stay drawn at a distance. |
+| 1346 | (Your note) Glass on the floor | Broken pieces lie on what they land on instead of hanging in the air, and crouching over them shows no white dots. |
+| 1347 | (Your note) Broken walls | Their insides are masonry, with rubble heaped over what was bare ground. |
+| 1348 | (Your note) Halfway band in water | The strip at the waterline where everything showed clear is gone. |
+| 1349 | (Your note) Rain on the shuttle | One rain, the same as at the sites, on every window. |
+| 1350 | (Your note) End of a hall | Things at the far end of a long hall stay drawn. |
+| 1351 | (Your note) Trees and roofs | No tree grows into a building. |
+| 1352 | (Your note) Stairs on the map | Drawn as stairs, with their treads and an arrow up. |
+| 1353 | (Your note) Shooting under water | The flash no longer hides everything. |
+| 1354 | (Your note) Sea floor | Weed, sponges, coral, shells and stones on the sea bed, more of them where it is shallow. |
+| 1355 | (Your note) Taking a new ship | It comes in its own colours, and you stay where you are standing. |
+| 1356 | (Your note) Briefing screen | In the middle of the wall in every ship, and it no longer asks to be played again. |
+| 1357 | (Your note) Recovery | The shuttle's ramp comes down when somebody is brought back. |
+| 1358 | (Your note) Keys on screen | What the keys do now, by what is in your hands, up the right side. They follow your settings, and Show keys turns them off. |
+| 1359 | (Your note) Contracts | The page shows the planet turning, with the site on it, and gives distance, travel time and hazard class. It says how many you have and how many you can have. They come from every place you can reach. |
+| 1360 | (Your note) Landing list | Its writing no longer runs together on the navigation screen. |
+| 1361 | (Your note) Water in a basement | Wading and jumping no longer make you faster. |
+| 1362 | (Your note) Crawling | Faster, with the hands laid on the ground and not in it. |
+| 1363 | (Your note) Swimming under things | Arms and legs keep below what is over you, and a map held in the water no longer turns your other arm over. |
+| 1364 | (Your note) Keycard | Its looking-over animation is gone. |
+| 1365 | (Your note) Leviathan | One bite no longer kills. |
+| 1366 | (Your note) Dead trees | They can be walked into. |
+| 1367 | (Your note) Giants' feet | They have feet, joined to their legs and flat on the ground. They no longer stand on roofs that are not there. |
+| 1368 | (Your note) Giants' tentacles | One to nine of them, or none. In at a window they keep to the way they came in, reach only so far, and take you only where the tip touches you. |
+| 1369 | (Your note) Giants' light | A limb of its own out of the middle of its chest, of its own hide, with the light deep in a hooded end. It goes on and off, is thinner where it starts, and keeps out of buildings. |
+| 1370 | (Your note) Glass breaks in pieces | A round cracks the whole pane and holes it, then the pieces slip and fall one after another. Something coming through takes the most of it with it. |
+| 1371 | (Your note) Waterfalls | Water you cannot walk under dry: it pushes you, sprays at its foot, and a frozen one is one piece of ice down into the ground. |
+| 1372 | (Your note) Rivers | They flow, and carry what is in them. |
+| 1373 | (Your note) Window rain | Drops only run down, and there are fewer of them. |
+| 1374 | (Your note) Ice breaks like glass | The cracks grow from where the weight or the round is. Holes are of different sizes. The pieces are see-through, float, and match the sheet. |
+| 1375 | (Your note) Sea floor | More growing and lying on it. |
+| 1376 | (Your note) Giants' tentacles | They go in by open doors and broken windows and back out the same way, and are kept out of walls and ceilings. No suction cups. |
+| 1377 | (Your note) Giants' legs and feet | The thighs grow out of the body. The feet move, and stay down once they are down. |
+| 1378 | (Your note) Giants and leviathans | A blow hurts less, so one alone does not usually kill. |
+| 1379 | (Your note) Mouths | Every creature has the inside of a mouth. |
+| 1380 | (Your note) AI brain window | Creatures can be told what to do from it. |
+| 1381 | (Your note) Key binds on screen | Short list at the top right, with the keys set in the settings. |
+| 1382 | (Your note) Helmet display | All of it sways together. |
+| 1383 | (Your note) Thrusters | Flames with a hot core in place of a flat glow, and a modelled inside to the bells. |
+| 1384 | (Your note) Leaving in the shuttle | No jump between lifting off and space. |
+| 1385 | (Your note) Loading a site | Built a little every frame, so there is no long stop. |
+| 1386 | (Your note) Slow walking | The walk key could stay held after switching windows. It is let go now. |
+| 1387 | (Your note) Weather from space | A world's storms show on it from orbit. |
+| 1388 | (Your note) Ship on the navigation | A picture of the ship itself. |
+| 1389 | (Your note) Contracts planet | The same planet as the navigation's. |
+| 1390 | (Your note) Crawling | Slower than crouching. |
+| 1391 | (Your note) Hands on items | Each finger closes until it touches what it holds. |
+| 1392 | (Your note) Getting up from a chair | The camera stays in front of the head. |
+| 1393 | (Your note) Tubes between buildings | Padded isolation tubes with rings and lamps. None at a bay door. |
+| 1394 | (Your note) Light inside the ship | The sun no longer shines through the hull when it is under the ship. |
+| 1395 | (Your note) Ship rooms | Tall plain wall panels with a kick strip, chairs with backs, stairs with treads and handrails, lamps clear of the cable trays, and more room round the shuttle. |
+| 1396 | (Your note) Suit cloth | A weave to it, and cleaner shading. |
+| 1397 | (Your note) Cave power | Cables run to whatever is powered. |
+| 1398 | (Your note) Clean up | Code no longer used taken out. |

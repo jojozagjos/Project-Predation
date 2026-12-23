@@ -1,4 +1,5 @@
 #include "Game/PredationGame.h"
+#include "Game/World/Exhaust.h"
 #include "Game/PredationGameShared.h"
 
 #include "Engine/Audio/AudioEngine.h"
@@ -985,8 +986,9 @@ void PredationGame::MenuSounds()
 void PredationGame::UpdateEngineSounds(float dt)
 {
     AudioEngine& audio = m_app->GetAudio();
-    const SoundId loop = Sounds("World/engine_loop").Pick();
-    const auto keep = [&](VoiceId& voice, float& level, float wanted, const glm::vec3& at, bool positioned, float pitch)
+    const SoundId engine = Sounds("World/engine_loop").Pick();
+    const SoundId water = Sounds("Weather/rain_heavy").Pick();
+    const auto keep = [&](VoiceId& voice, float& level, float wanted, const glm::vec3& at, bool positioned, float pitch, SoundId loop, float near = 12.0f, float far = 900.0f)
     {
         level += (wanted - level) * std::min(dt * (wanted > level ? 2.5f : 0.9f), 1.0f);
         if (voice != kInvalidVoice && !audio.IsPlaying(voice))
@@ -1002,8 +1004,8 @@ void PredationGame::UpdateEngineSounds(float dt)
             desc.pitch = pitch;
             desc.position = at;
             desc.positioned = positioned;
-            desc.nearDistance = 12.0f;
-            desc.farDistance = 900.0f;
+            desc.nearDistance = near;
+            desc.farDistance = far;
             voice = audio.Play(desc);
         }
         if (voice == kInvalidVoice)
@@ -1026,11 +1028,29 @@ void PredationGame::UpdateEngineSounds(float dt)
     const float pace = dt > 0.0f && m_shuttleEngineAt != glm::vec3(0.0f) ? glm::distance(at, m_shuttleEngineAt) / dt : 0.0f;
     m_shuttleEngineAt = at;
     m_shuttleEnginePace = glm::mix(m_shuttleEnginePace, std::min(pace, 400.0f), std::min(dt * 2.0f, 1.0f));
+    if (shuttle.Built() && (flying || m_shuttleEngineLevel > 0.0f))
+    {
+        Exhaust::Light(m_scene, shuttle, "fx_engine_glow", std::min(m_shuttleEngineLevel * 1.2f, 1.0f));
+    }
     const float thrust = flying && shuttle.Built() ? 0.35f + 0.5f * glm::smoothstep(0.0f, 80.0f, m_shuttleEnginePace) : 0.0f;
-    keep(m_shuttleEngine, m_shuttleEngineLevel, thrust * 0.8f, at + glm::vec3(0.0f, 0.5f, 0.0f), true, 0.62f);
+    keep(m_shuttleEngine, m_shuttleEngineLevel, thrust * 0.8f, at + glm::vec3(0.0f, 0.5f, 0.0f), true, 0.62f, engine);
     // The ship's, filmed coming down onto a field or going up off it
     const float burn = GroundCinematic() && m_map == MapChoice::Ship ? 0.6f : 0.0f;
-    keep(m_shipEngine, m_shipEngineLevel, burn, m_renderEye, false, 0.5f);
+    keep(m_shipEngine, m_shipEngineLevel, burn, m_renderEye, false, 0.5f, engine);
+    // The nearest waterfall
+    const Fall* nearest = nullptr;
+    if (m_screen == Screen::Playing && m_map == MapChoice::Facility && m_facility.Built() && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water)
+    {
+        for (const Fall& fall : m_facility.Terrain().Falls())
+        {
+            if (nearest == nullptr || glm::distance(fall.foot, m_renderEye) < glm::distance(nearest->foot, m_renderEye))
+            {
+                nearest = &fall;
+            }
+        }
+    }
+    m_fallAt = nearest != nullptr ? nearest->foot + glm::vec3(0.0f, 1.0f, 0.0f) : m_fallAt;
+    keep(m_fallVoice, m_fallLevel, nearest != nullptr && glm::distance(m_fallAt, m_renderEye) < 160.0f ? 0.35f + 0.55f * nearest->Power() : 0.0f, m_fallAt, true, 0.62f, water, 5.0f, 160.0f);
 }
 
 } // namespace pred

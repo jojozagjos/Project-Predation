@@ -112,7 +112,7 @@ def bay_markers(front_room_door=True):
     for i, (x, z) in enumerate(((-3.2, 7.5), (-3.2, 15.5), (3.2, 7.5), (3.2, 15.5))):
         s.socket("lamp_flood_%d" % i, (x, BAY["top"] - 0.1, z))
     s.socket("panel_bay", (-2.3, 1.6, BAY["z0"] + 0.05), 0.0)
-    s.socket("anchor_hangar", (0.0, 0.0, 11.5))
+    s.socket("anchor_hangar", (0.0, 0.0, 13.3))
 
 # Fittings drawn in a ship's own materials
 
@@ -280,25 +280,31 @@ def sit(x, z, top, yaw=0.0):
     s.socket("sit", (x, top, z), yaw)
 
 def seat(at, yaw, pal, tall=False, solid_it=True, floor=0.0):
-    """A crew seat on a pedestal, built facing -z and turned. Its back an open frame, as a fire engine's is: a pad low down, the rest
-    left clear for the pack on a suit's back, a headrest over that when tall."""
+    """A crew seat on a pedestal, built facing -z and turned: a bucket, its back a shell round a well deep enough for the pack on a
+    suit's back, padded down both edges and low across it, a headrest over that when tall."""
     parts = [
-        s.cyl("seat_post", (0, 0.2, 0), 0.07, 0.4, "y", pal["dark"], segments=10),
+        s.cyl("seat_post", (0, 0.2, 0), 0.07, 0.4, "y", pal["dark"], segments=16),
         s.box("seat_foot", (-0.25, 0.0, -0.25), (0.25, 0.04, 0.25), pal["dark"], bevel=0.01),
-        s.box("seat_pan", (-0.25, 0.4, -0.25), (0.25, 0.47, 0.25), pal["frame"], bevel=0.01),
-        s.box("seat_cushion", (-0.23, 0.47, -0.24), (0.23, 0.55, 0.22), pal["seat"], bevel=0.03),
+        s.box("seat_pan", (-0.29, 0.4, -0.25), (0.29, 0.47, 0.44), pal["frame"], bevel=0.02),
+        s.box("seat_cushion", (-0.24, 0.47, -0.25), (0.24, 0.55, 0.22), pal["seat"], bevel=0.035),
     ]
     h = 1.5 if tall else 1.05
-    for sx in (-0.3, 0.26):
-        parts.append(s.box("seat_upright", (sx, 0.42, 0.21), (sx + 0.04, h - 0.02, 0.27), pal["frame"], bevel=0.008))
-    parts.append(s.box("seat_back_bar", (-0.28, 0.42, 0.215), (0.28, 0.5, 0.265), pal["frame"]))
-    parts.append(s.box("seat_back_pad", (-0.22, 0.49, 0.17), (0.22, 0.66, 0.23), pal["seat"], bevel=0.025))
+    parts.append(s.box("seat_shell", (-0.31, 0.44, 0.41), (0.31, h - 0.06, 0.45), pal["frame"], bevel=0.018))
+    for sgn in (-1, 1):
+        x0, x1 = sorted((sgn * 0.27, sgn * 0.31))
+        parts.append(s.box("seat_side", (x0, 0.44, 0.2), (x1, h - 0.1, 0.43), pal["frame"], bevel=0.014))
+        x0, x1 = sorted((sgn * 0.215, sgn * 0.315))
+        parts.append(s.box("seat_bolster", (x0, 0.64, 0.155), (x1, h - 0.14, 0.225), pal["seat"], bevel=0.03))
+        x0, x1 = sorted((sgn * 0.1, sgn * 0.14))
+        if tall:
+            parts.append(s.box("seat_strap", (x0, 1.2, 0.2), (x1, 1.26, 0.42), pal["trim"], bevel=0.004))
+    parts.append(s.box("seat_back_pad", (-0.23, 0.49, 0.17), (0.23, 0.66, 0.24), pal["seat"], bevel=0.03))
     if tall:
-        parts.append(s.box("seat_head_bar", (-0.28, 1.34, 0.22), (0.28, 1.4, 0.26), pal["frame"]))
-        parts.append(s.box("seat_head_pad", (-0.17, 1.26, 0.17), (0.17, 1.48, 0.235), pal["seat"], bevel=0.03))
-    for sx in (-0.27, 0.23):
-        parts.append(s.box("seat_arm", (sx, 0.62, -0.18), (sx + 0.04, 0.66, 0.2), pal["seat"], bevel=0.01))
-        parts.append(s.box("seat_arm_post", (sx + 0.01, 0.47, 0.12), (sx + 0.03, 0.62, 0.16), pal["dark"]))
+        parts.append(s.box("seat_cap", (-0.31, h - 0.1, 0.2), (0.31, h - 0.06, 0.45), pal["frame"], bevel=0.014))
+        parts.append(s.box("seat_head_pad", (-0.17, 1.25, 0.15), (0.17, 1.47, 0.24), pal["seat"], bevel=0.035))
+    for sx in (-0.33, 0.27):
+        parts.append(s.box("seat_arm", (sx, 0.62, -0.2), (sx + 0.06, 0.665, 0.22), pal["seat"], bevel=0.015))
+        parts.append(s.box("seat_arm_post", (sx + 0.015, 0.45, -0.02), (sx + 0.045, 0.62, 0.06), pal["dark"]))
     turn_all(parts, (at[0], floor, at[1]), yaw)
     sit(at[0], at[1], floor + 0.55, yaw)
     if solid_it:

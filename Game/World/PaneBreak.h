@@ -1,0 +1,86 @@
+#pragma once
+
+#include "Engine/Render/Mesh.h"
+#include "Engine/Scene/Scene.h"
+
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <vector>
+
+namespace pred
+{
+
+// A sheet of glass coming apart: cracked right across, a hole knocked in it, the rest slipping out piece by piece
+class PaneBreak
+{
+public:
+    struct Sheet
+    {
+        glm::vec3 centre{0.0f};
+        glm::vec2 size{1.0f}; // across, and up
+        glm::vec3 through{0.0f, 0.0f, 1.0f}; // the way it was struck
+        Material glass;
+        float floorNear = 0.0f; // the ground on the side it was struck from
+        float floorFar = 0.0f;
+    };
+    // A piece of it come down
+    struct Landing
+    {
+        glm::vec3 at{0.0f};
+        float across = 0.1f;
+    };
+
+    // Struck at `at`; `burst` for something coming through it, not a round
+    PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, const glm::vec3& at, float hard, bool burst, uint32_t seed);
+    ~PaneBreak();
+    PaneBreak(const PaneBreak&) = delete;
+    PaneBreak& operator=(const PaneBreak&) = delete;
+
+    // False once all of it that is coming down has
+    bool Update(float dt, float gravity, std::vector<Landing>& landed);
+
+    // What still stands in the frame let go
+    bool Standing() const;
+    void LetGo();
+
+    int PieceCount() const { return static_cast<int>(m_pieces.size()); }
+
+    // The sheet cracked from `struck` into pieces that fill it, about its middle
+    static std::vector<std::vector<glm::vec2>> Pieces(const glm::vec2& half, const glm::vec2& struck, uint32_t seed);
+
+private:
+    struct Piece
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 velocity{0.0f};
+        glm::vec3 spin{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        float reach = 0.1f; // from its middle to its furthest corner
+        float falls = 0.0f; // when it lets go
+        bool down = false;
+        bool stays = false; // held by the frame
+        uint32_t face = 0; // its first corner in each mesh, and how many
+        uint32_t faces = 0;
+        uint32_t edge = 0;
+        uint32_t edges = 0;
+    };
+    void Pose();
+
+    Scene& m_scene;
+    MeshLibrary& m_meshes;
+    Sheet m_sheet;
+    std::vector<Piece> m_pieces;
+    MeshData m_faces;
+    MeshData m_edges;
+    std::vector<MeshVertex> m_posed;
+    MeshHandle m_faceMesh;
+    MeshHandle m_edgeMesh;
+    Entity m_faceEntity;
+    Entity m_edgeEntity;
+    float m_age = 0.0f;
+};
+
+} // namespace pred

@@ -69,11 +69,6 @@ void Window::SetFullscreen(bool fullscreen)
     }
 }
 
-bool Window::IsFullscreen() const
-{
-    return m_window != nullptr && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0;
-}
-
 bool Window::UsableArea(int& width, int& height) const
 {
     if (m_window == nullptr)
@@ -206,16 +201,6 @@ void* Window::NativeDisplay() const
 #endif
 }
 
-void Window::GetSize(int& width, int& height) const
-{
-    width = 0;
-    height = 0;
-    if (m_window != nullptr)
-    {
-        SDL_GetWindowSize(m_window, &width, &height);
-    }
-}
-
 void Window::GetSizeInPixels(int& width, int& height) const
 {
     width = 0;
@@ -223,14 +208,6 @@ void Window::GetSizeInPixels(int& width, int& height) const
     if (m_window != nullptr)
     {
         SDL_GetWindowSizeInPixels(m_window, &width, &height);
-    }
-}
-
-void Window::SetTitle(const std::string& title)
-{
-    if (m_window != nullptr)
-    {
-        SDL_SetWindowTitle(m_window, title.c_str());
     }
 }
 

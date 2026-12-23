@@ -102,6 +102,49 @@ PlanetLook PredationGame::LookOf(const Body& body)
     return look;
 }
 
+PlanetLook PredationGame::LookNow(const Body& body) const
+{
+    PlanetLook look = LookOf(body);
+    const WeatherDef* weather = m_universeData.Weather(body.weather);
+    if (body.gas || body.air <= 0.015f || weather == nullptr || Weather::KindOf(weather->particles) == Weather::Kind::None)
+    {
+        return look;
+    }
+    const double clock = m_campaign.clock;
+    const float begun = FirstDaysClear(clock);
+    for (const LandingRegion& region : body.regions)
+    {
+        const uint16_t seed = SiteSeedOf(region);
+        const Weather::Kind kind = Weather::KindOf(weather->particles);
+        const glm::vec3 pale = glm::mix(look.cloudColor, glm::vec3(0.9f), 0.5f);
+        const glm::vec3 colour = kind == Weather::Kind::Dust  ? glm::mix(body.groundA * 1.25f, glm::vec3(0.72f, 0.55f, 0.36f), 0.45f)
+                                 : kind == Weather::Kind::Ash ? glm::vec3(0.2f, 0.185f, 0.18f)
+                                                              : pale;
+        const glm::vec3 over = AreaOnGlobe(region);
+        const auto add = [&](const glm::vec3& at, float amount, float wide, bool storm)
+        {
+            if (amount > 0.02f && look.weatherCount < PlanetLook::kMostWeather)
+            {
+                look.weather[static_cast<size_t>(look.weatherCount++)] = {glm::vec4(glm::normalize(at), std::min(amount, 1.0f)), glm::vec4(colour * (storm ? 0.88f : 1.0f), wide), storm};
+            }
+        };
+        // The one that is on its way there, from where it is now
+        const Weather::Front front = weather->intensity >= 0.15f && begun >= 0.5f ? Weather::FrontAt(seed, clock) : Weather::Front{};
+        constexpr float kSeenComing = 1200.0f;
+        const float coming = front.due > 0.0f ? 1.0f - glm::smoothstep(kSeenComing * 0.6f, kSeenComing, front.due) : front.strength;
+        if (coming > 0.0f)
+        {
+            const float way = static_cast<float>((seed * 2654435761u) >> 20) / 4096.0f * glm::two_pi<float>();
+            const glm::vec3 east = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), over) + glm::vec3(1.0e-4f, 0.0f, 0.0f));
+            const glm::vec3 from = east * std::cos(way) + glm::cross(over, east) * std::sin(way);
+            const float apart = 0.16f + std::max(front.due, 0.0f) / kSeenComing * 0.55f;
+            add(over * std::cos(apart) + from * std::sin(apart), coming, 0.24f, true);
+        }
+        add(over, 0.85f * glm::smoothstep(0.05f, 0.6f, weather->intensity * Weather::ShowerAt(seed, clock) * begun), 0.13f, false);
+    }
+    return look;
+}
+
 const StarSystem* PredationGame::CurrentSystem()
 {
     return m_campaignOpen ? m_universe.System(m_campaign.system) : nullptr;
@@ -297,12 +340,14 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     }
 
     case CampaignAction::HoldMap:
-        // The last to come to it has it; when they go, whoever came before them
+        // The first at it steers; when they go, whoever came next
         if (a != 0)
         {
-            std::erase(m_mapAt, player);
-            m_mapAt.push_back(player);
-            m_mapHolder = player;
+            if (std::find(m_mapAt.begin(), m_mapAt.end(), player) == m_mapAt.end())
+            {
+                m_mapAt.push_back(player);
+            }
+            m_mapHolder = m_mapAt.front();
             SendMapHolder();
             return true;
         }
@@ -942,6 +987,31 @@ void PredationGame::UpdateWater()
                 float surface = m_facility.Terrain().WaterLevel();
                 m_facility.WaterAt(at, surface);
                 return surface;
+            };
+            m_swimWater.current = [this, siteWater](const glm::vec3& at, float tall)
+            {
+                const SiteTerrain& terrain = m_facility.Terrain();
+                glm::vec3 carried{0.0f};
+                if (!terrain.HasStreams() || !siteWater() || m_facility.GetLook().liquid != SiteMap::Look::Liquid::Water)
+                {
+                    return carried;
+                }
+                for (const Fall& fall : terrain.Falls())
+                {
+                    if (const float on = fall.On(at, tall); on > 0.0f)
+                    {
+                        const float hard = on * (0.35f + 0.65f * fall.Power());
+                        return glm::vec3(fall.way.x * 1.6f, -3.0f, fall.way.y * 1.6f) * hard;
+                    }
+                }
+                // By how much of the body is in it
+                const float deep = std::clamp((terrain.WaterSurface(at.x, at.z) - at.y - 0.25f) / 0.9f, 0.0f, 1.0f);
+                if (deep > 0.0f)
+                {
+                    const glm::vec2 current = terrain.Current(at.x, at.z);
+                    carried = glm::vec3(current.x, 0.0f, current.y) * deep;
+                }
+                return carried;
             };
             // The waves only on the sea or a lake
             m_swimWater.rise = [this](float x, float z)
@@ -1705,56 +1775,6 @@ PredationGame::SkyState PredationGame::SkyState::Of(const Environment& environme
     state.planetRadius = environment.planetRadius;
     state.planetDirection = environment.planetDirection;
     return state;
-}
-
-PredationGame::SkyState PredationGame::SkyState::Toward(const SkyState& other, float amount) const
-{
-    const float t = std::clamp(amount, 0.0f, 1.0f);
-    const auto way = [&](const glm::vec3& a, const glm::vec3& b)
-    {
-        const glm::vec3 between = glm::mix(a, b, t);
-        return glm::length(between) > 1.0e-4f ? glm::normalize(between) : (t < 0.5f ? a : b);
-    };
-    SkyState state;
-    state.sunDirection = way(sunDirection, other.sunDirection);
-    state.skySunDirection = t < 0.5f ? skySunDirection : other.skySunDirection;
-    state.skySun = t < 0.5f ? skySun * (1.0f - glm::smoothstep(0.3f, 0.5f, t)) : other.skySun * glm::smoothstep(0.5f, 0.7f, t);
-    state.sunColor = glm::mix(sunColor, other.sunColor, t);
-    state.sunIntensity = glm::mix(sunIntensity, other.sunIntensity, t);
-    state.ambientSky = glm::mix(ambientSky, other.ambientSky, t);
-    state.ambientGround = glm::mix(ambientGround, other.ambientGround, t);
-    state.fogColor = glm::mix(fogColor, other.fogColor, t);
-    // Fog thins away as it is left behind
-    state.fogStart = std::exp(glm::mix(std::log(std::max(fogStart, 1.0f)), std::log(std::max(other.fogStart, 1.0f)), t));
-    state.fogEnd = std::exp(glm::mix(std::log(std::max(fogEnd, 1.0f)), std::log(std::max(other.fogEnd, 1.0f)), t));
-    state.stars = glm::mix(stars, other.stars, t);
-    state.skyAir = glm::mix(skyAir, other.skyAir, t);
-    state.skyAirColor = glm::mix(skyAirColor, other.skyAirColor, t);
-    state.sunDisc = glm::mix(sunDisc, other.sunDisc, t);
-    // What hangs in the sky is the one being gone to's
-    state.planetRadius = t < 0.5f ? planetRadius : other.planetRadius;
-    state.planetDirection = t < 0.5f ? planetDirection : other.planetDirection;
-    return state;
-}
-
-void PredationGame::SkyState::Into(Environment& environment) const
-{
-    environment.sunDirection = sunDirection;
-    environment.skySunDirection = skySunDirection;
-    environment.sunColor = sunColor;
-    environment.sunIntensity = sunIntensity;
-    environment.ambientSky = ambientSky;
-    environment.ambientGround = ambientGround;
-    environment.fogColor = fogColor;
-    environment.fogStart = fogStart;
-    environment.fogEnd = fogEnd;
-    environment.stars = stars;
-    environment.skyAir = skyAir;
-    environment.skyAirColor = skyAirColor;
-    environment.sunDisc = sunDisc;
-    environment.skySun = skySun;
-    environment.planetRadius = planetRadius;
-    environment.planetDirection = planetDirection;
 }
 
 void PredationGame::SetGroundSky(Environment& environment)

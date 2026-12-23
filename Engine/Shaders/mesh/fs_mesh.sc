@@ -80,6 +80,41 @@ float SurfacePatches(vec2 p)
 }
 
 // The same, without the squares it is made on showing
+// Rain on a pane, in metres across it and up it: xy where in a drop, z how much of one is here
+vec3 GlassRain(vec2 at, float rain, float time)
+{
+	float pixel = max(length(fwidth(at)), 1.0e-5);
+	// Beads standing on it, more of them the wetter it is
+	vec2 cell = at * 13.0;
+	vec2 id = floor(cell);
+	float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+	vec2 off = (vec2(h, fract(h * 7.13)) - 0.5) * 0.66;
+	float size = 0.05 + 0.12 * fract(h * 3.71) * fract(h * 3.71) + 0.02;
+	vec2 d = (fract(cell) - 0.5 - off) * vec2(1.0, 0.88);
+	float soft = clamp(pixel * 13.0, 0.02, 0.3);
+	float here = (1.0 - smoothstep(size - soft, size + soft, length(d))) * step(1.0 - rain * 0.5, fract(h * 13.1));
+	vec3 water = vec3(d / size, here);
+	// Runs down it, each line its own pace and only ever down
+	float lane = floor(at.x * 9.0);
+	float hl = fract(sin(lane * 91.7) * 43758.5453);
+	if (hl > 0.6 && rain > 0.3)
+	{
+		float along = fract(hl * 5.0 - at.y * 0.8 - time * (0.08 + 0.2 * hl));
+		float x = (fract(at.x * 9.0) - 0.5 - 0.1 * sin(at.y * 11.0 + hl * 40.0)) / 9.0;
+		float r = 0.0045;
+		// Its foot, and the wet line it leaves thinning up behind it
+		float up = (1.0 - along) / 0.8;
+		float wide = r * mix(1.0, 0.25, smoothstep(0.0, 0.03, up)) * (1.0 - smoothstep(0.05, 0.26, up));
+		float run = (1.0 - smoothstep(wide - pixel * 0.5, wide + pixel * 0.5, abs(x))) * step(0.0005, wide) * smoothstep(0.3, 0.6, rain);
+		float foot = 1.0 - smoothstep(r - pixel * 0.5, r + pixel * 0.5, length(vec2(x, up - r)));
+		water = mix(water, vec3(clamp(x / r, -1.0, 1.0), 0.0, 1.0), run * 0.35);
+		water = mix(water, vec3(vec2(x, up - r) / r, 1.0), foot * smoothstep(0.3, 0.6, rain));
+	}
+	// Too far off to tell one bead from the next
+	water.z *= 1.0 - smoothstep(0.006, 0.03, pixel);
+	return water;
+}
+
 float SurfaceClouds(vec2 p)
 {
 	float a = SurfacePatches(p);
@@ -301,15 +336,23 @@ float sunReaching(vec3 P, vec3 N, float NoL)
 }
 
 // How much of a lamp reaches a surface, from the lamp's own shadow
-float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
+float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N, vec3 way, float wide)
 {
 	vec3 v = P - lamp;
-	v += N * (0.01 + (slot < u_lampShadowParams.x - 0.5 ? 0.012 : 0.024) * max(max(abs(v.x), abs(v.y)), abs(v.z)));
+	// A narrow beam's one tile covers so much less (LampBeamWide)
+	float grain = wide > 0.0 ? wide : 1.0;
+	v += N * (0.01 + (slot < u_lampShadowParams.x - 0.5 ? 0.012 : 0.024) * grain * max(max(abs(v.x), abs(v.y)), abs(v.z)));
 	vec3 a = abs(v);
 	float face;
 	vec3 f;
 	vec3 up;
-	if (a.x >= a.y && a.x >= a.z)
+	if (wide > 0.0)
+	{
+		face = 0.0;
+		f = way;
+		up = abs(way.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+	}
+	else if (a.x >= a.y && a.x >= a.z)
 	{
 		face = v.x > 0.0 ? 0.0 : 1.0;
 		f = vec3(v.x > 0.0 ? 1.0 : -1.0, 0.0, 0.0);
@@ -330,7 +373,7 @@ float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 	vec3 s = normalize(cross(f, up));
 	vec3 u = cross(s, f);
 	float major = max(dot(v, f), 1e-4);
-	vec2 ndc = vec2(dot(v, s), dot(v, u)) / major;
+	vec2 ndc = vec2(dot(v, s), dot(v, u)) / (major * grain);
 
 	// Fine tiles in the left half of the atlas, coarse ones in the right (LampShadows)
 	bool fine = slot < u_lampShadowParams.x - 0.5;
@@ -342,7 +385,7 @@ float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N)
 	float texel = fine ? 1.0 / 256.0 : 1.0 / 128.0;
 	bool bottomUp = u_lampShadowParams.y > 0.5;
 
-	float bias = 0.012 + major * (fine ? 0.01 : 0.02);
+	float bias = 0.012 + major * (fine ? 0.01 : 0.02) * mix(grain, 1.0, 0.12);
 	// Sixteen readings, the four-by-four texels round the point
 	float size = 1.0 / texel;
 	vec2 local = vec2(ndc.x * 0.5 + 0.5, bottomUp ? ndc.y * 0.5 + 0.5 : 0.5 - ndc.y * 0.5);
@@ -384,7 +427,7 @@ float visibilitySmith(float NoV, float NoL, float roughness)
 
 vec3 fresnelSchlick(vec3 f0, float VoH)
 {
-	float f = pow(1.0 - VoH, 5.0);
+	float f = pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0);
 	return f0 + (vec3_splat(1.0) - f0) * f;
 }
 
@@ -433,7 +476,13 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 	float lampLit = 1.0;
 	if (!torch && outerOn.w > -0.5)
 	{
-		lampLit = lampReaches(outerOn.w, posRange.xyz, posRange.w, P, N);
+		vec3 way = normalize(dirInner.xyz);
+		float wide = outerOn.x > 0.515038 && boxMax.w <= 0.0 ? sqrt(max(1.0 - outerOn.x * outerOn.x, 0.0)) / outerOn.x * 1.06 : 0.0;
+		if (wide > 0.0 && dot(P - posRange.xyz, way) <= 0.0)
+		{
+			return vec3_splat(0.0);
+		}
+		lampLit = lampReaches(outerOn.w, posRange.xyz, posRange.w, P, N, way, wide);
 	}
 	// A little of every lamp's light has bounced off the room before it arrives (its share in boxMax.w)
 	vec3 color = vec3_splat(0.0);
@@ -526,6 +575,7 @@ void main()
 		discard;
 	}
 	// Glass (u_materialParams.w below nought)
+	vec3 glassWater = vec3_splat(0.0);
 	float glassAlpha = u_materialParams.w < -0.5 ? clamp(-u_materialParams.w - 1.0, 0.0, 1.0) * texture2D(s_baseColor, v_texcoord0).a : 1.0;
 	// A leaf on a card
 	bool cutout = u_materialParams.w > 0.5;
@@ -815,6 +865,7 @@ void main()
 	}
 	// Or a model's own baked normal map, by its texture coordinates (Material::normalByUV)
 	vec2 packedShine = vec2(-1.0, 0.0);
+	float woven = 0.0;
 	if (u_surfaceParams.x <= 0.0 && u_blendShape.z > 0.5)
 	{
 		vec4 mapped = texture2D(s_normalMap, v_texcoord0);
@@ -823,6 +874,26 @@ void main()
 		{
 			mapN.z = sqrt(max(1.0 - dot(mapN.xy, mapN.xy), 0.04));
 			packedShine = mapped.zw;
+		}
+		if (u_blendShape.w > 0.0)
+		{
+			// Cloth: threads over and under, a thicker one at each square's edge, gone where they are finer than the picture
+			vec2 square = v_texcoord0 * u_blendShape.w;
+			vec2 threads = square * 6.0;
+			vec2 wide = fwidth(square);
+			float squareWide = max(wide.x, wide.y);
+			float fine = 1.0 - smoothstep(0.25, 0.7, squareWide * 6.0);
+			float grid = 1.0 - smoothstep(0.25, 0.7, squareWide);
+			vec2 in_ = fract(threads) - vec2_splat(0.5);
+			float over = mod(floor(threads.x) + floor(threads.y), 2.0);
+			vec2 round = over > 0.5 ? vec2(in_.x, in_.y * 0.25) : vec2(in_.x * 0.25, in_.y);
+			vec2 edge = fract(square) - vec2_splat(0.5);
+			vec2 ridge = smoothstep(vec2_splat(0.38), vec2_splat(0.5), abs(edge));
+			vec2 ridgeSide = sign(edge) * ridge * (vec2_splat(1.0) - ridge) * 2.0;
+			mapN.xy += round * 0.75 * fine - ridgeSide * 0.8 * grid;
+			float gap = dot(in_, in_) * 2.0;
+			surfaceAlbedo *= 1.0 - 0.3 * (gap - 0.33) * fine + 0.12 * (max(ridge.x, ridge.y) - 0.24) * grid;
+			woven = 1.0;
 		}
 		mapN.y = -mapN.y;
 		vec3 dp1 = dFdx(v_worldPos);
@@ -903,6 +974,9 @@ void main()
 		metallic = clamp(packedShine.x, 0.0, 1.0);
 		roughness = clamp(packedShine.y, 0.045, 1.0);
 	}
+	// Cloth throws the light back off its fuzz at the edges, and has no shine
+	roughness = mix(roughness, max(roughness, 0.88), woven);
+	albedo *= 1.0 + woven * 0.45 * pow(1.0 - NoV, 3.0);
 	// Paint worn through
 	metallic = mix(metallic, 0.7, bare);
 	roughness = mix(roughness, clamp(roughness * 0.75, 0.2, 0.6), bare);
@@ -997,23 +1071,16 @@ void main()
 		vec3 n = abs(normalize(v_normal));
 		vec2 pane = n.y > 0.7 ? v_worldPos.xz : (n.x > n.z ? v_worldPos.zy : v_worldPos.xy);
 		float rain = u_surfaceWeather.x * outside;
-		// Beads, more of them the wetter it is
-		vec2 cell = pane * 13.0;
-		vec2 id = floor(cell);
-		float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
-		vec2 off = (vec2(h, fract(h * 7.13)) - 0.5) * 0.5;
-		float size = 0.12 + 0.2 * fract(h * 3.71);
-		float bead = (1.0 - smoothstep(size * 0.6, size, length(fract(cell) - 0.5 - off))) * step(1.0 - rain * 0.85, fract(h * 13.1));
-		// Runs down it, each line its own pace
-		float lane = floor(pane.x * 9.0);
-		float hl = fract(sin(lane * 91.7) * 43758.5453);
-		float along = fract(hl * 5.0 - pane.y * 0.8 - u_groundParams.y * (0.15 + 0.35 * hl));
-		float across = abs(fract(pane.x * 9.0) - 0.5);
-		float run = (1.0 - smoothstep(0.05, 0.1, across)) * smoothstep(0.8, 0.98, along) * step(0.6, hl) * smoothstep(0.4, 0.8, rain);
-		float drop = max(bead, run);
-		glassAlpha = mix(glassAlpha, max(glassAlpha, 0.6), drop);
-		albedo = mix(albedo, vec3_splat(0.9), drop * 0.7);
-		roughness = mix(roughness, 0.05, drop);
+		if (rain > 0.001)
+		{
+			// Laid out across the pane and up it, on the thing itself where it moves
+			bool riding = u_surfaceParams.w > 0.5;
+			vec3 face = normalize(riding ? v_localNormal : v_normal);
+			vec3 spot = riding ? v_localPos : v_worldPos;
+			vec3 side = abs(face.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), face));
+			glassWater = GlassRain(vec2(dot(spot, side), dot(spot, cross(face, side))), rain, u_groundParams.y);
+			glassAlpha = mix(glassAlpha, 0.85, glassWater.z);
+		}
 		// Frost, thickest where the pane's patches catch it
 		float frost = u_surfaceWeather.y * outside * smoothstep(0.25, 0.75, SurfaceClouds(pane * 3.0) + u_surfaceWeather.y * 0.35);
 		glassAlpha = mix(glassAlpha, 0.7, frost);
@@ -1179,6 +1246,15 @@ void main()
 	float indoorAir = (1.0 - u_fogParams.z) * (1.0 - smoothstep(0.0, 0.35, skyReaches)) * (1.0 - u_mist.z);
 	vec3 fogTint = mix(u_fogColor.rgb, u_fogColor.rgb * 0.06, indoorAir);
 	color = mix(color, fogTint, fogAmount * fogWhere);
+	// A bead shows what is past it upside down: the sky at its foot, the land at its top, dark round its rim
+	if (glassWater.z > 0.0)
+	{
+		vec2 in_ = glassWater.xy;
+		vec3 past = mix(u_fogColor.rgb * 1.25 + u_ambientSky.rgb * 0.12, u_fogColor.rgb * 0.3, smoothstep(-0.45, 0.6, in_.y));
+		past *= mix(1.0, 0.45, smoothstep(0.65, 1.0, length(in_)));
+		past += u_fogColor.rgb * 1.2 * (1.0 - smoothstep(0.1, 0.28, length(in_ - vec2(-0.3, 0.42))));
+		color = mix(color, past, glassWater.z);
+	}
 	// Glass gone into the haze shows only the haze already behind it
 	glassAlpha *= u_materialParams.w < -0.5 ? 1.0 - fogAmount * fogWhere : 1.0;
 	// Seen from a dry room on the sea's floor
@@ -1218,8 +1294,8 @@ void main()
 		float mist = u_mist.y * through * max(under, eyeIn * smoothstep(0.0, 1.0, under + 0.5)) * fogWhere * (1.0 - u_mist.z);
 		color = mix(color, min(u_fogColor.rgb * 1.25 + vec3_splat(0.02), vec3_splat(1.0)), mist * 0.85);
 	}
-	// The torch's beam, seen in the air it shines through
-	if (u_clusterParams.w > 0.5 && u_lights[3].y > 0.5 && u_fogParams.w > 0.001)
+	// The torch's beam, seen in the air it shines through: one carried by the eye, not a lamp far off
+	if (u_clusterParams.w > 0.5 && u_lights[3].y > 0.5 && u_fogParams.w > 0.001 && distance(u_lights[0].xyz, u_cameraPosition.xyz) < 8.0)
 	{
 		vec3 ray = v_worldPos - u_cameraPosition.xyz;
 		float medium = max(u_mist.z, seaBeyond);

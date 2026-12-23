@@ -100,7 +100,6 @@ constexpr float kShoulderHalfWidth = 0.115f;
 constexpr float kShoulderRise = 0.028f;
 constexpr float kUpperArm = 0.186f;
 constexpr float kLowerArm = 0.146f;
-constexpr float kHand = 0.090f;
 
 // How thick each part is drawn, as fractions of standing height
 constexpr float kHipsWide = 0.150f, kHipsDeep = 0.108f;
@@ -2240,7 +2239,11 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
 {
     // A weapon takes the arms over
     const bool holding = m_hasWeapon;
-    m_palmFace = {glm::vec3(0.0f), glm::vec3(0.0f)};
+    // Swimming, a hand with nothing in it goes on as UpdateSwim put it
+    if (!state.swimming)
+    {
+        m_palmFace = {glm::vec3(0.0f), glm::vec3(0.0f)};
+    }
 
     if (m_weaponPose.reloading && holding)
     {
@@ -2310,8 +2313,10 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
 void PlayerBody::SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::string& name, const std::vector<ItemPart>& parts)
 {
     ClearHeldItem(scene);
+    m_heldShape.Clear();
     for (size_t i = 0; i < parts.size(); ++i)
     {
+        m_heldShape.Add(parts[i].mesh, glm::mat4(1.0f));
         Material held = parts[i].material;
         held.weathering = 0.0f;
         const Entity entity = scene.CreateMeshEntity("held_" + name, Transform{}, meshes.Upload(parts[i].mesh, "held_" + name + "_" + std::to_string(i)), held);
@@ -2322,6 +2327,8 @@ void PlayerBody::SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::strin
         m_heldItemParts.push_back(entity);
         m_heldItemPieces.push_back({parts[i].moves, parts[i].pivot, parts[i].glows});
     }
+    m_heldShape.Close();
+    m_fingerFit = {};
     m_hasHeldItem = true;
     m_itemFresh = true;
 }
@@ -2818,11 +2825,11 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         glm::vec3 target = elbow + inward * (m_rig.lowerArmLength * 0.95f);
         // On whatever is under the hand, a forearm's thickness over it
         const float floor = view.renderPosition.y;
-        target.y = floor + 0.035f + lift * 1.1f;
+        target.y = floor + 0.045f + lift * 1.1f;
         elbow.y = floor + 0.05f + lift;
         if (const RayHit hit = physics.RayCast(target + glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f))
         {
-            target.y = std::max(target.y, hit.position.y + 0.035f + lift * 1.1f);
+            target.y = std::max(target.y, hit.position.y + 0.045f + lift * 1.1f);
         }
         if (const RayHit hit = physics.RayCast(elbow + glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f))
         {
@@ -3631,6 +3638,15 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     const float nearFloor = below ? 1.0f - glm::smoothstep(0.9f, 1.9f, below.distance) : 0.0f;
     m_swimFloor += (nearFloor - m_swimFloor) * (1.0f - std::exp(-4.0f * dt));
     lie = glm::mix(lie, 1.45f, m_swimFloor);
+    // And what is over it: no steeper head down than leaves room for the legs
+    const RayHit above = physics.RayCastStatic(view.eyePosition, glm::vec3(0.0f, 1.0f, 0.0f), 2.4f);
+    const float roof = above ? above.position.y : 1.0e9f;
+    if (above)
+    {
+        constexpr float kEyeToFeet = 1.55f;
+        const float room = std::clamp((above.distance - 0.3f) / kEyeToFeet, -0.12f, 1.0f);
+        lie = std::min(lie, glm::half_pi<float>() + std::asin(room));
+    }
     const float ease = 1.0f - std::exp(-3.0f * dt);
     m_swimLie += (lie - m_swimLie) * ease;
     m_swimRoll += (roll - m_swimRoll) * ease;
@@ -3669,9 +3685,15 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     const glm::vec3 front = turned * glm::vec3(0.0f, 0.0f, -1.0f);
     const glm::vec3 right = turned * glm::vec3(1.0f, 0.0f, 0.0f);
 
-    // A hand or a foot kept out of the floor
+    // A hand or a foot kept out of the floor and the ceiling
     const auto aboveFloor = [&](glm::vec3 at)
     {
+        if (above)
+        {
+            const float from = std::min(at.y, view.eyePosition.y) - 0.1f;
+            const RayHit over = physics.RayCastStatic({at.x, from, at.z}, glm::vec3(0.0f, 1.0f, 0.0f), 2.6f);
+            at.y = std::min(at.y, (over ? over.position.y : roof) - 0.12f);
+        }
         if (m_swimFloor > 0.01f)
         {
             if (const RayHit floor = physics.RayCastStatic(at + glm::vec3(0.0f, 0.8f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.6f))
@@ -4263,9 +4285,9 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
             want[side] = 0.3f;
         }
         // Flat on a forearm crawling, the fingers relaxed and together
-        if (m_flatness > 0.5f && want[side] < 0.15f)
+        if (m_flatness > 0.5f && want[side] < 0.05f)
         {
-            want[side] = 0.15f;
+            want[side] = 0.05f;
         }
         // Sitting, resting on the thighs
         if (m_seated || m_rising)
@@ -4278,6 +4300,11 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
             wantIndex[side] = want[side];
             wantThumb[side] = want[side];
         }
+        // On the thing held, as far as its own shape lets each finger
+        const bool onItem = m_hasHeldItem && !m_hasWeapon && !climbing && !swimming && !lying && m_flatness < 0.5f && !m_seated && !m_rising && !m_heldShape.Empty() &&
+                            (side == kRight || HoldingWithBoth() || m_itemPose.left > 0.4f);
+        float& weight = m_fingerFit[static_cast<size_t>(side)].weight;
+        weight = fresh && onItem ? 1.0f : std::clamp(weight + (onItem ? dt : -dt) * 8.0f, 0.0f, 1.0f);
         // A hand closes in about a tenth of a second and opens a little slower
         const auto ease = [&](float& value, float target, float closeRate)
         {
@@ -4484,10 +4511,41 @@ void PlayerBody::PushSuit(Scene& scene)
         }
     }
     // The fingers, each joint on the one before it
+    for (int side = kLeft; side <= kRight; ++side)
+    {
+        const size_t hand = static_cast<size_t>(side);
+        FingerFit& fit = m_fingerFit[hand];
+        const auto knuckle = std::find_if(suit->joints.begin(), suit->joints.end(), [side](const SuitJoint& joint) { return joint.hand == side && joint.link == 0; });
+        if (fit.weight <= 0.0f || !m_hasHeldItem || knuckle == suit->joints.end())
+        {
+            continue;
+        }
+        const glm::mat4 from = glm::inverse(m_heldItemTransform.Matrix()) * m_suitSkinning[static_cast<size_t>(knuckle->parent)];
+        const std::array<float, 5> rest{m_gripThumb[hand], m_gripIndex[hand], m_grip[hand], m_grip[hand], m_grip[hand]};
+        // Worked out again only once the hand has shifted on it
+        float moved = 0.0f;
+        for (int k = 0; k < 4; ++k)
+        {
+            moved = std::max(moved, glm::length(from[k] - fit.from[k]));
+        }
+        for (size_t k = 0; k < rest.size(); ++k)
+        {
+            moved = std::max(moved, std::abs(rest[k] - fit.rest[k]) * 0.1f);
+        }
+        if (moved > 0.002f)
+        {
+            fit.from = from;
+            fit.rest = rest;
+            // The left hand working it closes no more than its task has it
+            const bool working = side == kLeft && !HoldingWithBoth();
+            fit.close = FitFingers(*suit, side, from, m_heldShape, rest, working ? std::max(rest[2], rest[0]) : 1.0f);
+        }
+    }
     for (const SuitJoint& joint : suit->joints)
     {
         const size_t hand = static_cast<size_t>(joint.hand);
-        const float closed = joint.digit == 0 ? m_gripThumb[hand] : joint.digit == 1 ? m_gripIndex[hand] : m_grip[hand];
+        const float loose = joint.digit == 0 ? m_gripThumb[hand] : joint.digit == 1 ? m_gripIndex[hand] : m_grip[hand];
+        const float closed = glm::mix(loose, m_fingerFit[hand].close[static_cast<size_t>(joint.digit)][static_cast<size_t>(joint.link)], m_fingerFit[hand].weight);
         m_suitSkinning[static_cast<size_t>(joint.bone)] = m_suitSkinning[static_cast<size_t>(joint.parent)] * joint.Turned(closed);
     }
     for (const SuitPiece& piece : m_suit)

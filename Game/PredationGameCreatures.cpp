@@ -6,6 +6,7 @@
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/Sdf.h"
 
+#include "Engine/Core/Background.h"
 #include "Engine/Core/CVar.h"
 #include "Engine/Animation/IK.h"
 #include "Engine/Core/Log.h"
@@ -2351,6 +2352,25 @@ void PredationGame::DrawGiantMind()
     {
         Meter(("made out player " + std::to_string(id)).c_str(), std::min(aware, 1.0f), ImVec4(0.96f, 0.64f, 0.38f, 1.0f));
     }
+    ImGui::TextColored(kQuiet, "Make it");
+    for (const char* what : {"Roam", "Notice", "Approach", "Hunt", "Strike", "Linger"})
+    {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(what))
+        {
+            std::string word = what;
+            word[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(word[0])));
+            m_app->GetConsole().Execute("giant_do " + word);
+        }
+    }
+    if (giant.Kind() == GiantKind::Swimmer)
+    {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Surface"))
+        {
+            m_app->GetConsole().Execute("giant_do surface");
+        }
+    }
     if (ImGui::SmallButton("Hurt 200"))
     {
         giant.TakeDamage(200.0f, LocalPlayerId(), m_creatureClock);
@@ -2547,6 +2567,36 @@ void PredationGame::DrawBrainInspector()
     }
     ImGui::Spacing();
 
+    // Make it do something, at you
+    if (creature.Alive() && ImGui::TreeNodeEx("Make it", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen))
+    {
+        const auto row = [&](const char* name, std::initializer_list<std::pair<const char*, const char*>> all)
+        {
+            ImGui::TextColored(kQuiet, "%s", name);
+            for (const auto& [label, word] : all)
+            {
+                ImGui::SameLine();
+                if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(label).x + 16.0f)
+                {
+                    ImGui::NewLine();
+                }
+                if (ImGui::SmallButton(label))
+                {
+                    m_app->GetConsole().Execute("creature_do " + std::string(word) + " " + std::to_string(m_inspectedCreature) + " " + std::to_string(m_makeSeconds));
+                }
+            }
+        };
+        row("Fight ", {{"Hunt", "hunt"}, {"Attack", "attack"}, {"Flank", "flank"}, {"Ambush", "ambush"}, {"Warn", "warn"}});
+        row("Sneak ", {{"Stalk", "stalk"}, {"Watch", "observe"}, {"Lure", "lure"}, {"Search", "search"}, {"Look into", "investigate"}});
+        row("Calm  ", {{"Roam", "roam"}, {"Feed", "feed"}, {"Sleep", "sleep"}, {"Back off", "avoid"}, {"Flee", "retreat"}, {"Play dead", "playdead"}});
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderInt("for", &m_makeSeconds, 5, 120, "%d s");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Let it choose"))
+        {
+            creature.Brain().Force(brain.Current(), -1, m_creatureClock, 0.0f);
+        }
+    }
     // What it is doing, to whom, in a line or two
     {
         std::string target;
@@ -3334,15 +3384,20 @@ void PredationGame::RegisterCreatureCommands()
                                      std::to_string(static_cast<int>(m_giant->Head().z));
             m_app->GetConsole().Print(line);
             PRED_LOG_INFO(AI, "giant: {}", line);
-            // How many of a strider's feet stand up on something
-            if (m_facility.Built())
+            // What a strider's feet stand on
+            if (m_facility.Built() && !m_giant->Feet().empty())
             {
-                int up = 0;
-                for (const glm::vec3& foot : m_giant->Feet())
+                const std::vector<glm::vec3> feet = m_giant->Feet();
+                const std::vector<bool> stepping = m_giant->Stepping();
+                std::string stands = "feet over what is under them:";
+                for (size_t k = 0; k < feet.size(); ++k)
                 {
-                    up += foot.y > m_facility.Terrain().GroundHeight(foot.x, foot.z) + 1.0f ? 1 : 0;
+                    const RayHit under = m_app->GetPhysics().RayCastStatic(feet[k] + glm::vec3(0.0f, 1.5f, 0.0f), {0.0f, -1.0f, 0.0f}, 200.0f);
+                    char text[48];
+                    std::snprintf(text, sizeof(text), " %.1f%s", under ? feet[k].y - under.position.y : 0.0f, stepping[k] ? " (stepping)" : "");
+                    stands += text;
                 }
-                m_app->GetConsole().Print("feet on roofs: " + std::to_string(up));
+                m_app->GetConsole().Print(stands);
             }
         },
         "giant_mind");
@@ -3403,12 +3458,18 @@ void PredationGame::RegisterCreatureCommands()
         },
         "creature_do <behaviour> [n] [seconds]");
     console.RegisterCommand(
-        "giant_do", "Make the giant here do something now, at you: giant_do <roam|notice|approach|hunt|strike|linger>",
+        "giant_do", "Make the giant here do something now, at you: giant_do <roam|notice|approach|hunt|strike|linger|surface>",
         [this](const std::vector<std::string>& args)
         {
             if (!m_giant || args.size() < 2)
             {
                 m_app->GetConsole().PrintError("Usage: giant_do <roam|notice|approach|hunt|strike|linger> (and a giant: spawn_creature giant|leviathan)");
+                return;
+            }
+            if (args[1] == "surface")
+            {
+                m_giant->Force(Giant::Mode::Roam, LocalPlayerId(), m_player.State().position, m_creatureClock);
+                m_giant->Surface(m_creatureClock);
                 return;
             }
             for (int m = 0; m < static_cast<int>(Giant::Mode::Dead); ++m)
@@ -3422,7 +3483,7 @@ void PredationGame::RegisterCreatureCommands()
             }
             m_app->GetConsole().PrintError("No such mode: " + args[1]);
         },
-        "giant_do <roam|notice|approach|hunt|strike|linger>");
+        "giant_do <roam|notice|approach|hunt|strike|linger|surface>");
     console.SetCompleter("creature_do", [](size_t argument)
                          {
                              return argument == 1 ? std::vector<std::string>{"hunt", "attack", "stalk", "ambush", "flank", "lure", "retreat", "search", "observe", "avoid",
@@ -3430,7 +3491,22 @@ void PredationGame::RegisterCreatureCommands()
                                                   : std::vector<std::string>{};
                          });
     console.SetCompleter("giant_do", [](size_t argument)
-                         { return argument == 1 ? std::vector<std::string>{"roam", "notice", "approach", "hunt", "strike", "linger"} : std::vector<std::string>{}; });
+                         { return argument == 1 ? std::vector<std::string>{"roam", "notice", "approach", "hunt", "strike", "linger", "surface"} : std::vector<std::string>{}; });
+    console.RegisterCommand("giant_lamp", "Hold a strider's searchlight on or off: giant_lamp <on|off|auto> (it is given one if it has none)",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (!m_giant || args.size() < 2)
+                                {
+                                    m_app->GetConsole().PrintError("Usage: giant_lamp <on|off|auto> (and a strider: spawn_creature giant)");
+                                    return;
+                                }
+                                if (args[1] == "on")
+                                {
+                                    m_giant->SetSearches(true);
+                                }
+                                m_giant->HoldLamp(args[1] == "on" ? 1 : args[1] == "off" ? 0 : -1);
+                            });
+    console.SetCompleter("giant_lamp", [](size_t argument) { return argument == 1 ? std::vector<std::string>{"on", "off", "auto"} : std::vector<std::string>{}; });
     console.RegisterCommand("giant_gape", "Hold a leviathan's jaw open, to look at its mouth: giant_gape <0 to 1> | giant_gape off",
                             [this](const std::vector<std::string>& args)
                             {
@@ -3455,14 +3531,14 @@ void PredationGame::RegisterCreatureCommands()
             const float metres = args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : m_giant->Size() * 0.12f;
             const std::vector<glm::vec3> strands = m_giant->StrandPoints();
             const size_t links = strands.size() / std::max<size_t>(m_giant->StrandCount(), 1);
-            const glm::vec3 head = where == "strand" && links > 2 ? strands[links - 2] : m_giant->Head();
+            const glm::vec3 head = where == "strand" && links > 2 ? strands[links - 2] : where == "lamp" ? m_giant->LampAt() : where == "foot" && !m_giant->Feet().empty() ? m_giant->Feet().front() + glm::vec3(0.0f, m_giant->Size() * 0.02f, 0.0f) : m_giant->Head();
             glm::vec3 ahead = m_giant->HeadForward();
             // Level, whichever way its head points
             ahead = glm::length(glm::vec2(ahead.x, ahead.z)) > 0.2f ? glm::normalize(glm::vec3(ahead.x, 0.0f, ahead.z)) : glm::vec3(-std::sin(m_giant->Yaw()), 0.0f, -std::cos(m_giant->Yaw()));
             const glm::vec3 side{-ahead.z, 0.0f, ahead.x};
             const glm::vec3 pointing3 = m_giant->HeadForward();
             const glm::vec3 side3 = glm::normalize(glm::cross(pointing3, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-4f));
-            const glm::vec3 offset = where == "quarter" ? side3 + pointing3 * 0.9f + glm::vec3(0.0f, 0.25f, 0.0f) : where == "front" ? ahead + glm::vec3(0.0f, 0.15f, 0.0f) : where == "above" ? glm::vec3(0.0f, 1.0f, 0.0f) + ahead * 0.3f
+            const glm::vec3 offset = where == "mouth" ? ahead + side * 0.25f + glm::vec3(0.0f, -0.45f, 0.0f) : where == "quarter" ? side3 + pointing3 * 0.9f + glm::vec3(0.0f, 0.25f, 0.0f) : where == "front" ? ahead + glm::vec3(0.0f, 0.15f, 0.0f) : where == "above" ? glm::vec3(0.0f, 1.0f, 0.0f) + ahead * 0.3f
                                    : where == "below" ? glm::vec3(0.0f, -1.0f, 0.0f) + ahead * 0.3f : side + ahead * 0.35f + glm::vec3(0.0f, 0.1f, 0.0f);
             m_camera.position = head + glm::normalize(offset) * metres;
             m_cameraMode = CameraMode::Fly;
@@ -3531,6 +3607,7 @@ void PredationGame::RequestNavRebuild()
     m_navRebuild = std::async(std::launch::async,
                               [spare, triangles = std::move(triangles), links = std::move(links)]()
                               {
+                                  const Background background;
                                   std::string error;
                                   if (!spare->Build(triangles, NavSettings{}, &error, links))
                                   {

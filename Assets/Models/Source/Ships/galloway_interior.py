@@ -102,5 +102,5 @@ for r in [bridge, spine, briefing, bunks, hall, ready, engines] + slots:
     kit.lamps(r)
 
 glb, blend = s.args()[0], s.args()[1]
-tris = s.finish(glb, blend)
+tris = s.finish(glb, blend, bay=True)
 print("INTERIOR TRIANGLES", tris)

@@ -146,7 +146,6 @@ public:
 
     // How low it is carrying itself, 0 to 1, and how flat to its belly, 0 to 1, to fit a crawlspace
     float Crouch() const { return m_crouchTarget; }
-    float Squeeze() const { return m_squeeze; }
 
     // Which creature this is on the wire
     uint8_t NetId() const { return m_netId; }

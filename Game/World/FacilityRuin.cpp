@@ -96,6 +96,137 @@ void Quad(MeshData& mesh, const glm::vec3& a, const glm::vec3& b, const glm::vec
     Tri(mesh, a, c, d, outward);
 }
 
+// Broken faces: every edge longer than `fine` split, and what is split pushed about, the same at the same place so that nothing opens
+void Fracture(MeshData& mesh, uint32_t seed, float fine, float rough)
+{
+    std::vector<glm::vec3> corners;
+    std::vector<uint32_t> colours;
+    corners.reserve(mesh.indices.size());
+    for (const uint32_t index : mesh.indices)
+    {
+        corners.push_back(mesh.vertices[index].position);
+        colours.push_back(mesh.vertices[index].color);
+    }
+    for (int pass = 0; pass < 5; ++pass)
+    {
+        std::vector<glm::vec3> next;
+        std::vector<uint32_t> paint;
+        next.reserve(corners.size() * 2);
+        bool split = false;
+        for (size_t i = 0; i + 2 < corners.size(); i += 3)
+        {
+            const glm::vec3 p[3] = {corners[i], corners[i + 1], corners[i + 2]};
+            const auto add = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+            {
+                next.insert(next.end(), {a, b, c});
+                paint.insert(paint.end(), 3, colours[i]);
+            };
+            // Its longest edge, halved
+            int longest = 0;
+            float most = 0.0f;
+            for (int e = 0; e < 3; ++e)
+            {
+                const float length = glm::distance(p[e], p[(e + 1) % 3]);
+                if (length > most + 1.0e-5f)
+                {
+                    most = length;
+                    longest = e;
+                }
+            }
+            bool cut[3];
+            int cuts = 0;
+            for (int e = 0; e < 3; ++e)
+            {
+                cut[e] = glm::distance(p[e], p[(e + 1) % 3]) > fine;
+                cuts += cut[e] ? 1 : 0;
+            }
+            if (cuts == 0)
+            {
+                add(p[0], p[1], p[2]);
+                continue;
+            }
+            split = true;
+            const auto middle = [&](int e) { return (p[e] + p[(e + 1) % 3]) * 0.5f; };
+            if (cuts == 3)
+            {
+                add(p[0], middle(0), middle(2));
+                add(middle(0), p[1], middle(1));
+                add(middle(2), middle(1), p[2]);
+                add(middle(0), middle(1), middle(2));
+                continue;
+            }
+            const glm::vec3 a = p[longest];
+            const glm::vec3 b = p[(longest + 1) % 3];
+            const glm::vec3 c = p[(longest + 2) % 3];
+            const glm::vec3 ab = (a + b) * 0.5f;
+            const bool bc = cut[(longest + 1) % 3];
+            const bool ca = cut[(longest + 2) % 3];
+            if (bc)
+            {
+                const glm::vec3 m = (b + c) * 0.5f;
+                add(ab, b, m);
+                add(ab, m, c);
+            }
+            else
+            {
+                add(ab, b, c);
+            }
+            if (ca)
+            {
+                const glm::vec3 m = (c + a) * 0.5f;
+                add(ab, c, m);
+                add(ab, m, a);
+            }
+            else
+            {
+                add(ab, c, a);
+            }
+        }
+        corners.swap(next);
+        colours.swap(paint);
+        if (!split)
+        {
+            break;
+        }
+    }
+    const auto push = [&](const glm::vec3& at)
+    {
+        glm::vec3 off{0.0f};
+        for (int octave = 0; octave < 2; ++octave)
+        {
+            const float often = octave == 0 ? 5.0f : 14.0f;
+            const float much = octave == 0 ? 1.0f : 0.55f;
+            const auto part = [&](uint32_t n) { return Noise(seed + n, {at.x * often + at.y * often * 0.83f, at.z * often - at.y * often * 0.61f}) - 0.5f; };
+            off += glm::vec3(part(1u), part(2u), part(3u)) * (2.0f * much);
+        }
+        return at + off * rough;
+    };
+    mesh.vertices.clear();
+    mesh.indices.clear();
+    for (size_t i = 0; i + 2 < corners.size(); i += 3)
+    {
+        const glm::vec3 a = push(corners[i]);
+        const glm::vec3 b = push(corners[i + 1]);
+        const glm::vec3 c = push(corners[i + 2]);
+        const glm::vec3 across = glm::cross(b - a, c - a);
+        if (glm::length(across) < 1.0e-8f)
+        {
+            continue;
+        }
+        const glm::vec3 normal = glm::normalize(across);
+        const auto base = static_cast<uint32_t>(mesh.vertices.size());
+        for (const glm::vec3& p : {a, b, c})
+        {
+            MeshVertex vertex;
+            vertex.position = p;
+            vertex.normal = normal;
+            vertex.color = colours[i];
+            mesh.vertices.push_back(vertex);
+        }
+        mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
+    }
+}
+
 struct Builder
 {
     const FacilityLayout& layout;
@@ -259,6 +390,15 @@ struct Builder
         return static_cast<float>(ruin.Height(c.x, c.y) - layout.ground) * kStorey;
     }
 
+    // How high rubble heaped along a wall is against it
+    template <typename High>
+    float HeapTop(bool alongX, float start, float from, float to, const High& high, uint32_t key, float s) const
+    {
+        const glm::vec3 p = At(alongX, s, 0.0f, start);
+        const float h = high(s) * glm::smoothstep(0.0f, 0.9f, std::min(s - from, to - s)) * glm::smoothstep(1.2f, 2.8f, FromDoor({p.x, p.z}));
+        return ground - 0.04f + h * (1.0f + (Noise(key, glm::vec2(p.x, p.z) * 1.7f) - 0.5f) * 0.35f);
+    }
+
     // Rubble heaped along a wall, from `start`
     template <typename High>
     void Heap(bool alongX, float start, float way, float from, float to, float wide, const High& high, uint32_t key)
@@ -404,6 +544,18 @@ struct Builder
         const auto heaped = [&](float scale) { return [&, scale](float s) { return std::min(Full(run, s) * 0.18f + 0.25f, 1.15f) * scale * (0.3f + 0.9f * Noise(key + 6u, s / 1.3f)); }; };
         Heap(alongX, inner + sign * 0.05f, -sign, from, to, Roll(1.3f, 2.6f), heaped(1.0f), key + 7u);
         Heap(alongX, clad - sign * 0.05f, sign, from, to, Roll(0.8f, 1.8f), heaped(0.7f), key + 8u);
+        // Over the stump between the two, where it broke off lower than they lie
+        const int over = std::max(2, static_cast<int>(std::ceil((to - from) / 0.3f)));
+        const auto lies = [&](int i, bool in)
+        {
+            const float s = from + (to - from) * static_cast<float>(i) / static_cast<float>(over);
+            const float across = in ? inner + sign * 0.05f : clad - sign * 0.05f;
+            return At(alongX, s, HeapTop(alongX, across, from, to, heaped(in ? 1.0f : 0.7f), key + (in ? 7u : 8u), s), across);
+        };
+        for (int i = 0; i < over; ++i)
+        {
+            Quad(heaps, lies(i, true), lies(i + 1, true), lies(i + 1, false), lies(i, false), up);
+        }
     }
 
     // What is left of the floors that were over the ruin
@@ -927,6 +1079,8 @@ struct Builder
                 Fallen(at);
             }
         }
+        Fracture(concrete, seed, 0.16f, 0.018f);
+        Fracture(chunks, seed + 7u, 0.09f, 0.022f);
         out.shapes.push_back({Kind::Floor, std::move(floor), true});
         out.shapes.push_back({layout.outside.roofing ? Kind::Roofing : Kind::Floor, std::move(roofs), true});
         out.shapes.push_back({Kind::Ceiling, std::move(under), true});

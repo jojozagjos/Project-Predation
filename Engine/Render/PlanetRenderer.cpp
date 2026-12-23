@@ -92,6 +92,7 @@ bool PlanetRenderer::Init(ShaderLibrary& shaders)
     m_uTrace = bgfx::createUniform("u_planetTrace", bgfx::UniformType::Vec4);
     m_uBehind = bgfx::createUniform("u_planetBehind", bgfx::UniformType::Vec4);
     m_uBehindFog = bgfx::createUniform("u_planetBehindFog", bgfx::UniformType::Vec4);
+    m_uWeather = bgfx::createUniform("u_planetWeather", bgfx::UniformType::Vec4, PlanetLook::kMostWeather * 2);
     m_uFar = bgfx::createUniform("u_planetFar", bgfx::UniformType::Vec4, 7);
     m_uFarTurn = bgfx::createUniform("u_planetFarTurn", bgfx::UniformType::Mat4);
     m_uSite = bgfx::createUniform("u_planetSite", bgfx::UniformType::Vec4);
@@ -106,7 +107,7 @@ void PlanetRenderer::Shutdown()
         Forget(baked);
     }
     m_baked.clear();
-    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uFar, &m_uFarTurn, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
+    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uWeather, &m_uFar, &m_uFarTurn, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
     {
         if (bgfx::isValid(*handle))
         {
@@ -275,6 +276,15 @@ void PlanetRenderer::SetLook(const PlanetLook& look, const glm::vec3& towardsLig
     bgfx::setUniform(m_uSite, glm::value_ptr(m_site));
     bgfx::setUniform(m_uBehind, glm::value_ptr(m_behind));
     bgfx::setUniform(m_uBehindFog, glm::value_ptr(m_behindFog));
+    std::array<glm::vec4, PlanetLook::kMostWeather * 2> weather{};
+    for (int i = 0; i < std::min(look.weatherCount, PlanetLook::kMostWeather); ++i)
+    {
+        const PlanetLook::Weather& one = look.weather[static_cast<size_t>(i)];
+        weather[static_cast<size_t>(i) * 2] = one.at;
+        // A storm's width below nothing
+        weather[static_cast<size_t>(i) * 2 + 1] = glm::vec4(glm::vec3(one.look), one.storm ? -one.look.w : one.look.w);
+    }
+    bgfx::setUniform(m_uWeather, weather.data(), PlanetLook::kMostWeather * 2);
     bgfx::setUniform(m_uFar, m_far, 7);
     bgfx::setUniform(m_uFarTurn, glm::value_ptr(m_farTurn));
     bgfx::setUniform(m_uSiteColor, glm::value_ptr(m_siteColor));
@@ -426,7 +436,7 @@ void PlanetRenderer::Star(bgfx::ViewId view, bgfx::ViewId glowView, const glm::v
     }
     bgfx::TransientVertexBuffer quad;
     bgfx::allocTransientVertexBuffer(&quad, 6, m_layout);
-    const float size = radius * 3.6f;
+    const float size = radius * 5.0f;
     const glm::vec3 corners[4] = {at - cameraRight * size - cameraUp * size, at + cameraRight * size - cameraUp * size,
                                   at + cameraRight * size + cameraUp * size, at - cameraRight * size + cameraUp * size};
     const glm::vec2 uvs[4] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};

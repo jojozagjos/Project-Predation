@@ -3,6 +3,7 @@
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
+#include "Game/World/Exhaust.h"
 #include "Game/World/Surfaces.h"
 
 #include "Engine/Core/Log.h"
@@ -33,6 +34,29 @@ bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 }
 
 } // namespace
+
+void PredationGame::ExhaustSprites(std::vector<Sprite>& sprites) const
+{
+    const double seconds = std::fmod(m_campaign.clock, 86400.0);
+    const Environment& sky = m_scene.GetEnvironment();
+    const glm::vec3 smoke = (sky.ambientSky * 0.8f + sky.sunColor * std::max(sky.sunIntensity, 0.0f) * 0.25f) * 0.55f + glm::vec3(0.02f);
+    m_ship.Plumes(m_scene, seconds, GroundCinematic() ? 0.8f : 0.0f, smoke, sprites);
+    const VehicleProp& shuttle = m_map == MapChoice::Facility ? m_facility.Shuttle() : m_ship.Shuttle();
+    if (m_shuttleEngineLevel < 0.03f || shuttle.Hidden())
+    {
+        return;
+    }
+    Exhaust::Look look;
+    look.core = {2.0f, 1.3f, 0.7f};
+    look.edge = {1.0f, 0.36f, 0.08f};
+    look.reach = 7.0f;
+    look.air = m_map == MapChoice::Facility && !m_facility.GetLook().airless ? 1.0f : 0.0f;
+    look.smoke = smoke;
+    for (const Exhaust::Jet& jet : Exhaust::Jets(m_scene, shuttle, "fx_engine_glow", {0.0f, 0.0f, 1.0f}))
+    {
+        Exhaust::Plume(jet, look, m_shuttleEngineLevel * 1.4f, seconds, sprites);
+    }
+}
 
 void PredationGame::RampSteam(std::vector<Sprite>& out) const
 {
@@ -317,6 +341,12 @@ void PredationGame::UpdateShuttleDoors(float dt)
         {
             bodies.push_back(PlayerPosition(remote.id));
         }
+    }
+    // Come home with nobody at its controls, it lets its own ramp down
+    if (IsAuthority() && m_cine.Active() && m_cine.Playing().name == "ship_return_empty" && m_cine.Time() > 15.0f && m_shuttleDoors[0].shut)
+    {
+        m_shuttleDoors[0].shut = false;
+        BroadcastShuttleDoors(0);
     }
     PhysicsWorld& physics = m_app->GetPhysics();
     for (int s = 0; s < 2; ++s)

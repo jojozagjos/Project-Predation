@@ -15,7 +15,6 @@ namespace pred
 {
 namespace
 {
-constexpr ImVec4 kAmberText{0.92f, 0.62f, 0.25f, 1.0f};
 constexpr ImVec4 kWarningText{0.90f, 0.55f, 0.35f, 1.0f};
 
 std::string PlayedFor(double seconds)

@@ -357,21 +357,6 @@ void JobMark(ImDrawList* draw, const ImVec2& at, float r, float fade)
     draw->AddTriangleFilled({at.x, tip}, {at.x - 7.0f, tip - 12.0f}, {at.x + 7.0f, tip - 12.0f}, Faded(kJob, fade));
 }
 
-// The ship as the map marks it
-void ShipMark(ImDrawList* draw, const ImVec2& at, const glm::vec2& way, float size, ImU32 colour)
-{
-    const glm::vec2 side{-way.y, way.x};
-    const ImVec2 tip{at.x + way.x * size * 1.4f, at.y + way.y * size * 1.4f};
-    const ImVec2 left{at.x - way.x * size + side.x * size, at.y - way.y * size + side.y * size};
-    const ImVec2 back{at.x - way.x * size * 0.4f, at.y - way.y * size * 0.4f};
-    const ImVec2 right{at.x - way.x * size - side.x * size, at.y - way.y * size - side.y * size};
-    const ImVec2 points[4] = {tip, left, back, right};
-    draw->AddConvexPolyFilled(points, 3, colour);
-    const ImVec2 rest[3] = {tip, back, right};
-    draw->AddConvexPolyFilled(rest, 3, colour);
-    draw->AddPolyline(points, 4, IM_COL32(0, 0, 0, 220), ImDrawFlags_Closed, 1.0f);
-}
-
 // A label under a point, centred on it
 void LabelUnder(ImDrawList* draw, const ImVec2& at, float gap, ImU32 colour, const std::string& first, ImU32 quiet, const std::string& second, float size,
                 float smaller)
@@ -474,9 +459,70 @@ bool PredationGame::OnFile(const StarSystem& system, const Body& body) const
     return (m_campaign.Known(system.id.Packed(), body.index) & (CampaignState::kKnownRecords | CampaignState::kKnownVisited)) != 0;
 }
 
-void PredationGame::RenderMapPhoto(const StarSystem& system, const Body& body)
+namespace
 {
-    constexpr uint16_t kSize = 320;
+// How bright the map's worlds are shown
+constexpr float kMapExposure = 0.55f;
+constexpr uint16_t kPhotoSize = 320;
+} // namespace
+
+void PredationGame::RenderPlanetShot()
+{
+    // The last one read back, onto the page it was for
+    if (m_shotReadIn > 0 && --m_shotReadIn == 0)
+    {
+        if (const auto found = m_screenPictures.find(m_shotFor); found != m_screenPictures.end())
+        {
+            found->second->SetShot(kPhotoSize, m_shotPixels);
+        }
+    }
+    if (m_shotWanted.empty() || m_shotWantedFor <= 0 || m_mapOpen || !m_planets.IsValid())
+    {
+        return;
+    }
+    --m_shotWantedFor;
+    constexpr uint64_t kNeeds = BGFX_CAPS_TEXTURE_BLIT | BGFX_CAPS_TEXTURE_READ_BACK;
+    if (m_shotReadIn > 0 || (bgfx::getCaps()->supported & kNeeds) != kNeeds)
+    {
+        return;
+    }
+    unsigned long long in = 0;
+    int which = -1;
+    int region = -1;
+    const bool read = std::sscanf(m_shotWanted.c_str(), "planet:%llu:%d:%d", &in, &which, &region) == 3;
+    const StarSystem* system = read ? m_universe.System(SystemId::Unpack(in)) : nullptr;
+    if (system == nullptr || which < 0 || which >= static_cast<int>(system->bodies.size()))
+    {
+        return;
+    }
+    const Body& body = system->bodies[static_cast<size_t>(which)];
+    // The work's side of it round to the front first
+    float turn = static_cast<float>(m_campaign.clock - m_shotFrom) * 0.12f;
+    if (region >= 0 && region < static_cast<int>(body.regions.size()))
+    {
+        const glm::vec3 site = Globe(body.regions[static_cast<size_t>(region)].latLon);
+        turn -= std::atan2(site.x, site.z);
+    }
+    RenderMapPhoto(*system, body, turn);
+    if (!m_photoReady)
+    {
+        return;
+    }
+    m_photoReady = false;
+    if (!bgfx::isValid(m_shotRead))
+    {
+        m_shotRead = bgfx::createTexture2D(kPhotoSize, kPhotoSize, false, 1, bgfx::TextureFormat::BGRA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
+        m_shotPixels.resize(static_cast<size_t>(kPhotoSize) * kPhotoSize * 4);
+    }
+    bgfx::blit(Renderer::kViewMapPhoto + 1, m_shotRead, 0, 0, m_photoTexture);
+    bgfx::readTexture(m_shotRead, m_shotPixels.data());
+    m_shotFor = m_shotWanted;
+    m_shotReadIn = 3;
+}
+
+void PredationGame::RenderMapPhoto(const StarSystem& system, const Body& body, float turn)
+{
+    constexpr uint16_t kSize = kPhotoSize;
     if (!bgfx::isValid(m_photoBuffer))
     {
         const uint64_t flags = BGFX_TEXTURE_RT_MSAA_X4 | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
@@ -500,16 +546,16 @@ void PredationGame::RenderMapPhoto(const StarSystem& system, const Body& body)
     bgfx::setViewFrameBuffer(id, m_photoBuffer);
     bgfx::setViewRect(id, 0, 0, kSize, kSize);
     bgfx::setViewTransform(id, glm::value_ptr(view), glm::value_ptr(projection));
-    bgfx::setViewClear(id, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x05070aff, 1.0f, 0);
+    bgfx::setViewClear(id, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x090d10ff, 1.0f, 0);
     bgfx::touch(id);
-    m_planets.SetCamera(eye, 1.0f, static_cast<float>(kSize) / fov);
+    m_planets.SetCamera(eye, kMapExposure, static_cast<float>(kSize) / fov);
     m_planets.SetOutput(false, BGFX_STATE_DEPTH_TEST_LESS);
     const float time = static_cast<float>(std::fmod(m_campaign.clock, 100000.0));
     glm::mat4 model = glm::rotate(glm::mat4(1.0f), body.tilt, glm::vec3(0.0f, 0.0f, 1.0f));
-    model = glm::rotate(model, time * 0.02f, glm::vec3(0.0f, 1.0f, 0.0f));
-    const PlanetLook look = LookOf(body);
+    model = glm::rotate(model, turn, glm::vec3(0.0f, 1.0f, 0.0f));
+    const PlanetLook look = LookNow(body);
     const glm::vec3 towardsStar = glm::normalize(glm::vec3(-0.75f, 0.25f, 0.6f));
-    const glm::vec3 light = glm::mix(system.starColor, glm::vec3(1.0f), 0.3f) * 1.4f;
+    const glm::vec3 light = glm::mix(system.starColor, glm::vec3(1.0f), 0.3f) * 1.15f;
     m_planets.Body(id, model, look, towardsStar, light, time * 0.02f);
     m_planets.Rings(id, model, look, towardsStar, light);
     m_photoReady = true;
@@ -527,8 +573,24 @@ void PredationGame::DestroySystemMapTarget()
     {
         bgfx::destroy(m_photoBuffer);
     }
+    if (bgfx::isValid(m_shotRead))
+    {
+        bgfx::destroy(m_shotRead);
+    }
+    m_shotRead = BGFX_INVALID_HANDLE;
+    m_shotReadIn = 0;
     m_photoBuffer = BGFX_INVALID_HANDLE;
     m_photoTexture = BGFX_INVALID_HANDLE;
+    if (m_shipMarkMaking.valid())
+    {
+        m_shipMarkMaking.wait();
+    }
+    if (bgfx::isValid(m_shipMark))
+    {
+        bgfx::destroy(m_shipMark);
+    }
+    m_shipMark = BGFX_INVALID_HANDLE;
+    m_shipMarkKind.clear();
     m_photoReady = false;
     m_mapWidth = 0;
     m_mapHeight = 0;
@@ -846,6 +908,64 @@ void PredationGame::ApplyMapBody(int body, int region)
     m_mapView.FaceFrom(face + glm::vec3(0.0f, 0.3f, 0.0f));
 }
 
+void PredationGame::UpdateShipMark()
+{
+    constexpr int kSize = 96;
+    if (m_shipMarkMaking.valid())
+    {
+        if (m_shipMarkMaking.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        {
+            return;
+        }
+        const std::vector<uint8_t> picture = m_shipMarkMaking.get();
+        if (bgfx::isValid(m_shipMark))
+        {
+            bgfx::destroy(m_shipMark);
+        }
+        m_shipMark = bgfx::createTexture2D(kSize, kSize, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+                                           bgfx::copy(picture.data(), static_cast<uint32_t>(picture.size())));
+    }
+    if (m_shipMarkKind == ShipMap::Kind().id && m_shipMarkLook == m_ship.Look())
+    {
+        return;
+    }
+    m_shipMarkKind = ShipMap::Kind().id;
+    m_shipMarkLook = m_ship.Look();
+    m_shipMarkMaking = std::async(std::launch::async, [hull = ShipMap::HullModel(m_shipMarkLook, true)] { return ShipMap::TopView(hull, kSize); });
+}
+
+void PredationGame::ShipMark(ImDrawList* draw, const ImVec2& at, const glm::vec2& way, float length, float fade)
+{
+    if (!bgfx::isValid(m_shipMark))
+    {
+        return;
+    }
+    const glm::vec2 side{-way.y, way.x};
+    const auto corners = [&](float half, ImVec2 (&out)[4])
+    {
+        const glm::vec2 signs[4] = {{-1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f}};
+        for (int k = 0; k < 4; ++k)
+        {
+            const glm::vec2 p = side * signs[k].x * half + way * signs[k].y * half;
+            out[k] = {at.x + p.x, at.y + p.y};
+        }
+    };
+    const auto texture = static_cast<ImTextureID>(ImGuiLayer::TextureId(m_shipMark));
+    const auto put = [&](const ImVec2 (&p)[4], const ImVec2& shift, ImU32 colour)
+    {
+        const auto moved = [&](int k) { return ImVec2{p[k].x + shift.x, p[k].y + shift.y}; };
+        draw->AddImageQuad(texture, moved(0), moved(1), moved(2), moved(3), {0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}, colour);
+    };
+    ImVec2 p[4];
+    corners(length * 0.5f, p);
+    // Dark round it, to stand off whatever is behind
+    for (const ImVec2& shift : {ImVec2{-1.2f, 0.0f}, ImVec2{1.2f, 0.0f}, ImVec2{0.0f, -1.2f}, ImVec2{0.0f, 1.2f}})
+    {
+        put(p, shift, IM_COL32(0, 0, 0, static_cast<int>(200.0f * fade)));
+    }
+    put(p, {0.0f, 0.0f}, IM_COL32(255, 255, 255, static_cast<int>(255.0f * fade)));
+}
+
 glm::vec3 PredationGame::AreaOnGlobe(const LandingRegion& region)
 {
     return Globe(region.latLon);
@@ -854,11 +974,6 @@ glm::vec3 PredationGame::AreaOnGlobe(const LandingRegion& region)
 glm::vec3 PredationGame::SunOverBody(const StarSystem& system, const Body& body)
 {
     return glm::normalize(system.SunOver(body.index, m_campaign.clock));
-}
-
-bool PredationGame::AreaInDaylight(const StarSystem& system, const Body& body, const LandingRegion& region)
-{
-    return glm::dot(AreaOnGlobe(region), SunOverBody(system, body)) > 0.0f;
 }
 
 bool PredationGame::SystemCharted(uint64_t system)
@@ -1003,7 +1118,7 @@ void PredationGame::RenderSystemMap()
         bgfx::setViewClear(id, id == sky ? (BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH) : BGFX_CLEAR_NONE, 0x000000ff, 1.0f, 0);
         bgfx::touch(id);
     }
-    m_planets.SetCamera(m_mapView.Eye(), 1.0f, static_cast<float>(height) / SystemMapView::kFieldOfView);
+    m_planets.SetCamera(m_mapView.Eye(), kMapExposure, static_cast<float>(height) / SystemMapView::kFieldOfView);
     m_planets.SetOutput(false, BGFX_STATE_DEPTH_TEST_LESS);
     const StarSystem* shown = m_mapLevel == MapLevel::Galaxy ? nullptr : m_universe.System(m_mapSystem);
     if (m_mapLevel == MapLevel::Galaxy || shown == nullptr)
@@ -1023,7 +1138,7 @@ void PredationGame::RenderSystemMap()
     m_photoReady = false;
     if (const Body* picked = shown != nullptr && m_mapLevel == MapLevel::System ? shown->Find(m_mapSelected) : nullptr; picked != nullptr && OnFile(*shown, *picked))
     {
-        RenderMapPhoto(*shown, *picked);
+        RenderMapPhoto(*shown, *picked, static_cast<float>(std::fmod(m_campaign.clock, 100000.0)) * 0.02f);
     }
 }
 
@@ -1195,7 +1310,7 @@ void PredationGame::RenderMapSystem(const StarSystem& system, bgfx::ViewId sky, 
         model = glm::rotate(model, spin, glm::vec3(0.0f, 1.0f, 0.0f));
         model = glm::scale(model, glm::vec3(at.radius));
         const glm::vec3 towardsStar = glm::length(at.at) > 1.0e-4f ? -glm::normalize(at.at) : glm::vec3(0.0f, 1.0f, 0.0f);
-        const PlanetLook look = LookOf(body);
+        const PlanetLook look = LookNow(body);
         m_planets.Body(bodies, model, look, towardsStar, system.starColor, time * 0.02f);
         m_planets.Rings(glow, ringModel, look, towardsStar, system.starColor);
 
@@ -1244,7 +1359,7 @@ void PredationGame::RenderMapBody(const StarSystem& system, bgfx::ViewId sky, bg
     m_app->GetSkyRenderer().Draw(sky, space, view, projection);
 
     // The globe in its own frame, still
-    const PlanetLook look = LookOf(*body);
+    const PlanetLook look = LookNow(*body);
     const float time = static_cast<float>(std::fmod(m_campaign.clock, 100000.0));
     m_planets.Body(bodies, glm::mat4(1.0f), look, sun, system.starColor, time * 0.02f);
     m_planets.Rings(glow, glm::mat4(1.0f), look, sun, system.starColor);
@@ -1256,6 +1371,7 @@ void PredationGame::DrawSystemMap()
     {
         return;
     }
+    UpdateShipMark();
     const StarSystem* shown = m_mapLevel == MapLevel::Galaxy ? nullptr : m_universe.System(m_mapSystem);
     if (m_mapLevel != MapLevel::Galaxy && shown == nullptr)
     {
@@ -1812,9 +1928,8 @@ void PredationGame::DrawSystemMap()
                 way = glm::normalize(glm::vec2(ahead.x - at.x, ahead.y - at.y));
             }
             const ImVec2 mark = m_campaign.travel.interstellar ? at : ImVec2{at.x - 16.0f, at.y};
-            draw->AddCircle(mark, 9.0f, Faded(kShipColour, 0.5f), 0, 1.0f);
-            ShipMark(draw, mark, way, 5.0f, kShipColour);
-            LabelUnder(draw, at, 12.0f, kShipColour, "YOUR SHIP", kDim, m_campaign.travel.interstellar ? "crossing" : "", tiny, tiny);
+            ShipMark(draw, mark, way, 26.0f);
+            LabelUnder(draw, at, 16.0f, kShipColour, "YOUR SHIP", kDim, m_campaign.travel.interstellar ? "crossing" : "", tiny, tiny);
         }
         // The drive's reach, marked on its ring
         if (const float crossing = Travel::CrossingRange(DriveTier()); crossing > 0.0f)
@@ -1926,8 +2041,7 @@ void PredationGame::DrawSystemMap()
                 const SystemMapView::Drawn& body = drawn[static_cast<size_t>(at->index)];
                 const float r = toScreen(body.at + shot.Up() * body.radius, edge) ? std::max(std::hypot(edge.x - point.x, edge.y - point.y), 6.0f) : 10.0f;
                 const ImVec2 beside{point.x - r - 16.0f, point.y};
-                draw->AddCircle(beside, 9.0f, Faded(kShipColour, 0.5f), 0, 1.0f);
-                ShipMark(draw, beside, {0.0f, -1.0f}, 5.0f, kShipColour);
+                ShipMark(draw, beside, {0.0f, -1.0f}, 28.0f);
                 const int region = m_campaign.travel.region;
                 const std::string doing = ShipLanded() && region >= 0 && region < static_cast<int>(at->regions.size())
                                               ? "landed at " + at->regions[static_cast<size_t>(region)].designation
@@ -1944,9 +2058,8 @@ void PredationGame::DrawSystemMap()
                 {
                     way = glm::normalize(glm::vec2(ahead.x - point.x, ahead.y - point.y));
                 }
-                draw->AddCircle(point, 11.0f, Faded(kShipColour, 0.5f), 0, 1.0f);
-                ShipMark(draw, point, way, 6.0f, kShipColour);
-                LabelUnder(draw, point, 14.0f, kShipColour, "YOUR SHIP", kDim, m_campaign.travel.underway ? "under way" : "holding", small, tiny);
+                ShipMark(draw, point, way, 36.0f);
+                LabelUnder(draw, point, 21.0f, kShipColour, "YOUR SHIP", kDim, m_campaign.travel.underway ? "under way" : "holding", small, tiny);
             }
         }
         else
@@ -2028,7 +2141,7 @@ void PredationGame::DrawSystemMap()
                 (day ? "DAY" : "NIGHT");
             if (shipHere)
             {
-                ShipMark(draw, {point.x - 20.0f, point.y}, {0.0f, -1.0f}, 5.0f, Faded(kShipColour, fade));
+                ShipMark(draw, {point.x - 22.0f, point.y}, {0.0f, -1.0f}, 24.0f, fade);
             }
             Label(draw, {point.x + beside, point.y + small * 0.45f}, Faded(chosen ? kGo : kDim, fade), under.c_str(), tiny);
             // Work there
@@ -2049,9 +2162,8 @@ void PredationGame::DrawSystemMap()
             ImVec2 point;
             if (!behind && toScreen(at, point))
             {
-                draw->AddCircle(point, 11.0f, Faded(kShipColour, 0.5f), 0, 1.0f);
-                ShipMark(draw, point, {0.0f, -1.0f}, 6.0f, kShipColour);
-                LabelUnder(draw, point, 14.0f, kShipColour, "YOUR SHIP", kDim, "in orbit", small, tiny);
+                ShipMark(draw, point, {0.0f, -1.0f}, 36.0f);
+                LabelUnder(draw, point, 21.0f, kShipColour, "YOUR SHIP", kDim, "in orbit", small, tiny);
             }
         }
     }
@@ -2273,7 +2385,7 @@ void PredationGame::DrawMapBars(const StarSystem* shown)
                 switch (key.mark)
                 {
                 case 0: Diamond(draw, middle, 4.5f, kHub, true); break;
-                case 1: ShipMark(draw, middle, {0.0f, -1.0f}, 4.5f, kShipColour); break;
+                case 1: ShipMark(draw, middle, {0.0f, -1.0f}, 17.0f); break;
                 case 2: Diamond(draw, middle, 6.0f, kGo, false); break;
                 case 3: draw->AddCircle(middle, 5.5f, IM_COL32(220, 226, 230, 150), 16, 1.0f); break;
                 case 5: draw->AddLine({middle.x - 7.0f, middle.y}, {middle.x + 7.0f, middle.y}, IM_COL32(236, 156, 64, 200), 1.5f); break;
@@ -2932,7 +3044,7 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
 
     // Down the left
     ImGui::SetNextWindowPos({origin.x + 16.0f, origin.y + 74.0f});
-    ImGui::SetNextWindowSize({310.0f, size.y - 74.0f - 70.0f});
+    ImGui::SetNextWindowSize({372.0f, size.y - 74.0f - 70.0f});
     if (ImGui::Begin("##mapareas", nullptr, kPanel))
     {
         Title(body->name, body->kind == BodyKind::Moon ? "Moon of " + system.bodies[static_cast<size_t>(body->parent)].name : system.name);
@@ -2951,7 +3063,8 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
             ImGui::PushID(i);
             const ImVec2 corner = ImGui::GetCursorScreenPos();
             const float line = ImGui::GetTextLineHeight();
-            if (ImGui::Selectable("##area", i == m_mapRegion, ImGuiSelectableFlags_None, {0.0f, line * 2.0f + 2.0f}))
+            const char* work = ContractAt(system.id.Packed(), body->index, i) != nullptr ? "CONTRACT" : LeadAt(system.id.Packed(), body->index, i) != nullptr ? "FINDING" : nullptr;
+            if (ImGui::Selectable("##area", i == m_mapRegion, ImGuiSelectableFlags_None, {0.0f, line * (work != nullptr ? 3.0f : 2.0f) + 2.0f}))
             {
                 m_mapRegion = i;
                 m_mapView.FaceFrom(AreaOnGlobe(region) + glm::vec3(0.0f, 0.2f, 0.0f));
@@ -2980,12 +3093,10 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
             const RegionKindDef* kind = m_universeData.RegionKind(region.kind);
             const std::string under = (kind != nullptr ? kind->name : region.kind) + "   " + (day ? "day " : "night ") + localTime(region);
             draw->AddText({corner.x + 26.0f, corner.y + line + 1.0f}, kDim, under.c_str());
-            // Work there, at the line's end
-            const char* work = ContractAt(system.id.Packed(), body->index, i) != nullptr ? "CONTRACT" : LeadAt(system.id.Packed(), body->index, i) != nullptr ? "FINDING" : nullptr;
+            // Work there, under it
             if (work != nullptr)
             {
-                const float wide = ImGui::CalcTextSize(work).x;
-                draw->AddText({corner.x + ImGui::GetContentRegionAvail().x - wide, corner.y + line + 1.0f}, kAmber, work);
+                draw->AddText({corner.x + 26.0f, corner.y + line * 2.0f + 2.0f}, kAmber, work);
             }
             ImGui::PopID();
         }

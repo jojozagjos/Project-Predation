@@ -426,9 +426,6 @@ void PredationGame::ShowVisor(PostProcess::Settings& post, bool throughIt)
         m_visorShift = glm::vec2(0.0f);
         return;
     }
-    float amount = 0.0f;
-    const glm::vec3 tint = SuitChoice::VisorTint(MySuit().visor, amount);
-    post.visorTint = glm::vec4(tint, amount);
     post.visorRim = 1.0f;
     post.visorShift = m_visorShift;
     post.visorWear = 1.0f;

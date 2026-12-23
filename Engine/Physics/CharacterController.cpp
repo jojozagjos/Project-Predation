@@ -270,16 +270,6 @@ bool CharacterController::TryResize(float height, float radius)
     return resized;
 }
 
-float CharacterController::GetHeight() const
-{
-    return m_impl->height;
-}
-
-float CharacterController::GetRadius() const
-{
-    return m_impl->radius;
-}
-
 const CharacterController::Settings& CharacterController::GetSettings() const
 {
     return m_impl->settings;

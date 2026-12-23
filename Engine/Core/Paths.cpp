@@ -155,16 +155,6 @@ std::filesystem::path Paths::UserBindings()
     return State().userDataDir / "input.json";
 }
 
-const std::vector<std::filesystem::path>& Paths::SearchRoots()
-{
-    return State().searchRoots;
-}
-
-void Paths::AddSearchRoot(const std::filesystem::path& root)
-{
-    State().searchRoots.insert(State().searchRoots.begin(), root);
-}
-
 std::optional<std::filesystem::path> Paths::Resolve(const std::filesystem::path& relative)
 {
     std::error_code ec;

@@ -101,20 +101,6 @@ std::string CampaignState::RegionKey(uint64_t system, int body, int region)
     return BodyKey(system, body) + ":" + std::to_string(region);
 }
 
-bool CampaignState::SplitRegionKey(const std::string& key, uint64_t& system, int& body, int& region)
-{
-    const size_t first = key.find(':');
-    const size_t second = first == std::string::npos ? first : key.find(':', first + 1);
-    if (second == std::string::npos)
-    {
-        return false;
-    }
-    system = std::strtoull(key.c_str(), nullptr, 10);
-    body = std::atoi(key.c_str() + first + 1);
-    region = std::atoi(key.c_str() + second + 1);
-    return true;
-}
-
 uint8_t CampaignState::Known(uint64_t systemId, int bodyIndex) const
 {
     const auto it = known.find(BodyKey(systemId, bodyIndex));
@@ -161,18 +147,6 @@ CampaignState::LogEntry& CampaignState::AddLog(const std::string& kind, const st
     entry.time = clock;
     log.push_back(entry);
     return log.back();
-}
-
-CampaignState::LogEntry* CampaignState::FindLog(uint32_t id)
-{
-    for (LogEntry& entry : log)
-    {
-        if (entry.id == id)
-        {
-            return &entry;
-        }
-    }
-    return nullptr;
 }
 
 CampaignState::Contract* CampaignState::FindContract(uint32_t id)

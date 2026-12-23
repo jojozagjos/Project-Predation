@@ -321,6 +321,7 @@ TEST_CASE("Every kind of interaction reaches the host as itself", "[net][protoco
         InteractMessage message;
         message.kind = static_cast<uint8_t>(kind);
         message.index = 201;
+        message.item = 613;
         WriteInteract(writer, message);
         const std::vector<uint8_t>& bytes = writer.Finish();
         BitReader reader(bytes.data(), bytes.size());
@@ -328,7 +329,24 @@ TEST_CASE("Every kind of interaction reaches the host as itself", "[net][protoco
         REQUIRE(ReadInteract(reader, received));
         CHECK(received.kind == kind);
         CHECK(received.index == 201);
+        CHECK(received.item == 613);
     }
+}
+
+TEST_CASE("Every seat reaches the others", "[net][protocol]")
+{
+    WorldEventMessage event;
+    event.kind = WorldEventKind::Seats;
+    event.packed[0] = 0x4321u;
+    event.packed[1] = 0x0F05u;
+    BitWriter writer;
+    WriteWorldEvent(writer, event);
+    const std::vector<uint8_t>& bytes = writer.Finish();
+    BitReader reader(bytes.data(), bytes.size());
+    WorldEventMessage received;
+    REQUIRE(ReadWorldEvent(reader, received));
+    CHECK(received.packed[0] == event.packed[0]);
+    CHECK(received.packed[1] == event.packed[1]);
 }
 
 TEST_CASE("A kit drawn at the loadout locker round-trips", "[net][protocol]")

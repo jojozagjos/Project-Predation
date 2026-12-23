@@ -26,6 +26,8 @@ struct Material
     TextureHandle normalTexture;
     // Or, with no surface set laid on (surfaceScale 0), a normal map by the mesh's own coordinates
     bool normalByUV = false;
+    // Woven cloth, laid by the same coordinates: how many of its squares go across the whole of them
+    float weave = 0.0f;
     // And that map holding more: red and green the normal, blue how metallic, alpha how rough
     bool normalPacked = false;
     float surfaceScale = 0.0f;

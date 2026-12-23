@@ -425,9 +425,19 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         {
             return true;
         }
-        if (!carrying && nearest(empty) && !m_missionProps.CrateSlots().empty())
+        if (nearest(empty))
         {
-            at = m_missionProps.CrateSlots().front().at;
+            // One to fetch, wherever it lies; else the point somebody else is taking theirs to
+            float best = 1.0e9f;
+            for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+            {
+                const Transform* lies = pickup.alive && pickup.item == m_markerItem ? m_scene.GetTransform(pickup.entity) : nullptr;
+                if (lies != nullptr && glm::distance(lies->position, here) < best)
+                {
+                    best = glm::distance(lies->position, here);
+                    at = lies->position;
+                }
+            }
             return true;
         }
         if (nearest([](const MissionState::Marker& one, int) { return (one.setup & MissionState::kPlanted) != 0u && !MissionRules::MarkerWorking(one); }))
@@ -609,26 +619,69 @@ void PredationGame::DrawMapScreen(ImageData& out, int high, const glm::vec3& her
                     const FacilityLayout::Cell cell = cellOf(x, z);
                     quad(cellX(x), cellZ(z), cellX(x + 1), cellZ(z + 1),
                          mine >= 0 && building.RoomAt(floor, x, z) == mine ? kMine : cell == FacilityLayout::Cell::Room ? kRoom : kHall);
-                    if (cell != FacilityLayout::Cell::Stair)
+                }
+            }
+            // The ways between its floors: a flight's treads and an arrow up it or down, a ladder's rungs, a lift's car crossed through
+            for (const FacilityLayout::Stairwell& well : building.stairwells)
+            {
+                if (floor < well.floor || floor > well.Top())
+                {
+                    continue;
+                }
+                const glm::vec2 low{cellX(well.min.x), cellZ(well.min.y)};
+                const glm::vec2 far{cellX(well.max.x + 1), cellZ(well.max.y + 1)};
+                const float length = well.alongX ? far.x - low.x : far.y - low.y;
+                const auto put = [&](float along, float across)
+                {
+                    const float a = well.rising ? along : length - along;
+                    return low + (well.alongX ? glm::vec2(a, across) : glm::vec2(across, a));
+                };
+                const auto line = [&](float a0, float c0, float a1, float c1, float wide, Rgb colour)
+                {
+                    const glm::vec2 p = put(a0, c0);
+                    const glm::vec2 q = put(a1, c1);
+                    wall(p.x, p.y, q.x, q.y, wide, colour);
+                };
+                constexpr float kWide = FacilityLayout::kCell;
+                constexpr float kIn = 0.45f;
+                if (well.way == FacilityLayout::Stairwell::Way::Flight)
+                {
+                    constexpr float kFrom = 1.0f;
+                    const float to = kFrom + static_cast<float>(FacilityMap::kSteps) * FacilityMap::kStepRun;
+                    const float middleOf = kWide * 0.5f;
+                    constexpr int kTreads = 9;
+                    for (int tread = 0; tread <= kTreads; ++tread)
                     {
-                        continue;
+                        const float a = glm::mix(kFrom, to, static_cast<float>(tread) / static_cast<float>(kTreads));
+                        line(a, kIn, a, kWide - kIn, tread == 0 || tread == kTreads ? 2.5f : 1.5f, tread == 0 || tread == kTreads ? face.ink : face.dim);
                     }
-                    // Its treads
-                    const bool alongX = cellOf(x + 1, z) == FacilityLayout::Cell::Stair || cellOf(x - 1, z) == FacilityLayout::Cell::Stair;
-                    for (int tread = 1; tread < 5; ++tread)
+                    line(kFrom, kIn, to, kIn, 2.0f, face.ink);
+                    line(kFrom, kWide - kIn, to, kWide - kIn, 2.0f, face.ink);
+                    const bool up = floor == well.floor;
+                    const float tail = up ? kFrom + 0.4f : to - 0.4f;
+                    const float head = up ? to - 0.5f : kFrom + 0.5f;
+                    const float back = up ? -0.7f : 0.7f;
+                    line(tail, middleOf, head, middleOf, 3.0f, face.lit);
+                    line(head, middleOf, head + back, middleOf - 0.5f, 3.0f, face.lit);
+                    line(head, middleOf, head + back, middleOf + 0.5f, 3.0f, face.lit);
+                }
+                else if (well.way == FacilityLayout::Stairwell::Way::Ladder)
+                {
+                    line(0.6f, 1.0f, length - 0.6f, 1.0f, 2.0f, face.ink);
+                    line(0.6f, kWide - 1.0f, length - 0.6f, kWide - 1.0f, 2.0f, face.ink);
+                    for (float a = 0.8f; a < length - 0.6f; a += 0.45f)
                     {
-                        const float t = static_cast<float>(tread) / 5.0f;
-                        if (alongX)
-                        {
-                            const float tx = glm::mix(cellX(x), cellX(x + 1), t);
-                            wall(tx, cellZ(z) + 0.4f, tx, cellZ(z + 1) - 0.4f, 1.5f, face.dim);
-                        }
-                        else
-                        {
-                            const float tz = glm::mix(cellZ(z), cellZ(z + 1), t);
-                            wall(cellX(x) + 0.4f, tz, cellX(x + 1) - 0.4f, tz, 1.5f, face.dim);
-                        }
+                        line(a, 1.0f, a, kWide - 1.0f, 2.0f, face.dim);
                     }
+                }
+                else
+                {
+                    line(kIn, kIn, length - kIn, kIn, 2.0f, face.ink);
+                    line(kIn, kWide - kIn, length - kIn, kWide - kIn, 2.0f, face.ink);
+                    line(kIn, kIn, kIn, kWide - kIn, 2.0f, face.ink);
+                    line(length - kIn, kIn, length - kIn, kWide - kIn, 2.0f, face.ink);
+                    line(kIn, kIn, length - kIn, kWide - kIn, 1.5f, face.dim);
+                    line(kIn, kWide - kIn, length - kIn, kIn, 1.5f, face.dim);
                 }
             }
             // A wall wherever the next cell along is not open, or is another room's

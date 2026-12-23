@@ -1,5 +1,7 @@
 #include "Game/World/SiteTerrain.h"
 
+#include "Engine/Core/Background.h"
+
 #include "Game/World/FacilityMap.h"
 #include "Game/World/SiteStructures.h"
 
@@ -141,12 +143,14 @@ void ForRows(int last, const Row& row)
 {
     const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 16);
     const int each = (last + threads) / threads;
+    const bool quiet = Background::On();
     std::vector<std::future<void>> work;
     for (int from = 0; from <= last; from += each)
     {
         const int to = std::min(from + each - 1, last);
-        work.push_back(std::async(std::launch::async, [&row, from, to]
+        work.push_back(std::async(std::launch::async, [&row, from, to, quiet]
                                   {
+                                      const Background background(quiet);
                                       for (int j = from; j <= to; ++j)
                                       {
                                           row(j);
@@ -1405,6 +1409,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             });
     // The stream across it, where it has one (as decided above)
     m_streams.clear();
+    m_falls.clear();
     if (stream)
     {
         PlanStream(plan, (static_cast<uint64_t>(m_seed) << 20) ^ 0x5717EA4ull);
@@ -2215,8 +2220,9 @@ float SiteTerrain::WaterSurface(float x, float z) const
             {
                 continue;
             }
-            // Not where it falls
-            if (each.surface[k] - each.surface[k + 1] > 1.2f)
+            // Where it falls, only the pool at its foot
+            const bool falls = each.surface[k] - each.surface[k + 1] > kFalls;
+            if (falls && ((k + 2 < each.line.size() && each.surface[k + 1] - each.surface[k + 2] > kFalls) || Height(x, z) >= each.surface[k + 1]))
             {
                 continue;
             }
@@ -2226,7 +2232,7 @@ float SiteTerrain::WaterSurface(float x, float z) const
             if (d < std::min(half * 3.0f, half + 2.5f) && d < nearest)
             {
                 nearest = d;
-                stream = glm::mix(each.surface[k], each.surface[k + 1], t);
+                stream = falls ? each.surface[k + 1] : glm::mix(each.surface[k], each.surface[k + 1], t);
                 deepest = each.water + 1.2f;
             }
         }
@@ -2814,6 +2820,114 @@ MeshData SiteTerrain::FarMesh(const glm::vec3& ground, const glm::vec3& rock, co
     return mesh;
 }
 
+glm::vec2 SiteTerrain::Current(float x, float z) const
+{
+    const glm::vec2 p{x, z};
+    float nearest = 1.0e9f;
+    glm::vec2 current{0.0f};
+    for (const Stream& each : m_streams)
+    {
+        for (size_t k = 0; k + 1 < each.line.size(); ++k)
+        {
+            const glm::vec2 a = each.line[k];
+            const glm::vec2 ab = each.line[k + 1] - a;
+            const float half = each.half[k];
+            if (std::abs(p.x - a.x) > half + 8.0f || std::abs(p.y - a.y) > half + 8.0f)
+            {
+                continue;
+            }
+            const float long2 = std::max(glm::dot(ab, ab), 1.0e-4f);
+            const float d = glm::distance(p, a + ab * std::clamp(glm::dot(p - a, ab) / long2, 0.0f, 1.0f));
+            if (d < half && d < nearest)
+            {
+                nearest = d;
+                // Quickest down its middle, and where it runs steep
+                const float across = d / half;
+                const float steep = std::clamp((each.surface[k] - each.surface[k + 1]) / std::sqrt(long2), 0.0f, 0.5f);
+                current = ab / std::sqrt(long2) * ((0.55f + 3.5f * steep) * (1.0f - across * across));
+            }
+        }
+    }
+    // Slack where it runs into standing water
+    return m_water != Water::None && nearest < 1.0e8f && Height(x, z) < m_waterLevel ? glm::vec2(0.0f) : current;
+}
+
+void SiteTerrain::FindFalls()
+{
+    m_falls.clear();
+    for (size_t s = 0; s < m_streams.size(); ++s)
+    {
+        const Stream& stream = m_streams[s];
+        const auto drop = [&](size_t k) { return stream.surface[k] - stream.surface[k + 1]; };
+        for (size_t k = 0; k + 1 < stream.line.size(); ++k)
+        {
+            if (drop(k) <= kFalls)
+            {
+                continue;
+            }
+            // The run, from its lip to its foot
+            size_t to = k + 1;
+            float steepest = drop(k);
+            while (to + 1 < stream.line.size() && drop(to) > kFalls)
+            {
+                steepest = std::max(steepest, drop(to));
+                ++to;
+            }
+            const float total = glm::distance(stream.line[k], stream.line[to]);
+            if (steepest >= 2.5f && total > 0.5f)
+            {
+                Fall fall;
+                fall.stream = s;
+                fall.from = k;
+                fall.to = to;
+                fall.lip = {stream.line[k].x, stream.surface[k], stream.line[k].y};
+                fall.foot = {stream.line[to].x, stream.surface[to], stream.line[to].y};
+                fall.way = (stream.line[to] - stream.line[k]) / total;
+                fall.half = stream.half[k] * 0.92f;
+                fall.halfFoot = std::max(stream.half[to], stream.half[k]) * 0.98f;
+                fall.steps = std::clamp(static_cast<int>(std::ceil(fall.Drop() / 0.5f)), 4, 90);
+                constexpr int kLanes = Fall::kLanes;
+                fall.out.assign(static_cast<size_t>((fall.steps + 1) * kLanes), 0.0f);
+                const auto cell = [&](int row, int lane) -> float& { return fall.out[static_cast<size_t>(row * kLanes + lane)]; };
+                // Down the face lane by lane, never back in under it
+                for (int lane = 0; lane < kLanes; ++lane)
+                {
+                    float out = 0.0f;
+                    for (int row = 1; row <= fall.steps; ++row)
+                    {
+                        for (;; out += 0.2f)
+                        {
+                            cell(row, lane) = out;
+                            const glm::vec3 at = fall.At(row, lane);
+                            if (out > total + 4.0f || Height(at.x, at.z) < at.y - 0.1f)
+                            {
+                                break;
+                            }
+                        }
+                        cell(row, lane) = std::max(out + 0.18f, std::min(0.3f * std::sqrt(fall.Drop() * static_cast<float>(row) / static_cast<float>(fall.steps)), 0.45f));
+                    }
+                }
+                // Smooth over the rock's ledges, never into it
+                for (int pass = 0; pass < 6; ++pass)
+                {
+                    const std::vector<float> was = fall.out;
+                    const auto old = [&](int row, int lane) { return was[static_cast<size_t>(std::clamp(row, 0, fall.steps) * kLanes + std::clamp(lane, 0, kLanes - 1))]; };
+                    for (int row = 1; row <= fall.steps; ++row)
+                    {
+                        for (int lane = 0; lane < kLanes; ++lane)
+                        {
+                            const float round = (old(row - 1, lane) + old(row + 1, lane) + old(row, lane - 1) + old(row, lane + 1)) * 0.25f;
+                            cell(row, lane) = std::max(old(row, lane), round);
+                        }
+                    }
+                }
+                m_falls.push_back(std::move(fall));
+            }
+            k = to - 1;
+        }
+    }
+}
+
 float SiteTerrain::WaterDepth(float x, float z) const
 {
     const float surface = WaterSurface(x, z);
@@ -2851,7 +2965,7 @@ MeshData SiteTerrain::WaterMesh() const
             glm::vec2 way;
             float half;
             float surface;
-            bool falling;
+            float white; // how much of it is white water
             bool far;
         };
         constexpr float kAcross[] = {-3.0f, -2.2f, -1.5f, -0.75f, 0.0f, 0.75f, 1.5f, 2.2f, 3.0f};
@@ -2899,9 +3013,9 @@ MeshData SiteTerrain::WaterMesh() const
                         {
                             y = glm::mix(y, DrawnFar(at.x, at.y) + 0.8f, eased);
                         }
-                        if (ring.falling)
+                        if (ring.white > 0.99f)
                         {
-                            // A fall's curtain, or white water down a steep bed, as wide as the stream
+                            // White water down a steep bed, as wide as the stream
                             depth = std::abs(o) < 1.0f ? std::max(y - Height(at.x, at.y), 0.4f) : -0.6f;
                         }
                         else
@@ -2916,7 +3030,7 @@ MeshData SiteTerrain::WaterMesh() const
                     }
                     MeshVertex vertex;
                     vertex.position = {at.x, y, at.y};
-                    vertex.normal = {ring.falling ? 1.0f : 0.0f, out, down};
+                    vertex.normal = {ring.white, out, down};
                     vertex.uv = {std::clamp(depth, -8.0f, 80.0f), angle + 100.0f};
                     mesh.vertices.push_back(vertex);
                 }
@@ -2948,7 +3062,7 @@ MeshData SiteTerrain::WaterMesh() const
                 std::vector<Ring> rings;
                 for (size_t k = 0; k < far->size(); ++k)
                 {
-                    rings.push_back({(*far)[k], wayAt(*far, k), half, 0.0f, false, true});
+                    rings.push_back({(*far)[k], wayAt(*far, k), half, 0.0f, 0.0f, true});
                 }
                 draw(rings, 1.0e9f);
             }
@@ -2956,91 +3070,81 @@ MeshData SiteTerrain::WaterMesh() const
             const auto& line = stream.line;
             const size_t count = line.size();
             const auto drop = [&](size_t k) { return stream.surface[k] - stream.surface[k + 1]; };
-            size_t k = 0;
-            while (k < count)
+            const auto index = static_cast<size_t>(&stream - m_streams.data());
+            // White above a fall and below it, less and less further off
+            const auto churned = [&](size_t k)
             {
-                if (k + 1 >= count || drop(k) <= 1.2f)
+                float white = 0.0f;
+                if (m_frozenFalls)
                 {
-                    rings.push_back({line[k], wayAt(line, k), stream.half[k], stream.surface[k], k > 0 && drop(k - 1) > 1.2f, false});
-                    ++k;
+                    return white;
+                }
+                for (const Fall& fall : m_falls)
+                {
+                    if (fall.stream == index && (k <= fall.from || k >= fall.to))
+                    {
+                        const glm::vec3& end = k <= fall.from ? fall.lip : fall.foot;
+                        const float reach = k <= fall.from ? 2.0f : 4.0f + 9.0f * fall.Power();
+                        white = std::max(white, 0.85f * std::exp(-glm::distance(line[k], glm::vec2(end.x, end.z)) / reach));
+                    }
+                }
+                return white > 0.03f ? white : 0.0f;
+            };
+            for (size_t k = 0; k < count; ++k)
+            {
+                const auto fall = std::find_if(m_falls.begin(), m_falls.end(), [&](const Fall& one) { return one.stream == index && one.from == k; });
+                const bool steep = (k + 1 < count && drop(k) > kFalls) || (k > 0 && drop(k - 1) > kFalls);
+                rings.push_back({line[k], wayAt(line, k), stream.half[k], stream.surface[k], fall != m_falls.end() ? (m_frozenFalls ? 0.0f : 0.85f) : steep && churned(k) <= 0.0f ? 1.0f : churned(k), false});
+                if (fall == m_falls.end())
+                {
                     continue;
                 }
-                // The run, from its lip (k) to its foot (b)
-                size_t b = k + 1;
-                float steepest = drop(k);
-                while (b + 1 < count && drop(b) > 1.2f)
+                draw(rings, stream.water + 1.2f);
+                rings.clear();
+                if (m_frozenFalls)
                 {
-                    steepest = std::max(steepest, drop(b));
-                    ++b;
-                }
-                if (steepest < 2.5f)
-                {
-                    // Steep, not falling
-                    for (size_t j = k; j < b; ++j)
-                    {
-                        rings.push_back({line[j], wayAt(line, j), stream.half[j], stream.surface[j], true, false});
-                    }
-                    k = b;
+                    k = fall->to - 1;
                     continue;
                 }
-                std::vector<float> lengths{0.0f};
-                for (size_t j = k; j < b; ++j)
+                // The sheet of it, and the pool it lands in out to where the stream goes on
+                const auto sheet = static_cast<uint32_t>(mesh.vertices.size());
+                const float total = glm::distance(line[fall->from], line[fall->to]);
+                const float turn = std::atan2(fall->way.y, fall->way.x) + 100.0f;
+                const float started = 0.0f;
+                for (int row = 0; row <= fall->steps + 1; ++row)
                 {
-                    lengths.push_back(lengths.back() + glm::distance(line[j], line[j + 1]));
-                }
-                const float total = lengths.back();
-                const auto along = [&](float s, glm::vec2& way)
-                {
-                    size_t j = 0;
-                    while (j + 2 < lengths.size() && s > lengths[j + 1])
+                    const int level = std::min(row, fall->steps);
+                    const float fallen = static_cast<float>(level) / static_cast<float>(fall->steps);
+                    for (int lane = 0; lane < Fall::kLanes; ++lane)
                     {
-                        ++j;
-                    }
-                    const glm::vec2 a = line[k + j];
-                    const glm::vec2 c = line[k + j + 1];
-                    way = glm::normalize(c - a);
-                    return a + way * (s - lengths[j]);
-                };
-                const int steps = static_cast<int>(8 * (b - k));
-                const float top = stream.surface[k];
-                const float bottom = stream.surface[b];
-                // How far down the run the face is at each height
-                std::vector<float> faces(static_cast<size_t>(steps) + 1, 0.0f);
-                float furthest = 0.0f;
-                for (int i = 1; i < steps; ++i)
-                {
-                    const float y = glm::mix(top, bottom, static_cast<float>(i) / static_cast<float>(steps));
-                    for (const float o : {-0.8f, 0.0f, 0.8f})
-                    {
-                        float s = 0.0f;
-                        for (; s <= total + 4.0f; s += 0.25f)
+                        const float o = static_cast<float>(lane) / static_cast<float>(Fall::kLanes - 1) * 2.0f - 1.0f;
+                        const float wide = glm::mix(fall->half, fall->halfFoot, fallen);
+                        glm::vec3 at = fall->At(level, lane);
+                        float down = started + fall->Drop() * fallen;
+                        if (row > fall->steps)
                         {
-                            glm::vec2 way;
-                            const glm::vec2 at = along(s, way);
-                            const glm::vec2 q = at + glm::vec2(-way.y, way.x) * (o * stream.half[k]);
-                            if (Height(q.x, q.y) < y - 0.2f)
-                            {
-                                break;
-                            }
+                            const float more = std::max(total - fall->out[static_cast<size_t>(level * Fall::kLanes + lane)], 0.0f) + 0.5f;
+                            at += glm::vec3(fall->way.x, 0.0f, fall->way.y) * more;
+                            down += more;
                         }
-                        faces[static_cast<size_t>(i)] = std::max(faces[static_cast<size_t>(i)], s + 0.2f);
+                        MeshVertex vertex;
+                        vertex.position = at;
+                        vertex.normal = {row > fall->steps ? 0.85f : 1.0f, o * wide, down};
+                        // How far in from its edge
+                        vertex.uv = {std::max((1.0f - std::abs(o)) * wide, 0.02f), turn};
+                        mesh.vertices.push_back(vertex);
                     }
-                    furthest = std::max(furthest, faces[static_cast<size_t>(i)]);
                 }
-                rings.push_back({line[k], wayAt(line, k), stream.half[k], top, true, false});
-                float out = 0.0f;
-                for (int i = 1; i < steps; ++i)
+                constexpr auto kSides = static_cast<uint32_t>(Fall::kLanes);
+                for (uint32_t row = 0; row <= static_cast<uint32_t>(fall->steps); ++row)
                 {
-                    const float fallen = static_cast<float>(i) / static_cast<float>(steps);
-                    out = std::max(out, faces[static_cast<size_t>(i)]);
-                    glm::vec2 way;
-                    const glm::vec2 at = along(out, way);
-                    rings.push_back({at, way, glm::mix(stream.half[k], stream.half[b], fallen), glm::mix(top, bottom, fallen), true, false});
+                    for (uint32_t lane = 0; lane + 1 < kSides; ++lane)
+                    {
+                        const uint32_t c = sheet + row * kSides + lane;
+                        mesh.indices.insert(mesh.indices.end(), {c, c + 1, c + kSides, c + 1, c + kSides + 1, c + kSides});
+                    }
                 }
-                glm::vec2 way;
-                const glm::vec2 foot = along(std::max(out, total), way);
-                rings.push_back({foot, way, stream.half[b], bottom, true, false});
-                k = b + 1;
+                k = fall->to - 1;
             }
             draw(rings, stream.water + 1.2f);
         }

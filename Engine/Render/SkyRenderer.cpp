@@ -201,9 +201,10 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     {
         float torch[16] = {};
         const PunctualLight& light = environment.lights[0];
-        if (light.intensity > 0.0f && light.range > 0.0f && light.outerAngle < 89.0f && environment.airHaze > 0.001f)
+        const glm::vec3 eye = glm::vec3(glm::inverse(viewMatrix)[3]);
+        // One carried by the eye, not a lamp far off
+        if (light.intensity > 0.0f && light.range > 0.0f && light.outerAngle < 89.0f && environment.airHaze > 0.001f && glm::distance(light.position, eye) < 8.0f)
         {
-            const glm::vec3 eye = glm::vec3(glm::inverse(viewMatrix)[3]);
             const glm::vec3 from = light.position - eye;
             const glm::vec3 aim = glm::length(light.direction) > 1e-4f ? glm::normalize(light.direction) : glm::vec3(0.0f, -1.0f, 0.0f);
             const float inner = std::cos(glm::radians(std::clamp(light.innerAngle, 0.0f, 180.0f)));

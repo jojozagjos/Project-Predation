@@ -445,7 +445,8 @@ void PredationGame::DrawHud()
     // Nothing in the middle of the view from inside a locker
     const std::string prompt = m_hidingSpot >= 0 || LockerOpen() || m_mapOpen || m_inventoryOpen || m_paused || m_settingsOpen || CinematicFilmed() || DeviceOpen()
                                    ? std::string()
-                                   : focus.prompt;
+                                   : focus.valid && focus.kind == InteractionKind::AmmoCrate ? AmmunitionPrompt(focus.payload)
+                                                                                             : focus.prompt;
     if (!prompt.empty())
     {
         // Marking the thing itself
@@ -589,6 +590,7 @@ void PredationGame::DrawHud()
             const ImVec2 at{centre.x - extent.x * 0.5f, BeltTop() - extent.y};
             const OverlayLayer layer("##named");
             ImDrawList* nameList = layer.Draw();
+            const Drifting drifting(nameList, VisorDrift());
             nameList->AddText(font, size, {at.x + 1.5f, at.y + 1.5f}, IM_COL32(0, 0, 0, static_cast<int>(200 * fade)), named->name.c_str());
             nameList->AddText(font, size, at, IM_COL32(236, 238, 242, static_cast<int>(255 * fade)), named->name.c_str());
         }
@@ -606,6 +608,7 @@ void PredationGame::DrawHud()
         DrawRounds(*weapon);
     }
 
+    DrawKeys();
     DrawDroneHud();
     DrawMissionHud();
     // What there is to do now, top left, under the microphone meter; the inventory has the whole of it
@@ -616,6 +619,7 @@ void PredationGame::DrawHud()
             ImGui::SetNextWindowPos({viewport->Pos.x + 16.0f, viewport->Pos.y + 44.0f}, ImGuiCond_Always);
             if (ImGui::Begin("##ObjectiveNow", nullptr, kHudFlags))
             {
+                const Drifting drifting(ImGui::GetWindowDrawList(), VisorDrift());
                 ImGui::TextColored({0.62f, 0.66f, 0.7f, 1.0f}, "OBJECTIVE");
                 DrawObjectiveNotes(notes);
             }
@@ -694,84 +698,98 @@ void PredationGame::DrawPlayerList()
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     // Under the frame counter when there is one
-    const float below = cv_showFps.Get() ? 34.0f : 16.0f;
+    const float below = std::max(cv_showFps.Get() ? 34.0f : 16.0f, m_keysDown + 8.0f);
     ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x - 16.0f, viewport->Pos.y + below},
                             ImGuiCond_Always, {1.0f, 0.0f});
-    ImGui::SetNextWindowBgAlpha(0.35f);
     constexpr ImGuiWindowFlags kFlags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_AlwaysAutoResize |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
-    if (!ImGui::Begin("##Players", nullptr, kFlags))
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0.0f, 3.0f});
+    const bool shown = ImGui::Begin("##Players", nullptr, kFlags);
+    ImGui::PopStyleVar();
+    if (!shown)
     {
         ImGui::End();
+        ImGui::PopStyleVar();
         return;
     }
 
-    // One row per player, this machine first
-    const auto row = [](const char* name, float health, bool alive, int pingMs, bool self,
-                        bool spectated, bool host)
+    const Drifting drifting(ImGui::GetWindowDrawList(), VisorDrift());
+    // One plate per player: name, whether they are talking, how good their line is, and their health along the foot
+    const auto row = [](const std::string& name, float health, bool alive, int pingMs, bool self, bool spectated, bool talking)
     {
+        constexpr float kWide = 214.0f;
+        constexpr float kTall = 27.0f;
         ImDrawList* list = ImGui::GetWindowDrawList();
-        const ImVec2 origin = ImGui::GetCursorScreenPos();
-        constexpr float kBarWidth = 54.0f;
-        constexpr float kBarHeight = 4.0f;
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const ImVec2 end{at.x + kWide, at.y + kTall};
+        ImGui::Dummy({kWide, kTall});
+        ImFont* font = ImGui::GetFont();
+        const float size = ImGui::GetFontSize();
+        list->AddRectFilledMultiColor(at, end, IM_COL32(10, 12, 16, 60), IM_COL32(10, 12, 16, 170), IM_COL32(10, 12, 16, 170), IM_COL32(10, 12, 16, 60));
+        list->AddRectFilled(at, {at.x + 2.0f, end.y}, spectated ? IM_COL32(236, 214, 140, 230) : self ? IM_COL32(255, 176, 64, 230) : IM_COL32(130, 140, 154, 150));
 
-        const ImVec4 nameColour = !alive     ? ImVec4(0.62f, 0.40f, 0.38f, 1.0f)
-                                 : spectated ? ImVec4(0.95f, 0.85f, 0.55f, 1.0f)
-                                 : self      ? ImVec4(0.88f, 0.92f, 0.96f, 1.0f)
-                                             : ImVec4(0.74f, 0.78f, 0.84f, 1.0f);
-        ImGui::TextColored(nameColour, "%s%s", name, self ? " (you)" : "");
-        ImGui::SameLine(132.0f);
+        const float text = at.y + (kTall - 3.0f - size) * 0.5f;
+        const ImU32 ink = !alive ? IM_COL32(170, 112, 106, 255) : self ? IM_COL32(236, 238, 242, 255) : IM_COL32(200, 206, 216, 255);
+        const float right = end.x - 9.0f;
+        list->PushClipRect(at, {right - 86.0f, end.y}, true);
+        list->AddText(font, size, {at.x + 11.0f, text}, ink, name.c_str());
+        list->PopClipRect();
 
-        if (alive)
+        // Their line, in three bars, and what it measures
+        if (pingMs < 0)
         {
-            const ImVec2 barAt{origin.x + 132.0f, origin.y + ImGui::GetTextLineHeight() * 0.5f - 1.0f};
-            const float fraction = glm::clamp(health / 100.0f, 0.0f, 1.0f);
-            list->AddRectFilled(barAt, {barAt.x + kBarWidth, barAt.y + kBarHeight},
-                                IM_COL32(60, 64, 72, 180));
-            const ImU32 fill = fraction > 0.6f   ? IM_COL32(120, 190, 130, 220)
-                               : fraction > 0.3f ? IM_COL32(210, 185, 110, 220)
-                                                 : IM_COL32(205, 100, 90, 230);
-            list->AddRectFilled(barAt, {barAt.x + kBarWidth * fraction, barAt.y + kBarHeight}, fill);
-            ImGui::Dummy({kBarWidth, ImGui::GetTextLineHeight()});
+            const ImVec2 wide = font->CalcTextSizeA(size * 0.85f, 1.0e6f, 0.0f, "HOST");
+            list->AddText(font, size * 0.85f, {right - wide.x, text + size * 0.08f}, IM_COL32(255, 176, 64, 220), "HOST");
         }
         else
         {
-            ImGui::TextColored({0.62f, 0.40f, 0.38f, 1.0f}, "down");
+            const int bars = pingMs == 0 ? 0 : pingMs < 80 ? 3 : pingMs < 180 ? 2 : 1;
+            const ImU32 lit = bars == 3 ? IM_COL32(132, 196, 142, 235) : bars == 2 ? IM_COL32(214, 194, 122, 235) : IM_COL32(216, 116, 100, 240);
+            const float foot = at.y + kTall * 0.5f + 4.0f;
+            for (int bar = 0; bar < 3; ++bar)
+            {
+                const float x = right - 13.0f + 5.0f * static_cast<float>(bar);
+                list->AddRectFilled({x, foot - 4.0f - 3.0f * static_cast<float>(bar)}, {x + 3.0f, foot}, bar < bars ? lit : IM_COL32(90, 96, 106, 130));
+            }
+            if (pingMs > 0)
+            {
+                char line[16];
+                std::snprintf(line, sizeof(line), "%d", pingMs);
+                const ImVec2 wide = font->CalcTextSizeA(size * 0.85f, 1.0e6f, 0.0f, line);
+                list->AddText(font, size * 0.85f, {right - 19.0f - wide.x, text + size * 0.08f}, IM_COL32(150, 158, 170, 220), line);
+            }
+        }
+        if (talking)
+        {
+            const float middle = at.y + (kTall - 3.0f) * 0.5f;
+            for (int wave = 0; wave < 3; ++wave)
+            {
+                const float tall = 2.0f + 4.5f * std::abs(std::sin(static_cast<float>(ImGui::GetTime()) * 9.0f + 1.3f * static_cast<float>(wave)));
+                const float x = right - 72.0f + 5.0f * static_cast<float>(wave);
+                list->AddRectFilled({x, middle - tall}, {x + 2.5f, middle + tall}, IM_COL32(120, 210, 130, 230));
+            }
         }
 
-        // Everybody's ping
-        ImGui::SameLine(200.0f);
-        if (host)
+        const float left = alive ? glm::clamp(health / 100.0f, 0.0f, 1.0f) : 0.0f;
+        const ImU32 fill = left > 0.6f ? IM_COL32(120, 190, 130, 220) : left > 0.3f ? IM_COL32(210, 185, 110, 220) : IM_COL32(205, 100, 90, 230);
+        list->AddRectFilled({at.x + 2.0f, end.y - 2.0f}, end, IM_COL32(60, 64, 72, 150));
+        list->AddRectFilled({at.x + 2.0f, end.y - 2.0f}, {at.x + 2.0f + (kWide - 2.0f) * left, end.y}, fill);
+        if (!alive)
         {
-            ImGui::TextColored({0.62f, 0.72f, 0.86f, 1.0f}, "host");
-            if (pingMs < 0)
-            {
-                return;
-            }
-            ImGui::SameLine();
+            list->AddLine({at.x + 11.0f, text + size * 0.55f}, {std::min(at.x + 11.0f + font->CalcTextSizeA(size, 1.0e6f, 0.0f, name.c_str()).x, right - 86.0f), text + size * 0.55f}, ink, 1.0f);
         }
-        if (pingMs == 0)
-        {
-            ImGui::TextColored({0.5f, 0.54f, 0.6f, 1.0f}, "-- ms");
-            return;
-        }
-        const int ms = pingMs;
-        const ImVec4 colour = ms < 80    ? ImVec4(0.55f, 0.75f, 0.58f, 1.0f)
-                              : ms < 180 ? ImVec4(0.82f, 0.76f, 0.50f, 1.0f)
-                                         : ImVec4(0.85f, 0.50f, 0.45f, 1.0f);
-        ImGui::TextColored(colour, "%d ms", ms);
     };
 
     // The host on top, then this machine, then everybody else
     const bool hosting = m_sessionMode == SessionMode::Host;
-    const auto mine = [&] { row(PlayerName().c_str(), m_player.State().health, m_player.State().alive, hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, hosting); };
+    const auto mine = [&] { row(PlayerName(), m_player.State().health, m_player.State().alive, hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, m_voiceSending); };
     const auto theirs = [&](const RemotePlayerView& other)
     {
-        const bool watched = m_spectating >= 0 && static_cast<int>(other.id) == m_spectating;
-        const int ping = !hosting && other.id == 0 ? static_cast<int>(m_client.PingMs()) : static_cast<int>(other.pingMs);
-        row(other.name.c_str(), other.health, other.alive, ping, false, watched, other.id == 0);
+        const bool talking = std::any_of(m_speakers.begin(), m_speakers.end(), [&](const std::unique_ptr<Speaker>& speaker) { return speaker->id == other.id && speaker->silentFor < 0.25f; });
+        row(other.name, other.health, other.alive, other.id == 0 ? -1 : static_cast<int>(other.pingMs), false, m_spectating >= 0 && static_cast<int>(other.id) == m_spectating, talking);
     };
     for (const RemotePlayerView& other : others)
     {
@@ -790,28 +808,7 @@ void PredationGame::DrawPlayerList()
     }
 
     ImGui::End();
-}
-
-void PredationGame::DrawItemIcon(ItemId item, float boxSize) const
-{
-    const ItemIcons::Icon* icon = m_itemIcons.Find(item);
-    if (icon == nullptr || !m_itemIcons.IsReady())
-    {
-        return;
-    }
-
-    const float inset = boxSize * 0.06f;
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-
-    // A pale backing, lighter at the top like a lit shelf
-    ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
-        {origin.x + 2.0f, origin.y + 2.0f}, {origin.x + boxSize - 2.0f, origin.y + boxSize - 2.0f},
-        IM_COL32(128, 134, 144, 150), IM_COL32(128, 134, 144, 150), IM_COL32(74, 78, 88, 150),
-        IM_COL32(74, 78, 88, 150));
-    ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(ImGuiLayer::TextureId(m_itemIcons.Texture())),
-                                        {origin.x + inset, origin.y + inset},
-                                        {origin.x + boxSize - inset, origin.y + boxSize - inset},
-                                        {icon->uv0.x, icon->uv0.y}, {icon->uv1.x, icon->uv1.y});
+    ImGui::PopStyleVar();
 }
 
 void PredationGame::MoveInventorySlot(int from, int to)

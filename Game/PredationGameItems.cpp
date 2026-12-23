@@ -49,6 +49,19 @@ float Unit()
 
 float PredationGame::TorchStrength() const
 {
+    // Out while its cell is changed, and catching as the fresh one goes home
+    if (const ItemDefinition* item = m_itemUse.active ? m_items.Get(m_itemUse.item) : nullptr; item != nullptr && item->use.kind == ItemUseKind::Recharge)
+    {
+        const float through = m_itemUse.time / std::max(m_itemUse.seconds, 0.05f);
+        if (through > 0.84f)
+        {
+            return through < 0.88f || (through > 0.9f && through < 0.92f) ? 0.35f : 1.0f;
+        }
+        if (through > 0.3f)
+        {
+            return 0.0f;
+        }
+    }
     // Full until the last fifth of the cell, then fading
     if (m_torchCharge > 0.2f)
     {
@@ -287,8 +300,7 @@ void PredationGame::StartItemUse(const ItemDefinition& item)
         // Nothing locked in front of you
         if (use.door == 0xFF)
         {
-            use.second = true;
-            use.seconds = item.use.secondSeconds;
+            return;
         }
         break;
     }
@@ -454,8 +466,8 @@ void PredationGame::HandleItemUse(uint8_t player, const ItemUseMessage& use)
             // Their hand, as this machine draws them
             if (use.phase == ItemUseMessage::Start)
             {
-                // A flare already burning is thrown, a card with no door before it only looked at
-                const bool second = item->use.kind == ItemUseKind::Flare ? m_flareHeldBy.count(player) != 0 : item->use.kind == ItemUseKind::Unlock && use.door == 0xFF;
+                // A flare already burning is thrown
+                const bool second = item->use.kind == ItemUseKind::Flare && m_flareHeldBy.count(player) != 0;
                 m_remoteUses[player] = {item->id, second, 0.0f, second ? item->use.secondSeconds : item->use.seconds};
                 PlayerSound(player, second ? item->use.secondSound : item->use.startSound, 0.7f);
                 event.other = second ? 1 : 0;

@@ -11,6 +11,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <random>
+#include <string>
 
 using namespace pred;
 
@@ -19,7 +21,7 @@ namespace
 ItemDatabase MakeDatabase()
 {
     const std::filesystem::path file =
-        std::filesystem::temp_directory_path() / "predation_items_test.json";
+        std::filesystem::temp_directory_path() / ("predation_items_test_" + std::to_string(std::random_device{}()) + ".json");
     {
         std::ofstream stream(file);
         stream << R"({"items":[

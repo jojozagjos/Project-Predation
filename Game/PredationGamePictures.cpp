@@ -216,6 +216,15 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     }
     const bool own = what == "shuttle:"; // In her own paint
     const std::array<glm::vec3, 3> paints{Shown(own ? m_campaign.colors.shuttleHull : paint.primary), Shown(own ? m_campaign.colors.shuttleTrim : paint.secondary), Shown(paint.accent)};
+    if (name.rfind("planet:", 0) == 0)
+    {
+        if (m_shotWanted != name || m_shotWantedFor <= 0)
+        {
+            m_shotWanted = name;
+            m_shotFrom = m_campaign.clock;
+        }
+        m_shotWantedFor = 60;
+    }
     const auto found = m_screenPictures.find(name);
     if (found != m_screenPictures.end())
     {
@@ -259,6 +268,14 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
             }
         }
     };
+    if (what.rfind("planet:", 0) == 0)
+    {
+        // The world as the map shows it (RenderPlanetShot)
+        model->Elsewhere();
+        ScreenModel* made = model.get();
+        m_screenPictures[name] = std::move(model);
+        return made;
+    }
     const size_t colon = what.find(':');
     const std::string sort = what.substr(0, colon);
     std::string key = colon == std::string::npos ? std::string() : what.substr(colon + 1);

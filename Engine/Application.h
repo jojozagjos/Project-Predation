@@ -77,7 +77,6 @@ public:
     void RequestQuit() { m_quitRequested = true; }
     // The simulation held still
     void SetSimulationHeld(bool held) { m_simulationHeld = held; }
-    bool SimulationHeld() const { return m_simulationHeld; }
     // While the game is getting ready, before its first frame
     void ShowLoading(const std::string& what, float progress);
 
@@ -100,8 +99,6 @@ public:
     // Reported by the game each frame so the F3 overlay can show world statistics
     void SetEntityCount(size_t count) { m_entityCount = count; }
 
-    double FixedStepSeconds() const { return m_fixedStep.Step(); }
-    double TimeSeconds() const { return m_clock.ElapsedSeconds(); }
     uint64_t FrameIndex() const { return m_frameIndex; }
 
     bool IsConsoleOpen() const { return m_console.IsOpen(); }

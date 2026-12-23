@@ -97,15 +97,6 @@ const std::string& Scene::Name(Entity entity) const
     return ResolveIndex(entity, index) ? m_names[index] : kEmptyName;
 }
 
-void Scene::SetName(Entity entity, std::string name)
-{
-    uint32_t index;
-    if (ResolveIndex(entity, index))
-    {
-        m_names[index] = std::move(name);
-    }
-}
-
 Transform* Scene::GetTransform(Entity entity)
 {
     uint32_t index;

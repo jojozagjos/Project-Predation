@@ -68,10 +68,11 @@ void PredationGame::UpdateVoice(float dt)
     // Talking
     const bool inSession = m_sessionMode != SessionMode::Offline;
     glm::vec3 droneAt{0.0f};
-    const bool aloud = m_player.State().alive || DroneOf(LocalPlayerId(), droneAt);
-    const bool allowed = inSession && cv_voiceEnabled.Get() && !m_micTest && m_screen == Screen::Playing &&
-                         !m_paused && !m_app->IsConsoleOpen() && aloud;
-    const bool held = m_app->GetInput().IsActionDown("voice");
+    const bool aloud = m_screen != Screen::Playing || m_player.State().alive || DroneOf(LocalPlayerId(), droneAt);
+    const bool allowed = inSession && cv_voiceEnabled.Get() && !m_micTest && aloud;
+    // Through any menu, but not while something is being typed
+    const bool typing = m_app->IsConsoleOpen() || ImGui::GetIO().WantTextInput;
+    const bool held = !typing && m_app->GetInput().IsActionDownRaw("voice");
     const bool wants = allowed && (cv_voiceOpenMic.Get() || held);
 
     if (wants && !m_talking)
@@ -182,7 +183,7 @@ void PredationGame::UpdateVoice(float dt)
         {
             // In a filmed cinematic everybody is heard as if beside you
             const bool bothSeated = Seated(LocalPlayerId()) && Seated(speaker.id);
-            const bool beside = CinematicFilmed() || bothSeated;
+            const bool beside = CinematicFilmed() || bothSeated || m_screen != Screen::Playing;
             audio.SetVoicePosition(speaker.voice, beside ? m_renderEye : SpeakerPosition(speaker));
             // Somebody on the other side of a wall is heard through it
             const glm::vec3 mouth = SpeakerPosition(speaker) + glm::vec3(0.0f, speaker.id >= kCreatureSpeaker ? 0.0f : 1.5f, 0.0f);

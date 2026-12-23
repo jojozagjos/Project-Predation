@@ -15,6 +15,8 @@ class Splashes
 public:
     // At `at` on the surface, as hard as `strength`, the water's own colour `tint`
     void Emit(const glm::vec3& at, float strength, const glm::vec3& tint);
+    // A great body coming up through it or going down: `across` metres of it thrown up
+    void Heave(const glm::vec3& at, float across, float strength, const glm::vec3& tint);
     void Update(float dt);
     void Sprites(std::vector<Sprite>& out, const glm::vec3& light, const glm::vec3& fog, float fogStart, float fogEnd, const glm::vec3& eye) const;
     void Clear() { m_drops.clear(); }

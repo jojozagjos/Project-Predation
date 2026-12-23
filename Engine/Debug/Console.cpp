@@ -103,16 +103,6 @@ void Console::RegisterCommand(std::string name, std::string description, Command
     m_commands[std::move(name)] = Command{std::move(description), std::move(usage), std::move(fn)};
 }
 
-bool Console::UnregisterCommand(const std::string& name)
-{
-    return m_commands.erase(name) > 0;
-}
-
-bool Console::HasCommand(std::string_view name) const
-{
-    return m_commands.contains(std::string(name));
-}
-
 std::vector<Console::CommandInfo> Console::Commands() const
 {
     std::vector<CommandInfo> result;

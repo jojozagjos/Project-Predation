@@ -81,10 +81,7 @@ public:
                           const glm::vec3& cameraPosition, float reach = 0.0f);
     // Turns it off for a frame
     void NoReflection() { m_reflectionReady = false; }
-    bool ReflectionAvailable() const { return m_reflectionReady; }
     // Live, so the graphics page can turn the second pass off on a machine that cannot afford it
-    bool ReflectionsEnabled() const { return m_reflections; }
-    void SetReflectionsEnabled(bool enabled) { m_reflections = enabled; }
     void SetSky(SkyRenderer& sky) { m_sky = &sky; }
 
     // What the next Draw can see, as a projection times a view
@@ -95,7 +92,6 @@ public:
         m_occlusionSet = true;
         return m_occlusion;
     }
-    size_t LastOccluded() const { return m_occluded; }
     // For the next draw only
     void SetDrawRegion(const glm::vec3& centre, float radius);
     // Places not drawn at all
@@ -141,7 +137,6 @@ public:
                  const Environment& environment, const glm::vec3& cameraPosition);
 
     const Stats& LastStats() const { return m_stats; }
-    bool WireframeEnabled() const { return m_wireframe; }
     void SetWireframe(bool enabled) { m_wireframe = enabled; }
     // Where the textures materials name actually live
     void SetTextures(const TextureLibrary& textures) { m_textures = &textures; }
@@ -150,13 +145,11 @@ public:
     // What the eye is being carried in, as it moves
     void SetShadowAnchor(const glm::vec3& anchor) { m_shadowAnchor = anchor; }
     const ShadowSettings& Shadows() const { return m_shadowSettings; }
-    bool ShadowsAvailable() const { return m_shadowsReady; }
 
     // The lamps' own shadows (see LampShadows)
     void SetLampShadowsEnabled(bool enabled) { m_lampShadowsEnabled = enabled; }
     bool LampShadowsEnabled() const { return m_lampShadowsEnabled && m_lampShadows.Ready(); }
     void InvalidateLampShadows(const glm::vec3& at, float radius) { m_lampShadows.Invalidate(at, radius); }
-    void InvalidateAllLampShadows() { m_lampShadows.InvalidateAll(); }
 
 private:
     void SetEnvironmentUniforms(const Environment& environment, const glm::vec3& cameraPosition,

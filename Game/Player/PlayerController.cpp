@@ -445,7 +445,7 @@ void PlayerController::StepSwim(const PlayerInput& input, float dt)
     {
         way = glm::normalize(way);
     }
-    const glm::vec3 target = way * speed;
+    const glm::vec3 target = way * speed + (m_water->current ? m_water->current(m_state.position, 1.0f) : glm::vec3(0.0f));
     // Water drags
     glm::vec3 velocity = m_state.velocity;
     const bool swum = glm::length(way) > 0.05f;
@@ -781,12 +781,14 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         {
             const float span = std::max(m_config.fallDamageLethalSpeed - m_config.fallDamageMinSpeed, 0.01f);
             const float severity = (m_state.fallPeakSpeed - m_config.fallDamageMinSpeed) / span;
-            ApplyDamage(std::clamp(severity, 0.0f, 1.0f) * 100.0f * m_fit[SuitFit::Falls], "fall");
+            const float hurt = std::clamp(severity, 0.0f, 1.0f) * 100.0f * m_fit[SuitFit::Falls];
+            ApplyDamage(m_letGo ? std::min(hurt, 35.0f) : hurt, "fall");
         }
         m_state.fallPeakSpeed = 0.0f;
     }
     if (m_state.grounded)
     {
+        m_letGo = false;
         m_state.fallPeakSpeed = 0.0f;
         m_state.timeSinceGrounded = 0.0f;
     }
@@ -865,7 +867,14 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     m_debug.targetSpeed = wishLength > 1e-4f ? targetSpeed : 0.0f;
 
     glm::vec2 horizontal{m_state.velocity.x, m_state.velocity.z};
-    const glm::vec2 targetVelocity = wishDir * (targetSpeed * std::min(wishLength, 1.0f));
+    glm::vec2 targetVelocity = wishDir * (targetSpeed * std::min(wishLength, 1.0f));
+    if (m_water != nullptr && m_water->current && m_state.alive)
+    {
+        // Under a fall, beaten back out of it and slowed
+        const glm::vec3 carried = m_water->current(m_state.position, m_config.HeightForStance(m_state.stance));
+        const float beaten = std::clamp(-carried.y / 3.0f, 0.0f, 1.0f);
+        targetVelocity = targetVelocity * (1.0f - 0.65f * beaten) + glm::vec2(carried.x, carried.z);
+    }
 
     if (m_state.grounded)
     {
@@ -1216,6 +1225,7 @@ void PlayerController::Attach(const glm::vec3& footPosition, float yaw)
 void PlayerController::Detach(const glm::vec3& footPosition)
 {
     m_attached = false;
+    m_letGo = true;
     Teleport(footPosition);
 }
 

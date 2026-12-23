@@ -368,6 +368,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
         material.metallic = part.metallic;
         material.emissive = part.color * part.emissive;
         material.glass = part.glass;
+        material.surfaceOnThing = part.glass > 0.0f; // Rain on it goes with it
         if (!part.surface.empty())
         {
             material = part.surfaceWear > 0.0f ? Surfaces::ApplyWorn(material, part.surface, part.surfaceScale, part.surfaceWear)

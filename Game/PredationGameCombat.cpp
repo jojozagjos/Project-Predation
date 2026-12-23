@@ -607,15 +607,46 @@ void PredationGame::ResolveShots()
     }
 }
 
-int PredationGame::AmmunitionShort(int crateIndex) const
+const WeaponDefinition* PredationGame::WeaponOf(ItemId item) const
 {
-    const WeaponDefinition* weapon = EquippedWeapon();
-    const std::vector<WorldObjects::AmmoCrate>& crates = m_world.AmmoCrates();
-    if (weapon == nullptr || crateIndex < 0 || crateIndex >= static_cast<int>(crates.size()))
+    const ItemDefinition* gun = m_items.Get(item);
+    return gun != nullptr ? m_weaponData.Get(m_weaponData.ForItem(gun->key)) : nullptr;
+}
+
+PredationGame::AmmoNeed PredationGame::AmmunitionShort() const
+{
+    const bool drawn = EquippedWeapon() != nullptr && m_ammoSlot != Inventory::kNoSlot;
+    if (drawn && EquippedWeapon()->reserveOnPickup > m_weapon.reserve)
     {
-        return 0;
+        return {m_inventory.At(m_ammoSlot).item, EquippedWeapon()->reserveOnPickup - m_weapon.reserve};
     }
-    return std::max(weapon->reserveOnPickup - m_weapon.reserve, 0);
+    for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
+    {
+        const Inventory::Slot& carried = m_inventory.At(slot);
+        const WeaponDefinition* weapon = carried.IsEmpty() || (drawn && slot == m_ammoSlot) ? nullptr : WeaponOf(carried.item);
+        if (weapon != nullptr && carried.reserve >= 0 && weapon->reserveOnPickup > carried.reserve)
+        {
+            return {carried.item, weapon->reserveOnPickup - carried.reserve};
+        }
+    }
+    return {};
+}
+
+std::string PredationGame::AmmunitionPrompt(int crateIndex)
+{
+    const AmmoNeed need = AmmunitionShort();
+    const WeaponDefinition* weapon = WeaponOf(need.gun);
+    if (weapon == nullptr)
+    {
+        bool armed = false;
+        for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
+        {
+            armed = armed || (!m_inventory.At(slot).IsEmpty() && WeaponOf(m_inventory.At(slot).item) != nullptr);
+        }
+        return armed ? "Ammunition full" : "Ammunition";
+    }
+    const int rounds = RoundsInCrate(crateIndex, *weapon, need.rounds);
+    return rounds > 0 ? "Take " + std::to_string(rounds) + " rounds, " + weapon->name : "None for the " + weapon->name;
 }
 
 int PredationGame::RoundsInCrate(int crateIndex, const WeaponDefinition& weapon, int asked)
@@ -632,10 +663,9 @@ int PredationGame::RoundsInCrate(int crateIndex, const WeaponDefinition& weapon,
     return m_campaignOpen ? std::min(asked, std::max(Stock()[Armoury::AmmoKey(weapon.item)], 0)) : asked;
 }
 
-bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked)
+bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked, ItemId gun)
 {
-    // Whatever they are holding is what it is opened for
-    const WeaponDefinition* weapon = player == LocalPlayerId() ? EquippedWeapon() : WeaponHeldBy(player);
+    const WeaponDefinition* weapon = Carries(player, gun) ? WeaponOf(gun) : nullptr;
     const int rounds = weapon != nullptr ? RoundsInCrate(crateIndex, *weapon, asked) : 0;
     if (rounds <= 0)
     {
@@ -655,7 +685,7 @@ bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked)
     m_world.DrawFromAmmoCrate(crateIndex, loads, m_interactions);
     if (player == LocalPlayerId())
     {
-        GiveAmmunition(crateIndex, rounds);
+        GiveAmmunition(crateIndex, rounds, gun);
     }
     if (m_sessionMode == SessionMode::Host)
     {
@@ -672,16 +702,32 @@ bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked)
 }
 
 // The rounds themselves, once the host has decided
-void PredationGame::GiveAmmunition(int crateIndex, int rounds)
+void PredationGame::GiveAmmunition(int crateIndex, int rounds, ItemId gun)
 {
-    const WeaponDefinition* definition = EquippedWeapon();
+    const WeaponDefinition* definition = WeaponOf(gun);
     if (definition == nullptr)
     {
         return;
     }
-    m_weapon.reserve = std::min(m_weapon.reserve + rounds, definition->reserveOnPickup);
-    // Its side filled first
-    m_weapon.side = std::min(definition->sideRounds, m_weapon.reserve);
+    if (EquippedWeapon() == definition && m_ammoSlot != Inventory::kNoSlot && m_inventory.At(m_ammoSlot).item == gun)
+    {
+        m_weapon.reserve = std::min(m_weapon.reserve + rounds, definition->reserveOnPickup);
+        // Its side filled first
+        m_weapon.side = std::min(definition->sideRounds, m_weapon.reserve);
+    }
+    else
+    {
+        for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
+        {
+            const Inventory::Slot carried = m_inventory.At(slot);
+            if (carried.item == gun && carried.reserve >= 0 && carried.reserve < definition->reserveOnPickup)
+            {
+                const int reserve = std::min(carried.reserve + rounds, definition->reserveOnPickup);
+                m_inventory.SetSlotAmmo(slot, carried.rounds, reserve, std::min(definition->sideRounds, reserve));
+                break;
+            }
+        }
+    }
     if (const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex); crate != nullptr)
     {
         if (const Transform* where = m_scene.GetTransform(crate->entity); where != nullptr)

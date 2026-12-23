@@ -1,5 +1,6 @@
 #include "Game/World/Signs.h"
 
+#include "Engine/Core/ParallelFor.h"
 #include "Engine/Render/MeshSimplify.h"
 #include "Engine/Render/Sdf.h"
 #include "Engine/Render/SurfaceNets.h"
@@ -35,6 +36,28 @@ struct Random
     float Unit() { return static_cast<float>(Next() >> 40) / static_cast<float>(1ull << 24); }
     float Range(float a, float b) { return a + (b - a) * Unit(); }
 };
+
+// What stands on the ground it grows round and not over: x, z, how wide
+std::vector<glm::vec3> InItsWay(const SitePlan& plan)
+{
+    using Kind = SitePlan::BlockKind;
+    std::vector<glm::vec3> out;
+    for (const SitePlan::Block& block : plan.blocks)
+    {
+        const bool over = block.kind == Kind::Container || block.kind == Kind::Tank || block.kind == Kind::PipeX || block.kind == Kind::PipeZ ||
+                          block.kind == Kind::Elbow || block.kind == Kind::Collar || block.kind == Kind::Fence;
+        if (!over && block.size.y > 0.3f)
+        {
+            out.emplace_back(block.centre.x, block.centre.z, std::max(block.size.x, block.size.z) * 0.55f);
+        }
+    }
+    return out;
+}
+
+bool Touches(const std::vector<glm::vec3>& things, const glm::vec2& at, float pad)
+{
+    return std::any_of(things.begin(), things.end(), [&](const glm::vec3& thing) { return glm::distance(glm::vec2(thing.x, thing.y), at) < thing.z + pad; });
+}
 
 } // namespace
 
@@ -72,6 +95,7 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
         const float angle = random.Range(0.0f, kTau);
         along = {std::cos(angle), 0.0f, std::sin(angle)};
     }
+    const std::vector<glm::vec3> standing = InItsWay(plan);
     const bool passing = fauna.presence == SiteFauna::Presence::Passing;
     const int wanted = passing ? 1 + static_cast<int>(random.Unit() * 2.0f) : 2 + static_cast<int>(strength * 2.5f * random.Unit() + strength);
     const float reach = SiteTerrain::kRoam + 10.0f;
@@ -102,7 +126,7 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
         {
             continue;
         }
-        bool clear = true;
+        bool clear = !Touches(standing, at, 3.0f);
         for (const Formation& other : formations)
         {
             clear = clear && glm::distance(glm::vec2(other.at.x, other.at.z), at) > 14.0f;
@@ -138,7 +162,7 @@ std::vector<Formation> Make(uint32_t seed, float strength, const SitePlan& plan,
             {
                 continue;
             }
-            bool clear = true;
+            bool clear = !Touches(standing, at, 8.0f);
             for (const Formation& other : formations)
             {
                 clear = clear && glm::distance(glm::vec2(other.at.x, other.at.z), at) > 30.0f;
@@ -173,7 +197,9 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         float rb;
         float alongA;
         float alongB;
+        float swells = 1.0f; // how much of its thickness moves with a beat
     };
+    const std::vector<glm::vec3> standing = InItsWay(plan);
     std::vector<Segment> segments;
     struct Branch
     {
@@ -306,7 +332,9 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         const Branch branch = branches[b];
         glm::vec2 p{branch.from.x, branch.from.z};
         float heading = branch.heading;
-        constexpr int kSteps = 12;
+        constexpr int kSteps = 26;
+        float bending = 0.0f;
+        bool ended = false;
         // How many times along it it rises out of the ground and dips back
         const float waves = random.Range(1.0f, 2.5f);
         glm::vec3 last{0.0f};
@@ -315,11 +343,11 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         const Block* wall = nullptr;
         float climbed = 0.0f;
         bool onRoof = false;
-        for (int i = 0; i <= kSteps; ++i)
+        for (int i = 0; i <= kSteps && !ended; ++i)
         {
             const float t = static_cast<float>(i) / kSteps;
             // Never thinner than the field can hold
-            const float r = std::max(branch.radius * (1.0f - 0.8f * t), cell * 0.75f);
+            const float r = std::max(branch.radius * (0.12f + 0.88f * std::pow(1.0f - t, 0.8f)), cell * 0.75f);
             const float ground = terrain.GroundHeight(p.x, p.y);
             const float showing = std::sin(t * 3.14159265f * waves) * 0.5f + 0.2f;
             float y = ground + r * showing;
@@ -327,6 +355,11 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             {
                 // A fork grows out of the middle of the branch it leaves
                 y = glm::mix(branch.from.y, y, glm::smoothstep(0.0f, 0.2f, t));
+            }
+            if (wall == nullptr)
+            {
+                // Its end gone back into the ground
+                y -= (y - ground + r * 1.6f) * glm::smoothstep(0.72f, 1.0f, t);
             }
             if (wall != nullptr && !onRoof)
             {
@@ -343,12 +376,49 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             {
                 const float step = branch.length / kSteps;
                 segments.push_back({last, at, lastR, r, branch.along + step * static_cast<float>(i - 1), branch.along + step * static_cast<float>(i)});
+                if (wall == nullptr)
+                {
+                    // Spread out over the ground at its foot
+                    const float wide = 1.9f;
+                    const auto sunk = [&](const glm::vec3& p, float thickHere) { return glm::vec3(p.x, terrain.GroundHeight(p.x, p.z) - thickHere * (wide - 0.32f * (1.0f - t)), p.z); };
+                    segments.push_back({sunk(last, lastR), sunk(at, r), lastR * wide, r * wide, segments.back().alongA, segments.back().alongB, 0.25f});
+                }
+                if (r > cell * 1.6f && random.Unit() < 0.16f)
+                {
+                    // A swelling in it
+                    const float fat = r * random.Range(1.2f, 1.5f);
+                    segments.push_back({at, at + (at - last) * 0.2f, fat, fat * 0.9f, segments.back().alongB, segments.back().alongB, 1.3f});
+                }
             }
             last = at;
             lastR = r;
-            heading += random.Range(-0.35f, 0.35f) * std::min(1.0f, (branch.length / kSteps) / std::max(2.0f * r, 0.01f));
+            // Winding, never kinked
+            bending = bending * 0.72f + random.Range(-0.3f, 0.3f);
+            heading += std::clamp(bending, -0.5f, 0.5f) * std::min(0.6f, (branch.length / kSteps) / std::max(2.6f * r, 0.01f));
             const float stepLength = branch.length / kSteps;
-            const glm::vec2 next = p + glm::vec2(std::cos(heading), std::sin(heading)) * stepLength;
+            // Round whatever stands in its way
+            glm::vec2 next = p + glm::vec2(std::cos(heading), std::sin(heading)) * stepLength;
+            for (int turn = 1; wall == nullptr && Touches(standing, next, r * 1.9f + 0.15f); ++turn)
+            {
+                const float to = heading + 0.22f * static_cast<float>((turn + 1) / 2) * (turn % 2 == 0 ? 1.0f : -1.0f);
+                next = p + glm::vec2(std::cos(to), std::sin(to)) * stepLength;
+                if (!Touches(standing, next, r * 1.9f + 0.15f))
+                {
+                    heading = to;
+                    bending = 0.0f;
+                }
+                else if (turn > 20)
+                {
+                    // No way on: down into the ground
+                    segments.push_back({at, at - glm::vec3(0.0f, r * 2.5f, 0.0f), r, r * 0.6f, branch.along + branch.length * t, branch.along + branch.length * t});
+                    ended = true;
+                    break;
+                }
+            }
+            if (ended)
+            {
+                break;
+            }
             if (wall == nullptr && !onRoof)
             {
                 if (const Block* met = inside(next, r))
@@ -392,7 +462,7 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             {
                 p = next;
             }
-            if (wall == nullptr && branch.depth < 2 && i > 2 && i < kSteps - 1 && random.Unit() < 0.18f)
+            if (wall == nullptr && branch.depth < 2 && i > 4 && i < kSteps - 5 && random.Unit() < 0.1f)
             {
                 branches.push_back({at, heading + random.Range(0.5f, 1.1f) * (random.Unit() < 0.5f ? -1.0f : 1.0f), branch.length * random.Range(0.35f, 0.6f),
                                     r * 0.85f, branch.depth + 1, branch.along + branch.length * t});
@@ -451,7 +521,9 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             const Segment& s = segments[i];
             d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, s.a, s.b, s.ra, s.rb), blend * std::min(1.0f, (s.ra + s.rb) / thick));
         }
-        return d + (Sdf::Fbm(p / (thick * 1.6f), lumps, 2) - 0.5f) * thick * 0.18f;
+        // Veins standing up in its skin
+        const float vein = 1.0f - std::abs(2.0f * Sdf::Fbm(p / (thick * 1.25f), lumps + 9u, 2) - 1.0f);
+        return d + (Sdf::Fbm(p / (thick * 1.6f), lumps, 2) - 0.5f) * thick * 0.18f - std::pow(vein, 9.0f) * thick * 0.1f;
     };
 
     const DistanceGrid grid = SampleDistance(lo, hi, cell, field);
@@ -466,8 +538,10 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
         const float length = glm::length(n);
         return length > 1e-6f ? n / length : glm::vec3(0.0f, 1.0f, 0.0f);
     };
-    for (MeshVertex& vertex : surface.vertices)
+    ParallelFor(surface.vertices.size(), [&](size_t begin, size_t end) {
+    for (size_t v = begin; v < end; ++v)
     {
+        MeshVertex& vertex = surface.vertices[v];
         glm::vec3 p = vertex.position;
         p -= normalAt(p) * field(p);
         vertex.position = p;
@@ -486,11 +560,12 @@ MeshData Rock(const Formation& formation, float strength, const SiteTerrain& ter
             const float w = std::exp(-d / std::max(blend * 0.5f, 0.01f));
             weight += w;
             along += glm::mix(s.alongA, s.alongB, t) * w;
-            height += r * w;
+            height += r * s.swells * w;
         }
         vertex.uv = weight > 0.0f ? glm::vec2(along / weight, height / weight) : glm::vec2(0.0f, thick * 0.6f);
         vertex.color = 0xffffffffu;
     }
+    });
 
     // Nor what has come inside a building
     {

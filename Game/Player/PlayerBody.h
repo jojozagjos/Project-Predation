@@ -4,6 +4,7 @@
 #include "Engine/Scene/Scene.h"
 #include "Game/Items/ItemAppearance.h"
 #include "Game/Items/ItemHold.h"
+#include "Game/Player/HandFit.h"
 #include "Game/Player/PlayerTypes.h"
 #include "Game/Player/Ragdoll.h"
 #include "Game/Player/SuitAsset.h"
@@ -246,7 +247,6 @@ public:
         m_onStand = true;
         m_standTurn = turn;
     }
-    bool Suited() const { return m_suited; }
     void SetSuitTiers(const std::map<std::string, int>& tiers) { m_suitTiers = tiers; }
     // What the suit's patches print beside the company's mark
     void SetSuitPrint(Scene& scene, const std::string& name, int number);
@@ -549,6 +549,16 @@ private:
     std::array<float, 2> m_grip{0.0f, 0.0f};
     std::array<float, 2> m_gripIndex{0.0f, 0.0f};
     std::array<float, 2> m_gripThumb{0.0f, 0.0f};
+    // Closed onto the thing held, as it was last worked out and from where
+    struct FingerFit
+    {
+        FingerClose close{};
+        glm::mat4 from{0.0f};
+        std::array<float, 5> rest{};
+        float weight = 0.0f;
+    };
+    std::array<FingerFit, 2> m_fingerFit;
+    SolidShape m_heldShape;
     // How far each hand is off the weapon, a clip having it elsewhere
     std::array<float, 2> m_handAway{};
     MeshLibrary* m_meshes = nullptr;

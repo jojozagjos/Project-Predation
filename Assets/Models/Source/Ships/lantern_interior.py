@@ -116,5 +116,5 @@ kit.lamps(entry, holes=[(STAIR_X0, STAIR_X1, -11.5, -7.75)])
 kit.lamps(landing, holes=[(STAIR_X0, STAIR_X1, -11.5, -7.75)])
 
 glb, blend = s.args()[0], s.args()[1]
-tris = s.finish(glb, blend)
+tris = s.finish(glb, blend, bay=True)
 print("INTERIOR TRIANGLES", tris)

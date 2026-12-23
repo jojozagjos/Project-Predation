@@ -36,7 +36,7 @@ constexpr uint16_t kSpotShadowSize = 1024;
 constexpr float kShadowDepthRange = 600.0f;
 // Too small to be worth a draw
 constexpr float kTinyCullRadius = 3.0f;
-constexpr float kTinyCullRatio = 0.004f;
+constexpr float kTinyCullRatio = 0.0022f;
 // Readied out of sight each frame (SceneRenderer::FirstDraw)
 constexpr int kReadiedMost = 32;
 // Bigger than this, a thing is tried by the box round it as well as the ball
@@ -524,7 +524,7 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
         const glm::vec4 blendParams{material.blendTint, blended ? 1.0f / material.blendScale : 0.0f};
         // z: the normal map by the mesh's own coordinates
         const glm::vec4 blendShape{std::clamp(material.blendShare, 0.0f, 1.0f), std::max(material.blendShore, 0.0f),
-                                   material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? (material.normalPacked ? 2.0f : 1.0f) : 0.0f, 0.0f};
+                                   material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? (material.normalPacked ? 2.0f : 1.0f) : 0.0f, std::max(material.weave, 0.0f)};
         bgfx::setUniform(m_uBlendParams, glm::value_ptr(blendParams));
         bgfx::setUniform(m_uBlendShape, glm::value_ptr(blendShape));
         // Worn paint, the same way
@@ -1140,7 +1140,7 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
                 return;
             }
             // Nor what is too small at its distance to be seen
-            if (m_cullEnabled && !mesh->IsDynamic() && radius > 0.0f && radius < kTinyCullRadius &&
+            if (m_cullEnabled && !renderer.keepSmall && !mesh->IsDynamic() && radius > 0.0f && radius < kTinyCullRadius &&
                 radius < glm::distance(centre, cameraPosition) * kTinyCullRatio)
             {
                 ready(renderer, *mesh);

@@ -18,7 +18,7 @@ namespace pred
 namespace
 {
 constexpr float kTau = glm::two_pi<float>();
-constexpr float kMostStretch = 1.8f; // how far one draws out past its resting length
+constexpr float kMostStretch = 1.35f; // how far one draws out past its resting length
 constexpr size_t kCoil = 5;          // the links wound round what it holds
 
 glm::quat Yawed(float yaw)
@@ -30,6 +30,31 @@ glm::vec3 Unit(const glm::vec3& v, const glm::vec3& otherwise)
 {
     const float length = glm::length(v);
     return length > 1.0e-4f ? v / length : otherwise;
+}
+
+float LengthOf(const std::vector<glm::vec3>& line)
+{
+    float length = 0.0f;
+    for (size_t k = 0; k + 1 < line.size(); ++k)
+    {
+        length += glm::distance(line[k], line[k + 1]);
+    }
+    return length;
+}
+
+// So far along it
+glm::vec3 Along(const std::vector<glm::vec3>& line, float far)
+{
+    for (size_t k = 0; k + 1 < line.size(); ++k)
+    {
+        const float length = glm::distance(line[k], line[k + 1]);
+        if (far <= length)
+        {
+            return glm::mix(line[k], line[k + 1], std::max(far, 0.0f) / std::max(length, 1.0e-5f));
+        }
+        far -= length;
+    }
+    return line.back();
 }
 
 float FlatAway(const glm::vec3& a, const glm::vec3& b)
@@ -119,9 +144,9 @@ void Giant::LayStrand(const Strand& strand, const glm::vec3& outward, const std:
     }
 }
 
-void Giant::FollowFeeler(const GiantWorld& world)
+void Giant::FollowFeeler(const GiantWorld& world, const glm::vec3& tip)
 {
-    const glm::vec3 door = m_reachDoor + glm::vec3(0.0f, 1.25f, 0.0f);
+    const glm::vec3 door = FeelDoor();
     if (m_feelTrail.empty())
     {
         // Straight out from the way in, on the side it stands
@@ -140,9 +165,16 @@ void Giant::FollowFeeler(const GiantWorld& world)
         }
         m_feelTrail.push_back(door);
     }
-    if (glm::distance(m_feelTrail.back(), m_strikeAt) > 0.4f)
+    // Its end goes with the tip, and wherever that turned a corner is kept
+    const auto straight = [&](const glm::vec3& from) { return glm::distance(from, tip) < 0.9f || (world.clear && world.clear(from, tip)); };
+    if (m_feelTrail.size() < 2 || !straight(m_feelTrail[m_feelTrail.size() - 2]))
     {
-        m_feelTrail.push_back(m_strikeAt);
+        m_feelTrail.push_back(tip);
+    }
+    m_feelTrail.back() = tip;
+    while (m_feelTrail.size() > 2 && glm::distance(m_feelTrail[m_feelTrail.size() - 2], tip) < 0.5f)
+    {
+        m_feelTrail.erase(m_feelTrail.end() - 2);
     }
     // Drawn taut round the corners it has gone round
     for (size_t k = 1; k + 1 < m_feelTrail.size();)
@@ -163,6 +195,30 @@ void Giant::FollowFeeler(const GiantWorld& world)
     }
 }
 
+std::vector<glm::vec3> Giant::WayToDoor(const GiantWorld& world, const glm::vec3& root) const
+{
+    const glm::vec3 door = FeelDoor();
+    const glm::vec3 front = door + m_feelOut * 1.4f + glm::vec3(0.0f, 0.3f, 0.0f);
+    bool blocked = false;
+    for (int k = 1; k < 10 && world.outOf && !blocked; ++k)
+    {
+        const glm::vec3 p = glm::mix(root, front, static_cast<float>(k) / 10.0f);
+        blocked = glm::distance(world.outOf(p, 0.5f), p) > 1.0e-3f;
+    }
+    std::vector<glm::vec3> way{root};
+    if (blocked)
+    {
+        // Over its eave, and down in front of it
+        const glm::vec3 in = door - m_feelOut * 1.2f;
+        const float roof = world.roof ? world.roof(in.x, in.z) : -1.0e9f;
+        glm::vec3 over = front + m_feelOut * 1.2f;
+        over.y = std::max(roof > -1.0e8f ? roof + 1.0f : door.y + 3.0f, front.y + 1.0f);
+        way.push_back(over);
+    }
+    way.push_back(front);
+    return way;
+}
+
 void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin)
 {
     if (m_strands.empty())
@@ -173,23 +229,15 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
     const bool working = m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold || m_mode == Mode::Linger || m_mode == Mode::Feel;
     const bool drawingOut = m_mode == Mode::Hold && m_reachingIn && time < m_pullOutUntil + 0.6f;
     const bool inside = m_mode == Mode::Feel || drawingOut;
-    if (inside)
-    {
-        FollowFeeler(world);
-    }
-    else
-    {
-        m_feelTrail.clear();
-    }
     if (!working)
     {
         m_holder = -1;
     }
-    else if (m_holder < 0 || m_holder >= static_cast<int>(m_strands.size()))
+    else if (m_holder < 0 || m_holder >= static_cast<int>(Arms()))
     {
         const glm::vec3 target = m_mode == Mode::Strike ? m_strikeAt : m_mode == Mode::Hold ? m_holdPoint : m_mode == Mode::Feel ? m_reachDoor : m_lookAt;
         float nearest = 1.0e9f;
-        for (size_t s = 0; s < m_strands.size(); ++s)
+        for (size_t s = 0; s < Arms(); ++s)
         {
             const float d = glm::distance(m_strands[s].points.front(), target);
             if (d < nearest)
@@ -199,11 +247,46 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
         }
     }
+    if (inside)
+    {
+        m_threader = m_feelTrail.empty() ? m_holder : m_threader;
+        FollowFeeler(world, m_mode == Mode::Hold ? m_holdPoint + glm::vec3(0.0f, kHeldUp, 0.0f) : m_strikeAt);
+    }
+    else if (dead || m_mode == Mode::Hold)
+    {
+        m_feelTrail.clear();
+    }
+    // Nothing more to do in there: drawn back out the way it went
+    for (float back = 9.0f * dt; back > 0.0f && !inside && !m_feelTrail.empty();)
+    {
+        if (m_feelTrail.size() == 1)
+        {
+            m_feelTrail.clear();
+            break;
+        }
+        const glm::vec3 to = m_feelTrail[m_feelTrail.size() - 2] - m_feelTrail.back();
+        const float far = glm::length(to);
+        if (far <= back)
+        {
+            m_feelTrail.pop_back();
+        }
+        else
+        {
+            m_feelTrail.back() += to * (back / far);
+        }
+        back -= std::max(far, 1.0e-3f);
+    }
+    if (m_feelTrail.empty())
+    {
+        m_threader = -1;
+    }
+    const float gone = LengthOf(m_feelTrail);
     const float urgent = m_mode == Mode::Strike ? 1.9f : m_mode == Mode::Hunt || m_mode == Mode::Feel ? 1.5f : m_mode == Mode::Hold ? 1.3f : 1.0f;
     m_strandPace += ((m_frozen ? 0.06f : urgent) - m_strandPace) * std::min(dt * 1.5f, 1.0f);
     m_strandClock = m_strandClock < 0.0f ? std::fmod(std::max(m_swayClock >= 0.0f ? m_swayClock : time, 0.0f), 600.0f) : m_strandClock + dt * m_strandPace;
     const float clock = m_strandClock;
     const size_t many = m_strands.size();
+    const size_t arms = Arms();
     const size_t holder = m_holder < 0 ? many : static_cast<size_t>(m_holder);
     const glm::vec3 going{m_velocity.x, 0.0f, m_velocity.z};
     std::vector<glm::vec3> laid;
@@ -213,7 +296,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         Strand& strand = m_strands[s];
         const size_t links = strand.points.size() - 1;
         const float reach = strand.length * static_cast<float>(links);
-        const std::vector<glm::vec3> before = strand.points;
+        std::vector<glm::vec3> before = strand.points;
         strand.points[0] = body + bodyTurn * strand.root;
         glm::vec3 outward{0.0f, -1.0f, 0.0f};
         if (!m_skinned.empty())
@@ -241,12 +324,30 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
         }
         const glm::vec3 root = strand.points[0];
+        // Carried along with what it grows from, less and less towards its tip
+        const glm::vec3 carried = root - before[0];
+        for (size_t i = 1; i <= links && !dead && glm::length(carried) < 4.0f; ++i)
+        {
+            const float held = 1.0f - static_cast<float>(i) / static_cast<float>(links);
+            before[i] += carried * (held * std::sqrt(held));
+        }
         const auto floorAt = [&](const glm::vec3& p) { return world.ground ? world.ground(p.x, p.z) : m_position.y; };
+        const bool threading = !dead && static_cast<int>(s) == m_threader && !m_feelTrail.empty();
+        // Inside, along the way it went, back from its tip
+        const auto within = [&](size_t i, float& far)
+        {
+            far = gone - static_cast<float>(links - i) * strand.length * strand.stretch;
+            return threading && gone > 0.05f && far > 0.0f;
+        };
         const auto keepOut = [&](glm::vec3& p, size_t i)
         {
             const float thin = strand.thick * (1.0f - 0.75f * static_cast<float>(i) / static_cast<float>(links + 1)) + 0.08f;
             p.y = world.ground ? std::max(p.y, floorAt(p) + thin) : p.y;
-            if (world.roof && !(inside && s == holder))
+            if (world.outOf)
+            {
+                p = world.outOf(p, strand.lamp ? thin + 1.2f : thin);
+            }
+            else if (world.roof)
             {
                 const float roof = world.roof(p.x, p.z);
                 p.y = roof > -1.0e8f ? std::max(p.y, roof + thin) : p.y;
@@ -288,7 +389,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
             lay.curl = 0.42f + 0.22f * std::sin(clock * 0.6f + strand.phase);
             // Its place about the one doing the work
-            const size_t rank = holder < many ? (s + many - holder) % many : many;
+            const size_t rank = holder < arms && !strand.lamp ? (s + arms - holder) % arms : many;
             const float sideOf = rank % 2 == 0 ? 1.0f : -1.0f;
             float follow = 5.0f;
             through.clear();
@@ -311,7 +412,16 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 // The rest held up and out, cocked
                 return root + beside * (sideOf * reach * 0.42f) + toLook * (reach * 0.2f) + drift * (reach * 0.1f) - glm::vec3(0.0f, reach * 0.12f, 0.0f);
             };
-            if (m_mode == Mode::Approach || (m_mode == Mode::Notice && !m_frozen))
+            if (strand.lamp)
+            {
+                // Hung from its chest and lifted out ahead under its head, looking where its light does
+                goal = root + bodyTurn * glm::vec3(0.0f, -reach * 0.42f, -reach * 0.62f) + drift * (reach * 0.07f) + m_lampWay * (reach * 0.12f);
+                lay.sway = 1.0f;
+                lay.ripple = 0.05f;
+                lay.curl = 0.1f;
+                follow = 3.0f;
+            }
+            else if (m_mode == Mode::Approach || (m_mode == Mode::Notice && !m_frozen))
             {
                 goal += toLook * (reach * 0.3f) + glm::vec3(0.0f, reach * 0.12f, 0.0f);
             }
@@ -372,16 +482,20 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 goal = hover();
                 goal = rank <= 2 && m_mode == Mode::Hold ? goal + toLook * -2.0f : goal;
             }
-            if (s == holder && inside && !m_feelTrail.empty())
+            if (threading)
             {
-                // In by the way it went, and round every corner since
-                through.push_back(m_feelTrail.front() + m_feelOut * 1.5f + glm::vec3(0.0f, 0.25f, 0.0f));
+                // Round to the way in, and by the way it went since
+                const std::vector<glm::vec3> way = WayToDoor(world, root);
+                through.assign(way.begin() + 1, way.end());
                 through.insert(through.end(), m_feelTrail.begin(), m_feelTrail.end());
-                lay.ripple = 0.16f;
+                lay.ripple = 0.1f;
+                lay.kept = 0.0f;
                 follow = std::max(follow, 9.0f);
-                goal = m_mode == Mode::Hold ? goal : m_strikeAt;
             }
-            through.push_back(goal);
+            else
+            {
+                through.push_back(goal);
+            }
             // As far as it can draw out and no further
             float needed = glm::distance(root, through.front());
             for (size_t k = 0; k + 1 < through.size(); ++k)
@@ -390,13 +504,13 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
             needed += lay.kept * strand.length;
             const float wanted = std::clamp(needed * 1.05f / reach, 1.0f, kMostStretch);
-            strand.stretch += (wanted - strand.stretch) * std::min(dt * (s == holder ? 5.0f : 2.0f), 1.0f);
+            strand.stretch += (wanted - strand.stretch) * std::min(dt * (threading ? 12.0f : s == holder ? 5.0f : 2.0f), 1.0f);
             if (through.size() == 1 && needed > reach * kMostStretch * 0.97f)
             {
                 through.back() = root + Unit(goal - root, outward) * (reach * kMostStretch * 0.97f);
             }
             LayStrand(strand, outward, through, lay, laid);
-            if (m_mode == Mode::Hold && s == holder)
+            if (m_mode == Mode::Hold && s == holder && !threading)
             {
                 // Wound round them
                 const size_t coil = std::min(kCoil, links - 2);
@@ -413,7 +527,11 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             for (size_t i = 1; i <= links; ++i)
             {
                 const float u = static_cast<float>(i) / static_cast<float>(links);
-                keepOut(laid[i], i);
+                float far = 0.0f;
+                if (!within(i, far))
+                {
+                    keepOut(laid[i], i);
+                }
                 const float rate = i > held ? follow : follow * glm::mix(1.35f, 0.8f, u);
                 glm::vec3 pull = (laid[i] - before[i]) * (rate * rate) - strand.speed[i] * (2.0f * rate);
                 const float hardest = (m_mode == Mode::Strike || m_mode == Mode::Hold) && s == holder ? 700.0f : 150.0f;
@@ -470,9 +588,42 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 }
             }
         }
+        bool met = false;
         for (size_t i = 1; i <= links; ++i)
         {
+            const glm::vec3 was = strand.points[i];
+            float far = 0.0f;
+            if (within(i, far))
+            {
+                strand.points[i] = Along(m_feelTrail, far);
+                strand.speed[i] = glm::vec3(0.0f);
+                continue;
+            }
+            if (world.slide)
+            {
+                strand.points[i] = world.slide(strand.points[i - 1], strand.points[i], strand.thick * (1.0f - 0.75f * static_cast<float>(i) / static_cast<float>(links + 1)) + 0.08f);
+            }
             keepOut(strand.points[i], i);
+            // Stopped by what it met
+            const glm::vec3 pushed = strand.points[i] - was;
+            const float much = glm::length(pushed);
+            met = met || much > 0.02f;
+            if (much > 1.0e-3f && !dead)
+            {
+                const float into = glm::dot(strand.speed[i], pushed / much);
+                strand.speed[i] -= pushed / much * std::min(into, 0.0f);
+            }
+        }
+        if (strand.shown.size() != strand.points.size() || glm::distance(strand.shown[0], root) > 8.0f)
+        {
+            strand.shown = strand.points;
+        }
+        const float settle = 1.0f - std::exp(-dt * (s == holder && (m_mode == Mode::Strike || m_mode == Mode::Hold) ? 30.0f : 14.0f));
+        for (size_t i = 0; i <= links; ++i)
+        {
+            const float held = 1.0f - static_cast<float>(i) / static_cast<float>(links);
+            strand.shown[i] += i == 0 ? root - strand.shown[0] : carried * (held * std::sqrt(held));
+            strand.shown[i] += (strand.points[i] - strand.shown[i]) * (i == 0 ? 1.0f : settle);
         }
         if (dt > 1.0e-5f && dead)
         {
@@ -486,20 +637,145 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         }
         // A curve through its links, each frame turned on from the last (carried along it)
         const int last = static_cast<int>(links);
-        const auto link = [&](int k) { return strand.points[static_cast<size_t>(std::clamp(k, 0, last))]; };
-        std::array<glm::mat4, 64 * kStrandFine + 1> frames;
+        // Its sharpest bends rounded off, as something this thick bends
+        std::vector<glm::vec3>& drawn = m_strandDrawn;
+        drawn = strand.shown;
+        for (int pass = 0; pass < 4 && !dead; ++pass)
+        {
+            for (size_t i = 1; i < links; ++i)
+            {
+                const glm::vec3 in = Unit(drawn[i] - drawn[i - 1], glm::vec3(0.0f, -1.0f, 0.0f));
+                const glm::vec3 on = Unit(drawn[i + 1] - drawn[i], in);
+                const float sharp = glm::smoothstep(0.45f, 1.3f, std::acos(std::clamp(glm::dot(in, on), -1.0f, 1.0f)));
+                drawn[i] = glm::mix(drawn[i], (drawn[i - 1] + drawn[i + 1]) * 0.5f, sharp * 0.45f);
+            }
+        }
+        const auto link = [&](int k) { return drawn[static_cast<size_t>(std::clamp(k, 0, last))]; };
+        const auto curved = [&](int from, float u)
+        {
+            const glm::vec3 p0 = link(from - 1), p1 = link(from), p2 = link(from + 1), p3 = link(from + 2);
+            return 0.5f * (2.0f * p1 + (p2 - p0) * u + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u * u + (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u * u);
+        };
+        std::array<glm::mat4, 64 * kStrandFine + 2> frames;
         glm::vec3 side{0.0f};
         // Drawn out, it is thinner
         const float slim = 1.0f / std::sqrt(strand.stretch);
         const int fine = std::min(last, 64) * kStrandFine;
+        std::vector<glm::vec3>& line = m_strandLine;
+        line.clear();
+        float doorAt = 1.0e9f; // how far down it the way in is
         for (int k = 0; k <= fine; ++k)
         {
             const int from = std::min(k / kStrandFine, last - 1);
-            const float u = static_cast<float>(k - from * kStrandFine) / kStrandFine;
-            const glm::vec3 p0 = link(from - 1), p1 = link(from), p2 = link(from + 1), p3 = link(from + 2);
-            const glm::vec3 at = 0.5f * (2.0f * p1 + (p2 - p0) * u + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u * u + (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u * u);
-            const glm::vec3 going2 = 0.5f * ((p2 - p0) + 2.0f * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u + 3.0f * (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u);
-            const glm::vec3 along = glm::normalize(going2 + glm::vec3(0.0f, -1e-4f, 0.0f));
+            line.push_back(curved(from, static_cast<float>(k - from * kStrandFine) / kStrandFine));
+        }
+        const auto wide = [&](size_t k) { return strand.thick * (1.0f - 0.74f * static_cast<float>(k) / static_cast<float>(fine + 1)) + 0.05f; };
+        // None of it in anything, between its links either
+        const auto clearOf = [&](size_t end)
+        {
+            for (int pass = 0; pass < 2 && world.outOf && !dead; ++pass)
+            {
+                bool moved = false;
+                for (size_t k = 1; k < end; ++k)
+                {
+                    const glm::vec3 out = world.outOf(line[k], strand.lamp ? wide(k) + 0.8f : wide(k));
+                    moved = moved || glm::distance(out, line[k]) > 0.02f;
+                    line[k] = out;
+                }
+                if (!moved)
+                {
+                    break;
+                }
+                // Eased round the corner it was pushed out by
+                for (size_t k = 2; k + 1 < end; ++k)
+                {
+                    line[k] = glm::mix(line[k], (line[k - 1] + line[k + 1]) * 0.5f, 0.5f);
+                }
+                for (size_t k = 1; k < end && pass == 1; ++k)
+                {
+                    line[k] = world.outOf(line[k], strand.lamp ? wide(k) + 0.8f : wide(k));
+                }
+            }
+            for (size_t k = 1; k < end && met && world.slide && !dead; ++k)
+            {
+                line[k] = world.slide(line[k - 1], line[k], wide(k) * 0.8f);
+            }
+        };
+        if (threading && gone > 0.05f)
+        {
+            // Down to the way in, then exactly by the way it went
+            size_t out = 0;
+            for (size_t i = 1; i <= links; ++i)
+            {
+                float far = 0.0f;
+                out = !within(i, far) && far < -1.6f ? i : out;
+            }
+            line.resize(out * kStrandFine + 1);
+            clearOf(line.size());
+            const glm::vec3 front = WayToDoor(world, root).back();
+            const glm::vec3 door = m_feelTrail.front();
+            for (int k = 1; k <= 8; ++k)
+            {
+                // Swung round to come in square to it
+                const float t = static_cast<float>(k) / 8.0f;
+                const glm::vec3 a = line[out * kStrandFine];
+                line.push_back(glm::mix(glm::mix(a, front, t), glm::mix(front, door, t), t));
+            }
+            for (size_t k = out * kStrandFine + 1; k + 1 < line.size() && world.outOf; ++k)
+            {
+                const bool near = glm::distance(line[k], door) < 0.9f;
+                line[k] = near ? line[k] : world.outOf(line[k], std::min(wide(k), 0.35f));
+            }
+            doorAt = LengthOf(line);
+            const int pieces = std::max(static_cast<int>(gone / 0.2f), 1);
+            const size_t inFrom = line.size();
+            for (int k = 1; k <= pieces; ++k)
+            {
+                line.push_back(Along(m_feelTrail, gone * static_cast<float>(k) / static_cast<float>(pieces)));
+            }
+            // Its corners taken as something this thick takes them
+            for (int pass = 0; pass < 3; ++pass)
+            {
+                for (size_t k = inFrom; k + 1 < line.size(); ++k)
+                {
+                    line[k] = (line[k - 1] + line[k] * 2.0f + line[k + 1]) * 0.25f;
+                }
+            }
+            if (m_mode == Mode::Hold)
+            {
+                // Wound round who it has
+                for (int k = 1; k <= 18; ++k)
+                {
+                    const float t = static_cast<float>(k) / 18.0f;
+                    const float a = t * kTau * 1.4f + clock * 0.35f;
+                    line.push_back(m_holdPoint + glm::vec3(std::cos(a) * 0.44f, 0.75f + t * 0.55f, std::sin(a) * 0.44f));
+                }
+            }
+            // Its own frames spaced evenly down that
+            const float whole = LengthOf(line);
+            std::vector<glm::vec3> even;
+            for (int k = 0; k <= fine; ++k)
+            {
+                even.push_back(Along(line, whole * static_cast<float>(k) / static_cast<float>(fine)));
+            }
+            line = std::move(even);
+            doorAt *= static_cast<float>(fine) / std::max(whole, 1.0e-3f);
+        }
+        else
+        {
+            clearOf(line.size());
+        }
+        const float apartAtRest = strand.length / static_cast<float>(kStrandFine);
+        for (int k = 0; k <= fine; ++k)
+        {
+            const glm::vec3 at = line[static_cast<size_t>(k)];
+            const glm::vec3 before2 = line[static_cast<size_t>(std::max(k - 1, 0))];
+            const glm::vec3 after = line[static_cast<size_t>(std::min(k + 1, fine))];
+            const glm::vec3 along = glm::normalize(after - before2 + glm::vec3(0.0f, -1e-5f, 0.0f));
+            const float drawnOut = std::clamp(glm::distance(before2, after) / (apartAtRest * static_cast<float>(std::min(k + 1, fine) - std::max(k - 1, 0))), 0.5f, 2.0f);
+            // No thicker than goes through a door with room to spare
+            const float through2 = std::min(1.0f, 0.3f / wide(static_cast<size_t>(k)));
+            const float narrow = glm::mix(slim, std::min(slim, through2), glm::smoothstep(-2.5f, -0.6f, (static_cast<float>(k) - doorAt) * apartAtRest));
             if (k == 0)
             {
                 side = glm::cross(along, bodyTurn * glm::vec3(0.0f, 0.0f, 1.0f));
@@ -510,7 +786,31 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
             side -= along * glm::dot(side, along);
             side = glm::length(side) > 1e-4f ? glm::normalize(side) : glm::normalize(glm::cross(along, glm::vec3(0.0f, 0.0f, 1.0f)) + glm::vec3(1e-3f, 0.0f, 0.0f));
-            frames[static_cast<size_t>(k)] = glm::mat4(glm::vec4(along * strand.stretch, 0.0f), glm::vec4(side * slim, 0.0f), glm::vec4(glm::cross(along, side) * slim, 0.0f), glm::vec4(at - origin, 1.0f));
+            frames[static_cast<size_t>(k)] = glm::mat4(glm::vec4(along * drawnOut, 0.0f), glm::vec4(side * narrow, 0.0f), glm::vec4(glm::cross(along, side) * narrow, 0.0f), glm::vec4(at - origin, 1.0f));
+        }
+        if (strand.lamp)
+        {
+            // Its light turned on the end of the limb, on what it lights
+            const glm::vec3 tip = strand.shown.back();
+            const glm::vec3 hung = Unit(tip - strand.shown[links - 1], glm::vec3(0.0f, -1.0f, 0.0f));
+            const glm::vec3 wanted = dead ? hung : m_beamSet ? Unit(m_beamAt - tip, HeadForward()) : HeadForward();
+            m_lampWay = Unit(m_lampWay + (wanted - m_lampWay) * std::min(dt * 6.0f, 1.0f), wanted);
+            glm::vec3 above = glm::vec3(0.0f, 1.0f, 0.0f) - m_lampWay * m_lampWay.y;
+            above = glm::length(above) > 0.05f ? glm::normalize(above) : side;
+            const float size = m_bodyHeight * kLampSize;
+            const glm::vec3 middle = tip + m_lampWay * (size * 1.45f);
+            frames[static_cast<size_t>(fine + 1)] = glm::mat4(glm::vec4(m_lampWay, 0.0f), glm::vec4(glm::cross(above, m_lampWay), 0.0f), glm::vec4(above, 0.0f), glm::vec4(middle - origin, 1.0f));
+            m_lampAt = middle + m_lampWay * (size * 1.1f);
+            if (Transform* sac = m_lampEntity.IsValid() ? m_scene.GetTransform(m_lampEntity) : nullptr)
+            {
+                sac->position = middle + m_lampWay * (size * 0.12f);
+                sac->rotation = glm::rotation(glm::vec3(0.0f, 0.0f, 1.0f), m_lampWay);
+            }
+            if (MeshRenderer* renderer = m_lampEntity.IsValid() ? m_scene.GetMeshRenderer(m_lampEntity) : nullptr)
+            {
+                // Never quite out while it lives
+                renderer->material.emissive = m_beamColour * (dead ? 0.0f : 0.015f + 5.0f * m_beamOn * m_beamFlicker);
+            }
         }
         for (uint32_t k = m_strandFirst[s]; k < m_strandFirst[s + 1]; ++k)
         {
@@ -539,7 +839,8 @@ bool Giant::FeelAbout(const GiantWorld& world, const GiantSensed* target, float 
     const float since = time - m_modeSince;
     const size_t which = m_holder >= 0 ? static_cast<size_t>(m_holder) : 0;
     const glm::vec3 door = m_reachDoor + glm::vec3(0.0f, 1.25f, 0.0f);
-    if (since < 1.5f)
+    // Only once it is there
+    if (since < 1.5f || (m_feelTrail.size() < 2 && glm::distance(StrandTip(), door) > 1.6f && since < 6.0f))
     {
         // To the way in first
         m_strikeAt = door;
@@ -559,12 +860,9 @@ bool Giant::FeelAbout(const GiantWorld& world, const GiantSensed* target, float 
         return since < kFeelFor + 3.0f && glm::distance(m_strikeAt, door) > 0.5f;
     }
     // How much of it there is to put inside
-    float used = glm::distance(m_strands[which].points.front(), door);
-    for (size_t k = 0; k + 1 < m_feelTrail.size(); ++k)
-    {
-        used += glm::distance(m_feelTrail[k], m_feelTrail[k + 1]);
-    }
-    const float left = StrandReach(which) * kMostStretch * 0.92f - used;
+    const float deep = LengthOf(m_feelTrail);
+    const float used = LengthOf(WayToDoor(world, m_strands[which].points.front())) + 1.4f + deep;
+    const float left = std::min(StrandReach(which) * kMostStretch * 0.92f - used, kFeelDeep - deep);
     const auto open = [&](const glm::vec3& at) { return (!world.roofed || world.roofed(at)) && (!world.clear || world.clear(m_strikeAt, at)); };
     // Somebody moving about in there is heard
     if (target != nullptr && target->alive)
@@ -601,7 +899,9 @@ bool Giant::FeelAbout(const GiantWorld& world, const GiantSensed* target, float 
                 at = m_strikeAt + glm::angleAxis((roll() - 0.5f) * 1.9f, glm::vec3(0.0f, 1.0f, 0.0f)) * to * (1.1f + 1.8f * roll());
             }
             at.y = m_reachDoor.y + high;
-            if (glm::distance(at, m_strikeAt) < left && open(at))
+            // Or no further from the way in than it is
+            const bool back = glm::distance(at, door) < glm::distance(m_strikeAt, door) - 0.3f;
+            if ((back || glm::distance(at, m_strikeAt) < left) && open(at))
             {
                 m_feelTo = at;
                 break;
@@ -622,7 +922,7 @@ bool Giant::FeelAbout(const GiantWorld& world, const GiantSensed* target, float 
 
 glm::vec3 Giant::StrandTip() const
 {
-    return m_holder >= 0 && m_holder < static_cast<int>(m_strands.size()) ? m_strands[static_cast<size_t>(m_holder)].points.back() : glm::vec3(0.0f, -1.0e6f, 0.0f);
+    return m_holder >= 0 && m_holder < static_cast<int>(Arms()) ? m_strands[static_cast<size_t>(m_holder)].points.back() : glm::vec3(0.0f, -1.0e6f, 0.0f);
 }
 
 const GiantSensed* Giant::Touched(const GiantWorld& world, const std::vector<GiantSensed>& people, const glm::vec3& tip, float reach) const

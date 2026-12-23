@@ -27,7 +27,6 @@ struct SuitFit
         Reloads,
         LampCell,  // how long the lamp's charge lasts
         View,
-        Light,     // how much light the visor lets through
         Haze,      // how far is seen through fog and weather
         kStats
     };

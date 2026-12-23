@@ -43,6 +43,8 @@ struct WaterQuery
     std::function<float(float x, float z)> rise;
     // Or its surface place by place, where that is not one level
     std::function<float(const glm::vec3& at)> surface;
+    // How a stream carries what is in it, and a fall what is under it, metres a second
+    std::function<glm::vec3(const glm::vec3& at, float tall)> current;
     float SurfaceAt(const glm::vec3& at) const { return (surface ? surface(at) : level) + (rise ? rise(at.x, at.z) : 0.0f); }
 };
 

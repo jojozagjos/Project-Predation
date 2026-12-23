@@ -182,6 +182,11 @@ bool PredationGame::TakeShip(uint8_t player, int row)
         entry.time = m_campaign.clock;
     }
     Armoury::TakeShip(m_campaign, kind.id, kind.slots);
+    if (!theirs)
+    {
+        // As she comes from the yard
+        m_campaign.colors = CampaignState::Colors{};
+    }
     PRED_LOG_INFO(Gameplay, "Player {} {} the {}, {} credits left", player, theirs ? "took out" : "bought", kind.id, m_campaign.credits);
     CampaignChanged();
     BringShip();
@@ -197,15 +202,23 @@ void PredationGame::BringShip()
     {
         FreeSeatOf(id);
     }
+    // Only who was in the old one, or stands where the new one does, is moved
+    const auto within = [&](const glm::vec3& at) { return ShipMap::Aboard(at) || m_ship.InHangar(at); };
+    uint32_t moved = 0;
+    const std::vector<RemotePlayerView> others = m_sessionMode == SessionMode::Host ? m_host.Remotes() : std::vector<RemotePlayerView>{};
+    for (const RemotePlayerView& remote : others)
+    {
+        moved |= within(remote.position) ? 1u << remote.id : 0u;
+    }
     ApplyShipKind(m_campaign.ship);
     PlayCinematic("ship_new", 0.0f, true);
     if (m_sessionMode != SessionMode::Host)
     {
         return;
     }
-    for (const RemotePlayerView& remote : m_host.Remotes())
+    for (const RemotePlayerView& remote : others)
     {
-        if (!remote.alive)
+        if (!remote.alive || (((moved >> remote.id) & 1u) == 0u && !within(remote.position)))
         {
             continue;
         }

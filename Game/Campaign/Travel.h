@@ -75,7 +75,6 @@ inline constexpr int kCrossingTier = 1;
 // How far one crossing can go at a drive tier, in light years
 float CrossingRange(int tier);
 float ChartRange(int sensorTier);
-inline constexpr int kInstantTier = 4;
 // Past this tier the drive is no faster within a system
 inline constexpr int kFastestTier = 6;
 bool SetSystemCourse(CampaignState& campaign, Universe& universe, uint64_t toSystem, Drive drive);

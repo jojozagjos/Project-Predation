@@ -98,11 +98,14 @@ void PredationGame::ServeClientRequests()
         if (kind == InteractionKind::AmmoCrate)
         {
             m_ammoAsked = index >> kAmmoCrateBits;
+            m_ammoAskedFor = static_cast<ItemId>(request.item);
             index &= kAmmoCrateIndices - 1;
         }
 
         const Interactable* target = m_interactions.FindByPayload(kind, index);
-        if (target == nullptr || (!target->enabled && kind != InteractionKind::Seat))
+        // What this machine offers its own player says nothing of theirs; these check for themselves
+        const bool checksItself = kind == InteractionKind::Seat || kind == InteractionKind::Terminal || kind == InteractionKind::Launch;
+        if (target == nullptr || (!target->enabled && !checksItself))
         {
             continue;
         }
@@ -114,7 +117,12 @@ void PredationGame::ServeClientRequests()
         const glm::vec3 focus = transform->position + transform->rotation * target->focusOffset;
         const glm::vec3 from = PlayerPosition(request.player) + glm::vec3(0.0f, 1.2f, 0.0f);
         const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
-        if (!ownSeat && (glm::distance(focus, from) > target->range + 1.0f || !target->FacedFrom(focus, from)))
+        const bool fromCabin = kind == InteractionKind::Launch && m_facility.Shuttle().Aboard(PlayerPosition(request.player) + glm::vec3(0.0f, 1.0f, 0.0f));
+        if (kind == InteractionKind::Launch && !fromCabin)
+        {
+            continue;
+        }
+        if (!ownSeat && !fromCabin && (glm::distance(focus, from) > target->range + 1.0f || !target->FacedFrom(focus, from)))
         {
             PRED_LOG_DEBUG(Network, "Player {} asked for something out of reach: {:.1f} m from it at {:.1f} {:.1f} {:.1f} (its reach {:.1f})", request.player,
                            glm::distance(focus, from), from.x, from.y, from.z, target->range);
@@ -221,7 +229,7 @@ void PredationGame::ServeClientRequests()
         HandleItemUse(request.player, request.use);
     }
 
-    m_host.SetVoiceEverywhere(CinematicFilmed());
+    m_host.SetVoiceEverywhere(CinematicFilmed() || m_screen != Screen::Playing);
 
     for (const NetHost::LoadoutRequest& request : m_host.TakeLoadouts())
     {
@@ -232,7 +240,7 @@ void PredationGame::ServeClientRequests()
     for (const NetHost::CommandRequest& request : m_host.TakeCommands())
     {
 #if PRED_DEV_TOOLS
-        static const char* const kWorldCommands[] = {"spawn_creature", "grab_me", "creature_clear", "creature_climb", "site_weather"};
+        static const char* const kWorldCommands[] = {"spawn_creature", "grab_me", "creature_clear", "creature_climb", "site_weather", "site_storm"};
         const std::string name = request.line.substr(0, request.line.find(' '));
         if (std::find_if(std::begin(kWorldCommands), std::end(kWorldCommands), [&](const char* world) { return name == world; }) ==
             std::end(kWorldCommands))
@@ -326,8 +334,35 @@ void PredationGame::ForgetPlayer(uint8_t player)
     }
 }
 
+bool PredationGame::OfTheSite(const WorldEventMessage& event) const
+{
+    switch (event.kind)
+    {
+    case WorldEventKind::DoorMoved:
+    case WorldEventKind::DoorUnlocked:
+    case WorldEventKind::PickupTaken:
+    case WorldEventKind::PickupSpawned:
+    case WorldEventKind::LockerUsed:
+    case WorldEventKind::AmmoTaken:
+    case WorldEventKind::ItemSpent:
+    case WorldEventKind::Mission:
+    case WorldEventKind::Lift:
+    case WorldEventKind::Deposit:
+    case WorldEventKind::Survey:
+    case WorldEventKind::DeviceHeld:
+    case WorldEventKind::WindowBroken:
+    case WorldEventKind::IceCracked:
+    case WorldEventKind::IceShot:
+    case WorldEventKind::GasLit:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void PredationGame::SendWorldToPlayer(uint8_t player)
 {
+    FinishSite();
     // The campaign before anything
     SendCampaign(player);
     SendSiteChoices(player);
@@ -344,9 +379,9 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     // How the mission stands on it
     BroadcastMission(true, player);
     BroadcastSurvey(true, player);
-    for (int device = 0; device < static_cast<int>(m_deviceHolder.size()); ++device)
+    for (int device = 0; device < static_cast<int>(m_deviceUsers.size()); ++device)
     {
-        if (m_deviceHolder[static_cast<size_t>(device)] != 0)
+        if (m_deviceUsers[static_cast<size_t>(device)] != 0)
         {
             SendDeviceHolder(device, player);
         }
@@ -572,7 +607,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         m_world.DrawFromAmmoCrate(event.index, static_cast<int>(std::lround(event.amount)), m_interactions);
         if (event.player == LocalPlayerId())
         {
-            GiveAmmunition(event.index, event.item);
+            GiveAmmunition(event.index, event.item, m_ammoWanted);
         }
         break;
 
@@ -686,7 +721,15 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         ShowWindowBroken(event.index, event.position, event.direction, event.quiet);
         break;
 
+    case WorldEventKind::IceShot:
+        AddShotIce({event.position.x, event.position.z}, event.amount * 0.5f);
+        break;
+
     case WorldEventKind::IceCracked:
+        if (std::vector<SiteMap::IcePlace>& places = m_facility.Ice(); event.index < places.size() && places[event.index].shown <= 0.0f)
+        {
+            places[event.index].ice.Strike({event.position.x, event.position.z});
+        }
         ShowIce(event.index, event.amount, event.quiet);
         break;
 
@@ -718,7 +761,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::DeviceHeld:
-        ApplyDeviceHeld(event.index, event.player);
+        m_deviceUsers[event.index % m_deviceUsers.size()] = event.player;
         break;
 
     case WorldEventKind::GiantSound:
@@ -804,7 +847,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             {
                 ApplyDocument(document.kind, document.text);
             }
-            ChangeFacility(event.item);
+            ChangeFacility(event.item, !event.quiet);
         }
         break;
 
@@ -836,6 +879,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::ShipState:
+        if (static_cast<MapChoice>(event.index) != MapChoice::Ship)
+        {
+            FinishSite();
+        }
         m_map = static_cast<MapChoice>(event.index);
         m_shipOrbiting = event.item;
         m_shipReady = event.flag;
@@ -863,6 +910,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
     case WorldEventKind::PlayerRespawned:
         if (event.player == LocalPlayerId())
         {
+            FinishSite();
             RespawnLocalPlayer(event.position);
             if (m_joinVeil < 0.0f)
             {
@@ -900,18 +948,37 @@ void PredationGame::SendDynamicBodies()
     WorldStateMessage state;
     PhysicsWorld& physics = m_app->GetPhysics();
 
-    for (size_t i = 0; i < m_world.Pickups().size() && state.count < kMaxDynamicBodies; ++i)
+    const std::vector<WorldObjects::Pickup>& pickups = m_world.Pickups();
+    const auto send = [&](size_t i, bool moving)
     {
-        const WorldObjects::Pickup& pickup = m_world.Pickups()[i];
-        if (!pickup.alive || !physics.IsValid(pickup.body))
+        const WorldObjects::Pickup& pickup = pickups[i];
+        if (state.count >= kMaxDynamicBodies || !pickup.alive || !physics.IsValid(pickup.body) || physics.IsActive(pickup.body) != moving)
         {
-            continue;
+            return;
         }
         const Transform transform = physics.GetTransform(pickup.body);
         DynamicBodyState& entry = state.bodies[state.count++];
         entry.id = static_cast<uint16_t>(i);
         entry.position = transform.position;
         entry.rotation = transform.rotation;
+    };
+    // What moves first, then the still ones a few at a time, each list taken up where it was left
+    if (const size_t count = pickups.size(); count > 0)
+    {
+        size_t last = m_movingSentTo;
+        for (size_t k = 0; k < count && state.count < kMaxDynamicBodies; ++k)
+        {
+            last = (m_movingSentTo + k) % count;
+            send(last, true);
+        }
+        m_movingSentTo = (last + 1) % count;
+        last = m_stillSentTo;
+        for (size_t k = 0; k < count && state.count < kMaxDynamicBodies; ++k)
+        {
+            last = (m_stillSentTo + k) % count;
+            send(last, false);
+        }
+        m_stillSentTo = (last + 1) % count;
     }
 
     m_host.SendWorldState(state);
@@ -1241,7 +1308,7 @@ const std::vector<RemotePlayerView>& PredationGame::RemotePlayers() const
 void PredationGame::LeaveMap(uint8_t player)
 {
     std::erase(m_mapAt, player);
-    const uint8_t next = m_mapAt.empty() ? kNobody : m_mapAt.back();
+    const uint8_t next = m_mapAt.empty() ? kNobody : m_mapAt.front();
     if (next != m_mapHolder)
     {
         m_mapHolder = next;
@@ -1251,6 +1318,7 @@ void PredationGame::LeaveMap(uint8_t player)
 
 void PredationGame::StopSession()
 {
+    FinishSite();
     m_mapHolder = kNobody;
     m_mapAt.clear();
     m_lobby.Close();
@@ -1312,6 +1380,15 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
         m_client.Tick(input, m_player, dt);
         for (const WorldEventMessage& event : m_client.TakeWorldEvents())
         {
+            if (m_siteWork.Running() && OfTheSite(event))
+            {
+                m_siteEvents.push_back(event);
+                // The ship's own doors at once as well
+                if (event.kind != WorldEventKind::DoorMoved || event.index >= m_facilityDoorsFirst)
+                {
+                    continue;
+                }
+            }
             ApplyWorldEvent(event);
         }
         if (m_client.HasWorldState())

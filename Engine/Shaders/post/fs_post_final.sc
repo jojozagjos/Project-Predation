@@ -19,7 +19,6 @@ SAMPLER2D(s_depth, 4);
 uniform vec4 u_postFire;     // x = how hard the air burns round the craft
 uniform vec4 u_postFlip;
 uniform vec4 u_postVisor;     // through a helmet's visor
-uniform vec4 u_postVisorTint;
 uniform vec4 u_postVisorMove;
 uniform mat4 u_aoInvProj; // the picture's projection, back
 // Weather in the distance (fs_post_storm), a = what is seen through it
@@ -177,7 +176,7 @@ void main()
 			color = mix(color, mix(seen, u_waterlineColour.rgb, max(lost, 0.4)), below);
 		}
 		// The line itself, where the water stands against the lens
-		color += u_waterlineColour.rgb * 1.5 * (1.0 - smoothstep(0.0, 0.004, abs(under))) * u_waterline.w;
+		color += u_waterlineColour.rgb * 0.7 * (1.0 - smoothstep(0.0, 0.0018, abs(under))) * u_waterline.w;
 	}
 	// Darker where it is shut in
 	if (u_aoParams.x > 0.0)
@@ -452,7 +451,6 @@ void main()
 		vec3 round = texture2D(s_bloom, uv).rgb * 2.0 + (u_postAdapt.y > 0.0 ? vec3_splat(exp(texture2D(s_adapt, vec2_splat(0.5)).r)) : vec3_splat(u_postAdapt.x));
 		vec3 lit = pow(clamp(round * max(u_postTone.x, 0.0), 0.0, 1.0), vec3_splat(1.0 / 2.2));
 		float slant = near * near * near;
-		color *= mix(vec3_splat(1.0), u_postVisorTint.rgb, min(u_postVisorTint.w * (0.85 + 0.55 * slant), 1.0));
 		// What is bright there, and what is bright on the other side of the view, as the glass has it
 		vec3 bright = texture2D(s_bloom, uv).rgb * max(u_postTone.x, 0.0);
 		vec3 back = texture2D(s_bloom, vec2(1.0 - uv.x, uv.y)).rgb * max(u_postTone.x, 0.0);

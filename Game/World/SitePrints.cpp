@@ -1562,9 +1562,11 @@ const std::vector<SitePrints::Source>& SitePrints::Sources()
 
 const SitePrints::Source* SitePrints::At(const glm::vec2& uv)
 {
+    // A corner lies right on its picture's edge, give or take a rounding; the pictures are further apart than this
+    constexpr float kSlack = 0.001f;
     for (const Source& source : Sources())
     {
-        if (uv.x >= source.lo.x && uv.y >= source.lo.y && uv.x <= source.hi.x && uv.y <= source.hi.y)
+        if (uv.x >= source.lo.x - kSlack && uv.y >= source.lo.y - kSlack && uv.x <= source.hi.x + kSlack && uv.y <= source.hi.y + kSlack)
         {
             return &source;
         }
@@ -1668,7 +1670,7 @@ void SitePrints::Split(const MeshData& mesh, uint32_t seed, int board, MeshData&
                     const Cell cell = Pick(*source, seed, board);
                     if (const auto found = m_cells.find(cell); found != m_cells.end())
                     {
-                        const glm::vec2 share = (vertex.uv - source->lo) / (source->hi - source->lo);
+                        const glm::vec2 share = glm::clamp((vertex.uv - source->lo) / (source->hi - source->lo), 0.0f, 1.0f);
                         vertex.uv = (glm::vec2(found->second) + share * glm::vec2(CellSize(cell.first))) / glm::vec2(m_size);
                     }
                 }

@@ -22,10 +22,6 @@ inline constexpr float kWallHeight = 5.0f;
 // Where to stand when you arrive, looking north into it
 inline constexpr glm::vec3 kSpawn{kX, 0.5f, kZ + 27.0f};
 
-// The lair at the far end, and how far it reaches from its middle
-inline constexpr glm::vec3 kLair{kX, 0.0f, kZ - 22.0f};
-inline constexpr float kLairRadius = 1.8f;
-
 // The bench by the spawn, with the weapons on it, and the ammunition beside it
 inline constexpr glm::vec3 kBench{kX - 5.0f, 0.0f, kZ + 30.2f};
 inline constexpr float kBenchTop = 0.92f;

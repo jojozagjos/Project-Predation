@@ -1631,13 +1631,14 @@ void MissionProps::ShowControls(Scene& scene, Device device, float strength)
     }
 }
 
-void MissionProps::Reach(InteractionSystem& interactions, bool aboard)
+void MissionProps::Reach(InteractionSystem& interactions, bool aboard, float reach)
 {
     if (m_console.IsValid())
     {
         if (Interactable* interactable = interactions.Find(m_console))
         {
             interactable->enabled = m_consoleLive && aboard;
+            interactable->range = reach;
         }
     }
 }
@@ -1669,11 +1670,6 @@ glm::vec3 LegDirection(int leg)
 }
 
 } // namespace
-
-Entity MissionProps::PointFlag(int marker) const
-{
-    return marker >= 0 && marker < static_cast<int>(m_survey.size()) ? m_survey[static_cast<size_t>(marker)].pin : Entity{};
-}
 
 void MissionProps::BuildMarkers(Scene& scene, MeshLibrary& meshes, InteractionSystem& interactions, const MissionPlan& plan)
 {
@@ -1732,19 +1728,6 @@ void MissionProps::BuildMarkers(Scene& scene, MeshLibrary& meshes, InteractionSy
         }
         m_survey.push_back(one);
     }
-}
-
-bool MissionProps::MarkerPart(Entity entity) const
-{
-    for (const SurveyMarker& one : m_survey)
-    {
-        if (entity == one.stake || entity == one.switchBase || std::find(one.sleeves.begin(), one.sleeves.end(), entity) != one.sleeves.end() ||
-            std::find(one.clamps.begin(), one.clamps.end(), entity) != one.clamps.end())
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 void MissionProps::BuildCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const VehicleProp& shuttle, const MissionPlan& plan)
@@ -1886,6 +1869,10 @@ void MissionProps::ShowMarkers(Scene& scene, InteractionSystem& interactions, co
         }
         if (!planted)
         {
+            for (const Entity part : {one.stake, one.switchBase, one.sleeves[0], one.sleeves[1], one.sleeves[2], one.clamps[0], one.clamps[1], one.clamps[2]})
+            {
+                interactions.SetEnabled(part, false);
+            }
             continue;
         }
         // What is shown, a little at a time

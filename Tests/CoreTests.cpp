@@ -15,6 +15,7 @@
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
+#include <SDL3/SDL_events.h>
 
 #include <filesystem>
 #include <fstream>
@@ -754,3 +755,22 @@ TEST_CASE("A mesh asked for by two is kept until both give it back, and given ba
     CHECK(meshes.Get(a)->name == "a");
     CHECK(meshes.Get(b)->name == "b");
 }
+
+#ifdef _WIN32
+TEST_CASE("A key let go of in another window does not stay down", "[input]")
+{
+    pred::Input input;
+    SDL_Event event{};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.scancode = SDL_SCANCODE_RALT;
+    input.BeginFrame();
+    input.HandleEvent(event);
+    input.DropReleased();
+    // A tap over within the frame is still seen
+    CHECK(input.IsKeyDownRaw(SDL_SCANCODE_RALT));
+    input.BeginFrame();
+    input.DropReleased();
+    CHECK_FALSE(input.IsKeyDownRaw(SDL_SCANCODE_RALT));
+    CHECK(input.WasKeyReleasedRaw(SDL_SCANCODE_RALT));
+}
+#endif

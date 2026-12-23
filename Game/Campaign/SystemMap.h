@@ -41,8 +41,6 @@ public:
     void Jump(const glm::vec3& at, float distance);
     void Turn(float yaw, float pitch);
     void Zoom(float factor);
-    // Slides what it looks at across the picture
-    void Pan(float right, float up);
     // Slides what it looks at along the flat of the map
     void Slide(float right, float away);
     // Turns, eased, until it looks from the given direction

@@ -2,6 +2,7 @@
 
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
+#include "Game/World/Exhaust.h"
 #include "Game/World/KestrelStation.h"
 #include "Game/World/LevelLights.h"
 #include "Game/World/MapBuilder.h"
@@ -90,8 +91,8 @@ const Material& Laid(const Material& material)
         float keep;
     };
     static const Made kMade[] = {
-        {&kWall, "ship_panel", 10.0f, 0.1f},       {&kWallDark, "ship_panel", 10.0f, 0.1f},       {&kCeiling, "ship_panel", 10.0f, 0.1f},
-        {&kBayWall, "bay_panel", 8.0f, 0.2f},       {&kFrame, "helmet_composite", 0.8f, 0.0f},          {&kRib, "helmet_composite", 0.8f, 0.0f},
+        {&kWall, "ship_panel", 5.0f, 0.1f},       {&kWallDark, "ship_panel", 5.0f, 0.1f},       {&kCeiling, "ship_panel", 5.0f, 0.1f},
+        {&kBayWall, "bay_panel", 5.0f, 0.1f},       {&kFrame, "helmet_composite", 0.8f, 0.0f},          {&kRib, "helmet_composite", 0.8f, 0.0f},
         {&kPipe, "pipe_steel", 1.0f, 0.3f},
         {&kFurniture, "helmet_composite", 0.8f, 0.0f},  {&kTableTop, "tabletop", 1.0f, 0.3f},        {&kCushion, "fabric_cushion", 0.8f, 0.3f},
         {&kMattress, "fabric_cushion", 0.8f, 0.3f}, {&kHullDark, "helmet_composite", 0.8f, 0.0f},
@@ -153,7 +154,51 @@ public:
     {
         const Transform transform = At(flight.foot, glm::degrees(flight.yaw));
         const float steps = static_cast<float>(flight.steps);
-        m_map.AddMesh(name, transform, Primitives::Stairs(flight.steps, flight.width, flight.rise / steps, flight.run / steps), Laid(material), true);
+        const float rise = flight.rise / steps;
+        const float run = flight.run / steps;
+        m_map.AddMesh(name, transform, Primitives::Stairs(flight.steps, flight.width, rise, run), Laid(kWallDark), true);
+        const auto put = [&](const char* piece, const glm::vec3& centre, const glm::vec3& size, const glm::quat& turn, const Material& of)
+        {
+            Transform at = transform;
+            at.position += transform.rotation * centre;
+            at.rotation = transform.rotation * turn;
+            m_map.AddMesh(piece, at, Primitives::Box(size), Laid(of), false);
+        };
+        const glm::quat level(1.0f, 0.0f, 0.0f, 0.0f);
+        const float slope = std::atan2(rise, run);
+        const glm::quat up = glm::angleAxis(-slope, glm::vec3(1.0f, 0.0f, 0.0f));
+        for (int i = 0; i < flight.steps; ++i)
+        {
+            const float top = rise * static_cast<float>(i + 1);
+            const float front = run * static_cast<float>(i);
+            put("ship_stair_tread", {0.0f, top - 0.008f, front + run * 0.5f - 0.011f}, {flight.width + 0.02f, 0.024f, run + 0.028f}, level, material);
+            put("ship_stair_nosing", {0.0f, top - 0.008f, front - 0.01f}, {flight.width + 0.024f, 0.028f, 0.035f}, level, kHazardYellow);
+        }
+        // A rail either side, up from the first step to the last
+        constexpr float kRail = 0.92f;
+        const float length = std::hypot(flight.rise - rise, flight.run - run);
+        for (const float side : {-1.0f, 1.0f})
+        {
+            const float x = side * (flight.width * 0.5f - 0.035f);
+            const glm::vec3 middle{x, (flight.rise + rise) * 0.5f + kRail, flight.run * 0.5f};
+            put("ship_stair_rail", middle, {0.04f, 0.04f, length + 0.1f}, up, kPipe);
+            for (int i = 0; i < flight.steps; i += 4)
+            {
+                const float top = rise * static_cast<float>(i + 1);
+                put("ship_stair_post", {x, top + kRail * 0.5f, run * (static_cast<float>(i) + 0.5f)}, {0.03f, kRail, 0.03f}, level, kPipe);
+            }
+        }
+    }
+    // A piece of a wall, let into the deck it stands on, a kick strip along its foot
+    void WallPiece(const char* name, const glm::vec3& lo, const glm::vec3& hi, const Material& material)
+    {
+        const bool stands = std::abs(lo.y) < 0.01f || std::abs(lo.y - ShipLayout::kDeckStep) < 0.01f;
+        Solid(name, stands ? lo - glm::vec3(0.0f, 0.08f, 0.0f) : lo, hi, material);
+        if (stands && hi.y - lo.y > 0.3f)
+        {
+            const glm::vec3 proud = hi.x - lo.x < hi.z - lo.z ? glm::vec3(0.014f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 0.014f);
+            Shape("ship_wall_foot", lo - proud, glm::vec3(hi.x, lo.y + 0.11f, hi.z) + proud, kFrame);
+        }
     }
     // Solid only
     void Barrier(const glm::vec3& lo, const glm::vec3& hi)
@@ -189,7 +234,7 @@ private:
                 return;
             }
             const auto [low, high] = corners(a, b, lo, hi);
-            Solid(name, low, high, material);
+            WallPiece(name, low, high, material);
         };
         float at = from;
         for (const Opening& gap : gaps)
@@ -224,8 +269,8 @@ constexpr float kNoseFloor = -19.05f;
 constexpr float kOpsFront = -11.5f;  // cockpit | ops room
 constexpr float kCrewFront = -4.0f;  // ops room | crew section
 constexpr float kBayFront = 3.5f;    // crew section | bay
-constexpr float kBayBack = 19.5f;    // bay | engine room
-constexpr float kStern = 24.5f;      // the engine room's back wall
+constexpr float kBayBack = 22.0f;    // bay | engine room
+constexpr float kStern = 27.0f;      // the engine room's back wall
 // The corridor down the crew section, between the bunks and the loadout room
 constexpr float kCorridor = 0.8f;
 constexpr float kPartition = 0.1f;
@@ -398,7 +443,7 @@ void BuildStructure(Builder& b)
     {
         const float x0 = side < 0.0f ? -bayOuter : kBayHalf;
         const float x1 = side < 0.0f ? -kBayHalf : bayOuter;
-        b.Solid("ship_bay_wall", {x0, 0.0f, kBayFront}, {x1, kBayTop, kBayBack}, kBayWall);
+        b.WallPiece("ship_bay_wall", {x0, 0.0f, kBayFront}, {x1, kBayTop, kBayBack}, kBayWall);
     }
     BayDressing(b);
 }
@@ -414,7 +459,7 @@ void BuildLayout(Builder& b, const ShipLayout& layout)
     const Material& frame = Laid(kFrame);
     for (const ShipLayout::Wall& piece : layout.Walls())
     {
-        b.Solid(piece.bay ? "ship_bay_wall" : "ship_wall", piece.min, piece.max, piece.bay ? bayWall : wall);
+        b.WallPiece(piece.bay ? "ship_bay_wall" : "ship_wall", piece.min, piece.max, piece.bay ? bayWall : wall);
         if (piece.bay)
         {
             LineBayWall(b, piece.min, piece.max);
@@ -467,10 +512,9 @@ void BuildLayout(Builder& b, const ShipLayout& layout)
                     Glow(glm::vec3(0.02f), 0.0f));
         }
     }
-    const Material treads = Surfaces::Apply(kRib, "metal_grate", 0.8f, 0.5f);
     for (const ShipLayout::Flight& flight : layout.flights)
     {
-        b.Stairs("ship_stairs", flight, treads);
+        b.Stairs("ship_stairs", flight, deck);
     }
 }
 
@@ -889,6 +933,118 @@ void ShipMap::MakeHullSolid(const ModelAsset& hull)
     m_physics->SetTag(m_hullBody, Surfaces::StepOfSet("", true));
 }
 
+std::vector<uint8_t> ShipMap::TopView(const ModelAsset& hull, int size)
+{
+    struct Corner
+    {
+        glm::vec3 at;
+        glm::vec3 colour;
+    };
+    std::vector<Corner> corners; // three to a triangle
+    glm::vec3 low{1.0e9f};
+    glm::vec3 high{-1.0e9f};
+    for (const ModelPart& part : hull.parts)
+    {
+        if (!part.visible || part.glass > 0.0f || part.name.rfind("fx_", 0) == 0)
+        {
+            continue;
+        }
+        const glm::mat4 at = hull.PartMatrixAt(part, nullptr, 0.0f);
+        const MeshData piece = hull.BuildPartMesh(part);
+        for (const uint32_t index : piece.indices)
+        {
+            const MeshVertex& vertex = piece.vertices[index];
+            const glm::vec3 painted{static_cast<float>(vertex.color & 0xFFu), static_cast<float>((vertex.color >> 8) & 0xFFu), static_cast<float>((vertex.color >> 16) & 0xFFu)};
+            corners.push_back({glm::vec3(at * glm::vec4(vertex.position, 1.0f)), part.color * painted / 255.0f});
+            low = glm::min(low, corners.back().at);
+            high = glm::max(high, corners.back().at);
+        }
+    }
+    std::vector<uint8_t> picture(static_cast<size_t>(size) * static_cast<size_t>(size) * 4, 0);
+    if (corners.empty())
+    {
+        return picture;
+    }
+    // Three points a side for each of the picture's
+    constexpr int kFine = 3;
+    const int wide = size * kFine;
+    const float scale = static_cast<float>(wide) * 0.94f / std::max({high.x - low.x, high.z - low.z, 0.1f});
+    const glm::vec2 middle{(low.x + high.x) * 0.5f, (low.z + high.z) * 0.5f};
+    std::vector<float> top(static_cast<size_t>(wide) * static_cast<size_t>(wide), -1.0e9f);
+    std::vector<glm::vec3> colour(top.size(), glm::vec3(0.0f));
+    const glm::vec3 light = glm::normalize(glm::vec3(-0.6f, 1.0f, -0.45f));
+    for (size_t t = 0; t + 2 < corners.size(); t += 3)
+    {
+        const auto seen = [&](size_t k)
+        {
+            const glm::vec3& at = corners[t + k].at;
+            return glm::vec3((at.x - middle.x) * scale + static_cast<float>(wide) * 0.5f, (at.z - middle.y) * scale + static_cast<float>(wide) * 0.5f, at.y);
+        };
+        const glm::vec3 a = seen(0);
+        const glm::vec3 b = seen(1);
+        const glm::vec3 c = seen(2);
+        const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (std::abs(area) < 1.0e-6f)
+        {
+            continue;
+        }
+        glm::vec3 normal = glm::cross(corners[t + 1].at - corners[t].at, corners[t + 2].at - corners[t].at);
+        normal = glm::normalize(normal.y < 0.0f ? -normal : normal);
+        const glm::vec3 lit = corners[t].colour * (0.25f + 1.1f * std::max(glm::dot(normal, light), 0.0f));
+        const int x0 = std::clamp(static_cast<int>(std::floor(std::min({a.x, b.x, c.x}))), 0, wide - 1);
+        const int x1 = std::clamp(static_cast<int>(std::ceil(std::max({a.x, b.x, c.x}))), 0, wide - 1);
+        const int y0 = std::clamp(static_cast<int>(std::floor(std::min({a.y, b.y, c.y}))), 0, wide - 1);
+        const int y1 = std::clamp(static_cast<int>(std::ceil(std::max({a.y, b.y, c.y}))), 0, wide - 1);
+        for (int y = y0; y <= y1; ++y)
+        {
+            for (int x = x0; x <= x1; ++x)
+            {
+                const glm::vec2 p{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f};
+                const float u = ((p.x - a.x) * (c.y - a.y) - (p.y - a.y) * (c.x - a.x)) / area;
+                const float v = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / area;
+                if (u < 0.0f || v < 0.0f || u + v > 1.0f)
+                {
+                    continue;
+                }
+                const float over = a.z + (b.z - a.z) * u + (c.z - a.z) * v;
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(wide) + static_cast<size_t>(x);
+                if (over > top[at])
+                {
+                    top[at] = over;
+                    colour[at] = lit;
+                }
+            }
+        }
+    }
+    for (int y = 0; y < size; ++y)
+    {
+        for (int x = 0; x < size; ++x)
+        {
+            glm::vec3 sum{0.0f};
+            int there = 0;
+            for (int k = 0; k < kFine * kFine; ++k)
+            {
+                const size_t at = static_cast<size_t>(y * kFine + k / kFine) * static_cast<size_t>(wide) + static_cast<size_t>(x * kFine + k % kFine);
+                if (top[at] > -1.0e8f)
+                {
+                    sum += colour[at];
+                    ++there;
+                }
+            }
+            uint8_t* out = &picture[(static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4];
+            if (there > 0)
+            {
+                const glm::vec3 shown = glm::pow(glm::clamp(sum * 1.5f / static_cast<float>(there), glm::vec3(0.0f), glm::vec3(1.0f)), glm::vec3(1.0f / 2.2f));
+                out[0] = static_cast<uint8_t>(shown.x * 255.0f);
+                out[1] = static_cast<uint8_t>(shown.y * 255.0f);
+                out[2] = static_cast<uint8_t>(shown.z * 255.0f);
+                out[3] = static_cast<uint8_t>(there * 255 / (kFine * kFine));
+            }
+        }
+    }
+    return picture;
+}
+
 ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
 {
     // The modelled outside (Assets/Models/Source/Ships/promise_hull.py)
@@ -1045,7 +1201,7 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
             model.parts.back().name = name(part.name.c_str());
         }
     }
-    GearHousings(model);
+    GearHousings(model, look.primary);
     return model;
 }
 
@@ -1925,6 +2081,7 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
         }
     }
     m_fittingsSet = false;
+    PaintGear(scene);
     m_hullsFar = false;
     m_showSet = false;
     SetEngines(scene, m_burn);
@@ -1941,7 +2098,8 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
             m_lights->TurnDown(index, 1.0f);
         }
         m_briefingLamps.clear();
-        const glm::vec3 table = Fitting("briefing_screen_0").position - kOrigin;
+        float screenWide = 0.0f;
+        const glm::vec3 table = BriefingScreen(0, screenWide).position - kOrigin;
         const std::vector<glm::vec4> plan = DeckPlan(0);
         for (const ModelSocket& socket : fittings->sockets)
         {
@@ -1986,7 +2144,9 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
                 high = {r.z, flood ? kBayTop : kTop, r.w};
             }
             const float range = flood ? 14.0f : wall ? 6.0f : 7.5f;
-            m_lights->Refit(scene, index, kOrigin + at, {0.0f, -1.0f, 0.0f}, range, 0);
+            // Down the middle of a narrow way, not across it
+            const bool along = ceiling && high.x - low.x < 2.6f && high.z - low.z > high.x - low.x;
+            m_lights->Refit(scene, index, kOrigin + at, {0.0f, -1.0f, 0.0f}, range, 0, along ? glm::half_pi<float>() : 0.0f);
             m_lights->Bound(index, kOrigin + low, kOrigin + high);
             if (!flood && glm::all(glm::greaterThanEqual(table, low - glm::vec3(0.3f))) && glm::all(glm::lessThanEqual(table, high + glm::vec3(0.3f))))
             {
@@ -2092,6 +2252,7 @@ void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& loo
                                  which == 0 ? "ship_stair_flap_" : "ship_stage_stair_flap_");
         FarVisible(scene, m_stairFlap[which]);
     }
+    PaintGear(scene);
     m_hullsFar = false;
     m_showSet = false;
     SetEngines(scene, m_burn);
@@ -2152,6 +2313,14 @@ int ShipMap::LegCount()
     return layout != nullptr ? std::min(static_cast<int>(layout->legs.size()), ShipLayout::kMaxLegs) : 4;
 }
 
+namespace
+{
+// What the gear's painted parts are built in, for PaintGear to find them by
+constexpr glm::vec3 kGearPaint{0.3f, 0.31f, 0.33f};
+constexpr glm::vec3 kGearTrim{0.30f, 0.31f, 0.36f};
+constexpr glm::vec3 kGearStripe{0.72f, 0.55f, 0.1f};
+} // namespace
+
 ModelAsset ShipMap::GearStrutModel()
 {
     // The strut, hanging from its hinge
@@ -2187,7 +2356,7 @@ ModelAsset ShipMap::GearFootModel()
     HullCylinder(model, "foot_joint", {0.0f, -0.04f, 0.0f}, 0.22f, 0.12f, {0.0f, 0.0f, 0.0f}, dark, 0.8f);
     HullBox(model, "foot_pad", {-kFootHalf, -kFootThick, -kFootHalf}, {kFootHalf, -0.07f, kFootHalf}, dark, 0.7f, 0.6f);
     HullBox(model, "foot_rim", {-kFootHalf - 0.03f, -kFootThick - 0.01f, -kFootHalf - 0.03f}, {kFootHalf + 0.03f, -kFootThick + 0.03f, kFootHalf + 0.03f},
-            {0.30f, 0.31f, 0.32f}, 0.6f, 0.7f);
+            kGearTrim, 0.6f, 0.7f);
     Weathered(model);
     Stout(model);
     return model;
@@ -2199,9 +2368,9 @@ ModelAsset ShipMap::PodDoorModel(int side)
     model.name = "gear_door";
     const float across = side == 0 ? kPodHalf : -kPodHalf;
     HullBox(model, "door_panel", {std::min(0.0f, across), -0.04f, -kPodLength * 0.5f}, {std::max(0.0f, across), 0.0f, kPodLength * 0.5f},
-            {0.3f, 0.31f, 0.33f}, 0.6f, 0.4f);
+            kGearPaint, 0.6f, 0.4f);
     HullBox(model, "door_stripe", {std::min(0.0f, across * 0.15f), -0.045f, -kPodLength * 0.5f}, {std::max(0.0f, across * 0.15f), -0.04f, kPodLength * 0.5f},
-            {0.72f, 0.55f, 0.1f}, 0.7f, 0.0f);
+            kGearStripe, 0.7f, 0.0f);
     Weathered(model);
     Stout(model);
     return model;
@@ -2218,9 +2387,25 @@ float PodMiddle(int leg)
 
 } // namespace
 
-void ShipMap::GearHousings(ModelAsset& hull)
+void ShipMap::PaintGear(Scene& scene)
 {
-    const glm::vec3 shell{0.24f, 0.25f, 0.27f};
+    // The gear in the ship's paint, whatever it was built in
+    for (int which = 0; which < 2; ++which)
+    {
+        for (int leg = 0; leg < LegCount(); ++leg)
+        {
+            m_feet[which][leg].Repaint(scene, kGearTrim, m_look.secondary);
+            for (VehicleProp& door : m_podDoors[which][leg])
+            {
+                door.Repaint(scene, kGearPaint, m_look.primary);
+                door.Repaint(scene, kGearStripe, m_look.accent);
+            }
+        }
+    }
+}
+
+void ShipMap::GearHousings(ModelAsset& hull, const glm::vec3& shell)
+{
     const glm::vec3 lining{0.07f, 0.075f, 0.08f};
     const float bottom = kBelly - kPodDepth;
     const float podHalf = kPodHalf * GearScale();
@@ -2662,7 +2847,8 @@ float ShipMap::SpawnYaw() const
     {
         spots += Spawn(player) / 8.0f;
     }
-    const glm::vec3 faces = Fitting("briefing_screen_0").position - spots;
+    float wide = 0.0f;
+    const glm::vec3 faces = BriefingScreen(0, wide).position - spots;
     return std::atan2(faces.x, -faces.z);
 }
 
@@ -2787,23 +2973,9 @@ bool ShipMap::WayFoot(glm::vec3& foot) const
 std::vector<glm::vec3> ShipMap::LiftJets(const Scene& scene) const
 {
     std::vector<glm::vec3> out;
-    if (!m_stageHull.Built())
+    for (const Exhaust::Jet& jet : Exhaust::Jets(scene, m_stageHull, "fx_lift_glow", {0.0f, -1.0f, 0.0f}))
     {
-        return out;
-    }
-    for (const ModelPart& part : m_stageHull.Model()->parts)
-    {
-        const Transform* stands = part.name.rfind("fx_lift_glow", 0) == 0 ? scene.GetTransform(m_stageHull.Part(part.name)) : nullptr;
-        if (stands == nullptr)
-        {
-            continue;
-        }
-        glm::vec3 middle{0.0f};
-        for (const MeshVertex& vertex : part.mesh.vertices)
-        {
-            middle += vertex.position / static_cast<float>(part.mesh.vertices.size());
-        }
-        out.push_back(stands->position + stands->rotation * middle);
+        out.push_back(jet.at);
     }
     return out;
 }
@@ -2867,8 +3039,9 @@ CinePose ShipMap::OpsTerminal() const
 
 CinePose ShipMap::BriefingScreen(int index, float& width) const
 {
-    // One screen on the wall beside the door, its two halves one over the other
+    // One screen in the middle of its wall, its two halves one over the other
     CinePose pose = Fitting("briefing_screen_0");
+    pose.position = (pose.position + Fitting("briefing_screen_1").position) * 0.5f;
     width = kScreenWidth * 0.75f;
     pose.position += pose.rotation * glm::vec3(0.0f, (index == 0 ? 0.5f : -0.5f) * width * kBriefingAspect, 0.0f);
     return pose;
@@ -2921,7 +3094,8 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
     }
     // Or the stage where the ship stands, taking off or setting down
     // (whoever is still aboard sees the ship's own insides, not the outside's hull drawn through them)
-    const bool stage = m_stageAtShip ? !Aboard(eye) : glm::distance(eye, kStage) < glm::distance(eye, kOrigin);
+    const float toStage = glm::distance(eye, kStage);
+    const bool stage = m_stageAtShip ? !Aboard(eye) : toStage < kStageReach * 1.5f && toStage < glm::distance(eye, kOrigin);
     if (m_showSet && stage == m_showingStage && title == m_showingTitle)
     {
         return;
@@ -3100,41 +3274,46 @@ void ShipMap::UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float d
     }
 }
 
-namespace
-{
-// Lights the hull's parts named `prefix`
-void Glow(Scene& scene, VehicleProp& hull, const char* prefix, float burn)
-{
-    if (!hull.Built())
-    {
-        return;
-    }
-    for (const ModelPart& part : hull.Model()->parts)
-    {
-        if (part.name.rfind(prefix, 0) == 0)
-        {
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(hull.Part(part.name)))
-            {
-                renderer->material.emissive = part.color * (part.emissive + burn * 7.0f);
-            }
-        }
-    }
-}
-
-} // namespace
-
 void ShipMap::SetEngines(Scene& scene, float burn)
 {
     m_burn = std::clamp(burn, 0.0f, 1.0f);
-    Glow(scene, m_hull, "fx_engine_glow", m_burn);
-    Glow(scene, m_stageHull, "fx_engine_glow", m_burn);
+    Exhaust::Light(scene, m_hull, "fx_engine_glow", m_burn);
+    Exhaust::Light(scene, m_stageHull, "fx_engine_glow", m_burn);
 }
 
 void ShipMap::SetLift(Scene& scene, float lift)
 {
     m_lift = std::clamp(lift, 0.0f, 1.0f);
-    Glow(scene, m_hull, "fx_lift_glow", m_lift);
-    Glow(scene, m_stageHull, "fx_lift_glow", m_lift);
+    Exhaust::Light(scene, m_hull, "fx_lift_glow", m_lift);
+    Exhaust::Light(scene, m_stageHull, "fx_lift_glow", m_lift);
+}
+
+void ShipMap::Plumes(const Scene& scene, double seconds, float air, const glm::vec3& smoke, std::vector<Sprite>& sprites) const
+{
+    Exhaust::Look look;
+    look.air = air;
+    look.smoke = smoke;
+    for (const VehicleProp* hull : {&m_hull, &m_stageHull})
+    {
+        if (hull->Hidden())
+        {
+            continue;
+        }
+        if (m_burn > 0.02f)
+        {
+            for (const Exhaust::Jet& jet : Exhaust::Jets(scene, *hull, "fx_engine_glow", {0.0f, 0.0f, 1.0f}))
+            {
+                Exhaust::Plume(jet, look, m_burn, seconds, sprites);
+            }
+        }
+        if (m_lift > 0.02f)
+        {
+            for (const Exhaust::Jet& jet : Exhaust::Jets(scene, *hull, "fx_lift_glow", {0.0f, -1.0f, 0.0f}))
+            {
+                Exhaust::Plume(jet, look, m_lift, seconds, sprites);
+            }
+        }
+    }
 }
 
 void ShipMap::Anchors(std::map<std::string, CinePose>& anchors) const

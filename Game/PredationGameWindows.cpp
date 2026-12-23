@@ -62,7 +62,7 @@ ShotResult PredationGame::ShotThroughGlass(FireEvent shot, int shooter)
         }
         if (IsAuthority())
         {
-            BreakWindow(window, result.position, shot.direction * 6.0f, shooter);
+            BreakWindow(window, result.position, shot.direction * 3.0f, shooter);
         }
         const float past = result.distance + 0.06f;
         shot.origin += shot.direction * past;
@@ -77,6 +77,20 @@ ShotResult PredationGame::ShotThroughGlass(FireEvent shot, int shooter)
     if (result)
     {
         result.distance += gone;
+        if (IsAuthority() && m_facility.IsIce(result.body))
+        {
+            HitIce(result, shot.damage);
+        }
+    }
+    // Into the water of a hole in the ice, what floats there
+    if (m_facility.Built() && m_facility.IceOpen() && shot.direction.y < -0.02f)
+    {
+        const float level = m_facility.Terrain().WaterLevel();
+        const float along = (level - shot.origin.y) / shot.direction.y;
+        if (along > 0.0f && along < (result ? result.distance - gone : shot.range) + 0.3f)
+        {
+            m_facility.ShoveIce(shot.origin + shot.direction * along, glm::vec2(shot.direction.x, shot.direction.z), std::clamp(shot.damage / 40.0f, 0.2f, 1.5f));
+        }
     }
     return result;
 }
@@ -110,6 +124,9 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
         return false;
     }
     const bool tough = glass->tough;
+    const Material* made = glass->made;
+    const glm::vec2 sheet = glass->sheet.x > 0.0f ? glass->sheet : glm::vec2(std::max(glass->size.x, glass->size.z), glass->size.y);
+    const glm::vec3 sheetAt = glass->sheetAt;
     const glm::vec3 centre = glass->centre;
     const glm::vec3 size = glass->size;
     const glm::vec3 through = glass->Through() * (glm::dot(push, glass->Through()) < 0.0f ? -1.0f : 1.0f);
@@ -123,16 +140,40 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
     }
     const glm::vec3 across{through.z, 0.0f, through.x};
     const float wide = std::max(size.x, size.z);
-    const int spots = std::clamp(static_cast<int>(wide * size.y * 9.0f), 8, 26);
-    const float hard = std::clamp(glm::length(push) * 0.35f, 0.7f, 3.5f);
+    const float push2 = glm::length(push);
+    const float hard = std::clamp(push2 * 0.35f, 0.7f, 3.5f);
+    // Something coming through it takes the most of it at once; a round only holes it
+    const bool burst = push2 > 4.0f;
+    const auto floorBeside = [&](float side)
+    {
+        const RayHit floor = m_app->GetPhysics().RayCastStatic(centre + through * (side * 0.7f) - glm::vec3(0.0f, size.y * 0.4f, 0.0f), {0.0f, -1.0f, 0.0f}, 8.0f);
+        return floor ? floor.position.y : centre.y - size.y * 0.5f - 1.0f;
+    };
+    if (made != nullptr && glm::distance(centre, m_renderEye) < 90.0f)
+    {
+        PaneBreak::Sheet pane;
+        pane.centre = sheetAt;
+        pane.size = sheet;
+        pane.through = through;
+        pane.glass = *made;
+        pane.floorNear = floorBeside(-1.0f);
+        pane.floorFar = floorBeside(1.0f);
+        BreakingPane breaking;
+        breaking.window = window;
+        breaking.pane = std::make_unique<PaneBreak>(m_scene, m_app->GetMeshes(), pane, at, hard, burst, static_cast<uint32_t>(window) * 97u + 13u);
+        breaking.pieces = breaking.pane->PieceCount();
+        m_facility.ShowGlassDown(m_scene, window, 0.0f);
+        m_breakingPanes.push_back(std::move(breaking));
+    }
+    // The dust and splinters off where it was struck
+    const int spots = burst ? std::clamp(static_cast<int>(wide * size.y * 3.0f), 3, 10) : 1;
     for (int i = 0; i < spots; ++i)
     {
-        const glm::vec3 spot = centre + across * ((Unit() - 0.5f) * wide) + glm::vec3(0.0f, (Unit() - 0.5f) * size.y, 0.0f);
-        // What it struck goes hardest, the rest drops out of the frame
-        const float near = std::exp(-1.6f * glm::distance(spot, at));
-        const float speed = hard * (0.25f + 0.9f * near);
-        Burst(spot, through, 5, Particles::Glass(speed));
-        Burst(spot, through, 7, Particles::GlassGrains(speed + 0.6f));
+        const glm::vec3 aside = across * ((Unit() - 0.5f) * wide) + glm::vec3(0.0f, (Unit() - 0.5f) * size.y, 0.0f);
+        const glm::vec3 spot = burst ? glm::mix(at, centre + aside, 0.6f) : at;
+        Burst(spot, through, 4, Particles::Glass(hard));
+        Burst(spot, through, burst ? 7 : 16, Particles::GlassGrains(hard + 0.6f));
+        Burst(spot, -through, burst ? 2 : 6, Particles::GlassGrains(hard * 0.6f));
     }
     PlayNamed("World/glass_break", at, 1.0f, (tough ? 0.72f : 0.92f) + 0.16f * Unit());
     if (tough)
@@ -160,6 +201,65 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
         m_airRushes.push_back(rush);
     }
     return true;
+}
+
+void PredationGame::UpdateBreakingPanes(float dt)
+{
+    std::vector<PaneBreak::Landing> landed;
+    const float gravity = -m_app->GetPhysics().GetGravity().y;
+    for (BreakingPane& breaking : m_breakingPanes)
+    {
+        landed.clear();
+        if (breaking.still)
+        {
+            // Knocked out by whoever comes through
+            const FacilityMap::Glass* glass = m_facility.Window(breaking.window);
+            const auto through = [&](const glm::vec3& feet)
+            {
+                const glm::vec3 off = glm::abs(feet + glm::vec3(0.0f, 0.9f, 0.0f) - glass->centre) - glass->size * 0.5f;
+                return off.x < 0.35f && off.z < 0.35f && off.y < 0.9f;
+            };
+            if (glass != nullptr && !through(m_player.State().position) &&
+                std::none_of(m_avatars.begin(), m_avatars.end(), [&](const std::unique_ptr<RemoteAvatar>& avatar) { return through(avatar->drawn); }) &&
+                std::none_of(m_creatures.begin(), m_creatures.end(), [&](const std::unique_ptr<Creature>& creature) { return through(creature->Position()); }))
+            {
+                continue;
+            }
+            breaking.pane->LetGo();
+            breaking.still = false;
+        }
+        const bool falling = breaking.pane->Update(dt, gravity, landed);
+        breaking.quiet -= dt;
+        for (const PaneBreak::Landing& piece : landed)
+        {
+            // It smashes smaller where it comes down
+            const int bits = std::clamp(static_cast<int>(piece.across * 22.0f), 1, 8);
+            Burst(piece.at, {0.0f, 1.0f, 0.0f}, bits, Particles::Glass(0.9f));
+            Burst(piece.at, {0.0f, 1.0f, 0.0f}, bits + 1, Particles::GlassGrains(1.3f));
+            if (breaking.quiet <= 0.0f && piece.across > 0.12f)
+            {
+                PlayNamed("World/glass_hit", piece.at, std::clamp(piece.across * 1.4f, 0.2f, 0.7f), 1.15f + 0.5f * Unit());
+                breaking.quiet = 0.07f + 0.08f * Unit();
+            }
+        }
+        // What lies under it, more of it as it comes down
+        const int before = breaking.down * 4 / std::max(breaking.pieces, 1);
+        breaking.down += static_cast<int>(landed.size());
+        const int after = breaking.down * 4 / std::max(breaking.pieces, 1);
+        if (after != before || !falling)
+        {
+            m_facility.ShowGlassDown(m_scene, breaking.window, falling ? static_cast<float>(after) * 0.25f : 1.0f);
+        }
+        if (!falling)
+        {
+            breaking.still = breaking.pane->Standing();
+            if (!breaking.still)
+            {
+                breaking.pane.reset();
+            }
+        }
+    }
+    std::erase_if(m_breakingPanes, [](const BreakingPane& breaking) { return !breaking.pane; });
 }
 
 void PredationGame::SendWindowsTo(int player)
@@ -264,6 +364,7 @@ void PredationGame::ClearWindowAir()
         m_app->GetAudio().Stop(rush.sound);
     }
     m_airRushes.clear();
+    m_breakingPanes.clear();
 }
 
 void PredationGame::UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Kind kind, float amount, const glm::vec3& ground)
@@ -273,6 +374,7 @@ void PredationGame::UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Ki
         ClearWindowAir();
         return;
     }
+    UpdateBreakingPanes(dt);
     PhysicsWorld& physics = m_app->GetPhysics();
     // What the weather blows in
     if (kind != Weather::Kind::None && amount > 0.05f)
@@ -471,7 +573,21 @@ void PredationGame::UpdateWindows(float dt)
         glm::vec3 way;
         if (m_giant->TakeWindowSmash(at, way))
         {
-            BreakWindow(WindowNear(at, 1.6f, true, true), at, way * 9.0f, -1);
+            if (const int window = WindowNear(at, 1.6f, true, true); window >= 0)
+            {
+                BreakWindow(window, at, way * 9.0f, -1);
+            }
+            // Or the door it felt for pushed in
+            for (size_t door = 0; door < m_world.Doors().size(); ++door)
+            {
+                const WorldObjects::Door& each = m_world.Doors()[door];
+                const glm::vec3 middle = each.hinge + glm::angleAxis(each.closedYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * each.panelOffset;
+                if (glm::distance(middle, at) < 0.5f && !each.IsOpen())
+                {
+                    ShareSound("World/door_bash", at, 1.0f);
+                    OpenDoorForCreature(static_cast<int>(door));
+                }
+            }
         }
     }
     if (m_windowsNavIn > 0.0f && (m_windowsNavIn -= dt) <= 0.0f)

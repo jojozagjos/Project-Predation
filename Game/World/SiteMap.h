@@ -85,6 +85,24 @@ public:
         std::vector<Entity> slabs;
         std::vector<ThinIce::Slab> afloat;
         float since = 0.0f; // seconds since it went
+        // How far each has been pushed from where it came to float
+        struct Adrift
+        {
+            glm::vec2 off{0.0f};
+            glm::vec2 vel{0.0f};
+            glm::vec2 tip{0.0f};
+            glm::vec2 tipping{0.0f};
+            float turn = 0.0f;
+            float spin = 0.0f;
+            bool loose = false;
+        };
+        std::vector<Adrift> adrift;
+        MeshHandle topMesh;
+        bool shot = false;  // made by gunfire in ice that was sound
+        // Its cracks, drawn as far as `cracked`
+        ThinIce::Shatter shatter;
+        MeshHandle crackMesh;
+        float cracked = 0.0f;
     };
     void SetLook(const Look& look) { m_look = look; }
     // How much of its weather is coming down just now (Look::weatherAmount)
@@ -121,8 +139,6 @@ public:
     // What lives here (SiteFauna)
     const SiteFauna& Fauna() const { return m_fauna; }
     float SignStrength() const { return m_signStrength; }
-    // Where each stands (its foot), for its slow swell with the rhythm
-    const Material& GroundMaterial() const { return m_groundMaterial; }
     // Which way the wind blows at a site (radians about up, from +x towards +z), from its seed
     static float WindAngle(uint32_t seed);
     glm::vec3 GroundTint(float x, float z) const
@@ -229,6 +245,9 @@ private:
     MeshHandle m_waterMesh;
     std::vector<IcePlace> m_ice;
     MeshData m_iceSheet;
+    // The sound of it that can be walked on, whole, and what of it stands now
+    MeshData m_iceWalked;
+    BodyHandle m_iceBody;
     MeshHandle m_iceHoles;
     MeshHandle m_indoorWater;
     // Each building's flood, as SiteMap made it (FacilityLayout::flooded, floodDepth)
@@ -275,6 +294,7 @@ public:
     // Which window a body is the glass of, -1 for none
     int WindowOf(BodyHandle body) const;
     bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
+    void ShowGlassDown(Scene& scene, int window, float share);
     // Under the deck of the landing platform over the sea
     bool UnderDeck(const glm::vec3& at, float margin = 0.0f) const;
     // What stands up through the sea
@@ -287,7 +307,14 @@ public:
     MeshHandle IceHoles() const { return m_built ? m_iceHoles : MeshHandle{}; }
     // One given way, its slabs still moving unless `settled`
     void OpenIce(Scene& scene, PhysicsWorld& physics, int place, bool settled);
-    void UpdateIce(Scene& scene, float dt);
+    // Another place in it that can go, where it has been shot. Its number
+    int ShootIce(const glm::vec2& at, float reach);
+    // Whether a body is the ice
+    bool IsIce(BodyHandle body) const;
+    void UpdateIce(Scene& scene, float dt, const std::vector<glm::vec3>& feet);
+    // What floats in its holes knocked at a place, `way` along the water
+    void ShoveIce(const glm::vec3& at, const glm::vec2& way, float hard);
+    void DriftIce(IcePlace& place, float dt, const std::vector<glm::vec3>& feet);
     // Every mirror in its buildings (FacilityMap::Mirrors)
     const std::vector<std::pair<glm::vec3, glm::vec3>>& Mirrors() const { return m_mirrors; }
     void SetLockoutLevel(size_t index, float level)

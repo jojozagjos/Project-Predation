@@ -35,6 +35,7 @@ enum class Zone : uint8_t
     Bone,
     Hollow, // eye sockets and nostrils
     Gums,   // the inside of the mouth
+    Tongue,
     Teeth,
     Claw,
     Plate,
@@ -969,11 +970,14 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                  hd * 0.1f, skin.head, skullBlend * 1.2f, Zone::Skin);
         }
         // The inside of the mouth
-        blob(pose.head + glm::vec3(0.0f, gumLine, alongFace(0.58f)),
-             {upperRod(0.5f).out * 0.9f, hd * 0.05f, (mouthCornerZ - faceTipZ) * 0.38f}, noTurn, skin.head, fine * 0.8f, Zone::Gums, true);
+        blob(pose.head + glm::vec3(0.0f, gumLine + hd * 0.055f, alongFace(0.58f)),
+             {upperRod(0.5f).out + upperRod(0.5f).radius * 0.4f, hd * 0.085f, (mouthCornerZ - faceTipZ) * 0.42f}, noTurn, skin.head, fine * 0.8f, Zone::Gums, true);
         blob(onJaw(pose.head + glm::vec3(0.0f, lowerGum, alongFace(0.6f) + hl * 0.03f)),
-             {std::max(lowerRod(0.5f).out, fine * 1.2f), hd * 0.03f, (mouthCornerZ - faceTipZ) * 0.35f}, noTurn, skin.jaw, fine * 0.8f,
+             {std::max(lowerRod(0.5f).out + lowerRod(0.5f).radius * 0.3f, fine * 1.2f), hd * 0.045f, (mouthCornerZ - faceTipZ) * 0.35f}, noTurn, skin.jaw, fine * 0.8f,
              Zone::Gums, true);
+        // Its throat, going down behind
+        blob(pose.head + glm::vec3(0.0f, gumLine + hd * 0.015f, mouthCornerZ - hl * 0.015f), {hw * 0.1f, hd * 0.085f, hl * 0.13f}, noTurn, skin.head, fine * 0.8f, Zone::Hollow,
+             true);
         // The line of the mouth along each side, from the corner forward
         for (const float side : {-1.0f, 1.0f})
         {
@@ -1422,7 +1426,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     palette[static_cast<size_t>(Zone::Skin)] = skinColour;
     palette[static_cast<size_t>(Zone::Bone)] = boneColour;
     palette[static_cast<size_t>(Zone::Hollow)] = glm::vec3(0.01f, 0.008f, 0.008f);
-    palette[static_cast<size_t>(Zone::Gums)] = glm::vec3(0.16f, 0.025f, 0.03f);
+    palette[static_cast<size_t>(Zone::Gums)] = glm::vec3(0.25f, 0.045f, 0.05f);
+    palette[static_cast<size_t>(Zone::Tongue)] = glm::vec3(0.36f, 0.1f, 0.1f);
     palette[static_cast<size_t>(Zone::Teeth)] = glm::vec3(0.5f, 0.42f, 0.28f);
     palette[static_cast<size_t>(Zone::Claw)] = glm::mix(glm::vec3(0.07f, 0.06f, 0.055f), a.markings, 0.35f);
     palette[static_cast<size_t>(Zone::Plate)] = glm::mix(a.skin, a.markings, 0.45f) * 0.75f;
@@ -1430,7 +1435,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     palette[static_cast<size_t>(Zone::Eye)] = glm::vec3(0.02f, 0.017f, 0.015f);
     std::array<float, static_cast<size_t>(Zone::Count)> wetness{};
     wetness.fill(1.0f);
-    wetness[static_cast<size_t>(Zone::Gums)] = 0.45f;
+    wetness[static_cast<size_t>(Zone::Gums)] = 0.38f;
+    wetness[static_cast<size_t>(Zone::Tongue)] = 0.32f;
     wetness[static_cast<size_t>(Zone::Teeth)] = 0.6f;
     wetness[static_cast<size_t>(Zone::Claw)] = 0.45f;
     wetness[static_cast<size_t>(Zone::Hollow)] = 0.7f;
@@ -1782,6 +1788,49 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                     lowerRoots.resize(lower.vertices.size(), root + in);
                 }
             }
+        }
+        // Its tongue, lying in the jaw, a crease down it and its tip up a little
+        {
+            constexpr int kRings = 14;
+            constexpr int kRound = 14;
+            MeshData tongue;
+            const auto point = [&](int ring, int k)
+            {
+                const float t = static_cast<float>(ring) / kRings; // from its root to its tip
+                const float along = glm::mix(1.02f, 0.2f, t);
+                const JawRod rod = lowerRod(std::clamp(along, 0.0f, 1.0f));
+                const float drawn = std::sqrt(std::max(1.0f - std::pow(t, 5.0f), 0.0f)) * (0.86f + 0.14f * std::sin(t * 3.0f));
+                const float wide = std::max(rod.out + rod.radius * 0.42f, fine) * drawn;
+                const float thick = hd * 0.034f * (1.15f - 0.5f * t) * drawn;
+                const float turned = static_cast<float>(k) / kRound * glm::two_pi<float>();
+                const float x = std::cos(turned);
+                const float y = std::sin(turned);
+                const float crease = y > 0.0f ? 0.5f * std::exp(-x * x * 14.0f) : 0.0f;
+                return onJaw(pose.head + glm::vec3(x * wide, lowerGum + hd * (0.004f + 0.022f * t * t) + thick * (y - crease), alongFace(along) + hl * 0.03f));
+            };
+            for (int ring = 0; ring <= kRings; ++ring)
+            {
+                for (int k = 0; k < kRound; ++k)
+                {
+                    const glm::vec3 round = point(ring, (k + 1) % kRound) - point(ring, (k + kRound - 1) % kRound);
+                    const glm::vec3 onward = point(std::min(ring + 1, kRings), k) - point(std::max(ring - 1, 0), k);
+                    MeshVertex vertex;
+                    vertex.position = point(ring, k);
+                    const glm::vec3 normal = glm::cross(onward, round);
+                    vertex.normal = glm::length(normal) > 1.0e-9f ? glm::normalize(normal) : glm::vec3(0.0f, 0.0f, -1.0f);
+                    tongue.vertices.push_back(vertex);
+                }
+            }
+            for (int ring = 0; ring < kRings; ++ring)
+            {
+                for (int k = 0; k < kRound; ++k)
+                {
+                    const uint32_t p0 = static_cast<uint32_t>(ring * kRound + k);
+                    const uint32_t p1 = static_cast<uint32_t>(ring * kRound + (k + 1) % kRound);
+                    tongue.indices.insert(tongue.indices.end(), {p0, p0 + kRound, p1, p1, p0 + kRound, p1 + kRound});
+                }
+            }
+            attach(std::move(tongue), skin.jaw, Zone::Tongue);
         }
         attach(std::move(upper), skin.head, Zone::Teeth, std::move(upperRoots));
         if (!lower.vertices.empty())

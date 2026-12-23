@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Engine/Core/Background.h"
 #include "Engine/Core/Denormals.h"
 
 #include <algorithm>
@@ -20,6 +21,7 @@ void ParallelFor(size_t count, Work&& work, size_t grain = 256)
         work(size_t{0}, count);
         return;
     }
+    const bool quiet = Background::On();
     std::vector<std::thread> threads;
     threads.reserve(pieces - 1);
     const size_t each = (count + pieces - 1) / pieces;
@@ -30,8 +32,9 @@ void ParallelFor(size_t count, Work&& work, size_t grain = 256)
         if (begin < end)
         {
             threads.emplace_back(
-                [&work, begin, end]
+                [&work, begin, end, quiet]
                 {
+                    const Background background(quiet);
                     FlushDenormals();
                     work(begin, end);
                 });

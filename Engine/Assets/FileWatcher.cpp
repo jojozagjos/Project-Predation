@@ -21,11 +21,6 @@ void FileWatcher::Watch(const std::filesystem::path& file, Callback callback)
     PRED_LOG_DEBUG(Asset, "Watching {}", file.string());
 }
 
-void FileWatcher::Unwatch(const std::filesystem::path& file)
-{
-    std::erase_if(m_entries, [&file](const Entry& entry) { return entry.path == file; });
-}
-
 void FileWatcher::Clear()
 {
     m_entries.clear();

@@ -10,18 +10,18 @@ uniform vec4 u_wind;           // xy = the wind, metres a second along x and z
 uniform vec4 u_surfaceWeather;
 uniform vec4 u_surfaceParams;  // w = 2 laid on a body as it is at rest (Material::surfaceOnRest)
 
-// A swell with no edge to it
+// A squeeze going by: quick to fill, slow to ease
 float organicBump(float t, float at, float width)
 {
-	float x = (t - at) / width;
-	float s = sin(clamp(x, 0.0, 1.0) * 3.14159265);
-	return s * s;
+	float x = clamp((t - at) / width, 0.0, 1.0);
+	return smoothstep(0.0, 0.22, x) * pow(1.0 - x, 1.7) * 1.55;
 }
 
 void main()
 {
 	vec3 position = a_position;
 	v_organic = vec2(1.0, 0.0);
+	float flushed = 0.0;
 	if (u_organic.x > 0.5)
 	{
 		// Grown: a front creeping out from the source, a metre and a bit wide
@@ -32,11 +32,16 @@ void main()
 		float dead = clamp((u_organic.z - along) / 1.5, 0.0, 1.0);
 		float rotted = u_organic.w > 0.0 ? clamp((u_organic.z - along - 3.0) / u_organic.w, 0.0, 1.0) : 0.0;
 		// Each beat, going out across it as a swell
-		float beat = fract(u_organicBeat.x - along * u_organicBeat.z);
-		float swell = (organicBump(beat, 0.0, 0.3) + 0.5 * organicBump(beat, 0.22, 0.3)) * u_organicBeat.y * (1.0 - dead);
+		// No two lengths of it quite together, nor as strong
+		float apart = sin(along * 1.9) * 0.6 + sin(along * 0.73 + a_position.x * 0.6) * 0.4;
+		float beat = fract(u_organicBeat.x - along * u_organicBeat.z + 0.045 * apart);
+		float swell = (organicBump(beat, 0.0, 0.46) + 0.35 * organicBump(beat, 0.5, 0.42)) * u_organicBeat.y * (0.8 + 0.35 * apart) * (1.0 - dead);
+		// Breathing, under it all
+		swell += 0.09 * sin(u_organicBeat.x * 6.2831853 * 2.0 + a_position.x * 0.5 + a_position.z * 0.37) * step(0.0001, u_organicBeat.y) * (1.0 - dead);
 		// What hangs from it
 		float hanging = 1.0 - step(0.0, height);
 		swell *= 1.0 - hanging;
+		flushed = swell;
 		height = abs(height);
 		float thickness = grown * (1.0 + 0.4 * swell) * (1.0 - rotted);
 		position -= a_normal * height * (1.0 - thickness) * (1.0 - hanging);
@@ -45,6 +50,11 @@ void main()
 	}
 	vec4 worldPosition = mul(u_model[0], vec4(position, 1.0));
 	vec4 colour = a_color0;
+	if (u_organic.x > 0.5)
+	{
+		// Flushed where it is full
+		colour.rgb *= mix(vec3_splat(1.0), vec3(1.22, 0.86, 0.84), clamp(flushed * 1.4, 0.0, 1.0));
+	}
 	// Ground cover (Material::cover, materialParams.w 2)
 	if (u_materialParams.w > 1.5)
 	{

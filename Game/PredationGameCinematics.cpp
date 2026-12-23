@@ -27,7 +27,6 @@ namespace
 {
 // Far enough to see a planet from orbit, near enough that nothing close fights over its depth
 constexpr float kCinematicFar = 20000.0f;
-constexpr float kCinematicNear = 0.25f;
 
 glm::mat4 ViewOf(const CameraState& camera)
 {

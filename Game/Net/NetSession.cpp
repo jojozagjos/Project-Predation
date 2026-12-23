@@ -133,6 +133,7 @@ struct NetHost::Client
     bool reloadEmpty = false;
     uint8_t side = 0;
     bool torchOn = false;
+    int starved = 0; // ticks in a row with nothing from them
     DroneState drone;
     uint8_t heldBy = kNotHeld;
     bool riding = false; // in a lift's car, carried (SetPlayerRiding)
@@ -424,6 +425,7 @@ void NetHost::HandlePacket(const NetPacket& packet)
         request.player = client->playerId;
         request.kind = message.kind;
         request.index = message.index;
+        request.item = message.item;
         m_interactRequests.push_back(request);
         break;
     }
@@ -1179,14 +1181,23 @@ void NetHost::Tick(uint32_t tick, const PlayerState& localState, float dt)
                 }
                 client->lastInput = command.input;
                 client->controller.Step(command.input, dt);
+                client->starved = 0;
             }
         }
         else if (client->started)
         {
-            // Nothing arrived in time
-            PlayerInput repeated = client->lastInput;
-            repeated.jump = false;
-            client->controller.Step(repeated, dt);
+            // Nothing arrived in time: waited for, as a guessed step here is a step too many there
+            constexpr int kWaited = 15;
+            if (++client->starved > kWaited)
+            {
+                // Gone quiet: standing, but still falling
+                PlayerInput still;
+                still.yaw = client->lastInput.yaw;
+                still.pitch = client->lastInput.pitch;
+                still.crouchHeld = client->lastInput.crouchHeld;
+                still.proneHeld = client->lastInput.proneHeld;
+                client->controller.Step(still, dt);
+            }
             ++m_starvedTicks;
         }
     }
@@ -1575,7 +1586,7 @@ void NetClient::HandlePacket(const NetPacket& packet)
     }
 }
 
-void NetClient::SendInteract(uint8_t kind, uint16_t index)
+void NetClient::SendInteract(uint8_t kind, uint16_t index, uint16_t item)
 {
     if (m_transport == nullptr || !m_welcomed)
     {
@@ -1586,6 +1597,7 @@ void NetClient::SendInteract(uint8_t kind, uint16_t index)
     InteractMessage message;
     message.kind = kind;
     message.index = index;
+    message.item = item;
     WriteInteract(writer, message);
     // Reliable: opening a door is a thing that happens once
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
@@ -1756,8 +1768,9 @@ void NetClient::Tick(const PlayerInput& input, PlayerController& local, float dt
     }
 
     ++m_sequence;
-    local.Step(input, dt);
-    m_history.Record(m_sequence, input, local.State());
+    const PlayerInput sent = AsSent(input);
+    local.Step(sent, dt);
+    m_history.Record(m_sequence, sent, local.State());
     SendInput();
 }
 

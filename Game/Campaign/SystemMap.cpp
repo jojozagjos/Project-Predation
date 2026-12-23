@@ -248,11 +248,6 @@ void SystemMapView::Jump(const glm::vec3& at, float distance)
     m_distance = m_distanceWanted;
 }
 
-void SystemMapView::Pan(float right, float up)
-{
-    m_focusWanted += (Right() * right + Up() * up) * m_distance;
-}
-
 void SystemMapView::Slide(float right, float away)
 {
     const glm::vec3 flatRight{std::cos(m_yaw), 0.0f, -std::sin(m_yaw)};

@@ -302,7 +302,7 @@ void PredationGame::UpdateStands(float dt)
         }
         stand.redrawIn -= dt;
         const bool mine = m_device == kind.device;
-        const bool used = mine || m_deviceHolder[static_cast<size_t>(kind.device)] != 0;
+        const bool used = mine || m_deviceUsers[static_cast<size_t>(kind.device)] != 0;
         if (mine != stand.mine || used != stand.used)
         {
             stand.mine = mine;

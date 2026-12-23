@@ -77,8 +77,6 @@ struct SuitChoice
     static const char* PatternName(int pattern);
     static const char* VisorName(int visor);
     static const char* PaintName(int paint);
-    // What the visor does to what is seen through it
-    static glm::vec3 VisorTint(int visor, float& amount);
 
     // The things bought for it (ArmouryRules::SuitThings, CampaignState::suitParts), by key
     static std::string PartThing(int part, int kind) { return std::string(PartKey(part)) + ":" + std::to_string(kind); }

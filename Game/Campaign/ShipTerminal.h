@@ -8,7 +8,9 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pred
@@ -104,6 +106,8 @@ public:
         // Where in the crew's ship each of her slots is, in her own frame
         std::vector<glm::vec3> slots;
         std::function<const ScreenModel*(const std::string&)> picture;
+        // How far off a world is, and about how long the ship takes to it
+        std::function<std::pair<std::string, std::string>(uint64_t, int)> journey;
         double seconds = 0.0;
     };
     // What a Workshop's bench makes
@@ -157,7 +161,6 @@ public:
     const YardShip* Flown(const CampaignState& campaign) const;
     // Which of its pages it shows, and what it calls itself along its top
     void SetPages(std::vector<Page> pages, std::string title);
-    const std::vector<Page>& Pages() const { return m_pages; }
 
     // The page drawn
     void Draw(ScreenCanvas& canvas, const CampaignState& campaign, const View& view, const Words& words, int hoverX = -1, int hoverY = -1);
@@ -203,8 +206,7 @@ private:
     bool m_pictureComing = false;
     bool m_moving = false;
     // What is turning on it, and since when it has been
-    std::string m_pictured;
-    double m_picturedAt = -1.0;
+    std::map<std::string, double> m_pictured;
     // What the crew's ship can do, as it last read, and when that changed
     std::array<std::string, 5> m_figures;
     std::array<double, 5> m_figuresAt{-10.0, -10.0, -10.0, -10.0, -10.0};

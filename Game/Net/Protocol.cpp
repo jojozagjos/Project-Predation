@@ -277,6 +277,15 @@ bool ReadRejected(BitReader& reader, RejectedMessage& out)
     return true;
 }
 
+PlayerInput AsSent(const PlayerInput& input)
+{
+    BitWriter writer(16);
+    WritePlayerInput(writer, input);
+    const std::vector<uint8_t>& bytes = writer.Finish();
+    BitReader reader(bytes.data(), bytes.size());
+    return ReadPlayerInput(reader);
+}
+
 void WriteInput(BitWriter& writer, const InputMessage& message)
 {
     const uint8_t count = std::clamp<uint8_t>(message.count, 1, kInputRedundancy);
@@ -596,6 +605,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
 
     case WorldEventKind::Seats:
         writer.WriteBits(message.packed[0], 32);
+        writer.WriteBits(message.packed[1], 32);
         break;
 
     case WorldEventKind::Suits:
@@ -678,10 +688,17 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         break;
 
     case WorldEventKind::IceCracked:
+        WritePosition(writer, message.position);
+        [[fallthrough]];
     case WorldEventKind::GasLit:
         writer.WriteBits(message.index, 6);
         writer.WriteBool(message.quiet);
         writer.WriteQuantised(message.amount, 0.0f, 1.0f, 6);
+        break;
+
+    case WorldEventKind::IceShot:
+        WritePosition(writer, message.position);
+        writer.WriteQuantised(message.amount, 0.0f, 8.0f, 8);
         break;
 
     case WorldEventKind::DroneHit:
@@ -883,6 +900,7 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
 
     case WorldEventKind::Seats:
         out.packed[0] = reader.ReadBits(32);
+        out.packed[1] = reader.ReadBits(32);
         break;
 
     case WorldEventKind::Suits:
@@ -962,10 +980,17 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         break;
 
     case WorldEventKind::IceCracked:
+        out.position = ReadPosition(reader);
+        [[fallthrough]];
     case WorldEventKind::GasLit:
         out.index = static_cast<uint16_t>(reader.ReadBits(6));
         out.quiet = reader.ReadBool();
         out.amount = reader.ReadQuantised(0.0f, 1.0f, 6);
+        break;
+
+    case WorldEventKind::IceShot:
+        out.position = ReadPosition(reader);
+        out.amount = reader.ReadQuantised(0.0f, 8.0f, 8);
         break;
 
     case WorldEventKind::DroneHit:
@@ -1380,12 +1405,14 @@ void WriteInteract(BitWriter& writer, const InteractMessage& message)
     // Five bits: there are more than eight kinds
     writer.WriteBits(message.kind, 5);
     writer.WriteBits(message.index, 16);
+    writer.WriteBits(message.item, 10);
 }
 
 bool ReadInteract(BitReader& reader, InteractMessage& out)
 {
     out.kind = static_cast<uint8_t>(reader.ReadBits(5));
     out.index = static_cast<uint16_t>(reader.ReadBits(16));
+    out.item = static_cast<uint16_t>(reader.ReadBits(10));
     return !reader.Overran();
 }
 

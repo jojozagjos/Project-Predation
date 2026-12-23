@@ -568,8 +568,6 @@ private:
 public:
     // Creeping up behind somebody, stalking
     bool Creeping() const { return m_creeping; }
-    // Angered by being stared at while it stalked
-    bool Angered(float now) const { return now < m_angeredUntil; }
 private:
     bool PickFleePoint(const CreatureSenses& senses, glm::vec3& out);
     // Whether it can get to where it can strike them

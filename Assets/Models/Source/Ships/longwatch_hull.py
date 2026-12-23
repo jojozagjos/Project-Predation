@@ -149,5 +149,5 @@ box("fx_ramp_lamp", (-12.4, -1.08, -0.13), (-11.1, -1.05, 0.06), hm["amber"])
 kit.lift_jets([(-3.2, -8.6), (3.2, -8.6), (-3.2, 23.2), (3.2, 23.2), (-SX, 13.0), (SX, 13.0)], hm)
 
 glb, blend = s.args()[0], s.args()[1]
-tris = s.finish(glb, blend)
+tris = s.finish(glb, blend, bay=True)
 print("HULL TRIANGLES", tris)

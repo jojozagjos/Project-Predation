@@ -211,7 +211,8 @@ bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forL
             all += candidates[i].weight;
         }
         const float away = glm::distance(Travel::GalaxyPosition(m_campaign, m_universe), m_universe.SystemPosition(SystemId::Unpack(id)));
-        const float share = id == m_campaign.system ? 1.0f : 1.0f / (1.0f + std::pow(away / 5.0f, 2.0f)) / std::max(static_cast<float>(systems.size()) * 0.2f, 1.0f);
+        // One in four or so where she is, the rest from every star she can reach, the far ones a little rarer
+        const float share = id == m_campaign.system ? 1.0f : 3.0f / static_cast<float>(systems.size() - 1) / (1.0f + away / 40.0f);
         for (size_t i = first; i < candidates.size(); ++i)
         {
             candidates[i].weight *= share / std::max(all, 0.001f);
@@ -611,6 +612,39 @@ bool PredationGame::TerminalPose(glm::vec3& eye, glm::vec3& target) const
     return true;
 }
 
+std::pair<std::string, std::string> PredationGame::Journey(uint64_t system, int body)
+{
+    const Travel::Drive drive{DriveTier(), Travel::Pace(m_campaign)};
+    const auto time = [](float seconds)
+    {
+        const int minutes = std::max(static_cast<int>(std::lround(seconds / 60.0f)), 1);
+        return std::to_string(minutes) + (minutes == 1 ? " MINUTE" : " MINUTES");
+    };
+    const StarSystem* to = m_universe.System(SystemId::Unpack(system));
+    if (to == nullptr || body < 0 || body >= static_cast<int>(to->bodies.size()))
+    {
+        return {"UNKNOWN", "UNKNOWN"};
+    }
+    char far[48];
+    if (system == m_campaign.system && !m_campaign.travel.interstellar)
+    {
+        if (!m_campaign.travel.underway && body == m_campaign.body)
+        {
+            return {"HERE", "NONE"};
+        }
+        const float away = glm::distance(Travel::ShipPosition(m_campaign, *to), to->Position(body, m_campaign.clock));
+        std::snprintf(far, sizeof(far), "%.2f AU", away);
+        return {far, time(Travel::Seconds(away, drive))};
+    }
+    const float away = glm::distance(Travel::GalaxyPosition(m_campaign, m_universe), m_universe.SystemPosition(SystemId::Unpack(system)));
+    std::snprintf(far, sizeof(far), "%.1f LIGHT YEARS", away);
+    if (away > Travel::CrossingRange(drive.tier))
+    {
+        return {far, "OUT OF RANGE"};
+    }
+    return {far, time(Travel::InterstellarSeconds(away, drive) + Travel::Seconds(to->bodies[static_cast<size_t>(body)].orbit, drive))};
+}
+
 ShipTerminal::Words PredationGame::TerminalWords()
 {
     ShipTerminal::Words words;
@@ -676,6 +710,7 @@ ShipTerminal::Words PredationGame::TerminalWords()
         return item != nullptr ? item->blurb : std::string();
     };
     words.picture = [this](const std::string& what) { return ScreenPicture(what); };
+    words.journey = [this](uint64_t system, int body) { return Journey(system, body); };
     words.seconds = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
     words.slots = ShipMap::SlotPlaces();
     words.outpost = OutpostHere();
@@ -700,7 +735,7 @@ void PredationGame::UpdateShipTerminal(float dt)
     // Awake while somebody is at it, showing everybody what they see
     m_terminalRedrawIn -= dt;
     const bool mine = m_device == MissionProps::Device::ShipTerminal;
-    const bool used = mine || m_deviceHolder[static_cast<size_t>(MissionProps::Device::ShipTerminal)] != 0;
+    const bool used = mine || m_deviceUsers[static_cast<size_t>(MissionProps::Device::ShipTerminal)] != 0;
     if (mine != m_terminalMine || used != m_terminalUsed)
     {
         m_terminalMine = mine;
@@ -1121,11 +1156,11 @@ void PredationGame::UpdateShuttleScreens(float dt)
         doors.at >= Shuttle::kRampShut ? good : amber);
     // The crew: seated, aboard the ship
     int everybody = m_player.State().alive ? 1 : 0;
-    int counted = m_player.State().alive && (which == 0 ? Seated(LocalPlayerId()) : here.Aboard(m_player.State().position)) ? 1 : 0;
+    int counted = m_player.State().alive && (Seated(LocalPlayerId()) || (which == 1 && here.Aboard(m_player.State().position))) ? 1 : 0;
     for (const RemotePlayerView& remote : RemotePlayers())
     {
         everybody += remote.alive ? 1 : 0;
-        counted += remote.alive && (which == 0 ? Seated(remote.id) : here.Aboard(PlayerPosition(remote.id))) ? 1 : 0;
+        counted += remote.alive && (Seated(remote.id) || (which == 1 && here.Aboard(PlayerPosition(remote.id)))) ? 1 : 0;
     }
     row(which == 0 ? "CREW SEATED" : "CREW ABOARD", std::to_string(counted) + " OF " + std::to_string(everybody), counted == everybody ? good : amber);
     if (which == 1)

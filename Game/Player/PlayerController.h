@@ -60,6 +60,7 @@ public:
 
     // Pins the player to a fixed spot
     void Attach(const glm::vec3& footPosition, float yaw);
+    // A fall from there is never the end of them by itself
     void Detach(const glm::vec3& footPosition);
     bool IsAttached() const { return m_attached; }
     // The level's ladders, to climb
@@ -124,6 +125,7 @@ private:
     PlayerView m_view;
     Debug m_debug;
     bool m_attached = false;
+    bool m_letGo = false; // by what held it, and not down yet
     // Just out of the water
     bool m_standFromWater = false;
     // Just taken hold of a ladder at its top by walking forward onto it

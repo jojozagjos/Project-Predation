@@ -270,6 +270,28 @@ TEST_CASE("The host arrives at the same place the client predicted", "[net][sess
     CHECK(predicted.z < -1.0f); // forward is negative Z
 }
 
+TEST_CASE("A jittery line does not pull a client about", "[net][session]")
+{
+    NetConditions rough;
+    rough.latencyMs = 45.0f;
+    rough.jitterMs = 25.0f;
+    rough.lossPercent = 2.0f;
+    Link link(41044, rough);
+    link.Run(40, PlayerInput{});
+    REQUIRE(link.client.Connected());
+    const uint32_t before = link.client.CorrectionCount();
+    for (int t = 0; t < 600; ++t)
+    {
+        PlayerInput input = WalkForward();
+        input.yaw = 0.7f * std::sin(static_cast<float>(t) * 0.031f);
+        input.speedScale = 0.63f;
+        input.sprint = t % 200 > 120;
+        link.Run(1, input);
+    }
+    INFO("corrections " << link.client.CorrectionCount() - before << ", starved " << link.host.StarvedTicks());
+    CHECK(link.client.CorrectionCount() - before <= 3);
+}
+
 TEST_CASE("A wrong guess is corrected and the remaining inputs replayed", "[net][session]")
 {
     NetConditions laggy;

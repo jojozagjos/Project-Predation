@@ -283,5 +283,5 @@ for sgn in (-1.0, 1.0):
     s.text("stencil", "NO STEP", (sgn * 3.93, 2.4, 21.5), yaw, 0.12, lettering)
 
 glb, blend = s.args()[0], s.args()[1]
-tris = s.finish(glb, blend)
+tris = s.finish(glb, blend, bay=True)
 print("HULL TRIANGLES", tris)

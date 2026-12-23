@@ -337,6 +337,11 @@ void PredationGame::ShotSprites(std::vector<Sprite>& out) const
             return;
         }
         const glm::vec3 at = body.MuzzlePoint();
+        // Under water the gas is out before it has burned
+        if (Drowned(at))
+        {
+            return;
+        }
         const glm::quat hold = body.WeaponRotation();
         const glm::vec3 along = hold * glm::vec3(0.0f, 0.0f, 1.0f);
         const float roll = body.MuzzleFlashRoll();

@@ -23,6 +23,7 @@ struct ThinIce
     static constexpr float kFreeboard = 0.05f;
 
     glm::vec2 at{0.0f};
+    glm::vec2 struck{0.0f};       // where it was first stood on or shot, from `at`
     float reach = 3.0f;           // to its furthest corner
     std::vector<glm::vec2> edge;  // the hole it leaves, convex, anticlockwise seen from over it
     float holds = 1.0f;           // how much it takes against the usual
@@ -35,6 +36,29 @@ struct ThinIce
     glm::vec2 Bank(const glm::vec2& p, float out) const;
     // Under a load for a while (1 = somebody standing). True once as it gives way
     bool Bear(float load, float seconds);
+
+    // Where weight or a shot first comes on it: what its cracks run out from, the same for everybody
+    void Strike(const glm::vec2& p);
+
+    // How it cracks and what it comes apart into: the pieces lie between the cracks
+    struct Crack
+    {
+        std::vector<glm::vec2> line;
+        float from = 0.0f; // the strain at which it starts, and has run its whole length
+        float to = 1.0f;
+        float wide = 0.01f;
+    };
+    struct Shatter
+    {
+        std::vector<Crack> cracks;
+        std::vector<std::vector<glm::vec2>> pieces;
+    };
+    Shatter Broken() const;
+    // Its cracks as far as they have run by a strain; as many vertices at any
+    MeshData Cracks(const Shatter& broken, float gone, float level) const;
+
+    // One in sound ice where it has been shot, the same for everybody
+    static ThinIce Shot(const glm::vec2& at, float reach);
 
     static std::vector<ThinIce> Plan(const SitePlan& plan, const SiteTerrain& terrain, uint32_t seed);
     // The ice sheet cut round them: what is left, and the piece out of each
@@ -57,7 +81,11 @@ struct ThinIce
         MeshData mesh;
         glm::vec3 at{0.0f};
         glm::vec2 lean{0.0f};
+        std::vector<glm::vec3> face; // its top, its middle first
+        float across = 0.0f;         // its middle to its furthest corner
         bool sinks = false;
+        float lets = 0.0f;  // when it comes loose, seconds after the ice gives way
+        float whole = 0.0f; // how far over where it floats it lies until then
     };
     std::vector<Slab> Slabs(float level) const;
 };

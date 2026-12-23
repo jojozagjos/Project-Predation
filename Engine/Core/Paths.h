@@ -18,9 +18,6 @@ public:
     static const std::filesystem::path& UserDataDir();
     // Where the player.s own key bindings live, beside their settings
     static std::filesystem::path UserBindings();
-    static const std::vector<std::filesystem::path>& SearchRoots();
-
-    static void AddSearchRoot(const std::filesystem::path& root);
 
     // Finds the first existing file for an asset-relative path such as "Config/defaults.json"
     static std::optional<std::filesystem::path> Resolve(const std::filesystem::path& relative);

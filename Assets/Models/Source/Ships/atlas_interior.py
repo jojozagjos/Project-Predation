@@ -138,5 +138,5 @@ for r in (hall, lit_upper):
     kit.lamps(r, holes=[(STAIR[0], STAIR[1], STAIR[3], STAIR[2])])
 
 glb, blend = s.args()[0], s.args()[1]
-tris = s.finish(glb, blend)
+tris = s.finish(glb, blend, bay=True)
 print("INTERIOR TRIANGLES", tris)

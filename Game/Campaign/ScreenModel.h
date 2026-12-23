@@ -23,6 +23,10 @@ class ScreenModel
 public:
     // A mesh of it, where it stands in the thing, in a colour (linear)
     void Add(const MeshData& mesh, const glm::mat4& place, const glm::vec3& colour, bool lit = false, int paint = 0);
+    // Nothing to be built: its picture is taken elsewhere (SetShot)
+    void Elsewhere();
+    // The picture, square, as a card gives it back: blue, green, red and nothing
+    void SetShot(int size, std::vector<uint8_t> pixels);
     // Which way it is to be seen from, level (a cupboard's front)
     void Face(const glm::vec3& out);
     // Seen always from the one side and from this far above (radians), never turning
@@ -89,6 +93,9 @@ private:
 
     std::shared_ptr<Body> m_body = std::make_shared<Body>(); // The thread's, from Finish on
     mutable bool m_nothing = true;
+    bool m_elsewhere = false;
+    int m_shotSize = 0;
+    std::vector<uint8_t> m_shot;
     std::array<glm::vec3, 3> m_paints{glm::vec3(0.5f), glm::vec3(0.2f), glm::vec3(0.8f)};
     mutable Painting m_painting;
     mutable std::future<void> m_made;

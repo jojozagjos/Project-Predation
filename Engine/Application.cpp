@@ -747,6 +747,8 @@ void Application::PumpEvents(Game& game)
         game.OnEvent(event);
     }
 
+    m_input.DropReleased();
+
     // While the mouse is captured the OS cursor does not move
     const bool captured = m_window.IsRelativeMouse();
     m_input.SetBlocked(m_console.IsOpen() || m_imgui.WantCaptureKeyboard(),

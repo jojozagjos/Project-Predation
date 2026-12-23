@@ -113,7 +113,6 @@ public:
     const bgfx::Stats* Stats() const;
     double GpuFrameMs() const;
     double BgfxCpuFrameMs() const;
-    uint32_t FrameNumber() const;
 
 private:
     struct Impl;

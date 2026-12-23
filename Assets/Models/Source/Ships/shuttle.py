@@ -29,8 +29,9 @@ hazard_y = s.mat("shuttle_hazard", (0.80, 0.62, 0.12), 0.65, 0.2, surface="paint
 hazard_k = s.mat("shuttle_hazard_black", (0.04, 0.04, 0.04), 0.7, 0.2)
 lettering = s.mat("shuttle_lettering", (0.86, 0.84, 0.78), 0.6, 0.1, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.45)
 mark_bar = s.mat("shuttle_mark_bar", (0.9, 0.42, 0.1), 0.6, 0.1, surface="painted_metal", surface_scale=0.8, surface_on_thing=1, surface_wear=0.45)
-seat_fabric = s.mat("shuttle_seat", (0.13, 0.12, 0.11), 0.8, 0.0, surface="fabric_cushion", surface_scale=0.5, surface_on_thing=1, surface_keep=0.25)
-strap = s.mat("shuttle_strap", (0.62, 0.45, 0.08), 0.9, 0.0)
+seat_fabric = s.mat("shuttle_seat", (0.24, 0.23, 0.21), 0.85, 0.0, surface="fabric_cushion", surface_scale=0.16, surface_on_thing=1, surface_keep=0.15)
+seat_side = s.mat("shuttle_seat_side", (0.13, 0.13, 0.135), 0.7, 0.0, surface="fabric_cushion", surface_scale=0.1, surface_on_thing=1, surface_keep=0.1)
+strap = s.mat("shuttle_strap", (0.33, 0.29, 0.2), 0.9, 0.0, surface="fabric_cushion", surface_scale=0.07, surface_on_thing=1, surface_keep=0.3)
 rubber = s.mat("shuttle_rubber", (0.05, 0.05, 0.05), 0.95, 0.0)
 glass = s.mat("shuttle_glass", (0.08, 0.1, 0.12), 0.04, 0.4, glass=0.14)
 screen_glow = s.mat("shuttle_screen", (0.1, 0.2, 0.32), 0.4, 0.0, glow=(0.1, 0.2, 0.32), glow_strength=0.25)
@@ -165,7 +166,10 @@ for f in bm.faces:
     c = f.calc_center_median()
     radial = s.b((0.0, 1.9, 0.0))
     radial = (c - type(c)((radial.x, c.y, radial.z)))
-    if radial.length < 1e-6 or f.normal.dot(radial.normalized()) < 0.3:
+    # The windscreen's panes face forward and up, wherever across it they are
+    if -c.y < -5.3:
+        radial = s.b((0.0, 0.5, -0.87))
+    if radial.length < 1e-6 or f.normal.dot(radial.normalized()) < (0.6 if -c.y < -5.3 else 0.3):
         inward.append(f)
 bmesh.ops.delete(bm, geom=inward, context="FACES")
 bm.to_mesh(glass_skin.data)
@@ -383,14 +387,47 @@ boxpart("seat_riser", (0.0, 0.875, -3.3), (2.4, 0.35, 0.8), hidden=True)
 for name, x, y, z in SEATS:
     boxpart(name, (x, y, z), (0.5, 0.45, 0.5), hidden=True)
     floor = y - 0.225
-    box("seat_pedestal", (x - 0.12, floor, z - 0.12), (x + 0.12, y + 0.05, z + 0.12), casing)
-    box("seat_cushion", (x - 0.25, y + 0.05, z - 0.25), (x + 0.25, y + 0.2, z + 0.25), seat_fabric, bevel=0.03)
-    turned("seat_back", (x, y + 0.6, z + 0.3), (0.5, 0.85, 0.12), 0.0, seat_fabric, bevel=0.03, pitch=8.0)
-    turned("seat_head", (x, y + 1.13, z + 0.38), (0.3, 0.22, 0.12), 0.0, seat_fabric, bevel=0.03, pitch=8.0)
-    turned("seat_frame", (x, y + 0.6, z + 0.37), (0.54, 0.9, 0.03), 0.0, casing, pitch=8.0)
+    lean = math.radians(8.0)
+
+    def on_back(across, up, out):
+        """A point on the seat's back: `across` it, `up` it from the cushion, `out` in front of its frame."""
+        return (x + across, y + 0.2 + up * math.cos(lean), z + 0.31 + up * math.sin(lean) - out)
+
+    def pad(name, at, size, material, bevel):
+        turned(name, at, size, 0.0, material, bevel=bevel, segments=3, pitch=8.0)
+    # The post, on its foot plate
+    box("seat_foot", (x - 0.17, floor, z - 0.17), (x + 0.17, floor + 0.02, z + 0.17), casing, bevel=0.005)
     for sx in (-1, 1):
-        box("seat_arm", (x + sx * 0.25, y + 0.2, z - 0.15), (x + sx * 0.29, y + 0.3, z + 0.28), casing)
-        turned("seat_strap", (x + sx * 0.13, y + 0.62, z + 0.235), (0.05, 0.75, 0.012), 0.0, strap, pitch=8.0)
+        for sz in (-1, 1):
+            cyl("seat_bolt", (x + sx * 0.135, floor + 0.025, z + sz * 0.135), 0.012, 0.012, "y", bare, segments=6)
+    cyl("seat_post", (x, (floor + y) / 2 + 0.01, z), 0.06, y - floor, "y", bare, segments=20)
+    box("seat_pan", (x - 0.26, y + 0.01, z - 0.25), (x + 0.26, y + 0.07, z + 0.27), casing, bevel=0.015, segments=2)
+    # The cushion: two pads across it, a bolster either side
+    box("seat_cushion", (x - 0.19, y + 0.06, z - 0.26), (x + 0.19, y + 0.195, z - 0.04), seat_fabric, bevel=0.03, segments=3)
+    box("seat_cushion", (x - 0.19, y + 0.06, z - 0.045), (x + 0.19, y + 0.185, z + 0.25), seat_fabric, bevel=0.03, segments=3)
+    # The back: its shell, three pads up it, a bolster either side, the head's pad on two posts
+    pad("seat_frame", on_back(0.0, 0.42, -0.045), (0.52, 0.88, 0.035), casing, 0.012)
+    for up, tall in ((0.14, 0.26), (0.41, 0.26), (0.68, 0.26)):
+        pad("seat_back", on_back(0.0, up, 0.025), (0.36, tall, 0.1), seat_fabric, 0.03)
+    for sx in (-1, 1):
+        box("seat_bolster", (x + sx * 0.225 - 0.04, y + 0.06, z - 0.25), (x + sx * 0.225 + 0.04, y + 0.225, z + 0.24), seat_side, bevel=0.03, segments=3)
+        pad("seat_wing", on_back(sx * 0.215, 0.42, 0.045), (0.08, 0.8, 0.13), seat_side, 0.03)
+        cyl("seat_head_post", on_back(sx * 0.07, 0.88, -0.01), 0.009, 0.14, "y", bare, segments=10)
+    pad("seat_head", on_back(0.0, 0.97, 0.02), (0.28, 0.17, 0.1), seat_side, 0.035)
+    # The arms, padded on top
+    for sx in (-1, 1):
+        box("seat_arm", (x + sx * 0.285 - 0.015, y + 0.03, z + 0.12), (x + sx * 0.285 + 0.015, y + 0.3, z + 0.18), casing, bevel=0.005)
+        box("seat_arm", (x + sx * 0.285 - 0.015, y + 0.27, z - 0.16), (x + sx * 0.285 + 0.015, y + 0.3, z + 0.24), casing, bevel=0.005)
+        box("seat_rest", (x + sx * 0.285 - 0.028, y + 0.298, z - 0.17), (x + sx * 0.285 + 0.028, y + 0.325, z + 0.2), seat_side, bevel=0.01, segments=2)
+        # The harness, hung over the back's top: a strap each side, its adjuster, its tongue at the end
+        pad("seat_strap", on_back(sx * 0.1, 0.45, 0.079), (0.045, 0.74, 0.004), strap, 0.0)
+        pad("seat_strap", on_back(sx * 0.1, 0.823, 0.02), (0.045, 0.004, 0.122), strap, 0.0)
+        pad("seat_adjuster", on_back(sx * 0.1, 0.33, 0.083), (0.06, 0.035, 0.01), bare, 0.003)
+        pad("seat_tongue", on_back(sx * 0.1, 0.06, 0.083), (0.04, 0.05, 0.006), bare, 0.002)
+        # The lap belt, laid across the cushion
+        box("seat_strap", (x + min(sx * 0.03, sx * 0.19), y + 0.196, z + 0.06), (x + max(sx * 0.03, sx * 0.19), y + 0.2, z + 0.105), strap)
+    box("seat_buckle", (x - 0.035, y + 0.195, z + 0.05), (x + 0.035, y + 0.215, z + 0.115), bare, bevel=0.005, segments=2)
+    box("seat_button", (x - 0.015, y + 0.214, z + 0.068), (x + 0.015, y + 0.219, z + 0.098), flare, bevel=0.002)
 # What is walked into in the cockpit
 boxpart("solid_console", (0.0, 0.97, -5.93), (2.7, 0.55, 0.4))
 boxpart("solid_dash", dash_mid, (DASH_WIDE, 0.08, DASH_LONG), pitch=DASH_TILT)

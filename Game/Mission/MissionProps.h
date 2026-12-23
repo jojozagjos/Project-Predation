@@ -27,7 +27,7 @@ public:
     void Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
     void Show(Scene& scene, InteractionSystem& interactions, TextureLibrary* textures, const MissionState& state, float time);
     // Every frame
-    void Reach(InteractionSystem& interactions, bool aboard);
+    void Reach(InteractionSystem& interactions, bool aboard, float reach = 2.2f);
 
     // The things worked up close
     enum class Device : uint8_t
@@ -54,8 +54,6 @@ public:
         Fabricator,
         Laboratory
     };
-    // Whether something is one of a survey marker's parts worked by hand
-    bool MarkerPart(Entity entity) const;
     // A survey's crate in the shuttle
     struct CrateSlot
     {
@@ -68,9 +66,6 @@ public:
     glm::vec3 ColdCaseAt() const { return m_coldCase.at; }
     // Where the copy unit stands connected to a rack (its middle)
     glm::vec3 UnitAt() const;
-    glm::vec3 DonorAt() const { return m_donor.at; }
-    // A survey point's flag
-    Entity PointFlag(int marker) const;
     // Where the camera stands to work it, and the point it looks at
     bool View(Device device, glm::vec3& eye, glm::vec3& target) const;
     Entity HintNote() const { return m_hintNote; }

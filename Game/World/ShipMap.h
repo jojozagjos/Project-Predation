@@ -23,6 +23,7 @@
 
 namespace pred
 {
+struct Sprite;
 class MeshLibrary;
 
 namespace ShipSpec
@@ -35,7 +36,7 @@ inline constexpr float kReach = 600.0f;
 // Its one deck, the top of its floor
 inline constexpr float kDeck = 0.0f;
 // Where the shuttle rests in its bay, on the bay doors, in the ship's own frame
-inline constexpr glm::vec3 kShuttleHome{0.0f, 0.0f, 11.5f};
+inline constexpr glm::vec3 kShuttleHome{0.0f, 0.0f, 13.3f};
 // Under way to a site the ship flies bow first at the planet
 inline constexpr glm::vec3 kTravelHeading{0.0f, -0.08f, -1.0f};
 // The shuttle's cabin, from its lamp
@@ -148,6 +149,8 @@ public:
     const ShipHullLook& Look() const { return m_look; }
     // The outside for a look, in the ship's frame
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
+    // A hull seen from right over it, its bow at the top: `size` square, four bytes a point. Any thread
+    static std::vector<uint8_t> TopView(const ModelAsset& hull, int size);
     // Whether a part of a hull's model (or the rooms') is on a ship with this look
     static bool PartShown(std::string& name, const ShipHullLook& look);
     // Where each of her slots is, in her own frame
@@ -173,6 +176,8 @@ public:
     bool WayFoot(glm::vec3& foot) const;
     // Where each lift jet of the ship shown on the stage blows from, in the world
     std::vector<glm::vec3> LiftJets(const Scene& scene) const;
+    // What her engines and lift jets are throwing out
+    void Plumes(const Scene& scene, double seconds, float air, const glm::vec3& smoke, std::vector<Sprite>& sprites) const;
     // The lamps kept ready for its rooms' ceilings (and its lifts' cars)
     static constexpr size_t kCeilingLamps = 320;
 
@@ -220,12 +225,12 @@ public:
     static glm::vec3 GearHinge(int leg);
     static int LegCount();
     // The pods the legs fold into, under the belly
-    static void GearHousings(ModelAsset& hull);
+    static void GearHousings(ModelAsset& hull, const glm::vec3& shell);
+    void PaintGear(Scene& scene);
     // Whether the ship is standing at an outpost
     void SetField(Scene& scene, MeshLibrary& meshes, bool shown, const FieldLook& look);
     // For the cinematics of taking off and setting down
     void SetStageAtShip(bool atShip);
-    bool FieldShown() const { return m_fieldShown; }
     const FieldLook& Field() const { return m_fieldLook; }
     bool Built() const { return m_built; }
     // The structure the outpost round it is part of (PhysicsWorld::SetOverlapGroup)

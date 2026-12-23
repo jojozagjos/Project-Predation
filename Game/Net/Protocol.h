@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 77;
+inline constexpr uint16_t kProtocolVersion = 78;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -119,6 +119,8 @@ enum class WorldEventKind : uint8_t
     WindowBroken,
     // Thin ice (`index`) cracked so far (`amount`, 1 once it has gone)
     IceCracked,
+    // Sound ice shot at `position` for the first time, what may go of it `amount` across
+    IceShot,
     // The gas in a room (`index`) gone up, that thick (`amount`); `quiet`, only how thick it is
     GasLit,
     Count
@@ -282,6 +284,7 @@ struct InteractMessage
 {
     uint8_t kind = 0; // matches InteractionKind
     uint16_t index = 0;
+    uint16_t item = 0; // the gun a crate is asked to fill
 };
 
 // A shot the client has already played for itself
@@ -554,6 +557,8 @@ void WriteMessageHeader(BitWriter& writer, MessageType type);
 void WriteJoin(BitWriter& writer, const JoinMessage& message);
 void WriteWelcome(BitWriter& writer, const WelcomeMessage& message);
 void WriteRejected(BitWriter& writer, const RejectedMessage& message);
+// An input as it is once it has been sent, which is what both ends step with
+PlayerInput AsSent(const PlayerInput& input);
 void WriteInput(BitWriter& writer, const InputMessage& message);
 void WriteSnapshot(BitWriter& writer, const SnapshotMessage& message);
 void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message);

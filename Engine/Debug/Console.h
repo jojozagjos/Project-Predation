@@ -40,17 +40,14 @@ public:
     void Shutdown();
 
     void RegisterCommand(std::string name, std::string description, CommandFn fn, std::string usage = "");
-    bool UnregisterCommand(const std::string& name);
     // The values a command's arguments can take, offered as they are typed
     void SetCompleter(const std::string& command, Completer completer);
-    bool HasCommand(std::string_view name) const;
     std::vector<CommandInfo> Commands() const; // sorted by name
 
     // Runs a command line
     void Execute(std::string_view line);
 
     void Print(std::string text, uint32_t colorABGR = kColorDefault);
-    void PrintWarning(std::string text) { Print(std::move(text), kColorWarning); }
     void PrintError(std::string text) { Print(std::move(text), kColorError); }
     void Clear();
 

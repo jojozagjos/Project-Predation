@@ -75,9 +75,9 @@ def box(name, lo, hi, material, bevel=0.0, segments=1):
     _bevel(obj, min(bevel, max_bevel), segments)
     return obj
 
-def turned_box(name, centre, size, yaw, material, bevel=0.0, pitch=0.0, roll=0.0):
+def turned_box(name, centre, size, yaw, material, bevel=0.0, pitch=0.0, roll=0.0, segments=1):
     """A box of a size about its middle, turned yaw degrees about up (0 its front to -z), then pitched about its own x."""
-    obj = box(name, (-size[0] / 2, -size[1] / 2, -size[2] / 2), (size[0] / 2, size[1] / 2, size[2] / 2), material, bevel)
+    obj = box(name, (-size[0] / 2, -size[1] / 2, -size[2] / 2), (size[0] / 2, size[1] / 2, size[2] / 2), material, bevel, segments)
     place(obj, centre, yaw, pitch, roll)
     return obj
 
@@ -118,14 +118,79 @@ def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, ca
         sol.use_even_offset = True
     return obj
 
+def turned_shape(name, at, profile, material, segments, flute=None):
+    """A shape turned about z, open at both ends: (radius, how far along z) in turn. flute(i): how much every other rib of point i
+    stands in from its radius."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    rings = []
+    for i, (r, z) in enumerate(profile):
+        ring = []
+        for k in range(segments):
+            a = 2 * math.pi * k / segments
+            rr = r - (flute(i) if flute and k % 2 else 0.0)
+            ring.append(bm.verts.new(b((at[0] + rr * math.cos(a), at[1] + rr * math.sin(a), at[2] + z))))
+        rings.append(ring)
+    for lo, hi in zip(rings, rings[1:]):
+        for k in range(segments):
+            n = (k + 1) % segments
+            bm.faces.new((lo[k], lo[n], hi[n], hi[k]))
+    bm.to_mesh(me)
+    bm.free()
+    obj = _object(name, me, material)
+    obj.data.shade_smooth()
+    obj.data.set_sharp_from_angle(angle=math.radians(35))
+    return obj
+
 def bell(name, throat, length, r_throat, r_exit, material, back, glow_name=None, glow=None, segments=20):
-    """An engine's bell opening aft (+z) from its throat (x, y, z): a walled cone, its throat closed by a dark plate, and the burn's
-    glow (glow_name: fx_engine_glow..., lit by the game) just in front of that plate."""
+    """An engine's bell opening aft (+z) from its throat (x, y, z): curved, a rolled lip, hoops round it, cooling ribs down its inside
+    to a narrow throat, and behind that the ringed plate its fuel comes through; the slots in it are the burn's glow (glow_name:
+    fx_engine_glow..., lit by the game)."""
     x, y, z = throat
-    cyl(name, (x, y, z + length / 2), r_throat, length, "z", material, segments=segments, cap=False, radius2=r_exit, wall=0.04)
-    cyl(name + "_back", (x, y, z + 0.03), r_throat, 0.06, "z", back, segments=segments)
+    around = max(segments, 24) * 2
+    neck = r_throat * 0.8
+    neck_at = min(length * 0.16, r_throat * 0.5)
+    wall = min(0.04, r_throat * 0.06)
+
+    def curve(t):
+        return neck + (r_exit - neck) * (1.0 - (1.0 - t) ** 2.1) ** 0.9 if t > 0.0 else neck
+
+    steps = 9
+    inner = [(curve(k / steps) - wall, neck_at + (length - neck_at) * k / steps) for k in range(steps + 1)]
+    outer = [(max(r + wall * 2.0, r_throat * (1.0 - 0.1 * min(p / length * 4.0, 1.0))), p) for r, p in inner]
+    turned_shape(name, throat, [(r_throat, 0.0)] + outer, material, segments * 2)
+    turned_shape(name + "_lip", throat, [(r_exit + wall * 0.9, length - wall * 2), (r_exit + wall * 1.9, length - wall), (r_exit + wall * 1.7, length + wall * 0.6),
+                                         (r_exit + wall * 0.3, length + wall), (r_exit - wall * 0.9, length + wall * 0.3), (r_exit - wall * 1.2, length - wall)],
+                 material, segments * 2)
+    for t in (0.32, 0.66):
+        r = curve(t) + wall
+        p = neck_at + (length - neck_at) * t
+        turned_shape(name + "_hoop", throat, [(r, p - wall * 1.2), (r + wall * 1.4, p - wall * 0.8), (r + wall * 1.4, p + wall * 0.8), (r + wall * 0.4, p + wall * 1.2)],
+                     back, segments * 2)
+    # Turned the other way round, seen from inside
+    rib = max(r_throat * 0.035, 0.01)
+    turned_shape(name + "_ribs", throat, list(reversed(inner)), material, around, flute=lambda i: rib if 0 < i else 0.0)
+    chamber = r_throat * 0.95
+    turned_shape(name + "_throat", throat, [(neck - wall, neck_at), (neck, neck_at * 0.72), (chamber, 0.045), (chamber, 0.02)], back, segments * 2)
+    cyl(name + "_back", (x, y, z + 0.015), chamber, 0.03, "z", back, segments=segments * 2)
+    ring_wide = r_throat * 0.045
+    slots = (0.74, 0.55, 0.36, 0.17)
+    for k, share in enumerate(slots[:-1]):
+        mid = r_throat * (share + slots[k + 1]) * 0.5
+        turned_shape(name + "_plate", throat, [(mid + ring_wide, 0.03), (mid + ring_wide, 0.055), (mid - ring_wide, 0.055), (mid - ring_wide, 0.03)], material, segments * 2)
     if glow_name:
-        cyl(glow_name, (x, y, z + 0.075), r_throat * 0.88, 0.02, "z", glow, segments=segments)
+        me = bpy.data.meshes.new(glow_name)
+        bm = bmesh.new()
+        for share in slots:
+            mid = r_throat * share
+            made = [[bm.verts.new(b((x + r * math.cos(2 * math.pi * k / (segments * 2)), y + r * math.sin(2 * math.pi * k / (segments * 2)), z + 0.034)))
+                     for k in range(segments * 2)] for r in (mid + ring_wide, mid - ring_wide)]
+            for k in range(segments * 2):
+                n = (k + 1) % (segments * 2)
+                bm.faces.new((made[0][k], made[0][n], made[1][n], made[1][k]))
+        bm.to_mesh(me)
+        bm.free()
+        _object(glow_name, me, glow)
 
 def octagon(half, low, high, cut):
     """A section across something long, (x, y): eight points round, its corners cut by `cut`."""
@@ -323,15 +388,53 @@ def mirror_x(obj, name=None):
     copy.data.flip_normals()
     return copy
 
-def finish(glb_path, blend_path, join=True):
+# The hangar's room behind the shuttle, on every ship: what is aft of the line across it stands this much further back
+BAY_LINE, BAY_MORE = 19.0, 2.5
+
+def lengthen_bay():
+    """The hangar stretched at its line, in the hull and in the rooms alike, everything aft of it moved with it."""
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH":
+            m = o.matrix_world.copy()
+            back = m.inverted()
+            for v in o.data.vertices:
+                p = m @ v.co
+                if p.y < -BAY_LINE:
+                    p.y -= BAY_MORE
+                    v.co = back @ p
+        elif o.type == "EMPTY":
+            m = o.matrix_world.copy()
+            at = -m.translation.y
+            reach = [abs(m[1][c]) for c in range(3)] if o.get("box") is not None else [0.0, 0.0, 0.0]
+            half = sum(reach)
+            if at - half >= BAY_LINE - 1.0e-4:
+                m.translation.y -= BAY_MORE
+            elif at + half > BAY_LINE + 1.0e-4:
+                k = reach.index(max(reach))
+                longer = (reach[k] + BAY_MORE / 2) / reach[k]
+                for r in range(3):
+                    m[r][k] *= longer
+                m.translation.y -= BAY_MORE / 2
+                size = list(o["box"])
+                own = (0, 2, 1)[k]
+                size[own] *= longer
+                o["box"] = size
+            o.matrix_world = m
+
+def finish(glb_path, blend_path, join=True, bay=False):
     """Modifiers applied, the drawn objects joined by material and by what the game reads in their names, then saved and exported."""
     scene = bpy.context.scene
-    meshes = [o for o in scene.objects if o.type == "MESH"]
-    for o in meshes:
-        if o.modifiers:
-            bpy.context.view_layer.objects.active = o
-            for m in list(o.modifiers):
-                bpy.ops.object.modifier_apply(modifier=m.name)
+    # All at once: one at a time takes minutes over a ship's thousands of parts
+    bpy.context.view_layer.update()
+    seen = bpy.context.evaluated_depsgraph_get()
+    made = [(o, bpy.data.meshes.new_from_object(o.evaluated_get(seen), preserve_all_data_layers=True, depsgraph=seen))
+            for o in scene.objects if o.type == "MESH" and o.modifiers]
+    for o, mesh in made:
+        o.modifiers.clear()
+        o.data = mesh
+    if bay:
+        bpy.context.view_layer.update()
+        lengthen_bay()
     if join:
         groups = {}
         for o in [o for o in scene.objects if o.type == "MESH"]:

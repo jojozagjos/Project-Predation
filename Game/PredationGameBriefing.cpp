@@ -287,8 +287,7 @@ void PredationGame::UpdateOrders(float dt)
     {
         if (Interactable* play = m_interactions.Find(screen))
         {
-            play->enabled = aboard && !m_cine.Active() && (m_order == OrderState::Incoming || m_order == OrderState::Ready);
-            play->verb = m_order == OrderState::Ready ? "Play briefing again" : "Play briefing";
+            play->enabled = aboard && !m_cine.Active() && m_order == OrderState::Incoming;
         }
     }
     // Its parts, but for its last
@@ -457,7 +456,7 @@ void PredationGame::DrawBriefingScreens()
             Frame(canvas, left, "NAVIGATION", clock, -1.0f);
             centred(left ? Upper(place.planet.empty() ? std::string("BETWEEN THE PLANETS") : place.planet) : "NO DESTINATION", 132, kText,
                     left ? 5 : 4);
-            centred("CHOOSE ONE AT THE NAVIGATION TABLE", 224, kSoft, 3);
+            centred(left ? "" : "CHOOSE ONE AT THE NAVIGATION TABLE", 224, kSoft, 3);
         }
         else if (!briefing && m_shipTravel > 0.0f)
         {

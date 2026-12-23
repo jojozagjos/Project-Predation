@@ -1086,6 +1086,67 @@ glm::vec2 InWell(const FacilityLayout::Stairwell& well, float along, float acros
     return {WorldX(well.min.x) + across, z};
 }
 
+// The steel on a flight: nosings on its treads, a skirting up either wall, a handrail along each
+MeshData FlightSteel(float wide, float rise, float run, int steps)
+{
+    MeshData mesh;
+    const float half = wide * 0.5f;
+    const auto box = [&](const glm::vec3& centre, const glm::vec3& size, const glm::quat& turn = glm::quat(1.0f, 0.0f, 0.0f, 0.0f))
+    { mesh.Append(Primitives::Box(size), glm::translate(glm::mat4(1.0f), centre) * glm::mat4_cast(turn)); };
+    const auto rod = [&](const glm::vec3& a, const glm::vec3& b, float radius)
+    {
+        const glm::vec3 along = b - a;
+        const glm::quat turn = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(along));
+        mesh.Append(Primitives::Cylinder(radius, glm::length(along), 12), glm::translate(glm::mat4(1.0f), (a + b) * 0.5f) * glm::mat4_cast(turn));
+    };
+    for (int step = 0; step < steps; ++step)
+    {
+        const float top = rise * static_cast<float>(step + 1);
+        const float front = run * static_cast<float>(step);
+        // An angle over the edge, three ribs along the top of it
+        box({0.0f, top - 0.018f, front - 0.003f}, {wide - 0.12f, 0.044f, 0.008f});
+        box({0.0f, top + 0.002f, front + 0.028f}, {wide - 0.12f, 0.005f, 0.062f});
+        for (int rib = 0; rib < 3; ++rib)
+        {
+            box({0.0f, top + 0.0055f, front + 0.014f + 0.016f * static_cast<float>(rib)}, {wide - 0.16f, 0.003f, 0.006f});
+        }
+    }
+    const float high = rise * static_cast<float>(steps);
+    const float length = run * static_cast<float>(steps);
+    const float slope = std::atan2(high, length);
+    const glm::quat pitch = glm::angleAxis(-slope, glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::vec3 up{0.0f, std::sin(slope), std::cos(slope)};
+    const glm::vec3 off{0.0f, std::cos(slope), -std::sin(slope)};
+    const float along = std::hypot(high, length);
+    for (const float side : {-1.0f, 1.0f})
+    {
+        const glm::vec3 foot{side * (half - 0.006f), rise, 0.0f};
+        box(foot + up * (along * 0.5f - 0.1f) + off * 0.02f, {0.014f, 0.24f, along - 0.1f}, pitch);
+        box(foot + up * (along * 0.5f - 0.1f) + off * 0.14f - glm::vec3(side * 0.006f, 0.0f, 0.0f), {0.026f, 0.012f, along - 0.1f}, pitch);
+        // The rail, its ends turned in to the wall
+        constexpr float kOut = 0.075f;
+        constexpr float kRadius = 0.021f;
+        const float x = side * (half - kOut);
+        const glm::vec3 a{x, rise + 0.92f, -0.12f};
+        const glm::vec3 b{x, high + 0.92f, length + 0.02f};
+        rod(a, b, kRadius);
+        for (const glm::vec3& end : {a, b})
+        {
+            rod(end, {side * half, end.y, end.z}, kRadius);
+            mesh.Append(Primitives::Sphere(kRadius, 12, 8), glm::translate(glm::mat4(1.0f), end));
+        }
+        constexpr int kBrackets = 5;
+        for (int k = 0; k < kBrackets; ++k)
+        {
+            const glm::vec3 p = glm::mix(a, b, (static_cast<float>(k) + 0.5f) / static_cast<float>(kBrackets));
+            rod(p - glm::vec3(0.0f, 0.02f, 0.0f), p - glm::vec3(0.0f, 0.07f, 0.0f), 0.007f);
+            rod(p - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(side * half, p.y - 0.07f, p.z), 0.007f);
+            box({side * (half - 0.004f), p.y - 0.07f, p.z}, {0.008f, 0.07f, 0.05f});
+        }
+    }
+    return mesh;
+}
+
 // Which way a flight climbs
 float ClimbYaw(const FacilityLayout::Stairwell& well)
 {
@@ -2186,7 +2247,7 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         made = Surfaces::Apply(Material::Diffuse({0.8f, 0.86f, 0.93f}, 0.3f), "snow_02", 1.2f, 0.6f);
         made.weathering = 0.2f;
         return made;
-    case Kind::Rubble: made = Surfaces::Apply(Material::Diffuse({0.45f, 0.44f, 0.42f}, 0.95f), "concrete_slab", 1.0f, 0.3f); break;
+    case Kind::Rubble: made = Surfaces::Apply(Material::Diffuse({0.4f, 0.39f, 0.37f}, 0.95f), "asphalt", 0.7f, 0.15f); break;
     case Kind::ExitSign:
         made = Material::Diffuse({0.04f, 0.26f, 0.1f}, 0.5f);
         made.weathering = 0.0f;
@@ -3412,7 +3473,12 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             Transform at;
             at.position = m_glassAt;
             made.mesh = meshes.Upload(sheets, prefix + name);
-            made.entity = scene.CreateMeshEntity(name, at, made.mesh, indoor ? kIndoorGlass : underSea ? kSeaGlass : m_layout.outside.sealed ? kLaminate : kWindowGlass);
+            const Material& look = indoor ? kIndoorGlass : underSea ? kSeaGlass : m_layout.outside.sealed ? kLaminate : kWindowGlass;
+            made.entity = scene.CreateMeshEntity(name, at, made.mesh, look);
+            for (Glass& glass : m_glass)
+            {
+                glass.made = glass.indoor == indoor ? &look : glass.made;
+            }
             if (MeshRenderer* renderer = scene.GetMeshRenderer(made.entity))
             {
                 renderer->castsShadow = false;
@@ -3423,12 +3489,16 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     }
     builder.SetStructure(structure);
     const MeshData stairs = Primitives::Stairs(kSteps, kStairWidth, kStorey / static_cast<float>(kSteps), kStepRun);
+    const MeshData steel = FlightSteel(kStairWidth, kStorey / static_cast<float>(kSteps), kStepRun, kSteps);
+    const Material stone = Surfaces::Apply(kStairMaterial, "concrete_pillar", 1.6f, 0.35f);
+    const Material metal = Surfaces::Apply(kDarkSteelMaterial, "pipe_steel", 1.0f, 0.1f);
     for (const Flight& flight : blueprint.flights)
     {
         Transform transform;
         transform.position = flight.foot;
         transform.rotation = glm::angleAxis(flight.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-        builder.AddMesh("facility_stairs", transform, stairs, kStairMaterial);
+        builder.AddMesh("facility_stairs", transform, stairs, stone);
+        builder.AddMesh("facility_stair_steel", transform, steel, metal, false);
     }
     physics.OptimizeBroadPhase();
 
@@ -3747,8 +3817,9 @@ MeshData FacilityMap::SheetsMesh(bool indoor, bool edges) const
             }
         }
         // And the rest of it on the ground
-        for (const glm::vec3& bit : glass.bits)
+        for (size_t down = 0; down < std::min(glass.lying, glass.bits.size()); ++down)
         {
+            const glm::vec3& bit = glass.bits[down];
             const float turn = random.Range(0.0f, glm::two_pi<float>());
             const float size = 0.018f + 0.1f * std::pow(random.Unit(), 2.5f);
             glm::vec3 points[3];
@@ -3789,6 +3860,7 @@ bool FacilityMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, c
     const float wide = std::max(glass.size.x, glass.size.z);
     SeededRandom random(m_layout.seed * 71u + static_cast<uint32_t>(window) * 613u + 3u);
     const int count = 20 + static_cast<int>(wide * glass.size.y * 24.0f);
+    std::array<std::vector<glm::vec3>, 2> lying;
     for (int i = 0; i < count; ++i)
     {
         // Most of them on the far side of it
@@ -3797,20 +3869,52 @@ bool FacilityMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, c
         const glm::vec3 above{from.x, glass.centre.y - glass.size.y * 0.5f + 0.1f, from.z};
         if (const RayHit floor = physics.RayCastStatic(above, {0.0f, -1.0f, 0.0f}, 4.5f); floor && floor.normal.y > 0.8f)
         {
-            glass.bits.push_back(floor.position);
+            lying[out > 0.0f ? 1 : 0].push_back(floor.position);
         }
     }
-    Sheets& sheets = m_sheets[glass.indoor ? 1 : 0];
+    // On the floor either side, not on the box round a sofa
+    for (const std::vector<glm::vec3>& side : lying)
+    {
+        float lowest = 1.0e9f;
+        for (const glm::vec3& bit : side)
+        {
+            lowest = std::min(lowest, bit.y);
+        }
+        std::copy_if(side.begin(), side.end(), std::back_inserter(glass.bits), [&](const glm::vec3& bit) { return bit.y < lowest + 0.35f; });
+    }
+    glass.lying = glass.bits.size();
+    RedrawSheets(scene, glass.indoor);
+    return true;
+}
+
+void FacilityMap::ShowGlassDown(Scene& scene, int window, float share)
+{
+    if (window < 0 || window >= static_cast<int>(m_glass.size()) || !m_glass[static_cast<size_t>(window)].broken)
+    {
+        return;
+    }
+    Glass& glass = m_glass[static_cast<size_t>(window)];
+    const auto lying = static_cast<size_t>(std::clamp(share, 0.0f, 1.0f) * static_cast<float>(glass.bits.size()) + 0.5f);
+    if (lying != glass.lying)
+    {
+        glass.lying = lying;
+        RedrawSheets(scene, glass.indoor);
+    }
+}
+
+void FacilityMap::RedrawSheets(Scene& scene, bool indoor)
+{
+    Sheets& sheets = m_sheets[indoor ? 1 : 0];
     if (MeshRenderer* renderer = m_meshLibrary != nullptr && sheets.entity.IsValid() ? scene.GetMeshRenderer(sheets.entity) : nullptr)
     {
-        const MeshHandle made = m_meshLibrary->Replace(sheets.mesh, SheetsMesh(glass.indoor, false));
+        const MeshHandle made = m_meshLibrary->Replace(sheets.mesh, SheetsMesh(indoor, false));
         std::replace(m_meshHandles.begin(), m_meshHandles.end(), sheets.mesh, made);
         sheets.mesh = made;
         renderer->mesh = made;
-        const MeshData cut = SheetsMesh(glass.indoor, true);
+        const MeshData cut = SheetsMesh(indoor, true);
         if (cut.indices.empty())
         {
-            return true;
+            return;
         }
         if (MeshRenderer* cutRenderer = sheets.cutEntity.IsValid() ? scene.GetMeshRenderer(sheets.cutEntity) : nullptr)
         {
@@ -3823,13 +3927,12 @@ bool FacilityMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, c
         {
             Transform at;
             at.position = m_glassAt;
-            sheets.cutMesh = m_meshLibrary->Upload(cut, glass.indoor ? "facility_indoor_cut_glass" : "facility_cut_glass");
+            sheets.cutMesh = m_meshLibrary->Upload(cut, indoor ? "facility_indoor_cut_glass" : "facility_cut_glass");
             sheets.cutEntity = scene.CreateMeshEntity("facility_cut_glass", at, sheets.cutMesh, Material::Diffuse({0.5f, 0.64f, 0.58f}, 0.18f));
             m_entities.push_back(sheets.cutEntity);
             m_meshHandles.push_back(sheets.cutMesh);
         }
     }
-    return true;
 }
 
 void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)

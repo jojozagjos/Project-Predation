@@ -552,7 +552,7 @@ void PredationGame::DrawSpaceBodies()
         const glm::mat4 model = glm::scale(glm::rotate(frame, spin, glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(radius));
         const glm::vec3 there = system->Position(body->index, m_campaign.clock);
         const glm::vec3 towardsStar = glm::length(there) > 1.0e-9f ? glm::normalize(m_spaceToWorld * -there) : glm::vec3(0.0f, 1.0f, 0.0f);
-        const PlanetLook look = LookOf(*body);
+        const PlanetLook look = LookNow(*body);
         // The site being dived at, the colour of its land from up there
         glm::mat3 bodyToSite;
         glm::vec3 centre;

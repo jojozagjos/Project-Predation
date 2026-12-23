@@ -310,6 +310,7 @@ void PredationGame::HoldSiteWeather(const std::string& kind, float amount)
         place->SetLook(look);
     }
     m_weatherHeld = true;
+    m_weatherSet = true;
     // The ground as wet or snowed on as that weather would leave it, at once
     m_surfaceWeatherSite = 0;
     SendSiteWeather();
@@ -317,12 +318,20 @@ void PredationGame::HoldSiteWeather(const std::string& kind, float amount)
 
 void PredationGame::SendSiteWeather(int player)
 {
-    if (m_sessionMode != SessionMode::Host || !m_weatherHeld)
+    if (m_sessionMode != SessionMode::Host || !m_weatherSet)
     {
         return;
     }
     const SiteMap::Look& look = m_facility.GetLook();
-    m_host.SendDocument(player, DocumentKind::SiteWeather, look.weather + "\n" + std::to_string(look.weatherAmount));
+    m_host.SendDocument(player, DocumentKind::SiteWeather, look.weather + "\n" + std::to_string(m_weatherHeld ? look.weatherAmount : m_climateAmount) + (m_weatherHeld ? "" : "\nfronts"));
+}
+
+void PredationGame::LetSiteWeather(const std::string& kind, float climate)
+{
+    HoldSiteWeather(kind, climate);
+    m_weatherHeld = false;
+    m_climateAmount = climate;
+    SendSiteWeather();
 }
 
 void PredationGame::ApplyDocument(DocumentKind kind, const std::string& text)
@@ -330,7 +339,15 @@ void PredationGame::ApplyDocument(DocumentKind kind, const std::string& text)
     if (kind == DocumentKind::SiteWeather)
     {
         const size_t split = text.find('\n');
-        HoldSiteWeather(text.substr(0, split), split == std::string::npos ? 0.7f : std::strtof(text.c_str() + split + 1, nullptr));
+        const float amount = split == std::string::npos ? 0.7f : std::strtof(text.c_str() + split + 1, nullptr);
+        if (text.find("\nfronts") != std::string::npos)
+        {
+            LetSiteWeather(text.substr(0, split), amount);
+        }
+        else
+        {
+            HoldSiteWeather(text.substr(0, split), amount);
+        }
         return;
     }
     if (kind == DocumentKind::Campaign)
@@ -480,6 +497,7 @@ void PredationGame::DrawCampaignNotice()
                                               : ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - size.x - 24.0f, viewport->WorkPos.y + 20.0f};
     const OverlayLayer layer("##notice");
     ImDrawList* draw = layer.Draw();
+    const Drifting drifting(draw, VisorDrift());
     draw->AddText({at.x + 1.0f, at.y + 1.0f}, IM_COL32(0, 0, 0, static_cast<int>(180.0f * alpha)), m_campaignNotice.c_str());
     draw->AddText(at, IM_COL32(220, 226, 230, static_cast<int>(230.0f * alpha)), m_campaignNotice.c_str());
 }
@@ -930,9 +948,7 @@ void PredationGame::RegisterCampaignCommands()
                                     return;
                                 }
                                 const float in = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 90.0f;
-                                HoldSiteWeather(args.size() >= 3 ? args[2] : "dust", 0.3f);
-                                m_weatherHeld = false;
-                                m_climateAmount = 0.3f;
+                                LetSiteWeather(args.size() >= 3 ? args[2] : "dust", 0.3f);
                                 // The next to come in good daylight
                                 const StarSystem* system = CurrentSystem();
                                 const Body* body = system != nullptr && m_campaignOpen ? system->Find(m_campaign.body) : nullptr;
@@ -948,6 +964,7 @@ void PredationGame::RegisterCampaignCommands()
                                         break;
                                     }
                                 }
+                                CampaignChanged();
                                 // Facing where it comes from
                                 const float blows = SiteMap::WindAngle(m_facility.Seed());
                                 m_lookYaw = std::atan2(-std::cos(blows), std::sin(blows));

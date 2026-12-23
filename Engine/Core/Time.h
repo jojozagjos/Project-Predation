@@ -21,7 +21,6 @@ public:
     }
 
     double ElapsedSeconds() const { return std::chrono::duration<double>(Clock::now() - m_start).count(); }
-    double LastDelta() const { return m_lastDelta; }
 
 private:
     using Clock = std::chrono::steady_clock;

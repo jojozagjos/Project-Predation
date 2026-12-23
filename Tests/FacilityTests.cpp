@@ -1468,6 +1468,14 @@ TEST_CASE("A building's own pages: every one it wants finds a place on its sheet
             MeshData own;
             prints.Split(*mesh, d->shape, d->fitting, kept, own);
             CHECK(kept.indices.size() + own.indices.size() == mesh->indices.size());
+            // No face with a corner left on another picture, which would stretch it
+            bool whole = true;
+            for (size_t i = 0; i + 2 < mesh->indices.size(); i += 3)
+            {
+                const auto on = [&](size_t k) { return SitePrints::At(mesh->vertices[mesh->indices[i + k]].uv); };
+                whole = whole && on(0) == on(1) && on(1) == on(2);
+            }
+            CHECK(whole);
             CHECK(std::all_of(own.vertices.begin(), own.vertices.end(), [](const MeshVertex& v) { return v.uv.x >= 0.0f && v.uv.y >= 0.0f && v.uv.x <= 1.0f && v.uv.y <= 1.0f; }));
         }
         const ImageData sheet = prints.Draw();

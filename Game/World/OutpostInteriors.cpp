@@ -125,6 +125,19 @@ void OutpostInteriors::RemoveStandIn(Scene& scene, PhysicsWorld& physics, Entry&
     entry.body = BodyHandle{};
 }
 
+std::vector<std::pair<glm::vec3, glm::vec3>> OutpostInteriors::Mirrors() const
+{
+    std::vector<std::pair<glm::vec3, glm::vec3>> all;
+    for (const Entry& entry : m_entries)
+    {
+        if (entry.map != nullptr)
+        {
+            all.insert(all.end(), entry.map->Mirrors().begin(), entry.map->Mirrors().end());
+        }
+    }
+    return all;
+}
+
 void OutpostInteriors::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
 {
     if (m_prepared.valid())

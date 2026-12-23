@@ -120,6 +120,7 @@ CVar<float> cv_vignette{"r.vignette", 0.35f, "How much the edges of the picture 
 CVar<float> cv_eyeAdapt{"r.adapt", 0.25f, "How far the eye adapts to how bright the picture is: 0 not at all, 1 all the way"};
 CVar<float> cv_eyeReference{"r.adapt_reference", 0.11f, "The brightness the picture is set for, that the eye adapts towards"};
 CVar<bool> cv_crosshair{"hud.crosshair", true, "Draw the crosshair", CVarFlags::Archive};
+CVar<bool> cv_showKeys{"hud.keys", true, "Show the keys for what is in hand and what can be done now", CVarFlags::Archive};
 CVar<bool> cv_showFps{"hud.show_fps", false, "Show the frame rate in the corner", CVarFlags::Archive};
 CVar<bool> cv_voiceEnabled{"audio.voice", true, "Send and hear proximity voice", CVarFlags::Archive};
 glm::vec3 DeathPush(const glm::vec3& direction)
@@ -185,7 +186,7 @@ CVar<std::string> cv_playerName{"net.name", "operator", "What other players see 
                                 CVarFlags::Archive};
 // How this player's suit is made up (SuitChoice::Bits), as they left it at the suit locker
 CVar<std::string> cv_suit{"player.suit_made", "", "How your suit is made up in each campaign (empty: as issued): set at the suit locker", CVarFlags::Archive};
-CVar<bool> cv_visor{"hud.visor", true, "See through the helmet's visor: its tint and its rim at the edge of the view", CVarFlags::Archive};
+CVar<bool> cv_visor{"hud.visor", true, "See out through the helmet: its rim at the edge of the view", CVarFlags::Archive};
 // On by default
 CVar<bool> cv_friendlyFire{"game.friendly_fire", true, "Rounds hurt other players", CVarFlags::Archive};
 CVar<float> cv_respawnSeconds{"game.respawn_seconds", 6.0f, "How long you lie there before coming back",

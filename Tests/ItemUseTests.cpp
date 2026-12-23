@@ -9,6 +9,7 @@
 #include "Game/Net/Protocol.h"
 #include "Game/Weapons/WeaponDatabase.h"
 #include "Game/World/LabMap.h"
+#include "Game/World/PaneBreak.h"
 #include "Game/World/TestMap.h"
 #include "Game/World/WorldObjects.h"
 
@@ -353,5 +354,66 @@ TEST_CASE("Every item but the mission's drive is on both equipment benches", "[i
         {
             CHECK(lab.at(item.id) == item.benchCount);
         }
+    }
+}
+
+TEST_CASE("A pane of glass cracks into pieces that fill it exactly, and all of them come down", "[windows][glass]")
+{
+    const glm::vec2 half{1.1f, 0.7f};
+    for (uint32_t seed = 1; seed < 40; ++seed)
+    {
+        const glm::vec2 struck{(static_cast<float>(seed % 7u) - 3.0f) * 0.4f, (static_cast<float>(seed % 5u) - 2.0f) * 0.4f};
+        const std::vector<std::vector<glm::vec2>> pieces = PaneBreak::Pieces(half, struck, seed);
+        float area = 0.0f;
+        for (const std::vector<glm::vec2>& piece : pieces)
+        {
+            float twice = 0.0f;
+            for (size_t k = 0; k < piece.size(); ++k)
+            {
+                const glm::vec2& a = piece[k];
+                const glm::vec2& b = piece[(k + 1) % piece.size()];
+                twice += a.x * b.y - a.y * b.x;
+                CHECK(std::abs(a.x) <= half.x + 1.0e-3f);
+                CHECK(std::abs(a.y) <= half.y + 1.0e-3f);
+            }
+            area += std::abs(twice) * 0.5f;
+        }
+        INFO("seed " << seed << ", " << pieces.size() << " pieces");
+        CHECK(pieces.size() > 20);
+        CHECK(pieces.size() < 160);
+        CHECK(area == Catch::Approx(4.0f * half.x * half.y).epsilon(0.02));
+    }
+
+    Scene scene;
+    MeshLibrary meshes;
+    meshes.SetHeadless(true);
+    PaneBreak::Sheet sheet;
+    sheet.centre = {0.0f, 1.5f, 0.0f};
+    sheet.size = half * 2.0f;
+    for (const bool burst : {false, true})
+    {
+        PaneBreak pane(scene, meshes, sheet, {0.2f, 1.6f, 0.0f}, 1.0f, burst, 7);
+        std::vector<PaneBreak::Landing> landed;
+        // Not all at once
+        for (int i = 0; i < 12; ++i)
+        {
+            pane.Update(1.0f / 60.0f, 9.81f, landed);
+        }
+        CHECK(static_cast<int>(landed.size()) < pane.PieceCount() / 2);
+        bool falling = true;
+        for (int i = 0; i < 600 && falling; ++i)
+        {
+            falling = pane.Update(1.0f / 60.0f, 9.81f, landed);
+        }
+        CHECK_FALSE(falling);
+        CHECK(pane.Standing() == (static_cast<int>(landed.size()) < pane.PieceCount()));
+        CHECK_FALSE((burst && pane.Standing()));
+        // And what the frame held, knocked out of it
+        pane.LetGo();
+        for (int i = 0; i < 600 && pane.Update(1.0f / 60.0f, 9.81f, landed); ++i)
+        {
+        }
+        CHECK_FALSE(pane.Standing());
+        CHECK(static_cast<int>(landed.size()) == pane.PieceCount());
     }
 }

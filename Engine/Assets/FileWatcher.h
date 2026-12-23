@@ -13,12 +13,10 @@ public:
     using Callback = std::function<void(const std::filesystem::path&)>;
 
     void Watch(const std::filesystem::path& file, Callback callback);
-    void Unwatch(const std::filesystem::path& file);
     void Clear();
 
     // Checks watched files at most once per interval
     void Poll(double nowSeconds);
-    void SetInterval(double seconds) { m_interval = seconds; }
     size_t Count() const { return m_entries.size(); }
 
 private:

@@ -139,17 +139,4 @@ const SiteSystems::Power* SiteSystems::PowerOf(int building) const
     return nullptr;
 }
 
-std::vector<const SiteSystems::Room*> SiteSystems::RoomsFor(FacilityLayout::Purpose purpose) const
-{
-    std::vector<const Room*> found;
-    for (const Room& room : rooms)
-    {
-        if (room.purpose == purpose)
-        {
-            found.push_back(&room);
-        }
-    }
-    return found;
-}
-
 } // namespace pred

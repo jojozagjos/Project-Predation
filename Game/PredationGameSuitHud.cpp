@@ -1,5 +1,6 @@
 // What the suit shows its wearer, thrown up on the inside of the visor
 
+#include "Game/OverlayLayer.h"
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
@@ -8,6 +9,7 @@
 #include <glm/common.hpp>
 
 #include <algorithm>
+#include <utility>
 #include <bit>
 #include <cctype>
 #include <cfloat>
@@ -122,7 +124,7 @@ void PredationGame::DrawCondition()
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const float s = HudScale();
-    const glm::vec2 drift = VisorDrift();
+    const Drifting drifting(draw, VisorDrift());
     const float dt = std::min(m_lastFrameSeconds, 0.1f);
     const PlayerState& state = m_player.State();
     const auto found = m_suits.find(LocalPlayerId());
@@ -131,7 +133,7 @@ void PredationGame::DrawCondition()
     const float pulse = 0.5f + 0.5f * static_cast<float>(std::sin(m_time * 6.5));
 
     const float wide = 176.0f * s;
-    const ImVec2 origin{viewport->Pos.x + 74.0f * s + drift.x, viewport->Pos.y + viewport->Size.y - 40.0f * s + drift.y};
+    const ImVec2 origin{viewport->Pos.x + 74.0f * s, viewport->Pos.y + viewport->Size.y - 40.0f * s};
     // A point of the display
     const auto on = [&](float along, float up)
     {
@@ -293,10 +295,10 @@ void PredationGame::DrawReport()
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     ImFont* font = ImGui::GetFont();
     const float s = HudScale();
-    const glm::vec2 drift = VisorDrift();
+    const Drifting drifting(draw, VisorDrift());
     const float fade = std::clamp(left / 0.7f, 0.0f, 1.0f);
     const float half = 250.0f * s;
-    const glm::vec2 middle{viewport->Pos.x + viewport->Size.x * 0.5f + drift.x, viewport->Pos.y + viewport->Size.y * 0.27f + drift.y};
+    const glm::vec2 middle{viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.27f};
     // Everything on it bends with the glass
     const auto bend = [&](float x) { const float off = x / half; return off * off * 9.0f * s; };
     const auto words = [&](const std::string& text, float x, float y, float size, const glm::vec3& colour, float alpha, float spread)
@@ -412,13 +414,13 @@ void PredationGame::DrawBelt()
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const float s = HudScale();
-    const glm::vec2 drift = VisorDrift();
+    const Drifting drifting(draw, VisorDrift());
     const int count = m_inventory.SlotCount();
     const float size = 46.0f * s;
     const float gap = 7.0f * s;
     const float wide = static_cast<float>(count) * size + static_cast<float>(count - 1) * gap;
-    const float left = viewport->Pos.x + (viewport->Size.x - wide) * 0.5f + drift.x;
-    const float bottom = viewport->Pos.y + viewport->Size.y - 20.0f * s + drift.y;
+    const float left = viewport->Pos.x + (viewport->Size.x - wide) * 0.5f;
+    const float bottom = viewport->Pos.y + viewport->Size.y - 20.0f * s;
     const float half = std::max(wide * 0.5f, 1.0f);
     ImFont* font = ImGui::GetFont();
     for (int i = 0; i < count; ++i)
@@ -464,16 +466,170 @@ float PredationGame::BeltTop() const
     return ImGui::GetMainViewport()->Pos.y + ImGui::GetMainViewport()->Size.y - (20.0f + 46.0f + 12.0f) * s;
 }
 
+void PredationGame::DrawKeys()
+{
+    m_keysDown = 0.0f;
+    if (!cv_showKeys.Get() || m_screen != Screen::Playing || !m_player.State().alive || m_paused || m_settingsOpen || m_inventoryOpen || m_loadoutOpen || m_mapOpen ||
+        LockerOpen() || DeviceOpen() || CinematicFilmed() || m_supportDrone.Active() || ScopeView() > 0.0f)
+    {
+        return;
+    }
+    const Input& input = m_app->GetInput();
+    // A line of it: what can be done, and the keys for it in the same order
+    struct Said
+    {
+        std::string does;
+        std::string keys;
+        bool apart = false; // the first of its group
+    };
+    std::vector<Said> lines;
+    bool apart = false;
+    const auto named = [&](const char* action)
+    {
+        const auto bound = input.Bindings().find(action);
+        if (bound == input.Bindings().end() || bound->second.empty())
+        {
+            return std::string();
+        }
+        std::string name = Input::BindingName(bound->second.front());
+        for (const auto& [from, to] : {std::pair{"Mouse1", "LMB"}, std::pair{"Mouse2", "RMB"}, std::pair{"Mouse3", "MMB"}, std::pair{"Left ", ""}, std::pair{"Right ", "R "}})
+        {
+            if (const size_t at = name.find(from); at == 0)
+            {
+                name = to + name.substr(std::string(from).size());
+            }
+        }
+        return name;
+    };
+    const auto add = [&](std::initializer_list<std::pair<const char*, const char*>> actions)
+    {
+        Said said;
+        for (const auto& [action, does] : actions)
+        {
+            const std::string name = named(action);
+            if (name.empty())
+            {
+                continue;
+            }
+            said.does += (said.does.empty() ? "" : " / ") + std::string(does);
+            said.keys += (said.keys.empty() ? "" : " / ") + name;
+        }
+        if (!said.keys.empty())
+        {
+            said.apart = std::exchange(apart, false);
+            lines.push_back(std::move(said));
+        }
+    };
+    const auto group = [&] { apart = !lines.empty(); };
+    const PlayerState& state = m_player.State();
+    if (m_mySeat >= 0)
+    {
+        add({{"interact", "Get up"}});
+    }
+    else
+    {
+        {
+            // The four of them as one word where they are letters
+            Said move{"Move", "", false};
+            const std::string keys[] = {named("move_forward"), named("move_left"), named("move_back"), named("move_right")};
+            const bool letters = std::all_of(std::begin(keys), std::end(keys), [](const std::string& key) { return key.size() == 1; });
+            for (const std::string& key : keys)
+            {
+                move.keys += (letters || move.keys.empty() || key.empty() ? "" : " ") + key;
+            }
+            if (!move.keys.empty())
+            {
+                lines.push_back(std::move(move));
+            }
+        }
+        if (state.swimming)
+        {
+            add({{"jump", "Up"}, {"crouch", "Down"}});
+        }
+        else
+        {
+            add({{"sprint", "Sprint"}, {"walk", "Walk"}});
+            add({{"crouch", "Crouch"}, {"prone", "Prone"}});
+            add({{"jump", "Jump"}});
+            add({{"lean_left", "Lean left"}, {"lean_right", "right"}});
+        }
+        const WeaponDefinition* weapon = EquippedWeapon();
+        const ItemDefinition* held = m_items.Get(m_heldItem);
+        group();
+        if (weapon != nullptr)
+        {
+            add({{"fire", "Fire"}, {"aim", "Aim"}});
+            add({{"reload", "Reload"}});
+        }
+        else if (held != nullptr)
+        {
+            switch (held->use.kind)
+            {
+            case ItemUseKind::Heal: add({{"fire", "Use"}}); break;
+            case ItemUseKind::Recharge: add({{"fire", "Change battery"}}); break;
+            case ItemUseKind::Flare: add({{"fire", "Light"}}); break;
+            case ItemUseKind::Tune: add({{"fire", "Channel"}}); break;
+            default: break;
+            }
+        }
+        if (weapon != nullptr || held != nullptr)
+        {
+            add({{"drop", "Drop"}});
+        }
+        group();
+        add({{"interact", "Interact"}});
+    }
+    add({{"inventory", "Inventory"}});
+    if (SuitWorn(LocalPlayerId()))
+    {
+        add({{"flashlight", "Torch"}});
+    }
+    if (m_sessionMode != SessionMode::Offline && cv_voiceEnabled.Get() && !cv_voiceOpenMic.Get())
+    {
+        add({{"voice", "Talk"}});
+    }
+
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float s = HudScale();
+    const Drifting drifting(draw, VisorDrift());
+    const float size = 10.0f * s;
+    const float tall = 13.0f * s;
+    float y = viewport->Pos.y + 8.0f * s;
+    const auto width = [&](const std::string& words) { return font->CalcTextSizeA(size, FLT_MAX, 0.0f, words.c_str()).x; };
+    // Two columns: what is done up to the gap, its keys from it
+    float widest = 0.0f;
+    for (const Said& said : lines)
+    {
+        widest = std::max(widest, width(said.keys));
+    }
+    const float keysAt = std::floor(viewport->Pos.x + viewport->Size.x - 10.0f * s - widest);
+    const auto text = [&](float x, const std::string& words, float strength)
+    {
+        draw->AddText(font, size, {x + 1.0f, y + 1.0f}, IM_COL32(0, 0, 0, 170), words.c_str());
+        draw->AddText(font, size, {x, y}, Colour(kInk, strength), words.c_str());
+    };
+    for (const Said& said : lines)
+    {
+        y = std::floor(y + (said.apart ? 6.0f * s : 0.0f));
+        text(std::floor(keysAt - 9.0f * s - width(said.does)), said.does, 0.5f);
+        text(keysAt, said.keys, 0.92f);
+        y += tall;
+    }
+    m_keysDown = y - viewport->Pos.y;
+}
+
 void PredationGame::DrawRounds(const WeaponDefinition& weapon)
 {
     // What is in the weapon, large, and what is left for it
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const float s = HudScale();
-    const glm::vec2 drift = VisorDrift();
+    const Drifting drifting(draw, VisorDrift());
     ImFont* font = ImGui::GetFont();
-    const float right = viewport->Pos.x + viewport->Size.x - 62.0f * s + drift.x;
-    const float bottom = viewport->Pos.y + viewport->Size.y - 48.0f * s + drift.y;
+    const float right = viewport->Pos.x + viewport->Size.x - 62.0f * s;
+    const float bottom = viewport->Pos.y + viewport->Size.y - 48.0f * s;
     const auto text = [&](float size, const ImVec2& at, const glm::vec3& colour, float alpha, const std::string& words)
     {
         draw->AddText(font, size, {at.x + 1.0f, at.y + 1.5f}, IM_COL32(0, 0, 0, static_cast<int>(170 * alpha)), words.c_str());

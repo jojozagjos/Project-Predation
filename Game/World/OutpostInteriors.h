@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace pred
@@ -34,7 +35,8 @@ public:
     bool Planned() const { return m_planned; }
     bool Done() const { return m_next >= m_entries.size(); }
     size_t Count() const { return m_entries.size(); }
-    size_t BuiltCount() const { return m_next; }
+    // Its mirrors: the middle of each and the way it faces
+    std::vector<std::pair<glm::vec3, glm::vec3>> Mirrors() const;
     // Its buildings as planned, in the world
     const FacilityLayout& Layout(size_t index) const { return m_entries[index].plan.layout; }
 

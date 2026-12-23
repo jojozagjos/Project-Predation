@@ -612,16 +612,12 @@ std::vector<PredationGame::ObjectiveNote> PredationGame::ShipNotes()
     else if (m_shipReady)
     {
         // Who is sitting yet
-        int seated = 0;
-        int everybody = 0;
-        for (uint8_t player = 0; player < kMaxPlayers; ++player)
-        {
-            seated += Seated(player) ? 1 : 0;
-        }
-        everybody = m_player.State().alive ? 1 : 0;
+        int everybody = m_player.State().alive ? 1 : 0;
+        int seated = m_player.State().alive && Seated(LocalPlayerId()) ? 1 : 0;
         for (const RemotePlayerView& remote : RemotePlayers())
         {
             everybody += remote.alive ? 1 : 0;
+            seated += remote.alive && Seated(remote.id) ? 1 : 0;
         }
         if (m_order == OrderState::Briefing || m_order == OrderState::Incoming)
         {
@@ -648,6 +644,11 @@ std::vector<PredationGame::ObjectiveNote> PredationGame::ShipNotes()
     {
         const Body* over = system->Find(m_campaign.body);
         say("In orbit of " + (over != nullptr ? over->name : std::string("the planet")) + ".");
+    }
+    else if (system != nullptr && m_campaign.body >= 0 && !m_campaign.landed && !m_campaign.plan.set && system->Find(m_campaign.body) != nullptr &&
+             RegionIsPort(*system->Find(m_campaign.body), m_campaign.travel.region))
+    {
+        say("Landing at " + system->Find(m_campaign.body)->regions[static_cast<size_t>(m_campaign.travel.region)].designation + ".");
     }
     else if (system != nullptr && m_campaign.plan.set)
     {

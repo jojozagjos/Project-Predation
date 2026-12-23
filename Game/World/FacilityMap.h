@@ -161,7 +161,7 @@ public:
         float from = 0.0f;
         glm::vec3 tint{1.0f};  // a Patch's, at its middle
         uint32_t shape = 0;    // and the seed of its edge, or which of the building's pages a Model carries
-        float seen = 40.0f;    // how far off a Model is still drawn
+        float seen = 110.0f;   // how far off a Model is still drawn
         int fitting = -1;      // the fitting (FacilityLayout::fittings) a plan of the building hangs on
     };
 
@@ -323,8 +323,11 @@ public:
         bool tough = false; // reinforced: only something huge breaks it
         bool sea = false;   // and nothing does, with the sea behind it
         bool broken = false;
-        // The bits lying about once it is broken
+        // What it is made of
+        const Material* made = nullptr;
+        // The bits lying about once it is broken, and how many of them have come down
         std::vector<glm::vec3> bits;
+        size_t lying = 0;
         glm::vec3 Through() const { return size.x < size.z ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f); }
     };
     const std::vector<Glass>& Windows() const { return m_glass; }
@@ -332,6 +335,8 @@ public:
     bool IsGlass(BodyHandle body) const { return WindowOf(body) >= 0; }
     // The glass knocked out of a window, most of it the way of `push`
     bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
+    // A share of a broken one's bits seen on the floor, all of them until told
+    void ShowGlassDown(Scene& scene, int window, float share);
     const std::vector<Blueprint::Vestibule>& Vestibules() const { return m_vestibules; }
     const std::vector<Blueprint::Seat>& Seats() const { return m_seats; }
     // Its big solid boxes, which nothing is seen through
@@ -393,6 +398,7 @@ private:
     Sheets m_sheets[2];
     glm::vec3 m_glassAt{0.0f};
     MeshData SheetsMesh(bool indoor, bool edges) const;
+    void RedrawSheets(Scene& scene, bool indoor);
     // The bolted steel round a reinforced one, about the first window's centre
     void AddClamp(MeshData& mesh, const Glass& glass) const;
     // Its own pages, boards and screens (SitePrints)

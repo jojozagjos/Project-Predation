@@ -221,8 +221,6 @@ struct CampaignState
     // A body's and a region's key
     static std::string BodyKey(uint64_t system, int body);
     static std::string RegionKey(uint64_t system, int body, int region);
-    // A key's area again
-    static bool SplitRegionKey(const std::string& key, uint64_t& system, int& body, int& region);
 
     uint8_t Known(uint64_t system, int body) const;
     // Adds to what is known
@@ -232,7 +230,6 @@ struct CampaignState
 
     // A new entry in the log, numbered
     LogEntry& AddLog(const std::string& kind, const std::string& subject, const std::string& title, const std::string& text);
-    LogEntry* FindLog(uint32_t id);
 
     nlohmann::json ToJson() const;
     // False, with why, when it cannot be read at all

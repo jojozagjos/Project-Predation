@@ -59,7 +59,32 @@ GiantWorld PredationGame::GiantWorldHere()
         }
         return true;
     };
-    // The nearest window somebody could be got at through
+    world.slide = [&physics](const glm::vec3& from, const glm::vec3& to, float thick)
+    {
+        glm::vec3 at = from;
+        glm::vec3 left = to - from;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const float length = glm::length(left);
+            if (length < 1.0e-3f)
+            {
+                break;
+            }
+            const glm::vec3 way = left / length;
+            const RayHit hit = physics.RayCastStatic(at, way, length + thick);
+            if (!hit || glm::dot(hit.normal, way) >= 0.0f)
+            {
+                return at + left;
+            }
+            // Up to it, and the rest of the way along its face
+            const float gone = std::clamp(hit.distance - thick / std::max(-glm::dot(hit.normal, way), 0.35f), 0.0f, length);
+            at += way * gone;
+            left -= way * gone;
+            left -= hit.normal * glm::dot(left, hit.normal);
+        }
+        return at;
+    };
+    // The nearest window or door somebody could be got at through
     world.window = [this](const glm::vec3& chest, glm::vec3& at, glm::vec3& out)
     {
         const FacilityMap::Glass* best = nullptr;
@@ -80,9 +105,41 @@ GiantWorld PredationGame::GiantWorldHere()
             nearest = off;
             best = glass;
         }
+        // Or a door in the outside wall, not an airlock's nor one that is locked
+        for (const WorldObjects::Door& door : m_world.Doors())
+        {
+            if (door.locked || door.partner >= 0 || door.panelOffset.y < 0.8f || door.panelOffset.x < 0.4f)
+            {
+                continue;
+            }
+            const glm::quat shut = glm::angleAxis(door.closedYaw, glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::vec3 middle = door.hinge + shut * door.panelOffset;
+            const float off = glm::distance(middle, chest);
+            if (off >= nearest || std::abs(middle.y - chest.y) > 1.8f)
+            {
+                continue;
+            }
+            const glm::vec3 across = shut * glm::vec3(0.0f, 0.0f, 1.0f);
+            const bool one = m_facility.Indoors(middle + across * 1.3f);
+            const bool two = m_facility.Indoors(middle - across * 1.3f);
+            if (one == two)
+            {
+                continue;
+            }
+            const glm::vec3 in = middle + across * (one ? 0.5f : -0.5f);
+            const glm::vec3 way = chest - in;
+            if (glm::length(way) > 0.6f && RayCastPastGlass(in, glm::normalize(way), glm::length(way) - 0.3f, true))
+            {
+                continue;
+            }
+            nearest = off;
+            best = nullptr;
+            at = middle;
+            out = one ? -across : across;
+        }
         if (best == nullptr)
         {
-            return false;
+            return nearest < 6.5f;
         }
         at = best->centre;
         out = best->Through() * (glm::dot(chest - best->centre, best->Through()) > 0.0f ? -1.0f : 1.0f);
@@ -91,20 +148,10 @@ GiantWorld PredationGame::GiantWorldHere()
     // How high what is built stands at a place, over the ground there
     world.builtUp = [&site](float x, float z)
     {
-        float highest = 0.0f;
-        for (const FacilityLayout& building : site.Plan().buildings)
-        {
-            glm::vec2 low;
-            glm::vec2 high;
-            SitePlan::Footprint(building, 6.0f, low, high);
-            if (x > low.x && x < high.x && z > low.y && z < high.y)
-            {
-                const float top = building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey - site.Terrain().GroundHeight(x, z);
-                highest = std::max(highest, std::max(top, 1.0f));
-            }
-        }
-        // What stands out in the open big enough to matter
         const float ground = site.Terrain().GroundHeight(x, z);
+        const float roof = site.Plan().RoofOver({x, z}, 6.0f);
+        float highest = roof > -1.0e8f ? std::max(roof - ground, 1.0f) : 0.0f;
+        // What stands out in the open big enough to matter
         const auto standing = [&](const glm::vec3& middle, float radius, float top)
         {
             const glm::vec2 apart{x - middle.x, z - middle.z};
@@ -125,25 +172,47 @@ GiantWorld PredationGame::GiantWorldHere()
         }
         return highest;
     };
-    world.roof = [&site](float x, float z)
+    // Not a half-fallen one's
+    world.roof = [&site](float x, float z) { return site.Plan().RoofOver({x, z}, 0.0f, false); };
+    world.outOf = [&site](const glm::vec3& at, float pad)
     {
-        float top = -1.0e9f;
+        glm::vec3 p = at;
+        if (site.Plan().RoofOver({p.x, p.z}, pad, false) + pad <= p.y)
+        {
+            return p;
+        }
         for (const FacilityLayout& building : site.Plan().buildings)
         {
             glm::vec2 low;
             glm::vec2 high;
-            // Not a half-fallen one
-            if (building.ruin.max.x >= building.ruin.min.x)
+            if (building.ruin.max.x >= building.ruin.min.x || !SitePlan::StandingFootprint(building, pad, low, high))
             {
                 continue;
             }
-            SitePlan::Footprint(building, 0.0f, low, high);
-            if (x > low.x && x < high.x && z > low.y && z < high.y)
+            const float up = building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey + pad - p.y;
+            if (up <= 0.0f || p.x <= low.x || p.x >= high.x || p.z <= low.y || p.z >= high.y)
             {
-                top = std::max(top, building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey);
+                continue;
+            }
+            const float west = p.x - low.x;
+            const float east = high.x - p.x;
+            const float north = p.z - low.y;
+            const float south = high.y - p.z;
+            const float least = std::min({up, west, east, north, south});
+            if (least == up)
+            {
+                p.y += up;
+            }
+            else if (least == west || least == east)
+            {
+                p.x = least == west ? low.x : high.x;
+            }
+            else
+            {
+                p.z = least == north ? low.y : high.y;
             }
         }
-        return top;
+        return p;
     };
     const SitePlan& plan = site.Plan();
     world.middle = glm::vec2(plan.origin.x, plan.origin.z) + glm::vec2(plan.size * 0.5f);
@@ -186,16 +255,20 @@ bool PredationGame::GiantLamp(PunctualLight& lamp) const
     {
         return false;
     }
-    lamp.position = beam.from + beam.way * 1.5f;
+    lamp.position = beam.from + beam.way * 0.5f;
     lamp.direction = beam.way;
-    lamp.color = glm::vec3(0.86f, 0.94f, 1.0f);
+    lamp.color = beam.colour;
     // As bright on the ground whatever its height
     const float down = std::max(m_giant->Size() * 1.5f, 20.0f);
-    lamp.intensity = 2.2f * down * down * beam.strength;
+    lamp.intensity = 1.25f * down * down * beam.strength;
     lamp.range = Giant::kBeamReach;
     lamp.innerAngle = Giant::kBeamAngle * 0.75f;
     lamp.outerAngle = Giant::kBeamAngle * 1.15f;
     lamp.sourceRadius = 0.5f;
+    lamp.bounce = 0.0f;
+    lamp.shadowKey = 0x70C60001u;
+    // Past its own hood
+    lamp.shadowsAllFrom = m_giant->Size() * 0.06f + 1.0f;
     return true;
 }
 
@@ -218,12 +291,15 @@ void PredationGame::GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) co
     const glm::vec3 toEye = eye - beam.from;
     for (float along = 1.0f; along < reach;)
     {
-        const float across = 1.1f + along * spread * 2.0f;
+        const float across = m_giant->Size() * 0.035f + along * spread * 2.0f;
         Sprite puff;
         puff.at = beam.from + beam.way * along;
         puff.size = across;
-        puff.colour = lamp.color * glm::mix(2.6f, 0.9f, along / Giant::kBeamReach);
-        puff.alpha = 0.05f * strength * (1.0f - 0.6f * along / Giant::kBeamReach) * glm::smoothstep(across * 0.3f, across * 1.4f, glm::distance(puff.at, eye));
+        puff.colour = lamp.color * glm::mix(1.5f, 0.9f, along / Giant::kBeamReach);
+        // Thin where it starts, and gone before it is into what it falls on
+        const float start = glm::mix(0.25f, 1.0f, glm::smoothstep(2.0f, 26.0f, along));
+        const float end = 1.0f - glm::smoothstep(reach - across * 1.2f, reach, along);
+        puff.alpha = 0.05f * strength * start * end * (1.0f - 0.6f * along / Giant::kBeamReach) * glm::smoothstep(across * 0.3f, across * 1.4f, glm::distance(puff.at, eye));
         if (puff.alpha > 0.001f)
         {
             out.push_back(puff);
@@ -235,13 +311,18 @@ void PredationGame::GiantBeam(std::vector<Sprite>& out, const glm::vec3& eye) co
     const float into = away > 1.0f ? glm::smoothstep(std::cos(glm::radians(26.0f)), 1.0f, glm::dot(toEye / away, beam.way)) : 0.0f;
     if (!m_app->GetPhysics().RayCastStatic(beam.from + toEye * (3.0f / std::max(away, 3.0f)), toEye / std::max(away, 1.0f), std::max(away - 4.0f, 0.1f)))
     {
-        for (const float size : {m_giant->Size() * 0.03f, m_giant->Size() * 0.06f, m_giant->Size() * 0.4f * into + 0.1f})
+        // A small hot heart, and round it haloes each wider and much fainter than the last
+        const float dimmed = beam.strength * glm::mix(1.0f, 0.3f, glm::smoothstep(0.03f, 0.7f, day));
+        const float heart = m_giant->Size() * 0.035f;
+        for (int k = 0; k < 6; ++k)
         {
+            const float wider = std::pow(1.75f, static_cast<float>(k));
             Sprite glare;
-            glare.at = beam.from + toEye * (2.5f / std::max(away, 2.5f));
-            glare.size = size;
-            glare.colour = lamp.color * 6.0f;
-            glare.alpha = std::clamp((0.2f + 0.6f * into) * beam.strength * glm::mix(1.0f, 0.3f, glm::smoothstep(0.03f, 0.7f, day)), 0.0f, 0.85f);
+            glare.at = beam.from + toEye * (std::min(m_giant->Size() * 0.045f, away * 0.5f) / std::max(away, 0.4f));
+            glare.size = heart * wider;
+            glare.glow = 1.0f;
+            glare.colour = glm::mix(lamp.color, glm::vec3(1.0f), k == 0 ? 0.6f : 0.0f);
+            glare.alpha = dimmed * glm::mix(k < 2 ? 0.35f : 0.0f, 1.6f, into) / std::pow(wider, 1.5f);
             out.push_back(glare);
         }
     }
@@ -340,6 +421,7 @@ void PredationGame::UpdateGiant(float dt)
     }
     m_giant->SetSwayClock(m_campaignOpen ? static_cast<float>(std::fmod(m_campaign.clock, 36000.0)) : m_creatureClock);
     m_giant->Animate(world, m_creatureClock, dt);
+    GiantWake(dt);
     // A leviathan's body is solid to whoever is in the water with it
     if (m_giant->Kind() == GiantKind::Swimmer && m_player.State().alive && m_giantHeld != LocalPlayerId())
     {
@@ -529,6 +611,88 @@ void PredationGame::ApplyGiantState(const GiantSnapshot& state)
     extras.thrown = state.thrown;
     extras.pullOut = state.pullOut;
     m_giant->SetShownExtras(extras, m_creatureClock);
+}
+
+void PredationGame::GiantWake(float dt)
+{
+    const std::vector<glm::vec3>& spine = m_giant->Spine();
+    const std::vector<float>& radii = m_giant->SpineRadii();
+    if (m_giant->Kind() != GiantKind::Swimmer || !m_swimWaterSet || spine.size() < 2 || radii.size() < spine.size())
+    {
+        m_wakeWas.clear();
+        return;
+    }
+    m_wakeIn -= dt;
+    if (m_wakeIn > 0.0f)
+    {
+        return;
+    }
+    constexpr float kEvery = 0.09f;
+    const float since = kEvery - m_wakeIn;
+    m_wakeIn = kEvery;
+    if (m_wakeWas.size() != spine.size() || since > 0.5f)
+    {
+        m_wakeWas = spine;
+        return;
+    }
+    const glm::vec3 tint{0.8f, 0.86f, 0.9f};
+    for (size_t k = 0; k < spine.size(); ++k)
+    {
+        const glm::vec3 at = spine[k];
+        const glm::vec3 was = m_wakeWas[k];
+        const float r = radii[k];
+        if (glm::distance(at, m_renderEye) > 160.0f)
+        {
+            continue;
+        }
+        const float level = m_swimWater.SurfaceAt(at);
+        const float speed = glm::distance(at, was) / since;
+        const float top = at.y + r - level;
+        const float wasTop = was.y + r - level;
+        const float bottom = at.y - r - level;
+        if (top <= 0.0f && wasTop <= 0.0f)
+        {
+            continue;
+        }
+        const glm::vec3 where{at.x, level, at.z};
+        // Its back or its head breaking out, or coming down again
+        const bool broke = (top > 0.0f) != (wasTop > 0.0f) || (bottom > 0.0f) != (was.y - r - level > 0.0f);
+        if (broke && speed > 0.8f)
+        {
+            const float hard = std::clamp(std::abs(at.y - was.y) / since / 7.0f + speed / 18.0f, 0.3f, 1.0f);
+            m_splashes.Heave(where, r * 3.6f, hard, tint);
+            AddRipple(where, 0.5f + 0.5f * hard);
+            if (k == 0)
+            {
+                PlayNamed("World/splash", where, 0.5f + 0.5f * hard, 0.45f, true);
+            }
+        }
+        else if (bottom < 0.0f && speed > 0.8f && (k + m_wakeStep) % 3 == 0)
+        {
+            // The water it shoulders aside, either side of it
+            const float half = std::sqrt(std::max(r * r - (at.y - level) * (at.y - level), 0.0f));
+            const glm::vec3 way = glm::normalize(glm::vec3(at.x - was.x, 0.0f, at.z - was.z) + glm::vec3(1.0e-4f));
+            const float side = (k / 3 + m_wakeStep) % 2 == 0 ? 1.0f : -1.0f;
+            const glm::vec3 edge = where + glm::vec3(-way.z, 0.0f, way.x) * (side * half);
+            m_splashes.Heave(edge, r * 2.2f, std::clamp(speed / 16.0f, 0.12f, 0.7f), tint);
+            AddRipple(edge, 0.4f);
+        }
+    }
+    // Its trail, off where it breaks the surface
+    if (m_wakeStep % 5 == 0)
+    {
+        for (size_t k = 0; k < spine.size(); k += 3)
+        {
+            const float over = spine[k].y + radii[k] - m_swimWater.SurfaceAt(spine[k]);
+            if (over > 0.0f && over < radii[k] * 2.0f && glm::distance(spine[k], m_renderEye) < 200.0f)
+            {
+                AddWake(spine[k], radii[k] * 1.7f);
+                break;
+            }
+        }
+    }
+    ++m_wakeStep;
+    m_wakeWas = spine;
 }
 
 } // namespace pred

@@ -88,8 +88,6 @@ struct SiteSystems
     std::vector<const Terminal*> OpenTerminals() const;
     // A building's power
     const Power* PowerOf(int building) const;
-    // The rooms for something, all buildings
-    std::vector<const Room*> RoomsFor(FacilityLayout::Purpose purpose) const;
 };
 
 } // namespace pred

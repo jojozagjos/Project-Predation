@@ -61,9 +61,14 @@ private:
         // Wants drawing again
         bool dirty = false;
         uint32_t faces = 0x3F; // which of its six want it, a bit each
+        // A narrow beam's one face looks down it, this wide; nought for a lamp that shines all round
+        glm::vec3 way{0.0f, -1.0f, 0.0f};
+        float wide = 0.0f;
+        float allFrom = 0.0f;
     };
     // A slot for this lamp among the fine or the coarse ones, or -1 with none to spare
     int Take(const PunctualLight& light, bool fine);
+    static void Aim(Slot& slot, const PunctualLight& light);
     // Draws the faces it wants drawn, into as many views from `firstView`
     int Draw(int slot, bgfx::ViewId firstView, const Scene& scene, const MeshLibrary& meshes);
 
@@ -79,5 +84,7 @@ private:
 // The six faces, in the order their tiles are laid out
 glm::vec3 LampFaceForward(int face);
 glm::vec3 LampFaceUp(int face);
+// The tangent of half a beam narrow enough for one face of its own (fs_mesh the same), or nought
+float LampBeamWide(const PunctualLight& light);
 
 } // namespace pred

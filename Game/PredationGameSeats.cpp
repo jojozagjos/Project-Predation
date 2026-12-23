@@ -670,8 +670,19 @@ bool PredationGame::SeatedCamera(glm::mat4& view, glm::vec3& eye)
         if (m_standBlend < 1.0f && m_cameraMode == CameraMode::FirstPerson)
         {
             // Up with the body, forward out of the seat and then up
-            const glm::quat to = glm::normalize(glm::quat_cast(glm::mat3(own)));
-            const glm::vec3 at = SitEye(1.0f - m_standBlend, glm::vec3(own[3]), m_standFrom, m_standFromTurn);
+            const float free = glm::smoothstep(0.75f, 1.0f, m_standBlend);
+            const float down = std::max(m_lookPitch, glm::mix(-0.75f, -glm::half_pi<float>(), free));
+            const glm::quat to = glm::normalize(glm::angleAxis(-m_lookYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(down, glm::vec3(1.0f, 0.0f, 0.0f)));
+            glm::vec3 at = SitEye(1.0f - m_standBlend, glm::vec3(own[3]), m_standFrom, m_standFromTurn);
+            // Kept out ahead of its own chest, wherever the body has got to
+            {
+                const PlayerBody::Config& tuning = m_body.Tuning();
+                const glm::vec3 facing{std::sin(m_lookYaw), 0.0f, -std::cos(m_lookYaw)};
+                const float looking = glm::smoothstep(0.0f, 1.0f, std::clamp(-down / glm::half_pi<float>(), 0.0f, 1.0f));
+                const glm::vec3 head = m_body.GetPose().GlobalPosition(m_body.Rig().head) + glm::vec3(0.0f, tuning.eyeAboveHead, 0.0f) +
+                                       facing * (tuning.eyeForwardOfHead + (tuning.eyeForwardLookingDown + 0.05f) * looking);
+                at = glm::mix(at, head, glm::smoothstep(0.0f, 0.2f, m_standBlend) * (1.0f - glm::smoothstep(0.8f, 1.0f, m_standBlend)));
+            }
             view = glm::inverse(glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(glm::slerp(m_standFromTurn, to, glm::smoothstep(0.0f, 0.8f, m_standBlend))));
             eye = at;
         }

@@ -564,6 +564,8 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
                                                 : textures.LoadSurfaceMap((folder / (atlas + "_d.png")).string(), atlas + "_d");
     material.normalTexture = textures.LoadSurfaceMap((folder / (atlas + "_n.png")).string(), atlas + "_n");
     material.normalByUV = material.normalTexture.IsValid();
+    // Squares of about a centimetre, by how much cloth its map has on it
+    material.weave = part.atlas == 1 ? 250.0f : part.atlas == 3 ? 260.0f : 0.0f;
     // A lamp's lens is dark until the lamp is switched on
     if (part.finish == SuitPartAsset::Finish::Glass)
     {

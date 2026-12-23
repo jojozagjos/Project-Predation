@@ -79,7 +79,6 @@ bool PostProcess::Init(ShaderLibrary& shaders)
     m_uTexel = bgfx::createUniform("u_postTexel", bgfx::UniformType::Vec4);
     m_uFire = bgfx::createUniform("u_postFire", bgfx::UniformType::Vec4);
     m_uVisor = bgfx::createUniform("u_postVisor", bgfx::UniformType::Vec4);
-    m_uVisorTint = bgfx::createUniform("u_postVisorTint", bgfx::UniformType::Vec4);
     m_uVisorMove = bgfx::createUniform("u_postVisorMove", bgfx::UniformType::Vec4);
     m_uTone = bgfx::createUniform("u_postTone", bgfx::UniformType::Vec4);
     m_uLens = bgfx::createUniform("u_postLens", bgfx::UniformType::Vec4);
@@ -640,9 +639,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
                                  s.fireFrom.z > 0.5f ? fireFrom[0] : 0.5f, s.fireFrom.z > 0.5f ? fireFrom[1] : 0.75f};
     bgfx::setUniform(m_uFire, fireParams);
     const float visor[4] = {std::clamp(s.visorRim, 0.0f, 1.0f), std::clamp(s.visorFrost, 0.0f, 1.0f), std::clamp(s.visorMist, 0.0f, 1.0f), 0.0f};
-    const float visorTint[4] = {s.visorTint.x, s.visorTint.y, s.visorTint.z, std::clamp(s.visorTint.w, 0.0f, 1.0f)};
     bgfx::setUniform(m_uVisor, visor);
-    bgfx::setUniform(m_uVisorTint, visorTint);
     const float visorMove[4] = {s.visorShift.x, s.visorShift.y, std::clamp(s.visorWear, 0.0f, 1.0f), 1.0f / std::clamp(s.visorView, 0.5f, 1.5f)};
     bgfx::setUniform(m_uVisorMove, visorMove);
     if (fire && !air && !clouds)

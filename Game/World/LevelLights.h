@@ -89,7 +89,7 @@ public:
     // Its light and its fitting turned down to a share of themselves
     void TurnDown(int index, float share);
     // A lamp from Add moved to be another one of its kind
-    void Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, int circuit);
+    void Refit(Scene& scene, int index, const glm::vec3& at, const glm::vec3& direction, float range, int circuit, float yaw = 0.0f);
     void Park(Scene& scene, int index, int circuit);
     void Clear(Scene& scene);
     // Every light from `first` on, taken away

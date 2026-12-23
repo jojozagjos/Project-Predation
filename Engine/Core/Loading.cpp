@@ -1,5 +1,7 @@
 #include "Engine/Core/Loading.h"
 
+#include "Engine/Core/SlicedWork.h"
+
 #include <thread>
 
 namespace pred
@@ -15,7 +17,7 @@ std::thread::id g_thread;
 
 void LoadingPulse()
 {
-    if (std::this_thread::get_id() != g_thread)
+    if (std::this_thread::get_id() != g_thread || SlicedWork::Inside())
     {
         return;
     }
@@ -27,6 +29,17 @@ void LoadingPulse()
     {
         g_held(g_heldContext);
     }
+}
+
+void LoadingRest(bool waiting)
+{
+    SlicedWork::Rest(waiting);
+    LoadingPulse();
+}
+
+bool LoadingSliced()
+{
+    return SlicedWork::Inside();
 }
 
 void SetLoadingPulse(void (*pulse)(void* context), void* context)

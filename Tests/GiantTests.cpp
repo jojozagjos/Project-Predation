@@ -509,18 +509,19 @@ TEST_CASE("Some striders carry a light, and somebody still in the dark is found 
     CHECK(with < 20);
 
     // Standing still in the dark, a long way ahead of it
-    const auto foundAfter = [](bool light, bool& lit)
+    const auto foundAfter = [](uint32_t seed, bool light, bool& lit)
     {
         GiantLab lab(false);
-        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, 11u, {0.0f, 0.0f, 0.0f}, 0.0f);
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
         giant.SetSearches(light);
+        giant.HoldLamp(light ? 1 : -1);
         GiantSensed person;
         person.id = 0;
         person.feet = {0.0f, 0.0f, -110.0f};
         person.light = 0.02f;
         float time = 0.0f;
         const float dt = 1.0f / 30.0f;
-        while (time < 60.0f && giant.Target() < 0)
+        while (time < 30.0f && giant.Target() < 0)
         {
             giant.Think(lab.world, {person}, time, dt);
             giant.Animate(lab.world, time, dt);
@@ -529,13 +530,27 @@ TEST_CASE("Some striders carry a light, and somebody still in the dark is found 
         }
         return time;
     };
-    bool litWith = false;
-    bool litWithout = false;
-    const float with11 = foundAfter(true, litWith);
-    const float without11 = foundAfter(false, litWithout);
-    INFO("found after " << with11 << " s with it, " << without11 << " s without");
-    CHECK(litWith);
-    CHECK_FALSE(litWithout);
+    int lit = 0;
+    int sooner = 0;
+    float with11 = 0.0f;
+    float without11 = 0.0f;
+    std::string each;
+    for (uint32_t seed = 11; seed < 19; ++seed)
+    {
+        bool litWith = false;
+        bool litWithout = false;
+        const float a = foundAfter(seed, true, litWith);
+        const float b = foundAfter(seed, false, litWithout);
+        each += std::to_string(seed) + ": " + std::to_string(a) + (litWith ? " lit" : " unlit") + " / " + std::to_string(b) + "; ";
+        CHECK_FALSE(litWithout);
+        lit += litWith ? 1 : 0;
+        sooner += a < b ? 1 : 0;
+        with11 += a;
+        without11 += b;
+    }
+    INFO(each);
+    CHECK(lit >= 6);
+    CHECK(sooner >= 6);
     CHECK(with11 < without11);
 }
 

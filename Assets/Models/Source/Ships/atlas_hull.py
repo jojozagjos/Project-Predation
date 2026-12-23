@@ -138,5 +138,5 @@ box("fx_nav_tail", (-0.12, 4.55, 28.2), (0.12, 4.74, 28.42), hm["white"])
 h.finish()
 
 glb, blend = s.args()[0], s.args()[1]
-tris = s.finish(glb, blend)
+tris = s.finish(glb, blend, bay=True)
 print("HULL TRIANGLES", tris)

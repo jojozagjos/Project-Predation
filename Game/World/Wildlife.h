@@ -39,8 +39,6 @@ public:
     // Where everything is now, by the campaign's clock
     void Update(Scene& scene, MeshLibrary& meshes, double clock, float dt, const glm::vec3& eye, float daylight, float storm,
                 const std::vector<glm::vec3>& shots);
-    int Birds() const;
-    bool HasFish() const { return m_setup.water && m_fishMesh.IsValid(); }
     std::string Describe() const;
     // Where each flock is now (as last updated)
     const std::vector<glm::vec3>& FlockCentres() const { return m_centres; }

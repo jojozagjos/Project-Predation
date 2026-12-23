@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Render/Mesh.h"
+#include "Game/World/Falls.h"
 #include "Game/World/SitePlan.h"
 
 #include <glm/common.hpp>
@@ -56,7 +57,6 @@ public:
     // Its water: whether it has a sea or a lake, the level of that (world y)
     bool HasWater() const { return m_water != Water::None; }
     // The lake's middle and about how far it reaches, nothing where there is no room for one
-    glm::vec3 Lake() const { return m_lake; }
     float WaterLevel() const { return m_waterLevel; }
     float WaterDepth(float x, float z) const;
     // A stream or a river across the site's land, if it has one
@@ -88,6 +88,13 @@ public:
     MeshData SpanMesh(size_t span) const;
     bool HasStreams() const { return !m_streams.empty(); }
     const std::vector<Stream>& Streams() const { return m_streams; }
+    // Where they go over an edge, and the sheet of each worked out against the rock
+    void FindFalls();
+    // Its falls are frozen, and drawn as ice of their own (Fall::Frozen)
+    void FreezeFalls(bool frozen) { m_frozenFalls = frozen; }
+    const std::vector<Fall>& Falls() const { return m_falls; }
+    // Which way and how fast a stream runs at a place, metres a second
+    glm::vec2 Current(float x, float z) const;
     // The water's surface at a place (world y)
     float WaterSurface(float x, float z) const;
     // How much of the ground at a place is a stream's bed (0 to 1)
@@ -180,6 +187,8 @@ public:
     static float Rockiness(const glm::vec3& normal);
     // How steep a slope is steep
     static constexpr float kSteepCosine = 0.78f;
+    // A stream dropping more than this in one length of it is falling
+    static constexpr float kFalls = 1.2f;
 
     bool Planned() const { return !m_heights.empty(); }
     // The corner the field starts at and how far it reaches (world x, z), for the tests
@@ -246,6 +255,8 @@ private:
     std::vector<float> m_farLines; // FarLines, kept for GroundHeight
     std::vector<Crater> m_craters;
     std::vector<Stream> m_streams;
+    std::vector<Fall> m_falls;
+    bool m_frozenFalls = false;
     Ravine m_ravine;
     // Where the ground is left out, under buildings with basements
     std::vector<std::pair<glm::vec2, glm::vec2>> m_holes;

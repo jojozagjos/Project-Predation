@@ -37,8 +37,25 @@ glm::vec3 LampFaceUp(int face)
     }
 }
 
+float LampBeamWide(const PunctualLight& light)
+{
+    return light.outerAngle < 59.0f && light.bounce <= 0.0f ? std::tan(glm::radians(std::max(light.outerAngle, light.innerAngle + 0.5f))) * 1.06f : 0.0f;
+}
+
 namespace
 {
+glm::vec3 BeamUp(const glm::vec3& way)
+{
+    return std::abs(way.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+}
+
+bool BeamSees(const glm::vec3& way, float wide, const glm::vec3& from, float radius)
+{
+    const float deep = glm::dot(from, way);
+    const float off = glm::length(from - way * deep);
+    return deep > -radius && off <= std::max(deep, 0.0f) * wide * 1.4143f + radius * std::sqrt(1.0f + 2.0f * wide * wide);
+}
+
 // Whether a lamp's face
 bool FaceSees(int face, const glm::vec3& from, float radius)
 {
@@ -136,6 +153,12 @@ void LampShadows::Invalidate(const glm::vec3& at, float radius)
     {
         if (slot.key != 0 && glm::distance(slot.position, at) < slot.range + radius)
         {
+            if (slot.wide > 0.0f)
+            {
+                slot.faces = 1u;
+                slot.dirty = true;
+                continue;
+            }
             slot.faces = slot.dirty || !slot.drawn ? slot.faces : 0u;
             slot.dirty = true;
             for (int face = 0; face < 6; ++face)
@@ -153,6 +176,16 @@ void LampShadows::InvalidateAll()
         slot = Slot{};
     }
     m_slotsOf.clear();
+}
+
+void LampShadows::Aim(Slot& slot, const PunctualLight& light)
+{
+    slot.position = light.position;
+    slot.range = light.range;
+    slot.wide = LampBeamWide(light);
+    slot.way = glm::length(light.direction) > 1.0e-4f ? glm::normalize(light.direction) : glm::vec3(0.0f, -1.0f, 0.0f);
+    slot.allFrom = light.shadowsAllFrom;
+    slot.faces = slot.wide > 0.0f ? 1u : 0x3Fu;
 }
 
 int LampShadows::Take(const PunctualLight& light, bool fine)
@@ -242,18 +275,17 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
         Slot& chosen = m_slots[static_cast<size_t>(slot)];
         chosen.usedFrame = m_frame;
         // A lamp that has moved or changed its reach is drawn again where it is now, its old shadow kept until then
-        if (chosen.drawn && (glm::distance(chosen.position, light->position) > 0.04f || std::abs(chosen.range - light->range) > 0.01f))
+        const float wide = LampBeamWide(*light);
+        const bool turned = wide > 0.0f && (light->shadowsAllFrom > 0.0f || std::abs(chosen.wide - wide) > 1.0e-4f ||
+                                            glm::dot(chosen.way, glm::normalize(light->direction + glm::vec3(0.0f, -1.0e-5f, 0.0f))) < 0.999998f);
+        if (chosen.drawn && (turned || glm::distance(chosen.position, light->position) > 0.04f || std::abs(chosen.range - light->range) > 0.01f))
         {
-            chosen.position = light->position;
-            chosen.range = light->range;
-            chosen.faces = 0x3F;
+            Aim(chosen, *light);
             chosen.dirty = true;
         }
         if (!chosen.drawn)
         {
-            chosen.position = light->position;
-            chosen.range = light->range;
-            chosen.faces = 0x3F;
+            Aim(chosen, *light);
         }
         if (!chosen.drawn || chosen.dirty)
         {
@@ -297,11 +329,11 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
 {
     const Slot& slot = m_slots[static_cast<size_t>(slotIndex)];
     const bgfx::Caps* caps = bgfx::getCaps();
-    constexpr float kNear = 0.05f;
-    const float farPlane = std::max(slot.range, kNear + 0.5f);
-    const glm::mat4 projection = caps->homogeneousDepth
-                                     ? glm::perspectiveRH_NO(glm::radians(90.0f), 1.0f, kNear, farPlane)
-                                     : glm::perspectiveRH_ZO(glm::radians(90.0f), 1.0f, kNear, farPlane);
+    const bool beam = slot.wide > 0.0f;
+    const float nearPlane = std::max(slot.allFrom, 0.05f);
+    const float farPlane = std::max(slot.range, nearPlane + 0.5f);
+    const float angle = beam ? 2.0f * std::atan(slot.wide) : glm::radians(90.0f);
+    const glm::mat4 projection = caps->homogeneousDepth ? glm::perspectiveRH_NO(angle, 1.0f, nearPlane, farPlane) : glm::perspectiveRH_ZO(angle, 1.0f, nearPlane, farPlane);
     std::array<int, 6> views{-1, -1, -1, -1, -1, -1};
     int count = 0;
     for (int face = 0; face < 6; ++face)
@@ -319,7 +351,8 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
         const uint16_t x = static_cast<uint16_t>((fine ? 0 : kHalf) + (tile % across) * wide);
         const uint16_t y = static_cast<uint16_t>((tile / across) * wide);
         const glm::mat4 lookAt =
-            glm::lookAtRH(slot.position, slot.position + LampFaceForward(face), LampFaceUp(face));
+            beam ? glm::lookAtRH(slot.position, slot.position + slot.way, BeamUp(slot.way))
+                 : glm::lookAtRH(slot.position, slot.position + LampFaceForward(face), LampFaceUp(face));
         bgfx::setViewFrameBuffer(view, m_frameBuffer);
         bgfx::setViewRect(view, x, y, wide, wide);
         bgfx::setViewScissor(view, x, y, wide, wide);
@@ -332,8 +365,8 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
     scene.ForEachShadowCaster(
         [&](Entity, const Transform& transform, const MeshRenderer& renderer)
         {
-            // The level only
-            if (!renderer.castsShadow || !renderer.levelGeometry || renderer.material.cutout)
+            // The level only, but for a beam that has everything in it
+            if (!renderer.castsShadow || (!renderer.levelGeometry && slot.allFrom <= 0.0f) || renderer.material.cutout)
             {
                 return;
             }
@@ -360,7 +393,7 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
             for (int face = 0; face < 6; ++face)
             {
                 const int view = views[static_cast<size_t>(face)];
-                if (view < 0 || !FaceSees(face, centre - slot.position, radius))
+                if (view < 0 || !(beam ? BeamSees(slot.way, slot.wide, centre - slot.position, radius) : FaceSees(face, centre - slot.position, radius)))
                 {
                     continue;
                 }

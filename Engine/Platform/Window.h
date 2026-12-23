@@ -35,18 +35,15 @@ public:
     void* NativeHandle() const;
     void* NativeDisplay() const;
 
-    void GetSize(int& width, int& height) const;
     void GetSizeInPixels(int& width, int& height) const;
 
     // Fullscreen at the desktop's own resolution, without a border
     void SetFullscreen(bool fullscreen);
-    bool IsFullscreen() const;
     // The window's size while it is a window
     void SetSize(int width, int height);
     // The window sizes the display it is on can show whole, largest first, without repeats
     std::vector<std::pair<int, int>> DisplaySizes() const;
 
-    void SetTitle(const std::string& title);
     void SetRelativeMouse(bool enabled);
     bool IsRelativeMouse() const;
 

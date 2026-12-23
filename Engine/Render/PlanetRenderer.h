@@ -111,6 +111,7 @@ private:
     glm::vec4 m_behind{0.0f};
     bgfx::UniformHandle m_uBehindFog = BGFX_INVALID_HANDLE;
     glm::vec4 m_behindFog{0.0f};
+    bgfx::UniformHandle m_uWeather = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFar = BGFX_INVALID_HANDLE;
     glm::vec4 m_far[7]{};
     bgfx::UniformHandle m_uFarTurn = BGFX_INVALID_HANDLE;

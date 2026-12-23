@@ -511,7 +511,7 @@ void PredationGame::RegisterMissionCommands()
 
 void PredationGame::ResetMission()
 {
-    m_deviceHolder.fill(0);
+    m_deviceUsers.fill(0);
     m_hintRead = false;
     // The last plan's building lit again first
     for (const int circuit : m_missionPlan.circuits)
@@ -760,6 +760,32 @@ void PredationGame::PutToolsInShuttle()
     PRED_LOG_INFO(Gameplay, "The shuttle's tools: on its shelf at {:.1f} {:.1f} {:.1f}", at->position.x, at->position.y, at->position.z);
 }
 
+void PredationGame::TakeBackTools()
+{
+    // The shelf's own pair go back on it, whoever has them; any others are theirs
+    for (const char* key : {"multitool", "circuit_tester"})
+    {
+        const ItemId item = m_items.IdOf(key);
+        if (item == kInvalidItem)
+        {
+            continue;
+        }
+        const bool left = std::any_of(m_world.Pickups().begin(), m_world.Pickups().end(), [&](const WorldObjects::Pickup& pickup) { return pickup.alive && pickup.item == item; });
+        if (left || !IsAuthority())
+        {
+            continue;
+        }
+        for (uint8_t player = 0; player < kMaxPlayers; ++player)
+        {
+            if (Carries(player, item))
+            {
+                SpendItem(player, item);
+                break;
+            }
+        }
+    }
+}
+
 void PredationGame::PutRecordsOnSite()
 {
     if (!m_missionPlan.HasExtra() || m_recordsItem == kInvalidItem)
@@ -911,19 +937,6 @@ bool PredationGame::CrewCarries(ItemId item) const
                         [&](const WorldObjects::Pickup& pickup) { return pickup.alive && pickup.item == item; });
 }
 
-bool PredationGame::CarriesDrive(uint8_t player) const
-{
-    if (m_driveItem == kInvalidItem)
-    {
-        return false;
-    }
-    if (player == LocalPlayerId())
-    {
-        return m_inventory.CountOf(m_driveItem) > 0;
-    }
-    return m_sessionMode == SessionMode::Host && m_host.CarriedCount(player, static_cast<uint16_t>(m_driveItem)) > 0;
-}
-
 void PredationGame::BroadcastMission(bool quiet, int player)
 {
     if (m_sessionMode != SessionMode::Host)
@@ -1015,6 +1028,7 @@ void PredationGame::OnMissionOver()
             }
         }
     }
+    TakeBackTools();
     PRED_LOG_INFO(Gameplay, "The shuttle has gone{}, {} aboard", m_mission.recovered ? " with the data" : " without the data",
                   std::popcount(static_cast<unsigned>(m_mission.aboard)));
     // It leaves
@@ -1025,27 +1039,20 @@ void PredationGame::OnMissionOver()
     }
 }
 
-bool PredationGame::SharedDevice(MissionProps::Device device)
-{
-    // Any stand's or bench's
-    return device == MissionProps::Device::ShipTerminal || device == MissionProps::Device::Note || device == MissionProps::Device::Workshop || device >= MissionProps::Device::Stores;
-}
-
 void PredationGame::HoldDevice(int device, uint8_t player, bool hold)
 {
-    if (!IsAuthority() || device < 0 || device >= static_cast<int>(m_deviceHolder.size()))
+    if (!IsAuthority() || device < 0 || device >= static_cast<int>(m_deviceUsers.size()) || player >= kMaxPlayers)
     {
         return;
     }
-    uint8_t& holder = m_deviceHolder[static_cast<size_t>(device)];
-    const uint8_t mine = static_cast<uint8_t>(player + 1);
-    if (hold ? (holder != 0 && holder != mine) : holder != mine)
+    uint8_t& users = m_deviceUsers[static_cast<size_t>(device)];
+    const uint8_t was = users;
+    const uint8_t bit = static_cast<uint8_t>(1u << player);
+    users = static_cast<uint8_t>(hold ? users | bit : users & ~bit);
+    if (users != was)
     {
-        SendDeviceHolder(device, -1); // The answer all the same
-        return;
+        SendDeviceHolder(device, -1);
     }
-    holder = hold ? mine : 0;
-    SendDeviceHolder(device, -1);
 }
 
 void PredationGame::SendDeviceHolder(int device, int player)
@@ -1054,11 +1061,10 @@ void PredationGame::SendDeviceHolder(int device, int player)
     {
         return;
     }
-    const uint8_t holder = m_deviceHolder[static_cast<size_t>(device)];
     WorldEventMessage event;
     event.kind = WorldEventKind::DeviceHeld;
     event.index = static_cast<uint8_t>(device);
-    event.player = holder == 0 ? 15 : static_cast<uint8_t>(holder - 1);
+    event.player = m_deviceUsers[static_cast<size_t>(device)];
     event.quiet = true;
     if (player >= 0)
     {
@@ -1070,18 +1076,16 @@ void PredationGame::SendDeviceHolder(int device, int player)
     }
 }
 
-void PredationGame::ApplyDeviceHeld(int device, uint8_t player)
+void PredationGame::TellDevice(MissionProps::Device device, bool at)
 {
-    if (device < 0 || device >= static_cast<int>(m_deviceHolder.size()))
+    // Several may work one device together
+    if (IsAuthority())
     {
-        return;
+        HoldDevice(static_cast<int>(device), LocalPlayerId(), at);
     }
-    m_deviceHolder[static_cast<size_t>(device)] = player >= kMaxPlayers ? 0 : static_cast<uint8_t>(player + 1);
-    // Somebody else got to it first
-    if (DeviceOpen() && !m_deviceLeaving && static_cast<int>(m_device) == device && player < kMaxPlayers && player != LocalPlayerId())
+    else
     {
-        LeaveDevice();
-        PRED_LOG_INFO(Gameplay, "Device {}: {} is working it", device, NameOfPlayer(player));
+        m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Device), static_cast<uint16_t>(static_cast<unsigned>(device) | (at ? 0u : 0x40u)));
     }
 }
 
@@ -1093,25 +1097,7 @@ void PredationGame::EnterDevice(MissionProps::Device device)
     {
         return;
     }
-    // One at a time
-    const size_t which = static_cast<size_t>(device);
-    if (!SharedDevice(device) && which < m_deviceHolder.size())
-    {
-        const uint8_t holder = m_deviceHolder[which];
-        if (holder != 0 && holder != LocalPlayerId() + 1)
-        {
-            PRED_LOG_INFO(Gameplay, "Device {}: {} is working it", static_cast<int>(device), NameOfPlayer(static_cast<uint8_t>(holder - 1)));
-            return;
-        }
-        if (IsAuthority())
-        {
-            HoldDevice(static_cast<int>(device), LocalPlayerId(), true);
-        }
-        else
-        {
-            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Device), static_cast<uint8_t>(device));
-        }
-    }
+    TellDevice(device, true);
     // Hands free to work it
     if (m_deviceStowedSlot == Inventory::kNoSlot)
     {
@@ -1136,18 +1122,7 @@ void PredationGame::LeaveDevice()
         return;
     }
     m_deviceLeaving = true;
-    // Stepped away
-    if (!SharedDevice(m_device))
-    {
-        if (IsAuthority())
-        {
-            HoldDevice(static_cast<int>(m_device), LocalPlayerId(), false);
-        }
-        else
-        {
-            m_client.SendInteract(static_cast<uint8_t>(InteractionKind::Device), static_cast<uint8_t>(static_cast<unsigned>(m_device) | 0x40u));
-        }
-    }
+    TellDevice(m_device, false);
     m_missionProps.Hover(m_scene, Entity{});
     m_missionProps.ShowControls(m_scene, m_device, 0.0f);
     m_terminalHover = {-1, -1};
@@ -1162,10 +1137,9 @@ void PredationGame::UpdateDevice(float dt)
     // The host: a device left held by somebody gone or dead is free again
     if (IsAuthority())
     {
-        for (size_t device = 0; device < m_deviceHolder.size(); ++device)
+        for (size_t device = 0; device < m_deviceUsers.size(); ++device)
         {
-            const uint8_t holder = m_deviceHolder[device];
-            if (holder == 0 || holder - 1 == LocalPlayerId())
+            if (m_deviceUsers[device] == 0)
             {
                 continue;
             }
@@ -1173,12 +1147,16 @@ void PredationGame::UpdateDevice(float dt)
             glm::vec3 eye{0.0f};
             glm::vec3 target{0.0f};
             const bool placed = DeviceView(static_cast<MissionProps::Device>(device), eye, target);
-            const bool there = std::any_of(remotes.begin(), remotes.end(), [&](const RemotePlayerView& remote)
-                                           { return remote.id == holder - 1 && remote.alive && (!placed || glm::distance(remote.position, target) < 4.0f); });
-            if (!there)
+            for (uint8_t player = 0; player < kMaxPlayers; ++player)
             {
-                m_deviceHolder[device] = 0;
-                SendDeviceHolder(static_cast<int>(device), -1);
+                const bool there = player == LocalPlayerId()
+                                       ? static_cast<size_t>(m_device) == device && !m_deviceLeaving
+                                       : std::any_of(remotes.begin(), remotes.end(), [&](const RemotePlayerView& remote)
+                                                     { return remote.id == player && remote.alive && (!placed || glm::distance(remote.position, target) < 4.0f); });
+                if (!there)
+                {
+                    HoldDevice(static_cast<int>(device), player, false);
+                }
             }
         }
     }
@@ -1977,17 +1955,32 @@ void PredationGame::MissionNotes(std::vector<ObjectiveNote>& notes, bool all) co
                                                                 std::to_string(markers) + " taken)"
                                                           : std::string();
         const std::string percent = ": " + std::to_string(static_cast<int>(m_mission.progress * 100.0f)) + "%";
+        // A survey's points, those with a marker counted
+        if (step.def->kind == Objectives::Kind::Setup && markers > 0)
+        {
+            int up = 0;
+            for (int m = 0; m < std::min<int>(markers, m_mission.markers); ++m)
+            {
+                up += (m_mission.survey[static_cast<size_t>(m)].setup & (MissionState::kPlanted | MissionState::kPacked)) != 0u ? 1 : 0;
+            }
+            add(Look::Now, Objectives::TextOf(step) + "  (" + std::to_string(up) + " of " + std::to_string(markers) + ")");
+            return;
+        }
         // A survey's readings
         if (readings && m_missionPlan.kind == MissionPlan::Kind::Survey && m_mission.stage == Stage::Find)
         {
+            const bool begun = m_mission.progress > 0.0f;
             std::string label = m_mission.attended ? step.def->working : Objectives::TextOf(step);
-            if (!label.empty() && label.back() == '.')
+            if (begun && !label.empty() && label.back() == '.')
             {
                 label.pop_back();
             }
-            add(Look::Now, label + percent + count);
-            add(Look::Small, std::to_string(MissionRules::MarkersWorking(m_mission)) + " of " + std::to_string(markers) + " markers working.");
-            if (!m_mission.attended && !step.def->paused.empty())
+            add(Look::Now, begun ? label + percent + count : label);
+            if (const int working = MissionRules::MarkersWorking(m_mission); working > 0 || begun)
+            {
+                add(Look::Small, std::to_string(working) + " of " + std::to_string(markers) + " markers working.");
+            }
+            if (begun && !m_mission.attended && !step.def->paused.empty())
             {
                 add(Look::Warning, step.def->paused);
             }
@@ -2064,16 +2057,31 @@ void PredationGame::MissionNotes(std::vector<ObjectiveNote>& notes, bool all) co
         const ItemDefinition* found = m_items.Get(m_recordsItem);
         const std::string what = found != nullptr ? found->name : std::string("Records Drive");
         add(Look::Heading, "OPTIONAL");
-        add(Look::Now, lying || mine ? "Bring the " + what + " aboard the shuttle" : "The " + what + ": aboard the shuttle, or carried");
+        const bool stowed = lying && AboardShuttle(m_recordsItem, 0);
+        add(stowed ? Look::Done : Look::Now, stowed ? "The " + what + " is in the shuttle" : lying || mine ? "Bring the " + what + " aboard the shuttle" : "Somebody has the " + what);
         // "Another" building where the mission is in one of them
         const std::string where = m_missionPlan.building >= 0 && !m_missionPlan.AtMarkers() ? "On a bench in another building. " : "On a bench in one of the buildings. ";
-        add(Look::Small, (mine ? "You have it. " : lying ? where : std::string()) + "Pays " + std::to_string(m_contractRules.extraReward) + " credits.");
+        add(Look::Small, (mine ? "You have it. " : lying && !stowed ? where : std::string()) + "Pays " + std::to_string(m_contractRules.extraReward) + " credits.");
     }
     // A survey's markers
     if (m_missionPlan.kind == MissionPlan::Kind::Survey && m_markerItem != kInvalidItem && m_mission.stage != Stage::Find)
     {
+        int out = 0;
+        for (size_t m = 0; m < m_mission.markers; ++m)
+        {
+            out += (m_mission.survey[m].setup & MissionState::kPlanted) != 0u ? 1 : 0;
+        }
+        for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+        {
+            const Transform* at = pickup.alive && pickup.item == m_markerItem ? m_scene.GetTransform(pickup.entity) : nullptr;
+            out += at != nullptr && !m_facility.Shuttle().Aboard(at->position) ? 1 : 0;
+        }
         add(Look::Heading, "OPTIONAL");
-        add(Look::Now, "Bring the markers back aboard (" + std::to_string(m_contractRules.markerReward) + " credits each)");
+        add(out > 0 ? Look::Now : Look::Done, "Bring the markers back aboard (" + std::to_string(m_contractRules.markerReward) + " credits each)");
+        if (out > 0)
+        {
+            add(Look::Small, std::to_string(out) + " still out there.");
+        }
     }
     if (m_mission.Launching())
     {
@@ -2371,7 +2379,24 @@ std::vector<std::string> PredationGame::LandingBrief() const
     {
         lines.push_back("CONTRACT: " + m_contractRules.Wanted(contract->kind) + " Pays " + PayText(*contract) + ".");
     }
-    else if (const std::vector<int> open = m_objectives.Open(); !open.empty())
+    // How the work stands, as the objective list has it
+    if (MissionNotesShown())
+    {
+        std::vector<ObjectiveNote> notes;
+        MissionNotes(notes, false);
+        for (const ObjectiveNote& note : notes)
+        {
+            if (note.look == ObjectiveNote::Look::Heading)
+            {
+                break;
+            }
+            if (!note.text.empty() && note.text.front() != '+')
+            {
+                lines.push_back(note.text);
+            }
+        }
+    }
+    else if (const std::vector<int> open = m_objectives.Open(); contract == nullptr && !open.empty())
     {
         lines.push_back(m_objectives.steps[static_cast<size_t>(open.front())].def->text);
     }

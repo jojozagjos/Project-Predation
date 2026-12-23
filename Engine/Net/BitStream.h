@@ -58,7 +58,6 @@ public:
 
     // True once a read has run off the end
     bool Overran() const { return m_overran; }
-    size_t BitsRead() const { return m_bitCount; }
     size_t BitsRemaining() const { return m_totalBits > m_bitCount ? m_totalBits - m_bitCount : 0; }
 
 private:

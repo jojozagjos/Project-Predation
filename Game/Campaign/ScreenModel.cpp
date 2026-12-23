@@ -342,12 +342,65 @@ ScreenModel::Painting ScreenModel::Paint(const Body& body, const std::array<glm:
     return painting;
 }
 
+void ScreenModel::Elsewhere()
+{
+    m_elsewhere = true;
+    m_nothing = false;
+}
+
+void ScreenModel::SetShot(int size, std::vector<uint8_t> pixels)
+{
+    if (size > 1 && pixels.size() >= static_cast<size_t>(size) * static_cast<size_t>(size) * 4)
+    {
+        m_shotSize = size;
+        m_shot = std::move(pixels);
+    }
+}
+
 bool ScreenModel::Draw(ScreenCanvas& canvas, int x0, int y0, int x1, int y1, float turn, float shown) const
 {
     const int wide = x1 - x0;
     const int high = y1 - y0;
     if (wide <= 0 || high <= 0 || Empty())
     {
+        return true;
+    }
+    if (m_elsewhere)
+    {
+        if (m_shot.empty())
+        {
+            return false;
+        }
+        const int side = std::min(wide, high);
+        const int left = x0 + (wide - side) / 2;
+        const int top = y0 + (high - side) / 2;
+        const float each = static_cast<float>(m_shotSize) / static_cast<float>(side);
+        for (int y = 0; y < side; ++y)
+        {
+            for (int x = 0; x < side; ++x)
+            {
+                if (left + x < 0 || top + y < 0 || left + x >= canvas.width || top + y >= canvas.height)
+                {
+                    continue;
+                }
+                const float sx = std::clamp((static_cast<float>(x) + 0.5f) * each - 0.5f, 0.0f, static_cast<float>(m_shotSize) - 1.001f);
+                const float sy = std::clamp((static_cast<float>(y) + 0.5f) * each - 0.5f, 0.0f, static_cast<float>(m_shotSize) - 1.001f);
+                const size_t ix = static_cast<size_t>(sx);
+                const size_t iy = static_cast<size_t>(sy);
+                const float fx = sx - static_cast<float>(ix);
+                const float fy = sy - static_cast<float>(iy);
+                const size_t row = static_cast<size_t>(m_shotSize) * 4;
+                const uint8_t* p = &m_shot[iy * row + ix * 4];
+                uint8_t* pixel = &canvas.image.pixels[static_cast<size_t>(((top + y) * canvas.width + left + x) * 4)];
+                for (size_t k = 0; k < 3; ++k)
+                {
+                    const size_t from = 2 - k;
+                    const float up = glm::mix(static_cast<float>(p[from]), static_cast<float>(p[from + 4]), fx);
+                    const float down = glm::mix(static_cast<float>(p[from + row]), static_cast<float>(p[from + row + 4]), fx);
+                    pixel[k] = static_cast<uint8_t>(glm::mix(static_cast<float>(pixel[k]), glm::mix(up, down, fy), shown));
+                }
+            }
+        }
         return true;
     }
     if (!Ready())

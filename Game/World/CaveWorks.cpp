@@ -129,6 +129,8 @@ CaveWorks CaveWorks::Of(const SitePlan::Cave& cave)
     {
         glm::vec3 at;
         bool lamp;
+        size_t along; // of the line
+        float side;
     };
     std::vector<Hang> hangs;
     int stood = 0;
@@ -177,7 +179,7 @@ CaveWorks CaveWorks::Of(const SitePlan::Cave& cave)
         set.wide = half / kSetHalf;
         set.high = std::clamp(roof - 0.12f, 2.3f, 3.0f) / kSetHigh;
         works.sets.push_back(set);
-        hangs.push_back({set.at + across * (half * 0.55f) + glm::vec3(0.0f, kSetUnder * set.high, 0.0f), stood % 3 == 0});
+        hangs.push_back({set.at + across * (half * 0.55f) + glm::vec3(0.0f, kSetUnder * set.high, 0.0f), stood % 3 == 0, i, middle + half * 0.8f});
         ++stood;
         next = i + static_cast<size_t>(random.Range(2.6f, 3.4f) / kStep);
     }
@@ -244,24 +246,14 @@ CaveWorks CaveWorks::Of(const SitePlan::Cave& cave)
     }
     finish();
 
-    // The cable from one set to the next, a lamp at every third
-    for (size_t h = 0; h < hangs.size(); ++h)
+    // Its end at a lamp
+    if (!hangs.empty())
     {
-        if (hangs[h].lamp)
-        {
-            Lamp lamp;
-            lamp.at = hangs[h].at - glm::vec3(0.0f, 0.1f, 0.0f);
-            lamp.along = static_cast<float>(h) / static_cast<float>(hangs.size());
-            lamp.drowned = lamp.at.y < cave.water + 0.1f;
-            works.lamps.push_back(lamp);
-        }
-        if (h + 1 == hangs.size() || glm::distance(hangs[h].at, hangs[h + 1].at) > 9.0f)
-        {
-            continue;
-        }
-        const glm::vec3 a = hangs[h].at;
-        const glm::vec3 b = hangs[h + 1].at;
-        const float sag = 0.035f * glm::distance(a, b);
+        hangs.back().lamp = true;
+    }
+    const auto strung = [&](size_t h, const glm::vec3& a, const glm::vec3& b, float slack = 0.035f)
+    {
+        const float sag = slack * glm::distance(a, b);
         MeshData cable;
         constexpr int kPieces = 8;
         glm::vec3 last = a;
@@ -273,12 +265,67 @@ CaveWorks CaveWorks::Of(const SitePlan::Cave& cave)
             last = at;
         }
         // Into the stretch nearest it, for its lights
-        const size_t stretch = std::min(static_cast<size_t>(static_cast<float>(h) / static_cast<float>(hangs.size()) * static_cast<float>(works.stretches.size())),
-                                        works.stretches.empty() ? size_t{0} : works.stretches.size() - 1);
         if (!works.stretches.empty())
         {
+            const size_t stretch = std::min(static_cast<size_t>(static_cast<float>(h) / static_cast<float>(hangs.size()) * static_cast<float>(works.stretches.size())),
+                                            works.stretches.size() - 1);
             Append(works.stretches[stretch].cable, cable, Transform{});
         }
+    };
+    // Out of the building over the doorway, along the adit to the first of them
+    if (!hangs.empty())
+    {
+        const glm::vec3 across{cave.out.z, 0.0f, -cave.out.x};
+        glm::vec3 last = cave.mouth + across * 0.7f + glm::vec3(0.0f, 2.2f, 0.0f) - cave.out * 0.3f;
+        const int spans = std::max(static_cast<int>(cave.adit / 2.5f), 1);
+        for (int k = 1; k <= spans; ++k)
+        {
+            const glm::vec3 at = cave.mouth + across * 0.7f + glm::vec3(0.0f, 2.2f, 0.0f) + cave.out * (cave.adit * static_cast<float>(k) / static_cast<float>(spans));
+            strung(0, last, at);
+            last = at;
+        }
+        strung(0, last, hangs.front().at);
+    }
+    // The cable from one set to the next, a lamp at every third
+    for (size_t h = 0; h < hangs.size(); ++h)
+    {
+        if (hangs[h].lamp)
+        {
+            Lamp lamp;
+            lamp.at = hangs[h].at - glm::vec3(0.0f, 0.1f, 0.0f);
+            lamp.along = static_cast<float>(h) / static_cast<float>(hangs.size());
+            lamp.drowned = lamp.at.y < cave.water + 0.1f;
+            works.lamps.push_back(lamp);
+        }
+        if (h + 1 == hangs.size())
+        {
+            continue;
+        }
+        if (glm::distance(hangs[h].at, hangs[h + 1].at) <= 9.0f)
+        {
+            strung(h, hangs[h].at, hangs[h + 1].at);
+            continue;
+        }
+        // Where it opens out and there is nothing to hang it from, down the last post, over the floor beside the track, and up the next
+        glm::vec3 last = hangs[h].at;
+        const size_t first = hangs[h].along;
+        const size_t end = hangs[h + 1].along;
+        for (size_t i = first; i <= end; ++i)
+        {
+            if ((i - first) % 4 != 0 && i != end)
+            {
+                continue;
+            }
+            const glm::vec3 way = wayAt(i);
+            const float t = static_cast<float>(i - first) / static_cast<float>(std::max<size_t>(end - first, 1));
+            const float ends = glm::smoothstep(0.0f, 0.15f, std::min(t, 1.0f - t));
+            const float out = glm::mix(glm::mix(hangs[h].side, hangs[h + 1].side, t), 0.8f, ends);
+            glm::vec3 at = line[i] + glm::vec3(way.z, 0.0f, -way.x) * out;
+            at.y = cave.FloorUnder(at + glm::vec3(0.0f, 0.4f, 0.0f)) + 0.02f;
+            strung(h, last, at, 0.0f);
+            last = at;
+        }
+        strung(h, last, hangs[h + 1].at, 0.0f);
     }
     return works;
 }

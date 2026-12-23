@@ -110,28 +110,7 @@ def cable_tray(x0, x1, y, z0, z1, ceiling=TOP):
         box("hanger", (x0 - 0.01, y - 0.065, z - 0.015), (x1 + 0.01, ceiling, z + 0.015), dark)
 
 def seat(x, z, yaw, tall=False):
-    """A crew seat on a pedestal: cushion, arms, its back an open frame for the pack on a suit's back (kit.seat), harness."""
-    parts = []
-    parts.append(cyl("seat_post", (0, 0.2, 0), 0.07, 0.4, "y", dark, segments=10))
-    parts.append(box("seat_foot", (-0.25, 0.0, -0.25), (0.25, 0.04, 0.25), dark, bevel=0.01))
-    parts.append(box("seat_pan", (-0.25, 0.4, -0.25), (0.25, 0.47, 0.25), dark, bevel=0.01))
-    parts.append(box("seat_cushion", (-0.23, 0.47, -0.24), (0.23, 0.55, 0.22), seat_leather, bevel=0.03))
-    h = 1.5 if tall else 1.05
-    for sx in (-0.3, 0.26):
-        parts.append(box("seat_upright", (sx, 0.42, 0.21), (sx + 0.04, h - 0.02, 0.27), dark, bevel=0.008))
-        parts.append(box("harness", (sx + 0.005, 0.7, 0.2), (sx + 0.035, h - 0.2, 0.212), cable_y))
-    parts.append(box("seat_back_bar", (-0.28, 0.42, 0.215), (0.28, 0.5, 0.265), dark))
-    parts.append(box("seat_back_pad", (-0.22, 0.49, 0.17), (0.22, 0.66, 0.23), seat_leather, bevel=0.025))
-    if tall:
-        parts.append(box("seat_head_bar", (-0.28, 1.34, 0.22), (0.28, 1.4, 0.26), dark))
-        parts.append(box("seat_head_pad", (-0.17, 1.26, 0.17), (0.17, 1.48, 0.235), seat_leather, bevel=0.03))
-    for sx in (-0.27, 0.23):
-        parts.append(box("seat_arm", (sx, 0.62, -0.18), (sx + 0.04, 0.66, 0.2), seat_leather, bevel=0.01))
-        parts.append(box("seat_arm_post", (sx + 0.01, 0.47, 0.12), (sx + 0.03, 0.62, 0.16), dark))
-    for o in parts:
-        s.place(o, (x, 0.0, z), yaw)
-    socket("sit", (x, 0.55, z), yaw)  # A place to sit
-    solid((x - 0.26, 0.0, z - 0.26), (x + 0.26, 0.55, z + 0.26))
+    kit.seat((x, z), yaw, dict(dark=dark, frame=casing, seat=seat_leather, trim=cable_y), tall=tall)
 
 NOSE = -17.0
 NOSE_FLOOR = -19.05
@@ -148,7 +127,7 @@ def drawn_in(points, by):
 # The hull's nose sections (promise_hull.py's NOSE), the lining 0.12 inside them
 HULL_NOSE = [(-20.1, nose_outline(2.75, -0.4, 0.85, 0.2, 0.5)), (-19.4, nose_outline(3.35, -0.65, 1.74, 0.35, 0.8)),
              (-18.4, nose_outline(3.75, -0.9, 3.0, 0.6, 0.7))]
-nose_lining = s.mat("nose_lining", (0.30, 0.33, 0.33), 0.8, 0.0, surface="ship_panel", surface_scale=10.0, surface_keep=0.1)
+nose_lining = s.mat("nose_lining", (0.30, 0.33, 0.33), 0.8, 0.0, surface="ship_panel", surface_scale=5.0, surface_keep=0.1)
 nose_deck = s.mat("nose_deck", (0.16, 0.17, 0.18), 0.9, 0.0, surface="deck_plate", surface_scale=1.6, surface_keep=0.6)
 room = nose_outline(HALF, -0.3, TOP, 0.02, 0.02)
 lining = s.loft("nose_lining", [(z, drawn_in(o, 0.12)) for z, o in HULL_NOSE] + [(NOSE, room)], nose_lining, closed=True, cap_start=True)
@@ -273,7 +252,7 @@ socket("hatch_control_1", (-HALF - 0.25 - 0.3, 1.3, -5.85), 90.0)
 # The crew section
 CREW_FRONT = -3.875
 CREW_BACK = 3.25
-cable_tray(-0.35, 0.35, TOP, CREW_FRONT, CREW_BACK)
+cable_tray(0.44, 0.74, TOP, CREW_FRONT, CREW_BACK)
 s.socket("lamp_ceiling_3", (0.0, TOP - 0.04, -1.8))
 s.socket("lamp_ceiling_4", (0.0, TOP - 0.04, 1.9))
 
@@ -406,7 +385,7 @@ for x in (BAY_HALF - 0.05,):
 # Floor paint
 for (x0, x1, z0, z1) in ((-0.06, 0.06, 4.0, 4.6), (-0.06, 0.06, 18.4, 19.0)):
     box("bay_mark", (x0, 0.0, z0), (x1, 0.004, z1), white_paint)
-s.socket("anchor_hangar", (0.0, 0.0, 11.5))
+s.socket("anchor_hangar", (0.0, 0.0, 13.3))
 
 # The engine room
 E0, E1 = 19.75, 24.5
@@ -436,5 +415,5 @@ s.socket("lamp_ceiling_8", (0.0, TOP - 0.04, 20.6))
 s.socket("lamp_wall_3", (0.0, TOP - 0.14, 23.9))
 
 glb, blend = s.args()[0], s.args()[1]
-tris = s.finish(glb, blend)
+tris = s.finish(glb, blend, bay=True)
 print("INTERIOR TRIANGLES", tris)

@@ -65,11 +65,21 @@ void PredationGame::KeepSite()
     }
     kept["windows"] = std::move(windows);
     nlohmann::json ice = nlohmann::json::array();
+    nlohmann::json shot = nlohmann::json::array();
+    nlohmann::json struck = nlohmann::json::array();
     for (const SiteMap::IcePlace& thin : m_facility.Ice())
     {
+        if (thin.shot)
+        {
+            shot.push_back({thin.ice.at.x, thin.ice.at.y, thin.ice.reach, thin.ice.strain});
+            continue;
+        }
         ice.push_back(thin.ice.strain);
+        struck.push_back({thin.ice.struck.x, thin.ice.struck.y});
     }
     kept["ice"] = std::move(ice);
+    kept["iceStruck"] = std::move(struck);
+    kept["iceShot"] = std::move(shot);
     if (!m_siteKey.empty())
     {
         nlohmann::json& area = m_campaign.regionChanges[m_siteKey];
@@ -97,11 +107,33 @@ void PredationGame::RestoreWindows()
     if (const auto ice = kept.find("ice"); ice != kept.end() && ice->is_array())
     {
         std::vector<SiteMap::IcePlace>& places = m_facility.Ice();
+        const auto struck = kept.find("iceStruck");
         for (size_t k = 0; k < places.size() && k < ice->size(); ++k)
         {
+            if (struck != kept.end() && struck->is_array() && k < struck->size() && (*struck)[k].is_array() && (*struck)[k].size() == 2 && (*struck)[k][0].is_number() &&
+                (*struck)[k][1].is_number())
+            {
+                places[k].ice.Strike(places[k].ice.at + glm::vec2((*struck)[k][0].get<float>(), (*struck)[k][1].get<float>()));
+            }
             const float strain = (*ice)[k].is_number() ? (*ice)[k].get<float>() : 0.0f;
             places[k].ice.strain = std::clamp(strain, 0.0f, 1.0f);
             ShowIce(static_cast<int>(k), places[k].ice.strain, true);
+        }
+    }
+    if (const auto shot = kept.find("iceShot"); shot != kept.end() && shot->is_array())
+    {
+        for (const nlohmann::json& hole : *shot)
+        {
+            if (!hole.is_array() || hole.size() != 4 || !std::all_of(hole.begin(), hole.end(), [](const nlohmann::json& value) { return value.is_number(); }))
+            {
+                continue;
+            }
+            if (const int k = AddShotIce({hole[0].get<float>(), hole[1].get<float>()}, std::clamp(hole[2].get<float>(), 0.2f, 2.0f)); k >= 0)
+            {
+                std::vector<SiteMap::IcePlace>& places = m_facility.Ice();
+                places[static_cast<size_t>(k)].ice.strain = std::clamp(hole[3].get<float>(), 0.0f, 1.0f);
+                ShowIce(k, places[static_cast<size_t>(k)].ice.strain, true);
+            }
         }
     }
     if (!kept.contains("windows") || !kept["windows"].is_array())

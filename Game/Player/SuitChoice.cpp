@@ -26,18 +26,9 @@ constexpr const char* kPaintNames[SuitChoice::kPaints] = {"Cloth", "Plates", "Tr
 constexpr const char* kPatternNames[SuitChoice::kPatterns] = {"Plain", "Two-tone", "Stripes", "Hazard"};
 constexpr const char* kVisorNames[SuitChoice::kVisors] = {"Clear", "Smoke", "Gold", "Amber"};
 
-struct Visor
-{
-    glm::vec3 glass;  // as others see it
-    glm::vec3 tint;   // as its wearer sees through it
-    float amount;
-};
-constexpr Visor kGlass[SuitChoice::kVisors] = {
-    {{0.05f, 0.058f, 0.062f}, {0.96f, 1.0f, 1.0f}, 0.25f},
-    {{0.03f, 0.022f, 0.008f}, {0.9f, 0.93f, 0.96f}, 0.5f},
-    {{0.11f, 0.062f, 0.012f}, {1.0f, 0.94f, 0.8f}, 0.5f},
-    {{0.16f, 0.05f, 0.006f}, {1.0f, 0.88f, 0.68f}, 0.55f},
-};
+// As others see them
+constexpr glm::vec3 kGlass[SuitChoice::kVisors] = {
+    {0.05f, 0.058f, 0.062f}, {0.03f, 0.022f, 0.008f}, {0.11f, 0.062f, 0.012f}, {0.16f, 0.05f, 0.006f}};
 
 int Kept(int value, int count)
 {
@@ -137,7 +128,7 @@ SuitLook SuitChoice::Look() const
     look.cloth = paints[Cloth].Colour();
     look.plate = paints[Plates].Colour();
     look.accent = paints[Trim].Colour();
-    look.visor = kGlass[Kept(visor, kVisors)].glass;
+    look.visor = kGlass[Kept(visor, kVisors)];
     look.pattern = Kept(pattern, kPatterns);
     return look;
 }
@@ -181,10 +172,10 @@ SuitFit SuitChoice::PartFit(int part, int kind)
 SuitFit SuitChoice::VisorFit(int visor)
 {
     using S = SuitFit;
-    static const SuitFit kFits[kVisors] = {Of({{S::Light, 1.15f}, {S::Radiation, 1.2f}}),
+    static const SuitFit kFits[kVisors] = {Of({{S::View, 1.08f}, {S::Radiation, 1.2f}}),
                                            {},
-                                           Of({{S::Radiation, 0.75f}, {S::Heat, 0.88f}, {S::Light, 0.82f}}),
-                                           Of({{S::Haze, 1.3f}, {S::Light, 0.92f}})};
+                                           Of({{S::Radiation, 0.75f}, {S::Heat, 0.88f}, {S::View, 0.94f}}),
+                                           Of({{S::Haze, 1.3f}, {S::Heat, 1.1f}})};
     return kFits[Kept(visor, kVisors)];
 }
 
@@ -288,15 +279,6 @@ SuitChoice SuitChoice::Allowed(const std::vector<std::string>& owned) const
     }
     allowed.visor = has(VisorThing(visor)) ? visor : issued.visor;
     return allowed;
-}
-
-glm::vec3 SuitChoice::VisorTint(int visor, float& amount)
-{
-    const Visor& glass = kGlass[Kept(visor, kVisors)];
-    amount = glass.amount;
-    const auto through = [](const Visor& of) { return 1.0f + (glm::dot(of.tint, glm::vec3(0.3f, 0.59f, 0.11f)) - 1.0f) * of.amount; };
-    const float want = through(kGlass[SuitChoice{}.visor]) * VisorFit(visor)[SuitFit::Light];
-    return glass.tint + glm::vec3((want / through(glass) - 1.0f) / glass.amount);
 }
 
 } // namespace pred

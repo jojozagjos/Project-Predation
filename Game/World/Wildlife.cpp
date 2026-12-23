@@ -387,11 +387,6 @@ std::vector<MeshHandle> Wildlife::Meshes() const
     return out;
 }
 
-int Wildlife::Birds() const
-{
-    return m_birdCount;
-}
-
 std::string Wildlife::Describe() const
 {
     static const char* const kNames[] = {"gulls", "crows", "finches", "hawks"};

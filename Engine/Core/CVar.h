@@ -185,8 +185,6 @@ public:
     bool TakePending(const std::string& name, std::string& outValue);
 
     std::vector<CVarBase*> All() const; // sorted by name
-    size_t PendingCount() const;
-    void ClearPending();
 
 private:
     mutable std::mutex m_mutex;

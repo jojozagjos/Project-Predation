@@ -42,6 +42,8 @@ public:
 
     void BeginFrame();
     void HandleEvent(const SDL_Event& event);
+    // Lets go of any key still down here that is up on the keyboard itself: its release went to another window
+    void DropReleased();
     void SetBlocked(bool keyboard, bool mouse);
 
     // Raw state (not affected by blocking)
@@ -73,8 +75,9 @@ public:
     // Replaces everything bound to an action
     void SetAction(std::string_view action, const std::vector<Binding>& bindings);
     bool IsActionDown(std::string_view action) const;
+    // The same with a menu open, for what works through one
+    bool IsActionDownRaw(std::string_view action) const;
     bool WasActionPressed(std::string_view action) const;
-    bool WasActionReleased(std::string_view action) const;
     bool ActionHasKey(std::string_view action, SDL_Scancode key) const;
     const std::unordered_map<std::string, std::vector<Binding>>& Bindings() const { return m_actions; }
 

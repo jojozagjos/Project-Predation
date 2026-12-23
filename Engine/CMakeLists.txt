@@ -28,6 +28,10 @@ set(PRED_ENGINE_SOURCES
     Core/Time.h
     Core/Loading.h
     Core/Loading.cpp
+    Core/SlicedWork.h
+    Core/SlicedWork.cpp
+    Core/Background.h
+    Core/Background.cpp
     Core/Paths.h
     Core/Paths.cpp
     Core/SystemInfo.h

@@ -41,6 +41,8 @@ struct MeshRenderer
     bool ignoresHiddenRegions = false;
     // Not drawn past this far from the camera
     float drawDistance = 0.0f;
+    // Drawn however small it looks
+    bool keepSmall = false;
 };
 
 // A light that has a place, as opposed to the sun, which only has a direction
@@ -63,6 +65,8 @@ struct PunctualLight
     glm::vec3 boundsMin{0.0f};
     glm::vec3 boundsMax{0.0f};
     uint32_t shadowKey = 0;
+    // A beam whose shadow has everything in it, not the level alone, from this far out of it on; nought, the level alone
+    float shadowsAllFrom = 0.0f;
     // Light standing in for part of another lamp's
     uint32_t fallbackFor = 0;
     // How much of its light has bounced round its room before it arrives
@@ -199,10 +203,8 @@ public:
 
     bool IsAlive(Entity entity) const;
     size_t EntityCount() const { return m_aliveCount; }
-    size_t Capacity() const { return m_slots.size(); }
 
     const std::string& Name(Entity entity) const;
-    void SetName(Entity entity, std::string name);
 
     Transform* GetTransform(Entity entity);
     const Transform* GetTransform(Entity entity) const;

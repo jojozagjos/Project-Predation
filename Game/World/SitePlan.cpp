@@ -978,6 +978,38 @@ float SitePlan::Cave::FloorUnder(const glm::vec3& at) const
     }
     return (open + rock) * 0.5f;
 }
+float SitePlan::RoofOver(const glm::vec2& at, float margin, bool fallen) const
+{
+    float top = -1.0e9f;
+    for (const FacilityLayout& building : buildings)
+    {
+        glm::vec2 min;
+        glm::vec2 max;
+        Footprint(building, margin, min, max);
+        if (at.x <= min.x || at.x >= max.x || at.y <= min.y || at.y >= max.y || (!fallen && building.ruin.max.x >= building.ruin.min.x))
+        {
+            continue;
+        }
+        const glm::vec2 local = (at - glm::vec2(building.origin.x, building.origin.z)) / kCell;
+        const float reach = margin / kCell;
+        const glm::ivec2 low{glm::floor(local - reach)};
+        const glm::ivec2 high{glm::floor(local + reach)};
+        // No part of a building is one cell across
+        const int step = reach > 1.5f ? 2 : 1;
+        for (int z = low.y; z <= high.y; z = z == high.y ? z + 1 : std::min(z + step, high.y))
+        {
+            for (int x = low.x; x <= high.x; x = x == high.x ? x + 1 : std::min(x + step, high.x))
+            {
+                if (const int height = building.Height(x, z); height > building.ground)
+                {
+                    top = std::max(top, building.origin.y + static_cast<float>(height) * FacilityLayout::kStorey);
+                }
+            }
+        }
+    }
+    return top;
+}
+
 bool SitePlan::Indoors(const glm::vec3& at, float margin) const
 {
     for (const FacilityLayout& building : buildings)

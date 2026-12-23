@@ -265,7 +265,7 @@ TEST_CASE("The ship's terminal: its tabs, its rows and its buttons answer clicks
     CHECK(row.kind == ShipTerminal::Press::Kind::Select);
     CHECK(row.value == 2);
     // The picked one, on offer
-    const ShipTerminal::Press take = terminal.Hit(700, ShipTerminal::kHigh - 44);
+    const ShipTerminal::Press take = terminal.Hit(ShipTerminal::kWide - 90, ShipTerminal::kHigh - 44);
     CHECK(take.kind == ShipTerminal::Press::Kind::Accept);
     CHECK(campaign.FindContract(static_cast<uint32_t>(take.value)) != nullptr);
     CHECK(terminal.Hit(5, 5).kind == ShipTerminal::Press::Kind::None);
@@ -278,7 +278,7 @@ TEST_CASE("The ship's terminal: its tabs, its rows and its buttons answer clicks
     // The findings page
     view = {ShipTerminal::Page::Leads, 0, 0};
     terminal.Draw(canvas, campaign, view, TestWords());
-    CHECK(terminal.Hit(700, ShipTerminal::kHigh - 44).kind == ShipTerminal::Press::Kind::None);
+    CHECK(terminal.Hit(ShipTerminal::kWide - 90, ShipTerminal::kHigh - 44).kind == ShipTerminal::Press::Kind::None);
     // The debrief draws with nothing yet, and with one
     view = {ShipTerminal::Page::Debrief, 0, 0};
     terminal.Draw(canvas, campaign, view, TestWords());
@@ -286,7 +286,7 @@ TEST_CASE("The ship's terminal: its tabs, its rows and its buttons answer clicks
     campaign.debrief.crew = 0b11;
     campaign.debrief.aboard = 0b01;
     terminal.Draw(canvas, campaign, view, TestWords());
-    CHECK(terminal.Hit(700, ShipTerminal::kHigh - 44).kind == ShipTerminal::Press::Kind::None);
+    CHECK(terminal.Hit(ShipTerminal::kWide - 90, ShipTerminal::kHigh - 44).kind == ShipTerminal::Press::Kind::None);
     // One finished is off the board
     const uint32_t last = campaign.contracts.front().id;
     REQUIRE(Contracts::Accept(campaign, last, ShippedRules()));

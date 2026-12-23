@@ -1,5 +1,6 @@
 #include "Engine/Navigation/NavMesh.h"
 
+#include "Engine/Core/Background.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/DebugDraw.h"
 
@@ -658,10 +659,19 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
     {
         std::atomic<int> next{0};
         const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        const bool quiet = Background::On();
         std::vector<std::thread> workers;
         for (unsigned w = 1; w < threads; ++w)
         {
-            workers.emplace_back([&]() { for (int i = next++; i < tileCount; i = next++) { buildTile(i); } });
+            workers.emplace_back(
+                [&]()
+                {
+                    const Background background(quiet);
+                    for (int i = next++; i < tileCount; i = next++)
+                    {
+                        buildTile(i);
+                    }
+                });
         }
         for (int i = next++; i < tileCount; i = next++)
         {

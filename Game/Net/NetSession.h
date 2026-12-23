@@ -113,6 +113,7 @@ public:
         uint8_t player = 0;
         uint8_t kind = 0;
         uint16_t index = 0;
+        uint16_t item = 0;
     };
 
     struct ShotRequest
@@ -393,7 +394,7 @@ public:
     const CreatureStateMessage& LatestCreatureState() const { return m_creatureState; }
     uint32_t CreatureStatesReceived() const { return m_creatureStatesReceived; }
 
-    void SendInteract(uint8_t kind, uint16_t index);
+    void SendInteract(uint8_t kind, uint16_t index, uint16_t item = 0);
     // Sent once, after this machine has built its world
     void SendReady();
     void SendDrop(const DropMessage& drop);

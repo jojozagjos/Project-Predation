@@ -79,7 +79,6 @@ public:
         // Water on the lens (0 to 1)
         float wetLens = 0.0f;
         // Through a helmet's visor (fs_post_final)
-        glm::vec4 visorTint{1.0f, 1.0f, 1.0f, 0.0f};
         float visorRim = 0.0f;
         float visorFrost = 0.0f;
         float visorMist = 0.0f;
@@ -192,7 +191,6 @@ private:
     bgfx::UniformHandle m_uFlip = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFire = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uVisor = BGFX_INVALID_HANDLE;
-    bgfx::UniformHandle m_uVisorTint = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uVisorMove = BGFX_INVALID_HANDLE;
     // Weather in the distance
     bgfx::ProgramHandle m_stormProgram = BGFX_INVALID_HANDLE;

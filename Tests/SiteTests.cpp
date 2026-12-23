@@ -2214,6 +2214,7 @@ TEST_CASE("A frozen lake is ground, thin in places, and water only where the ice
     PhysicsWorld::Settings settings;
     settings.workerThreads = 2;
     REQUIRE(physics.Init(settings));
+    int shot = 0;
     int thin = 0;
     for (const uint16_t seed : {uint16_t{3}, uint16_t{6}, uint16_t{10}})
     {
@@ -2268,12 +2269,33 @@ TEST_CASE("A frozen lake is ground, thin in places, and water only where the ice
             }
             for (int step = 0; step < 30; ++step)
             {
-                site.UpdateIce(scene, 0.1f);
+                site.UpdateIce(scene, 0.1f, {});
             }
+        }
+        // Shot in the sound ice, a hole of any size
+        const int before = static_cast<int>(site.Ice().size());
+        for (int k = 0; k < before; ++k)
+        {
+            const ThinIce by = site.Ice()[static_cast<size_t>(k)].ice;
+            const float reach = 0.3f + 0.35f * static_cast<float>(k % 4);
+            const glm::vec2 at = by.Bank(by.at + glm::vec2(1.0f, 0.2f), reach + 1.0f);
+            if (site.Terrain().WaterDepth(at.x, at.y) < 0.7f || !floor(at))
+            {
+                continue;
+            }
+            const int made = site.ShootIce(at, reach);
+            REQUIRE(made == static_cast<int>(site.Ice().size()) - 1);
+            CHECK(floor(at));
+            site.OpenIce(scene, physics, made, false);
+            CHECK_FALSE(floor(at));
+            CHECK(floor(at + glm::vec2(reach * 1.1f, 0.0f)));
+            CHECK_FALSE(site.Ice()[static_cast<size_t>(made)].slabs.empty());
+            ++shot;
         }
         site.Clear(scene, physics, nullptr);
     }
     CHECK(thin > 0);
+    CHECK(shot > 0);
 }
 
 TEST_CASE("Thin ice gives way under somebody standing there, holds for one who crawls, and never heals", "[ice]")
@@ -2693,4 +2715,41 @@ TEST_CASE("Gas leaks at a refinery only, in rooms of its own, and is thin again 
     CHECK(leak.Thick(50.0) == 0.0f);
     CHECK(leak.Thick(50.0 + GasLeak::kFills * 0.2) < GasLeak::kLights);
     CHECK(leak.Thick(50.0 + GasLeak::kFills) == Catch::Approx(1.0f));
+}
+
+TEST_CASE("There is a roof only where a building has one, not in the notch of one that is not square", "[site][roof]")
+{
+    int notches = 0;
+    for (uint32_t seed = 1; seed < 24; ++seed)
+    {
+        const SitePlan plan = SitePlan::Generate(seed);
+        INFO("seed " << seed);
+        for (const FacilityLayout& building : plan.buildings)
+        {
+            glm::vec2 low;
+            glm::vec2 high;
+            if (!SitePlan::StandingFootprint(building, 0.0f, low, high))
+            {
+                continue;
+            }
+            for (float z = low.y + 0.7f; z < high.y; z += 3.0f)
+            {
+                for (float x = low.x + 0.7f; x < high.x; x += 3.0f)
+                {
+                    const float roof = plan.RoofOver({x, z});
+                    if (roof > -1.0e8f)
+                    {
+                        CHECK(plan.Indoors({x, roof - 1.0f, z}));
+                        CHECK_FALSE(plan.Indoors({x, roof + 0.5f, z}));
+                        CHECK(plan.RoofOver({x, z}, 6.0f) >= roof);
+                    }
+                    else
+                    {
+                        ++notches;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(notches > 0);
 }

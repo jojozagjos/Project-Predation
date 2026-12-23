@@ -44,6 +44,8 @@ private:
         Spine
     };
     using Cell = std::pair<Group, int>;
+
+public:
     // What of the models' sheet holds a point of it, or null
     struct Source
     {
@@ -54,6 +56,8 @@ private:
     };
     static const std::vector<Source>& Sources();
     static const Source* At(const glm::vec2& uv);
+
+private:
     Cell Pick(const Source& source, uint32_t seed, int board) const;
     static glm::ivec2 CellSize(Group group);
 

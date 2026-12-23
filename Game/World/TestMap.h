@@ -17,8 +17,6 @@ namespace TestMapSpec
 inline constexpr float kGroundSize = 90.0f;
 // The plain ground round it, out to this square
 inline constexpr float kApronSize = 800.0f;
-inline constexpr float kPlayerHeight = 1.8f;
-inline constexpr float kPlayerRadius = 0.35f;
 inline constexpr float kDoorHeight = 2.1f;
 
 inline constexpr float kStepRises[] = {0.12f, 0.18f, 0.25f};   // shallow, normal, steep stairs

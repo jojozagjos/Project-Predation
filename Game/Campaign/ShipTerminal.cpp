@@ -566,7 +566,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     m_buttons.clear();
     m_pictureComing = false;
     m_moving = false;
-    const std::string before = m_pictured;
+    const std::map<std::string, double> before = std::move(m_pictured);
     m_pictured.clear();
     const View view = Clamped(campaign, shown);
     const auto over = [&](int x0, int y0, int x1, int y1) { return hoverX >= x0 && hoverX <= x1 && hoverY >= y0 && hoverY <= y1; };
@@ -755,19 +755,21 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         fill(left, top, rightEdge, bottom, Rgb{9, 13, 16});
         box(left, top, rightEdge, bottom, kFaint);
-        m_pictured = what;
-        if (what != before)
+        const auto had = before.find(what);
+        double begun = had != before.end() ? had->second : -1.0;
+        if (had == before.end())
         {
             model->Restart();
-            m_picturedAt = -1.0;
         }
-        const double since = m_picturedAt < 0.0 || words.seconds < m_picturedAt ? 0.0 : words.seconds - m_picturedAt;
+        const double since = begun < 0.0 || words.seconds < begun ? 0.0 : words.seconds - begun;
         const float in = std::clamp(static_cast<float>(since) / 0.25f, 0.0f, 1.0f);
-        m_pictureComing = !model->Draw(canvas, left + 3, top + 3, rightEdge - 3, bottom - 3, static_cast<float>(since) * 0.7f + 0.6f, in * in * (3.0f - 2.0f * in));
-        if (m_picturedAt < 0.0 && !m_pictureComing)
+        const bool drawn = model->Draw(canvas, left + 3, top + 3, rightEdge - 3, bottom - 3, static_cast<float>(since) * 0.7f + 0.6f, in * in * (3.0f - 2.0f * in));
+        m_pictureComing = m_pictureComing || !drawn;
+        if (begun < 0.0 && drawn)
         {
-            m_picturedAt = words.seconds;
+            begun = words.seconds;
         }
+        m_pictured[what] = begun;
         m_moving = true;
         return model;
     };
@@ -800,12 +802,22 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         const CampaignState::Contract& c = *rows[static_cast<size_t>(view.selected)];
         const int taken = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const CampaignState::Contract* other) { return other->status == Status::Accepted; }));
         heading(words.area(c.system, c.body, c.region));
-        para(words.world(c.system, c.body), kDim, 2);
-        y += 10;
-        para(words.wanted(c.kind), kText, 4);
-        y += 12;
-        rule(kX, kX1, y);
+        para(words.world(c.system, c.body), kDim, 1);
+        y += 6;
+        para(words.wanted(c.kind), kText, 2);
+        y += 8;
+        // The world it is on, and the way there beside it
+        constexpr int kGlobe = 172;
+        turning("planet:" + std::to_string(c.system) + ":" + std::to_string(c.body) + ":" + std::to_string(c.region), kX1 - kGlobe, y, kX1, y + kGlobe);
+        const int under = y + kGlobe + 14;
+        rule(kX, kX1 - kGlobe - 14, y);
         y += 14;
+        if (words.journey)
+        {
+            const auto [distance, time] = words.journey(c.system, c.body);
+            field("DISTANCE", distance);
+            field("TRAVEL TIME", time);
+        }
         field("HAZARD CLASS", hazard(c));
         if (c.status == Status::Offered && c.until > 0.0)
         {
@@ -817,7 +829,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         // What it pays, in a frame of its own
         {
-            const int y0 = kBottom - 222;
+            const int y0 = std::max(kBottom - 222, under);
             const int y1 = kBottom - 64;
             fill(kX, y0, kX1, y1, Rgb{9, 22, 17});
             box(kX, y0, kX1, y1, Rgb{38, 84, 60});
@@ -847,7 +859,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                 }
             }
         }
-        const std::string hands = std::to_string(taken) + " OF " + std::to_string(words.atOnce) + " ACCEPTED";
+        const std::string hands = "ACCEPTED " + std::to_string(taken) + ", MAXIMUM " + std::to_string(words.atOnce);
         if (c.status == Status::Accepted)
         {
             if (c.set >= 0)
@@ -866,7 +878,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         else
         {
-            action("ACCEPT CONTRACT", {Press::Kind::Accept, static_cast<int>(c.id)});
+            text(kX, kBottom - 39, hands, kDim);
+            button(kX1 - 230, kBottom - 52, kX1, kBottom - 12, "ACCEPT CONTRACT", {Press::Kind::Accept, static_cast<int>(c.id)}, true);
         }
         break;
     }

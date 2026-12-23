@@ -61,7 +61,7 @@ void WaterRenderer::Shutdown()
 void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh, const Environment& environment, const glm::vec3& eye,
                          const Look& look)
 {
-    if (!bgfx::isValid(m_program) || !mesh.IsValid() || !bgfx::isValid(mesh.vertexBuffer))
+    if (!bgfx::isValid(m_program) || !mesh.IsValid() || (!mesh.IsDynamic() && !bgfx::isValid(mesh.vertexBuffer)))
     {
         return;
     }
@@ -197,11 +197,22 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     }
     // The open water's waves, seen from over them
     const bool nearestOnly = waves > 0 && !look.below;
+    const auto shape = [&mesh]
+    {
+        if (mesh.IsDynamic())
+        {
+            bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
+        }
+        else
+        {
+            bgfx::setVertexBuffer(0, mesh.vertexBuffer);
+        }
+    };
     if (nearestOnly)
     {
         const float depthOnly[4] = {1.0f, 0.0f, 0.0f, 0.0f};
         bgfx::setUniform(m_uPass, depthOnly);
-        bgfx::setVertexBuffer(0, mesh.vertexBuffer);
+        shape();
         bgfx::setIndexBuffer(mesh.indexBuffer);
         bgfx::setState(BGFX_STATE_WRITE_Z | depthTest | BGFX_STATE_MSAA);
         bgfx::submit(view, m_program, 0, BGFX_DISCARD_STATE | BGFX_DISCARD_TRANSFORM | BGFX_DISCARD_INDEX_BUFFER | BGFX_DISCARD_VERTEX_STREAMS);
@@ -209,7 +220,7 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const float colourPass[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     bgfx::setUniform(m_uPass, colourPass);
     const uint64_t asNear = depthTest == BGFX_STATE_DEPTH_TEST_GREATER ? BGFX_STATE_DEPTH_TEST_GEQUAL : BGFX_STATE_DEPTH_TEST_LEQUAL;
-    bgfx::setVertexBuffer(0, mesh.vertexBuffer);
+    shape();
     bgfx::setIndexBuffer(mesh.indexBuffer);
     bgfx::setState(BGFX_STATE_WRITE_RGB | (nearestOnly ? asNear : depthTest) | BGFX_STATE_BLEND_ALPHA | BGFX_STATE_MSAA);
     bgfx::submit(view, m_program);

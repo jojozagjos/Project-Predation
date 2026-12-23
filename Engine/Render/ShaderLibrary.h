@@ -16,8 +16,6 @@ public:
     bgfx::ShaderHandle LoadShader(const std::string& name);
     bgfx::ProgramHandle LoadProgram(const std::string& vertexName, const std::string& fragmentName);
 
-    const std::string& ProfileDir() const { return m_profileDir; }
-
 private:
     std::string m_profileDir;
     std::unordered_map<std::string, bgfx::ShaderHandle> m_shaders;

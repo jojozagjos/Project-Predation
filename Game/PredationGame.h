@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Application.h"
+#include "Engine/Core/SlicedWork.h"
 #include "Engine/Render/Camera.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/Interaction/InteractionSystem.h"
@@ -41,6 +42,7 @@
 #include "Game/Player/PlayerBody.h"
 #include "Game/Player/PlayerController.h"
 #include "Game/Mission/Briefing.h"
+#include "Game/World/PaneBreak.h"
 #include "Game/World/Particles.h"
 #include "Game/World/Flames.h"
 #include "Game/World/GasLeaks.h"
@@ -90,6 +92,7 @@
 #include <vector>
 
 struct ImDrawList;
+struct ImVec2;
 
 namespace pred
 {
@@ -529,19 +532,25 @@ private:
     void SettleDrive(int pickup, const glm::vec3& at);
     // Everything in the bag, scattered where the player fell
     void DropEverything();
-    // Refills the spare rounds for the equipped weapon from a crate in the world
-    // How many rounds this player's weapon could take out of a crate: none from another weapon's
-    int AmmunitionShort(int crateIndex) const;
+    // What this player's guns are short of: the one in the hands first, then those carried
+    struct AmmoNeed
+    {
+        ItemId gun = kInvalidItem;
+        int rounds = 0;
+    };
+    AmmoNeed AmmunitionShort() const;
+    const WeaponDefinition* WeaponOf(ItemId item) const;
     // What a crate has to give of what is asked (a ship's, out of its armoury)
     int RoundsInCrate(int crateIndex, const WeaponDefinition& weapon, int asked);
     // The host's: rounds out of a crate for a player, and everybody told
-    bool ServeAmmunition(int crateIndex, uint8_t player, int asked);
+    bool ServeAmmunition(int crateIndex, uint8_t player, int asked, ItemId gun);
     // What a client last said it was short of, as it asked a crate
     int m_ammoAsked = 0;
-    // Whether there is any point asking for more
-
+    ItemId m_ammoAskedFor = kInvalidItem;
+    ItemId m_ammoWanted = kInvalidItem;
     // Puts the rounds in, once whoever decides has decided
-    void GiveAmmunition(int crateIndex, int rounds);
+    void GiveAmmunition(int crateIndex, int rounds, ItemId gun);
+    std::string AmmunitionPrompt(int crateIndex);
     void EnterHidingSpot(int index);
     void LeaveHidingSpot();
     // Health and stamina, bottom left
@@ -550,6 +559,10 @@ private:
     void DrawBelt();
     float BeltTop() const;
     void DrawRounds(const WeaponDefinition& weapon);
+    // The keys for what can be done now, up the right side, as they are bound
+    void DrawKeys();
+    // How far down the screen they come
+    float m_keysDown = 0.0f;
     glm::vec2 VisorDrift() const;
     struct HudGauge
     {
@@ -582,8 +595,6 @@ private:
     void DrawObjectivePanel(const std::vector<ObjectiveNote>& notes, float left, float top, float wide, float high);
     // Dragging one slot of the bag onto another, with a weapon in the hands keeping its magazine
     void MoveInventorySlot(int from, int to);
-    // Draws the item as it actually looks, from the offscreen atlas
-    void DrawItemIcon(ItemId item, float boxSize) const;
     // An item's icon drawn into a draw list where it is wanted, square
     struct ItemKindLook
     {
@@ -673,7 +684,14 @@ private:
     };
     void GoToMap(MapChoice map);
     // Rebuilds the generated facility from a new seed
-    void ChangeFacility(uint16_t seed);
+    // (`slowly`, a little each frame, while everybody is aboard the ship)
+    void ChangeFacility(uint16_t seed, bool slowly = false);
+    void UpdateSiteWork();
+    // Whatever is left of making it done at once
+    void FinishSite();
+    void SiteMade();
+    // Whether what a world event tells of is part of the site
+    bool OfTheSite(const WorldEventMessage& event) const;
     void EnterEditor(const std::string& modelName);
     // A file dragged onto the window
     void OnFileDropped(const std::string& path);
@@ -781,10 +799,9 @@ private:
     void DeviceCamera(glm::mat4& view, glm::vec3& eye) const;
     bool DeviceOpen() const { return m_device != MissionProps::Device::None; }
     // One at a time at a device worked up close
-    static bool SharedDevice(MissionProps::Device device);
     void HoldDevice(int device, uint8_t player, bool hold);
     void SendDeviceHolder(int device, int player);
-    void ApplyDeviceHeld(int device, uint8_t player);
+    void TellDevice(MissionProps::Device device, bool at);
     // A control worked by hand
     void WorkControl(InteractionKind kind, int payload);
     // Where the camera stands to work a device up close, and what it looks at
@@ -949,44 +966,9 @@ private:
     bool ShuttleShut(int shuttle) const { return m_shuttleDoors[static_cast<size_t>(shuttle)].shut && m_shuttleDoors[static_cast<size_t>(shuttle)].at >= Shuttle::kRampShut; }
     // A player's seat given up
     void FreeSeatOf(uint8_t player);
-    // Rain on the site shuttle's windscreen
-    void UpdateWindscreenRain(float dt);
     // The site shuttle's landing lights, on coming down to the pad and lifting off from it
     void GatherShuttleLights(std::vector<PunctualLight>& lights, float dt);
     float m_landingLights = 0.0f;
-    struct RainDrop
-    {
-        glm::vec2 at{0.0f};  // where on the glass, in its picture's pixels
-        float r = 1.0f;      // its radius, in those pixels
-        float speed = 0.0f;
-        float wander = 0.0f; // which way its run drifts, a little
-    };
-    // A sheet of rain laid over some of the windows' panes (PredationGameRain.cpp)
-    struct RainGlass
-    {
-        Entity film;
-        TextureHandle texture;
-        glm::vec2 blow{0.0f, 1.0f};
-        float share = 1.0f;
-        float spawn = 0.0f;
-        std::vector<RainDrop> drops;
-        std::vector<uint8_t> wet; // the wet trails runs leave on it, drying
-        uint32_t seed = 12345u;
-        ImageData picture;
-    };
-    static void StepRainGlass(RainGlass& glass, int which, float dt, float rain, float air);
-    static void PaintRainGlass(RainGlass& glass, int which, float seconds, float air);
-    std::array<RainGlass, 2> m_rainGlass; // the windscreen and its corners
-    // Its drops moved and its pictures painted on another thread, twenty times a second
-    std::future<void> m_rainWork;
-    void FinishRainWork();
-    bool m_rainOnGlass = false;
-    int m_rainSend = 2;
-    bool BuildRainGlass(VehicleProp& shuttle);
-    float m_rainClock = 0.0f;
-    float m_rainDrawn = -1.0f;
-    float m_rainAirflow = 0.0f;
-    glm::vec3 m_rainGlassAt{0.0f}; // where the windscreen was last frame
     void DrawSubtitle();
     // The deployment console
     void LoadMissionData();
@@ -1115,8 +1097,6 @@ private:
     void CineMarker(const pred::Marker& marker) override;
     void CineParticle(const ParticleEvent& particle, const glm::vec3& at) override;
     void CineLight(const std::string& light, float intensity) override;
-    // Whether this player is carrying the drive, or `player` is by the host's reckoning
-    bool CarriesDrive(uint8_t player) const;
     // Whether somebody has one of these on them
     bool Carries(uint8_t player, ItemId item) const;
     // Whether anybody in the crew carries one
@@ -1125,6 +1105,7 @@ private:
     std::string TesterReading(InteractionKind kind, int payload) const;
     // The shuttle's tool case
     void PutToolsInShuttle();
+    void TakeBackTools();
     // The optional goal's records drive, on its bench in another building (MissionPlan::extra)
     void PutRecordsOnSite();
     // Something big to carry off, on some sites (MissionPlan::Salvage), once
@@ -1157,6 +1138,8 @@ private:
     void SendSiteChoices(int player = -1);
     // What falls at the site and round the outpost, held so (site_weather)
     void HoldSiteWeather(const std::string& kind, float amount);
+    // The same, left to come in fronts
+    void LetSiteWeather(const std::string& kind, float climate);
     void SendSiteWeather(int player = -1);
     void ServeCampaignRequests();
     void DrawCampaignNotice();
@@ -1255,6 +1238,8 @@ private:
     void BuildShipTerminal();
     void UpdateShipTerminal(float dt);
     bool TerminalPose(glm::vec3& eye, glm::vec3& target) const;
+    // How far off a world is and about how long the ship takes to it, for a screen
+    std::pair<std::string, std::string> Journey(uint64_t system, int body);
     ShipTerminal::Words TerminalWords();
     void TerminalPointer(const glm::vec3& eye, const glm::vec3& direction, bool clicked, float wheel);
     void PressTerminal(const ShipTerminal::Press& press);
@@ -1338,13 +1323,11 @@ private:
         glm::vec3 planetDirection{0.0f, -1.0f, 0.0f};
 
         static SkyState Of(const Environment& environment);
-        SkyState Toward(const SkyState& other, float amount) const;
-        void Into(Environment& environment) const;
     };
     // Who has the navigation map, the host deciding
     static constexpr uint8_t kNobody = 0xFF;
     uint8_t m_mapHolder = kNobody;
-    // On the host, everybody at the map, the latest to come to it last: it is theirs
+    // On the host, everybody at the map, the first to come to it first: it is theirs
     std::vector<uint8_t> m_mapAt;
     void LeaveMap(uint8_t player);
     void SendMapHolder(int player = -1);
@@ -1454,7 +1437,6 @@ private:
     void DrawMapBodyPanels(const StarSystem& system);
     // Where an area of a body is on its globe, and whether it is day there now
     static glm::vec3 AreaOnGlobe(const LandingRegion& region);
-    bool AreaInDaylight(const StarSystem& system, const Body& body, const LandingRegion& region);
     glm::vec3 SunOverBody(const StarSystem& system, const Body& body);
     // Where the ship is drawn on the globe of the body it is going round
     glm::vec3 ShipOverGlobe(const Body& body);
@@ -1510,6 +1492,8 @@ private:
     SiteTitle PlaceTitle();
     SiteConditions PlaceConditions(float fogEnd);
     static PlanetLook LookOf(const Body& body);
+    // And with the weather over each of its landing regions just now
+    PlanetLook LookNow(const Body& body) const;
     // Space out of the windows in a campaign
     void SetSpaceSky(Environment& environment);
     // The planets and moons near enough to have a size, drawn over the sky (Renderer::kViewSkyBodies)
@@ -1740,6 +1724,7 @@ private:
     Weather::Front SiteFront(const SiteMap& site, double clock) const;
     float m_stormNow = 0.0f; // how hard the weather is falling out there now
     bool m_weatherHeld = false;
+    bool m_weatherSet = false; // chosen by a command, so sent to whoever joins
     // The shuttle out in it
     float m_shuttleOut = 0.0f;
     float m_shelterWet = 0.0f;
@@ -1765,7 +1750,30 @@ private:
     bgfx::FrameBufferHandle m_photoBuffer = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_photoTexture = BGFX_INVALID_HANDLE;
     bool m_photoReady = false;
-    void RenderMapPhoto(const StarSystem& system, const Body& body);
+    void RenderMapPhoto(const StarSystem& system, const Body& body, float turn);
+    // The crew's own ship from over it, as the map marks it (ShipMap::TopView)
+    void ShipMark(ImDrawList* draw, const ImVec2& at, const glm::vec2& way, float length, float fade = 1.0f);
+    void UpdateShipMark();
+    bgfx::TextureHandle m_shipMark = BGFX_INVALID_HANDLE;
+    std::future<std::vector<uint8_t>> m_shipMarkMaking;
+    std::string m_shipMarkKind;
+    ShipHullLook m_shipMarkLook;
+    // The same world on a terminal's page, read back from the card
+    bgfx::TextureHandle m_shotRead = BGFX_INVALID_HANDLE;
+    std::vector<uint8_t> m_shotPixels;
+    std::string m_shotWanted;    // the picture asked for (ScreenPicture)
+    int m_shotWantedFor = 0;     // frames it is still wanted
+    double m_shotFrom = 0.0;     // and since when
+    std::string m_shotFor;       // the one being read
+    int m_shotReadIn = 0;        // frames until it is
+    void RenderPlanetShot();
+    void ExhaustSprites(std::vector<Sprite>& sprites) const;
+    // The water thrown up where a leviathan's back breaks it
+    void GiantWake(float dt);
+    std::vector<glm::vec3> m_wakeWas; // its spine a moment ago
+    float m_wakeIn = 0.0f;
+    size_t m_wakeStep = 0;
+    int m_makeSeconds = 25; // how long the inspector's orders last
     bool OnFile(const StarSystem& system, const Body& body) const;
     bgfx::TextureHandle m_mapTexture = BGFX_INVALID_HANDLE;
     uint16_t m_mapWidth = 0;
@@ -1829,6 +1837,9 @@ private:
     VoiceId m_shuttleEngine = kInvalidVoice;
     VoiceId m_shipEngine = kInvalidVoice;
     float m_shuttleEngineLevel = 0.0f;
+    VoiceId m_fallVoice = kInvalidVoice;
+    float m_fallLevel = 0.0f;
+    glm::vec3 m_fallAt{0.0f};
     float m_shipEngineLevel = 0.0f;
     float m_shuttleEnginePace = 0.0f;
     glm::vec3 m_shuttleEngineAt{0.0f};
@@ -1951,7 +1962,7 @@ private:
     glm::vec3 AirLight(const glm::vec3& at) const;
 
     // Bullet holes, as a ring of entities that are moved
-    static constexpr size_t kMaxBulletHoles = 96;
+    static constexpr size_t kMaxBulletHoles = 256;
     std::vector<Entity> m_bulletHoles;
     // What each hole is stuck to, and where on it
     struct HoleAttachment
@@ -2296,6 +2307,7 @@ private:
     // The water there is to swim in where the player is (WaterQuery), the site's
     WaterQuery m_swimWater;
     bool m_swimWaterSet = false;
+    float m_wading = 1.0f; // how the water it stands in slows it, 1 for not at all
     // The sea's waves at the site, as its wind and weather raise them, and their clock
     Waves m_seaWaves;
     float m_waveClock = 0.0f;
@@ -2326,6 +2338,8 @@ private:
     std::vector<std::unique_ptr<RemoteAvatar>> m_avatars;
     uint32_t m_networkTick = 0;
     float m_worldStateTimer = 0.0f;
+    size_t m_movingSentTo = 0; // which pickup the next message starts from
+    size_t m_stillSentTo = 0;
     glm::vec3 m_deathImpulse{0.0f};
     float m_respawnTimer = 0.0f;
     std::map<uint8_t, float> m_remoteRespawnTimers;
@@ -2389,7 +2403,8 @@ private:
     MissionState m_surveySent;
     // Up close to a mission device
     MissionProps::Device m_device = MissionProps::Device::None;
-    std::array<uint8_t, 32> m_deviceHolder{}; // by MissionProps::Device
+    std::array<uint8_t, 32> m_deviceUsers{}; // who is at each, a bit a player, by MissionProps::Device
+    float m_mapReleaseIn = 0.0f;
     int m_deviceStowedSlot = -1;
     // The host: who of the others it holds in a seat, and where they get up from it
     float m_hostBudget = -1.0f;
@@ -2542,6 +2557,8 @@ private:
         float strength = 0.0f;
     };
     std::vector<Ripple> m_ripples;
+    // White water left behind something big, this far across its middle
+    void AddWake(const glm::vec3& at, float radius);
     void AddRipple(const glm::vec3& at, float strength, float after = 0.0f);
     // The nearest of them to the eye, as the water draws them
     std::vector<glm::vec4> RipplesNear(const glm::vec3& eye) const;
@@ -2576,6 +2593,18 @@ private:
         VoiceId sound = kInvalidVoice;
     };
     std::vector<AirRush> m_airRushes;
+    // Panes coming apart
+    struct BreakingPane
+    {
+        int window = -1;
+        std::unique_ptr<PaneBreak> pane;
+        int pieces = 0;
+        int down = 0;
+        float quiet = 0.0f; // until the next piece is heard to land
+        bool still = false; // only what the frame holds is left
+    };
+    std::vector<BreakingPane> m_breakingPanes;
+    void UpdateBreakingPanes(float dt);
     float m_blownDue = 0.0f;
     float m_openAir = 0.0f; // OpenToOutside where the ears are
     void UpdateWindows(float dt);
@@ -2585,6 +2614,9 @@ private:
     void UpdateIce(float dt);
     // The host: as far gone as it is now, for everybody
     void ShareIce(int place, int player, bool quiet);
+    // A round into it
+    void HitIce(const ShotResult& hit, float damage);
+    int AddShotIce(const glm::vec2& at, float reach);
     void ShowIce(int place, float strain, bool quiet);
     void SendIceTo(int player);
     std::vector<glm::vec4> IceNear() const;
@@ -2773,6 +2805,11 @@ private:
     uint16_t m_shipOrbiting = 0;
     // The site picked on the map, built only once the shuttle is launched for it
     uint16_t m_siteToBuild = 0;
+    SlicedWork m_siteWork;
+    std::chrono::steady_clock::time_point m_siteBegun;
+    double m_siteBuildTime = 0.0;
+    // What the host told of the site before it was made here
+    std::vector<WorldEventMessage> m_siteEvents;
     // A hub's field the ship is going round the orbit to be over, to set down on once there (-1 none)
     int m_portToLand = -1;
     void LandAtPort(const Body& body, int region);

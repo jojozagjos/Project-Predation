@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Engine/Core/Loading.h"
 #include "Engine/Core/Math.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/Material.h"
@@ -166,7 +167,7 @@ public:
         }
         if (collide && m_physics != nullptr)
         {
-            Keep(m_physics->CreateMeshBody(data, transform), material);
+            Keep(SolidBody(data, transform), material);
         }
     }
 
@@ -183,7 +184,7 @@ public:
     {
         if (m_physics != nullptr)
         {
-            Keep(m_physics->CreateMeshBody(data, transform));
+            Keep(SolidBody(data, transform));
         }
     }
 
@@ -204,7 +205,7 @@ public:
         Keep(m_scene.CreateMeshEntity(name, transform, mesh, material));
         if (collide && m_physics != nullptr)
         {
-            Keep(m_physics->CreateMeshBody(data, transform), material);
+            Keep(SolidBody(data, transform), material);
         }
     }
 
@@ -216,6 +217,16 @@ public:
     }
 
 private:
+    // Its shape made on another thread where it is big, the game kept going meanwhile
+    BodyHandle SolidBody(const MeshData& data, const Transform& transform)
+    {
+        if (LoadingSliced() && data.vertices.size() > 1500)
+        {
+            return m_physics->CreateMeshBody(LoadingAside([&data] { return PhysicsWorld::PrepareMesh(data); }), transform);
+        }
+        return m_physics->CreateMeshBody(data, transform);
+    }
+
     static void Record(const std::string& name, const Transform& transform, const glm::vec3& size)
     {
         if (s_drawnBoxes != nullptr && std::abs(transform.rotation.w) > 0.99999f)

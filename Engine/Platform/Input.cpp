@@ -3,12 +3,23 @@
 
 #include "Engine/Core/Log.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include <SDL3/SDL.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <optional>
 
 namespace pred
 {
@@ -136,6 +147,57 @@ void Input::HandleEvent(const SDL_Event& event)
     default:
         break;
     }
+}
+
+void Input::DropReleased()
+{
+#ifdef _WIN32
+    const auto held = [](SDL_Scancode code) -> std::optional<bool>
+    {
+        int key = 0;
+        switch (code)
+        {
+        case SDL_SCANCODE_LALT: key = VK_LMENU; break;
+        case SDL_SCANCODE_RALT: key = VK_RMENU; break;
+        case SDL_SCANCODE_LCTRL: key = VK_LCONTROL; break;
+        case SDL_SCANCODE_RCTRL: key = VK_RCONTROL; break;
+        case SDL_SCANCODE_LSHIFT: key = VK_LSHIFT; break;
+        case SDL_SCANCODE_RSHIFT: key = VK_RSHIFT; break;
+        case SDL_SCANCODE_SPACE: key = VK_SPACE; break;
+        case SDL_SCANCODE_TAB: key = VK_TAB; break;
+        default:
+        {
+            // Letters and numbers by what the keyboard's own layout has there
+            const SDL_Keycode at = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+            if (at >= 'a' && at <= 'z')
+            {
+                key = static_cast<int>(at) - 'a' + 'A';
+            }
+            else if (at >= '0' && at <= '9')
+            {
+                key = static_cast<int>(at);
+            }
+            break;
+        }
+        }
+        return key != 0 ? std::optional<bool>((GetAsyncKeyState(key) & 0x8000) != 0) : std::nullopt;
+    };
+    for (size_t i = 0; i < m_keyDown.size(); ++i)
+    {
+        // Pressed only this frame, it may be a tap already over
+        if (!m_keyDown[i] || m_keyPressed[i])
+        {
+            continue;
+        }
+        const auto code = static_cast<SDL_Scancode>(i);
+        if (!held(code).value_or(true))
+        {
+            m_keyDown[i] = false;
+            m_keyReleased[i] = true;
+            PRED_LOG_INFO(Engine, "{} was let go of outside the window", SDL_GetScancodeName(code));
+        }
+    }
+#endif
 }
 
 void Input::SetBlocked(bool keyboard, bool mouse)
@@ -360,6 +422,17 @@ bool Input::IsActionDown(std::string_view action) const
     return std::any_of(it->second.begin(), it->second.end(), [this](const Binding& b) { return BindingDown(b); });
 }
 
+bool Input::IsActionDownRaw(std::string_view action) const
+{
+    const auto it = m_actions.find(std::string(action));
+    return it != m_actions.end() && std::any_of(it->second.begin(), it->second.end(),
+                                                [this](const Binding& b)
+                                                {
+                                                    return b.kind == Binding::Kind::Key ? IsKeyDownRaw(static_cast<SDL_Scancode>(b.code))
+                                                                                        : static_cast<size_t>(b.code) < m_mouseDown.size() && m_mouseDown[static_cast<size_t>(b.code)];
+                                                });
+}
+
 bool Input::WasActionPressed(std::string_view action) const
 {
     const auto it = m_actions.find(std::string(action));
@@ -368,17 +441,6 @@ bool Input::WasActionPressed(std::string_view action) const
         return false;
     }
     return std::any_of(it->second.begin(), it->second.end(), [this](const Binding& b) { return BindingPressed(b); });
-}
-
-bool Input::WasActionReleased(std::string_view action) const
-{
-    const auto it = m_actions.find(std::string(action));
-    if (it == m_actions.end())
-    {
-        return false;
-    }
-    return std::any_of(it->second.begin(), it->second.end(),
-                       [this](const Binding& b) { return BindingReleased(b); });
 }
 
 bool Input::ActionHasKey(std::string_view action, SDL_Scancode key) const

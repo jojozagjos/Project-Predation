@@ -37,10 +37,14 @@ struct GiantWorld
     std::function<float(const glm::vec3&, float&)> water;
     std::function<bool(const glm::vec3&)> roofed;                   // under a roof
     std::function<bool(const glm::vec3&, const glm::vec3&)> clear;  // whether nothing solid is between two points
-    // The nearest window to somebody's chest, and the way out through it
+    // The nearest window or door to somebody's chest, and the way out through it
     std::function<bool(const glm::vec3&, glm::vec3&, glm::vec3&)> window;
     std::function<float(float, float)> builtUp;                     // how high what is built at (x, z) stands
     std::function<float(float, float)> roof;
+    // A point out of whatever building it is in, by the nearest way: up over it, or out through the nearest side
+    std::function<glm::vec3(const glm::vec3&, float)> outOf;
+    // Where something that thick gets to going from one point towards another, slid along whatever solid it meets
+    std::function<glm::vec3(const glm::vec3&, const glm::vec3&, float)> slide;
     glm::vec2 middle{0.0f};                                          // the site's middle
     float reach = 260.0f;                                            // how far from it the giant goes
 };
@@ -164,11 +168,13 @@ public:
     glm::vec3 OutOfBody(const glm::vec3& point, float pad) const;
     // For testing (giant_do)
     void Force(Mode mode, int target, const glm::vec3& at, float time);
+    // A leviathan up to the surface for a while
+    void Surface(float time) { m_surfaceUntil = time + 30.0f; }
     // A leviathan's jaw held open this far, 0 to 1, for looking at its mouth (giant_gape)
     void HoldGape(float gape) { m_gapeHeld = gape; }
     // The way its head points
     glm::vec3 HeadForward() const;
-    bool HasStrands() const { return !m_strands.empty(); }
+    bool HasStrands() const { return Arms() > 0; }
     size_t StrandCount() const { return m_strands.size(); }
     // The beam some striders sweep the ground with, held on whoever they find
     bool HasSearchlight() const { return m_searches; }
@@ -176,6 +182,7 @@ public:
     {
         glm::vec3 from{0.0f};
         glm::vec3 way{0.0f, -1.0f, 0.0f};
+        glm::vec3 colour{0.86f, 0.94f, 1.0f};
         float strength = 0.0f; // 0 out to 1
     };
     Beam Searchlight() const;
@@ -183,10 +190,15 @@ public:
     static constexpr float kBeamAngle = 6.5f; // half across it, degrees
     static constexpr float kBeamReach = 190.0f;
     void SetSearches(bool searches);
+    // Its light held on (1) or off (0) for testing, or its own to work (-1)
+    void HoldLamp(int held) { m_lampHeld = held; }
+    // Where its light is, on the end of its own limb
+    const glm::vec3& LampAt() const { return m_lampAt; }
     // Where a strider's feet are (none for a leviathan)
     // The clock its strands sway by, the same on every machine
     void SetSwayClock(float clock) { m_swayClock = clock; }
     const std::vector<glm::vec3>& Spine() const { return m_spineAt; }
+    const std::vector<float>& SpineRadii() const { return m_radius; }
     // A strider's strands' links, as drawn this frame
     std::vector<glm::vec3> StrandPoints() const
     {
@@ -205,6 +217,16 @@ public:
             feet.push_back(leg.foot);
         }
         return feet;
+    }
+    // Which of those are in the air, being moved
+    std::vector<bool> Stepping() const
+    {
+        std::vector<bool> stepping;
+        for (const Leg& leg : m_legs)
+        {
+            stepping.push_back(leg.step >= 0.0f);
+        }
+        return stepping;
     }
     // How far open a leviathan's jaw is, 0 shut to 1 wide
     float Gape() const { return m_gape; }
@@ -308,11 +330,11 @@ private:
     // Done looking and not eating
     bool m_lowering = false;
     float m_nextBiteAt = 0.0f;
+    int m_bites = 0;
     float m_hurtHolding = 0.0f;
     // The leviathan
     float m_surfaceUntil = -1.0f;
     float m_nextSurfaceAt = 360.0f;
-    float m_depthAim = 0.0f;
 
     // The body (both)
     MeshHandle m_skinMesh;
@@ -334,22 +356,31 @@ private:
         glm::vec3 from{0.0f};
         glm::vec3 to{0.0f};
         float step = -1.0f;   // how far through a step
+        float down = 10.0f;   // how long it has stood there
+        float curl = 0.0f;    // its toes, let hang (above nought) or spread up to land
         float arc = 0.0f;     // how high this step lifts it
         float duration = 1.0f; // how long this step takes
         float upper = 10.0f;
         float lower = 12.0f;
+        glm::mat4 rest{1.0f}; // its thigh on the hull, as it was grown
     };
     struct Strand
     {
         glm::vec3 root{0.0f};
         std::vector<glm::vec3> points;
         std::vector<glm::vec3> speed; // of each link
+        std::vector<glm::vec3> shown; // as drawn, any start or stop in them eased out
         float length = 1.0f; // of each link
         float stretch = 1.0f; // drawn out this far past that
         float thick = 0.3f;
         float phase = 0.0f; // its own sway, out of step with the others
         int skin = -1;
+        bool lamp = false; // the limb its searchlight is on, always the last
     };
+    // The strands it feels and takes hold with
+    size_t Arms() const { return m_strands.size() - (!m_strands.empty() && m_strands.back().lamp ? 1u : 0u); }
+    void GrowLamp();
+    bool LampWanted(float clock) const;
     // How a strand lies between its root and where it is going (LayStrand)
     struct StrandLay
     {
@@ -366,13 +397,18 @@ private:
     static constexpr float kStrikeWindup = 1.9f;
     static constexpr float kStrikeAll = 3.6f;
     static constexpr float kFeelFor = 15.0f;
+    static constexpr float kFeelDeep = 6.5f; // no further in than this
+    static constexpr float kHeldUp = 1.0f;   // where it has hold of somebody, up from their feet
     void MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin);
     // From its root, setting off `outward`, by way of each of `through` to the last of them
     void LayStrand(const Strand& strand, const glm::vec3& outward, const std::vector<glm::vec3>& through, const StrandLay& lay, std::vector<glm::vec3>& out) const;
     float StrandReach(size_t strand) const;
     glm::vec3 StrandTip() const;
     // The way a feeling strand has gone inside, kept taut
-    void FollowFeeler(const GiantWorld& world);
+    void FollowFeeler(const GiantWorld& world, const glm::vec3& tip);
+    // From its root to just outside the way in, clear of the building
+    std::vector<glm::vec3> WayToDoor(const GiantWorld& world, const glm::vec3& root) const;
+    glm::vec3 FeelDoor() const { return m_reachDoor + glm::vec3(0.0f, 1.25f, 0.0f); }
     // Its next move in there (Feel); false once it has given up and come out
     bool FeelAbout(const GiantWorld& world, const GiantSensed* target, float time, float dt);
     const GiantSensed* Touched(const GiantWorld& world, const std::vector<GiantSensed>& people, const glm::vec3& tip, float reach) const;
@@ -384,6 +420,8 @@ private:
     float m_feelSpeed = 0.0f;
     bool m_feelQuick = false;
     uint32_t m_feelRolls = 1;
+    std::vector<glm::vec3> m_strandDrawn;
+    std::vector<glm::vec3> m_strandLine;
     float m_strandClock = -1.0f;
     float m_strandPace = 1.0f;
     std::vector<Leg> m_legs;
@@ -391,6 +429,8 @@ private:
     float m_swayClock = -1.0f;
     MeshHandle m_strandMesh;
     Entity m_strandEntity;
+    MeshHandle m_lampMesh;
+    Entity m_lampEntity;
     MeshData m_strandShape;
     // Each vertex of the strands: which frame down its strand it goes with, and where in that
     struct StrandVertex
@@ -403,6 +443,8 @@ private:
     std::vector<uint32_t> m_strandFirst; // each strand's first vertex, and one past the last
     // The strand doing the work
     int m_holder = -1;
+    int m_threader = -1; // the one gone in by a door or a window
+    glm::vec3 m_threadTip{0.0f};
     float m_bodyHeight = 20.0f;
     glm::vec3 m_bodyRadii{4.0f};
     glm::vec3 m_neck{0.0f}; // where its head hangs from, on its hull
@@ -416,6 +458,7 @@ private:
     glm::vec2 m_lean{0.0f};
     glm::quat m_headTurn{1.0f, 0.0f, 0.0f, 0.0f};
     // Bent down to look at somebody close
+    float m_stoop = 0.0f;
     float m_peek = 0.0f;
     float m_peekWanted = 0.0f;
     float m_fallSpeed = 0.0f;
@@ -423,6 +466,19 @@ private:
     // Dead, a ragdoll (GiantRagdoll)
     GiantRagdoll m_ragdoll;
     float m_legThick = 1.0f;
+    float m_legSpread = 1.0f; // from its middle to its feet, standing
+    // How far up its foot its ankle is, in thicknesses of its leg; its light's size against its height
+    static constexpr float kAnkle = 0.6f;
+    static constexpr float kLampSize = 0.02f;
+    int FootBone(size_t leg) const { return static_cast<int>(3 + 2 * m_legs.size() + leg); }
+    // A foot's three toes, the one behind first: each its own bone, turning on the foot at its joint
+    static constexpr int kToes = 3;
+    int ToeBone(size_t leg, int toe) const { return static_cast<int>(3 + 3 * m_legs.size() + leg * kToes) + toe; }
+    static glm::vec3 ToeWay(int toe);
+    glm::vec3 ToeJoint(int toe) const { return ToeWay(toe) * (m_legThick * (toe == 0 ? 0.88f : 1.32f)); }
+    // The hull once more, in a thigh's own frame
+    int HipBone(size_t leg) const { return static_cast<int>(3 + (3 + kToes) * m_legs.size() + leg); }
+    glm::mat4 RestThigh(const Leg& leg, float height) const;
     void PoseDeadWalker();
     void PoseDeadSwimmer(const GiantWorld& world, float dt, std::vector<glm::mat4>& frames);
     // The frightening part
@@ -450,6 +506,12 @@ private:
     glm::vec3 m_beamAt{0.0f};
     bool m_beamSet = false;
     float m_beamOn = 0.0f;
+    glm::vec3 m_beamColour{0.86f, 0.94f, 1.0f};
+    float m_beamFlicker = 1.0f;
+    int m_lampHeld = -1;
+    glm::vec3 m_lampAt{0.0f};
+    glm::vec3 m_lampRoot{0.0f};
+    glm::vec3 m_lampWay{0.0f, -0.5f, -0.86f};
     glm::vec3 m_windowAt{0.0f};
     glm::vec3 m_windowOut{0.0f, 0.0f, 1.0f};
     static constexpr float kThrowWindup = 1.1f;

@@ -501,6 +501,11 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
         {
             return false;
         }
+        // Nor over a building's rooms, its roots down through their ceilings
+        if (kind != Kind::Grass && kind != Kind::Shrub && plan.OnBuilding(at, 1.5f))
+        {
+            return false;
+        }
         // Nothing standing up in the way a ship comes in to an outpost
         if (kind != Kind::Grass && kind != Kind::Shrub &&
             std::any_of(plan.keepLow.begin(), plan.keepLow.end(), [&](const glm::vec4& r) { return at.x > r.x && at.x < r.z && at.y > r.y && at.y < r.w; }))
@@ -884,7 +889,8 @@ bool Solid(Kind kind, const glm::vec3& scale)
     case Kind::Basalt: return true;
     case Kind::IceShard:
     case Kind::Crystal: return scale.y > 1.6f;
-    case Kind::Tree: return true;
+    case Kind::Tree:
+    case Kind::DeadTree: return true;
     default: return false;
     }
 }

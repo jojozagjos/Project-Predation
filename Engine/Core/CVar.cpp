@@ -251,16 +251,4 @@ std::vector<CVarBase*> CVarRegistry::All() const
     return result;
 }
 
-size_t CVarRegistry::PendingCount() const
-{
-    std::lock_guard lock(m_mutex);
-    return m_pending.size();
-}
-
-void CVarRegistry::ClearPending()
-{
-    std::lock_guard lock(m_mutex);
-    m_pending.clear();
-}
-
 } // namespace pred
