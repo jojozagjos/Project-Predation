@@ -1174,7 +1174,8 @@ void PredationGame::UpdateDevice(float dt)
                 const bool there = player == LocalPlayerId()
                                        ? static_cast<size_t>(m_device) == device && !m_deviceLeaving
                                        : std::any_of(remotes.begin(), remotes.end(), [&](const RemotePlayerView& remote)
-                                                     { return remote.id == player && remote.alive && (!placed || glm::distance(remote.position, target) < 4.0f); });
+                                                     { return remote.id == player && (remote.alive || remote.drone.active) &&
+                                                              (!placed || glm::distance(remote.alive ? remote.position : remote.drone.position, target) < 4.0f); });
                 if (!there)
                 {
                     HoldDevice(static_cast<int>(device), player, false);
@@ -1216,7 +1217,7 @@ void PredationGame::UpdateDevice(float dt)
     }
     glm::vec3 eye;
     glm::vec3 target;
-    if (!DeviceView(m_device, eye, target) || !m_player.State().alive || HeldLocally() || m_hidingSpot >= 0 || m_screen != Screen::Playing)
+    if (!DeviceView(m_device, eye, target) || !Hands() || HeldLocally() || m_hidingSpot >= 0 || m_screen != Screen::Playing)
     {
         LeaveDevice();
         return;

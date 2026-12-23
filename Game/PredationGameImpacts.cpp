@@ -280,6 +280,14 @@ void PredationGame::DisturbWildlife(float dt, float daylight, float storm)
     {
         threats.emplace_back(remote.position + glm::vec3(0.0f, 0.9f, 0.0f), 3.6f);
     }
+    if (m_supportDrone.Active())
+    {
+        threats.emplace_back(m_supportDrone.Position(), 1.8f);
+    }
+    for (const auto& [owner, drone] : m_remoteDrones)
+    {
+        threats.emplace_back(drone.Position(), 1.8f);
+    }
     if (m_giant && m_giant->Kind() == GiantKind::Swimmer)
     {
         threats.emplace_back(m_giant->Head(), 16.0f);

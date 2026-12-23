@@ -449,7 +449,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
             whole.Append(DroneRig::MeshOf(DroneRig::ModelOf(piece)), rig.Of(piece));
         }
         whole.Append(DroneRig::MeshOf("drone_head"), glm::translate(glm::mat4(1.0f), {0.0f, rig.NeckHeight(), DroneRig::kHeadForward}));
-        yard.Show(name, {{Material::Diffuse(glm::vec3(1.0f), 0.8f), whole}});
+        yard.Show(name, {{DroneRig::Paint(), whole}});
     }
 
     yard.Section("aboard");

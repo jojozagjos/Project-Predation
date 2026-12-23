@@ -912,6 +912,20 @@ void Wildlife::MakeSchools(const glm::vec3& eye)
     }
 }
 
+glm::vec3 Wildlife::FishWay(const glm::vec3& velocity, const glm::vec3& was)
+{
+    constexpr float kSteepest = 0.36f;
+    glm::vec3 flat{velocity.x, 0.0f, velocity.z};
+    const float along = glm::length(flat);
+    if (along < 0.12f)
+    {
+        // Straight up or down, it keeps the way it had
+        flat = glm::vec3(was.x, 0.0f, was.z);
+    }
+    flat = glm::dot(flat, flat) > 1.0e-6f ? glm::normalize(flat) : glm::vec3(0.0f, 0.0f, -1.0f);
+    return glm::normalize(flat + glm::vec3(0.0f, std::clamp(velocity.y / std::max(along, 0.4f), -kSteepest, kSteepest), 0.0f));
+}
+
 void Wildlife::UpdateFish(MeshLibrary& meshes, float dt, const glm::vec3& eye, const std::vector<Shot>& shots, const std::vector<glm::vec4>& threats)
 {
     MakeSchools(eye);
@@ -989,6 +1003,8 @@ void Wildlife::UpdateFish(MeshLibrary& meshes, float dt, const glm::vec3& eye, c
                 {
                     want *= most / fast;
                 }
+                // Away to the side more than up
+                push.y *= 0.3f;
                 want += push;
                 fish.velocity += (want - fish.velocity) * (1.0f - std::exp(-dt * (1.8f + 3.0f * fish.fear)));
                 fish.fear = std::max(fish.fear - dt / 4.0f, 0.0f);
@@ -1005,8 +1021,7 @@ void Wildlife::UpdateFish(MeshLibrary& meshes, float dt, const glm::vec3& eye, c
             const float fast = glm::length(fish.velocity);
             if (fish.dead < 0.0f && fast > 0.05f)
             {
-                const glm::vec3 level{fish.velocity.x, std::clamp(fish.velocity.y, -0.5f * fast, 0.5f * fast), fish.velocity.z};
-                const glm::vec3 to = glm::normalize(level);
+                const glm::vec3 to = FishWay(fish.velocity, fish.way);
                 fish.way = glm::normalize(glm::mix(fish.way, to, 1.0f - std::exp(-dt * (4.0f + 6.0f * fish.fear))) + right * 1.0e-4f);
             }
             fish.beat += dt * (fish.dead < 0.0f ? 5.0f + 7.0f * std::min(fast, 3.5f) : 0.0f);

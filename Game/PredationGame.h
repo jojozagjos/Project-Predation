@@ -833,8 +833,21 @@ private:
     void UpdateDroneDocks();
     void DroneSounds(uint8_t owner, SupportDrone& drone, float before);
     std::array<float, 4> m_dockAt{{99.0f, 99.0f, 99.0f, 99.0f}};
+    // How far under water it is
+    float m_droneUnderBy = 0.0f;
+    // What was left of it when last drawn, and how badly its picture is torn
+    float m_droneHudHealth = -1.0f;
+    float m_droneJolt = 0.0f;
     // By owner, how far into coming out it was heard, and the form it was last heard in
     std::map<uint8_t, float> m_droneWas;
+    // Which way it was looking when the free camera took the mouse
+    glm::vec2 m_droneLook{0.0f};
+    // What the drone can work: doors, lifts, ramps and devices, nothing it would have to carry or get into
+    static bool DroneWorks(InteractionKind kind);
+    // Alive, or in a drone that is up and about
+    bool Hands() const { return m_player.State().alive || (m_supportDrone.Active() && !m_supportDrone.Deploying() && !m_supportDrone.Disabled()); }
+    // Where somebody reaches from: their eyes, about, or their drone's
+    glm::vec3 ReachesFrom(uint8_t player) const;
     std::map<uint8_t, DroneForm> m_droneForms;
     // Whose drone a body is, or -1
     int DroneOwnerOf(BodyHandle body) const;
@@ -843,8 +856,32 @@ private:
     // The authority's
     void HitDrone(uint8_t owner, const glm::vec3& impulse, float damage);
     void OnDroneHitEvent(const WorldEventMessage& event);
-    bool DroneLamp(PunctualLight& light) const;
-    void DroneLampFor(const SupportDrone& drone, PunctualLight& light) const;
+    bool DroneLamp(PunctualLight& light);
+    void DroneLampFor(uint8_t owner, const SupportDrone& drone, PunctualLight& light);
+    // How far it is to what a torch lights, through any window
+    float TorchMeets(const glm::vec3& from, const glm::vec3& way, float reach, bool still) const;
+    // How much a torch is turned down for what is close in front of it
+    static float TorchDimmed(float toLit);
+    // How quickly
+    static constexpr float kTorchDims = 18.0f;
+    // How far off each drone's lamp last lit something, and everybody else's torch, eased
+    std::map<uint8_t, float> m_droneLampNear;
+    std::map<uint8_t, float> m_othersTorchNear;
+    // Bubbles, spray, dust, sparks and smoke, from how a drone moves
+    struct DroneTrail
+    {
+        bool known = false;
+        bool under = false;
+        glm::vec3 at{0.0f};
+        glm::vec3 velocity{0.0f};
+        float health = 0.0f;
+        float wet = 0.0f;  // seconds it still drips
+        float owed = 0.0f; // particles, not a whole one yet
+        float airFor = 0.0f;
+        int wheel = 0;
+    };
+    std::map<uint8_t, DroneTrail> m_droneTrails;
+    void DroneEffects(uint8_t owner, const SupportDrone& drone, float dt);
     void DrawDroneHud();
 
     // The mission (PredationGameMission.cpp)
@@ -2222,6 +2259,8 @@ private:
     float m_orbitPitch = 0.0f;
 
     void SetCameraMode(CameraMode mode);
+    // First person, third person, free
+    void NextCamera();
     const char* CameraModeName() const;
 
     FlyCamera m_camera;

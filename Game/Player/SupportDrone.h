@@ -4,6 +4,7 @@
 #include "Engine/Render/Mesh.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/Player/DroneRig.h"
+#include "Game/Player/PlayerTypes.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
@@ -30,8 +31,13 @@ public:
         bool fast = false;
         // Down under water, or letting go of a wall
         bool sink = false;
+        // As fast as a person swims
+        float swimSpeed = 1.9f;
+        float swimFast = 2.8f;
         float underBy = 0.0f;
         float surface = 0.0f;
+        // What it can climb that nothing else walks into
+        const std::vector<Ladder>* ladders = nullptr;
     };
 
     static constexpr float kMaxHealth = 100.0f;
@@ -47,7 +53,7 @@ public:
     static constexpr float kLetGoAt = 5.1f;
     static constexpr float kAwakeAt = 7.2f;
     // How far out the cradle carries it
-    static constexpr float kCradleReach = 0.5f;
+    static constexpr float kCradleReach = 0.58f;
     // How far a dock's hatch and cradle are out at a moment, 0 to 1
     static float HatchOpen(float at);
     static float CradleOut(float at);
@@ -59,7 +65,7 @@ public:
     void DeployProxy(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const glm::vec3& at,
                      const glm::quat& rotation, DroneForm form = DroneForm::Drive);
     bool IsProxy() const { return m_proxy; }
-    // Whether its camera head is drawn
+    // Its head and the mast under it, which its own camera is in
     void SetHeadHidden(Scene& scene, bool hidden);
     void Remove(Scene& scene, PhysicsWorld& physics);
 
@@ -122,7 +128,13 @@ private:
     void Cling(PhysicsWorld& physics, const Controls& controls, float dt);
     void Fly(PhysicsWorld& physics, const Controls& controls, glm::vec3 velocity, glm::vec3 spin, float dt);
     void HoldOn(const glm::vec3& up);
+    // The first thing it could hold on to that way: what does not move, and ladders
+    RayHit Cast(const PhysicsWorld& physics, const glm::vec3& from, const glm::vec3& way, float reach) const;
     glm::vec3 HeadPivot() const;
+    // Which way its driver looks, up and down as well
+    glm::vec3 Look() const;
+    // Whether its camera hangs level, whatever its body does
+    bool HangsLevel() const;
     glm::vec3 WatchedAt() const { return m_position + glm::vec3(0.0f, 0.06f, 0.0f); }
     glm::quat HeadRotation() const;
     void Swim(PhysicsWorld& physics, const Controls& controls, glm::vec3 velocity, glm::vec3 spin, float dt);
@@ -147,8 +159,8 @@ private:
     float m_rebootLeft = 0.0f;
     float m_upendedFor = 0.0f;
     float m_rightingCooldown = 0.0f;
-    // How fast its tracks are carrying it, forwards, and turning it
-    float m_trackSpeed = 0.0f;
+    // How fast its wheels are carrying it, and turning it
+    glm::vec3 m_drive{0.0f};
     float m_trackTurn = 0.0f;
     float m_shovedFor = 0.0f;
     float m_rightingFor = 0.0f;
@@ -160,9 +172,13 @@ private:
     float m_airborneFor = 0.0f;
     // Holding on: which way is off the surface, and what its driver's pushing means along it
     bool m_clinging = false;
+    const std::vector<Ladder>* m_ladders = nullptr;
     glm::vec3 m_off{0.0f, 1.0f, 0.0f};
-    glm::quat m_carry{1.0f, 0.0f, 0.0f, 0.0f};
+    // Gone round a corner: the way it was going, kept until its driver looks or pushes another way
     bool m_carried = false;
+    glm::vec3 m_carriedWay{0.0f};
+    glm::vec3 m_carriedLook{0.0f};
+    glm::vec2 m_carriedMove{0.0f};
     glm::vec3 m_crawl{0.0f};
     glm::vec3 m_lastWay{0.0f};
     float m_pressedFor = 0.0f; // driven against something too high to ride up

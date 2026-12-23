@@ -343,8 +343,9 @@ def args():
     argv = sys.argv
     return argv[argv.index("--") + 1:] if "--" in argv else []
 
-def export(models, title):
-    """Every model built (those named, or all), written out, set out in rows in the .blend, and a picture of them if asked for."""
+def export(models, title, skin=None):
+    """Every model built (those named, or all), written out, set out in rows in the .blend, and a picture of them if asked for.
+    `skin` is given them all as made, to lay them out on a picture of their own and paint it."""
     a = args()
     glb, blend = a[0], a[1]
     picture = a[2] if len(a) > 2 else None
@@ -368,6 +369,8 @@ def export(models, title):
             print("MODEL", prop.name, tris, [o.name.split("-", 1)[1] for o in objs])
             made.append((prop.name, objs))
     print("TRIANGLES", title, total, "models", len(made))
+    if skin and not only:
+        skin(made)
     if not only:
         bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", export_yup=True, export_apply=True, export_lights=False,
                                   export_cameras=False)

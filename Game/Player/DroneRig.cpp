@@ -1,6 +1,7 @@
 #include "Game/Player/DroneRig.h"
 
 #include "Game/World/PropKit.h"
+#include "Game/World/Surfaces.h"
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -52,7 +53,7 @@ LegPose Rest(DroneForm form, int leg)
     {
     case DroneForm::Drive: pose = {{side * 0.175f, -kDriveHeight + kWheel + kFork, end * 0.2f}, 0.0f, 0.0f, 1.0f}; break;
     case DroneForm::Crawl: pose = {{side * 0.24f, -kCrawlHeight + kFootThick, end * 0.225f}, 1.0f, 1.0f, 1.0f}; break;
-    case DroneForm::Swim: pose = {{side * (back ? 0.1f : 0.165f), back ? 0.0f : -0.02f, back ? 0.395f : 0.115f}, 1.0f, 0.0f, 0.5f}; break;
+    case DroneForm::Swim: pose = {{side * 0.142f, -0.035f, end * 0.012f + 0.02f}, 1.0f, 0.0f, 0.4f}; break;
     case DroneForm::Leap: pose = {{side * 0.18f, -0.115f, end * 0.2f}, 0.0f, 0.0f, 1.0f}; break;
     case DroneForm::Folded: pose = {{side * 0.142f, -0.03f, end * 0.012f}, 1.0f, 0.0f, 0.9f}; break;
     }
@@ -65,7 +66,7 @@ float NeckOf(DroneForm form)
     {
     case DroneForm::Drive: return 0.27f;
     case DroneForm::Crawl: return 0.25f;
-    case DroneForm::Swim: return 0.15f;
+    case DroneForm::Swim: return 0.22f;
     case DroneForm::Leap: return 0.22f;
     case DroneForm::Folded: return 0.105f;
     }
@@ -103,39 +104,24 @@ const char* DroneRig::ModelOf(int piece)
 
 MeshData DroneRig::MeshOf(const char* model)
 {
-    using Kind = FacilityMap::Piece::Kind;
     MeshData all;
     for (const PropKit::Part& part : PropKit::Find(model))
     {
-        struct
-        {
-            glm::vec3 colour;
-            float rough;
-        } made{{0.5f, 0.5f, 0.5f}, 0.7f};
-        switch (part.kind)
-        {
-        case Kind::Enamel: made = {{0.7f, 0.7f, 0.68f}, 0.8f}; break;
-        case Kind::Steel: made = {{0.46f, 0.47f, 0.48f}, 0.5f}; break;
-        case Kind::DarkSteel: made = {{0.15f, 0.155f, 0.16f}, 0.65f}; break;
-        case Kind::DarkPlastic: made = {{0.06f, 0.062f, 0.065f}, 0.95f}; break;
-        case Kind::Glazing: made = {{0.012f, 0.014f, 0.018f}, 0.1f}; break;
-        case Kind::Screen: made = {{0.4f, 0.4f, 0.4f}, 0.3f}; break;
-        default: break;
-        }
         MeshData mesh = part.mesh;
         for (MeshVertex& vertex : mesh.vertices)
         {
-            const auto channel = [&](int shift, float base)
-            {
-                const float own = static_cast<float>((vertex.color >> shift) & 0xffu) / 255.0f;
-                return static_cast<uint32_t>(std::clamp(own * base, 0.0f, 1.0f) * 255.0f + 0.5f) << shift;
-            };
-            vertex.color = channel(0, made.colour.r) | channel(8, made.colour.g) | channel(16, made.colour.b) |
-                           (static_cast<uint32_t>(made.rough * 255.0f + 0.5f) << 24);
+            vertex.color = 0xffffffffu;
         }
         all.Append(mesh, glm::mat4(1.0f));
     }
     return all;
+}
+
+Material DroneRig::Paint()
+{
+    Material paint = Surfaces::Skin("drone");
+    paint.weathering = 0.0f;
+    return paint;
 }
 
 int DroneRig::TakeSteps()
@@ -208,7 +194,10 @@ void DroneRig::Update(const PhysicsWorld* physics, const Doing& doing, float dt)
         m_wheelSpin[static_cast<size_t>(side)] = std::fmod(m_wheelSpin[static_cast<size_t>(side)] - rim / kWheel * dt, glm::two_pi<float>());
     }
     const float swimming = Share(DroneForm::Swim);
-    m_screwSpin = std::fmod(m_screwSpin + (doing.dead ? 0.0f : 1.0f) * swimming * (14.0f + glm::length(m_velocity) * 26.0f) * dt, glm::two_pi<float>());
+    const glm::vec3 going = glm::inverse(doing.rotation) * m_velocity;
+    m_steer += (glm::clamp(going / 2.0f, -1.0f, 1.0f) * swimming - m_steer) * (1.0f - std::exp(-7.0f * dt));
+    // Backwards, its screws turn the other way
+    m_screwSpin = std::fmod(m_screwSpin + (doing.dead ? 0.0f : going.z > 0.3f ? -1.0f : 1.0f) * swimming * (14.0f + glm::length(m_velocity) * 26.0f) * dt, glm::two_pi<float>());
     m_kick = std::fmod(m_kick + dt * (1.6f + glm::length(m_velocity) * 2.0f), glm::two_pi<float>());
 
     // Its body sinking on its legs as it lands, and swinging back up
@@ -300,7 +289,9 @@ void DroneRig::Pose(const PhysicsWorld* physics, const Doing& doing, float dt)
         const float s = side == 0 ? -1.0f : 1.0f;
         m_pieces[static_cast<size_t>(LidLeft + side)] = body * glm::translate(glm::mat4(1.0f), {s * 0.0945f, 0.0625f, 0.0685f}) *
                                                         glm::rotate(glm::mat4(1.0f), -s * open * glm::radians(118.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        // Turned to push it the way it goes
         const glm::mat4 fan = body * glm::translate(glm::mat4(1.0f), {s * 0.0445f, 0.037f + risen * 0.02f, 0.03f}) *
+                              glm::rotate(glm::mat4(1.0f), -m_steer.x * risen * 0.5f, kUp) * glm::rotate(glm::mat4(1.0f), m_steer.y * risen * 0.45f, glm::vec3(1.0f, 0.0f, 0.0f)) *
                               glm::rotate(glm::mat4(1.0f), (1.0f - risen) * glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
         m_pieces[static_cast<size_t>(FanLeft + side)] = fan;
         m_pieces[static_cast<size_t>(ScrewLeft + side)] = fan * glm::translate(glm::mat4(1.0f), {0.0f, 0.047f, -0.004f}) *
@@ -326,7 +317,8 @@ void DroneRig::Pose(const PhysicsWorld* physics, const Doing& doing, float dt)
             if (i == static_cast<int>(DroneForm::Swim))
             {
                 const float phase = m_kick + ((leg & 1) ? glm::pi<float>() : 0.0f) + ((leg & 2) ? 0.9f : 0.0f);
-                ankle.y += std::sin(phase) * ((leg & 2) ? 0.028f : 0.012f) * still;
+                ankle.y += std::sin(phase) * 0.006f * still;
+                ankle -= m_steer * glm::vec3(0.012f, 0.014f, 0.02f);
             }
             pose.ankle += ankle * share;
             pose.fork += rest.fork * share;
@@ -365,7 +357,10 @@ void DroneRig::Pose(const PhysicsWorld* physics, const Doing& doing, float dt)
 
         // Every joint of a leg turns about the one way across it
         glm::vec3 across = glm::cross(pole, to);
-        across = glm::normalize(across.x < 0.0f ? -across : across);
+        // Told apart from its opposite by the way each leg goes out, so it never swaps ends as the leg moves
+        const glm::vec3 crosswise = glm::normalize(glm::vec3(std::abs(out.z), 0.0f, -out.x * glm::sign(out.z)));
+        const glm::vec3 usual = glm::mix(glm::vec3(1.0f, 0.0f, 0.0f), crosswise, crawling);
+        across = glm::normalize(glm::dot(across, usual) < 0.0f ? -across : across);
         const glm::quat thigh = Hung(hip, knee, across);
         const glm::quat shin = Hung(knee, ankle, across);
         const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};

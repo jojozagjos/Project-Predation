@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from proplib import Prop, export  # noqa: E402
+from skin import Skin  # noqa: E402
 
 OCHRE = (0.74, 0.64, 0.4)
 OCHRE_DARK = (0.5, 0.44, 0.29)
@@ -192,5 +193,52 @@ def toe():
 def models():
     return [hull(), lid("drone_lid_l", -1), lid("drone_lid_r", 1), fan(), blades(), neck(), head(), hip(), thigh(), shin(), fork(), wheel(), toe()]
 
+# Its paint
+SAND = (0.44, 0.385, 0.27)
+CHARCOAL = (0.035, 0.037, 0.04)
+ORANGE = (0.62, 0.17, 0.02)
+CREAM = (0.62, 0.6, 0.53)
+
+def paint(s):
+    s.finish("Enamel", SAND, 0.0, 0.52, worn=(0.3, 0.3, 0.3), wear=0.7, worn_metal=0.8, worn_rough=0.4)
+    s.finish("DarkSteel", (0.05, 0.052, 0.055), 0.55, 0.44, worn=(0.3, 0.3, 0.31), wear=0.75, worn_metal=0.9, worn_rough=0.32, grain=("turned", 1100, 0.00002))
+    s.finish("Steel", (0.36, 0.36, 0.37), 0.85, 0.3, worn=(0.55, 0.55, 0.56), wear=0.3, worn_metal=0.95, worn_rough=0.24, grain=("turned", 1300, 0.000015))
+    s.finish("DarkPlastic", (0.026, 0.027, 0.029), 0.0, 0.7, worn=(0.07, 0.07, 0.072), wear=0.35, worn_metal=0.0, worn_rough=0.6, grain=("stipple", 900, 0.00006))
+    s.finish("Glazing", (0.006, 0.007, 0.01), 0.0, 0.06)
+    s.finish("Screen", (0.5, 0.03, 0.02), 0.0, 0.2)
+    s.bake(2048)
+    hull, enamel = s.piece("drone_hull"), s.kind("Enamel")
+    # A dark belly, the line it meets the shell on, and the shut lines of its panels
+    s.fill(hull & enamel & (s.y < -0.02), CHARCOAL)
+    s.line(hull & enamel, s.y + 0.02, 0.0009)
+    for z in (-0.095, 0.115):
+        s.line(hull & enamel & (s.y > -0.02), s.z - z, 0.0009)
+    s.line(hull & enamel & (s.y > 0.05), s.z + 0.15, 0.0009)
+    # The nose's band
+    s.fill(hull & enamel & (s.z < -0.17) & (s.z > -0.182) & (s.y > -0.02), ORANGE)
+    for side in (-1, 1):
+        flank = hull & enamel & (s.nx * side > 0.9)
+        s.words(flank, "CIRRA", lambda x, y, z, side=side: (-side * (z - 0.045), y - 0.0385), 0.022, CHARCOAL)
+        s.words(flank, "SD-4", lambda x, y, z, side=side: (-side * (z + 0.045), y + 0.0005), 0.013, CREAM)
+        s.words(flank, "12 KG", lambda x, y, z, side=side: (-side * (z - 0.05), y + 0.0005), 0.009, CREAM)
+    # Its covers: striped where they open, and what is under them
+    for name, side in (("drone_lid_l", -1), ("drone_lid_r", 1)):
+        top = s.piece(name) & enamel & (s.ny > 0.7)
+        s.stripes(top & (abs(s.z) > 0.083), s.x + s.z, 0.016, (0.55, 0.36, 0.02), CHARCOAL)
+        s.words(top, "KEEP CLEAR", lambda x, y, z, side=side: (-side * z, -side * (x + side * 0.019)), 0.0095, CHARCOAL)
+    head = s.piece("drone_head") & enamel
+    s.fill(head & (s.z < -0.086), ORANGE)
+    s.line(head & (s.ny > 0.7), s.z - 0.005, 0.0009)
+    for side in (-1, 1):
+        s.words(head & (s.nx * side > 0.9), "CIRRA", lambda x, y, z, side=side: (-side * (z + 0.043), y - 0.0635), 0.0105, CHARCOAL)
+    s.words(head & (s.ny > 0.7), "SD-4", lambda x, y, z: (x, -(z + 0.03)), 0.02, CHARCOAL)
+    s.fill(s.piece("drone_thigh") & enamel & (s.y < -0.108), CHARCOAL)
+    s.fill(s.piece("drone_shin") & enamel & (s.y > -0.034) & (s.y < -0.022), ORANGE)
+    # Ground dust, thickest at the foot
+    for name, top, bottom in (("drone_wheel", 1.0, 0.5), ("drone_toe", 0.02, -0.02), ("drone_fork", 0.0, -0.08), ("drone_shin", -0.03, -0.15)):
+        s.dust(s.piece(name), top, bottom, 0.35)
+    s.dust(hull, -0.02, -0.07, 0.3)
+    s.save("drone")
+
 if __name__ == "__main__":
-    export([models], "drone")
+    export([models], "drone", lambda made: paint(Skin(made)))

@@ -854,6 +854,8 @@ void PredationGame::GoToMap(MapChoice map)
         break;
     case MapChoice::Facility:
     {
+        // Read now, not as somebody dies
+        DroneRig::Paint();
         // The ship is over its planet now, and its shuttle has gone down
         m_shipOrbiting = m_facility.Seed();
         m_shipReady = false;
@@ -1590,6 +1592,11 @@ const char* PredationGame::CameraModeName() const
     }
 }
 
+void PredationGame::NextCamera()
+{
+    SetCameraMode(m_cameraMode == CameraMode::FirstPerson ? CameraMode::ThirdPerson : m_cameraMode == CameraMode::ThirdPerson ? CameraMode::Fly : CameraMode::FirstPerson);
+}
+
 void PredationGame::SetCameraMode(CameraMode mode)
 {
     // The free camera starts where you are, looking where you look
@@ -1920,8 +1927,8 @@ void PredationGame::PressInteract()
         LeaveDevice();
         return;
     }
-    // Alive it opens doors
-    if (m_player.State().alive)
+    // Alive it opens doors, and so does a drone
+    if (Hands())
     {
         TryInteract();
     }
@@ -2531,6 +2538,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
             PressInteract();
         }
 #if PRED_DEV_TOOLS
+        if (input.WasActionPressed("toggle_camera"))
+        {
+            NextCamera();
+        }
         if (input.WasActionPressed("respawn"))
         {
             RespawnLocalPlayer(m_spawnPoint);
@@ -2630,10 +2641,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
 #if PRED_DEV_TOOLS
         if (input.WasActionPressed("toggle_camera"))
         {
-            // Cycles first person, third person, fly
-            SetCameraMode(m_cameraMode == CameraMode::FirstPerson    ? CameraMode::ThirdPerson
-                          : m_cameraMode == CameraMode::ThirdPerson ? CameraMode::Fly
-                                                                    : CameraMode::FirstPerson);
+            NextCamera();
         }
 #endif
         // Sitting: jumping up out of the seat is getting up
@@ -3143,7 +3151,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         // Orbits the torso along the look direction, or the drone driven
         const bool drone = m_supportDrone.Active();
-        const glm::vec3 focus = drone ? m_supportDrone.Position() + glm::vec3(0.0f, 0.12f, 0.0f) : (m_body.GetPose().GlobalPosition(m_body.Rig().head) +
+        const glm::vec3 focus = drone ? m_supportDrone.Position() + glm::vec3(0.0f, 0.38f, 0.0f) : (m_body.GetPose().GlobalPosition(m_body.Rig().head) +
                                  m_body.GetPose().GlobalPosition(m_body.Rig().pelvis)) *
                                 0.5f +
                                 (m_mySeat >= 0 || m_standBlend < 1.0f ? glm::vec3(0.0f) : m_player.View().renderPosition - m_bodyPosedAt);
@@ -3156,7 +3164,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
 
         // Pull the camera in when something is in the way
         constexpr float kCameraSkin = 0.25f;
-        m_thirdPersonDistance = drone ? 1.5f : std::clamp(cv_thirdDistance.Get(), 0.5f, 20.0f);
+        m_thirdPersonDistance = drone ? 1.7f : std::clamp(cv_thirdDistance.Get(), 0.5f, 20.0f);
         float distance = m_thirdPersonDistance;
         const RayHit blocked =
             drone ? app.GetPhysics().RayCastStatic(focus, -lookDirection, m_thirdPersonDistance + kCameraSkin)
@@ -3436,7 +3444,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // On the stage, where the ship is only ever filmed from metres off
     const bool onStage = glm::distance(m_renderEye, ShipSpec::kStage) < ShipSpec::kStageReach;
     const bool titleShot = m_screen == Screen::Title;
-    const float nearPlane = titleShot ? 2.0f : m_cineFar > 0.0f ? (onStage ? 2.0f : 0.25f) : 0.05f;
+    const float nearPlane = titleShot ? 2.0f : m_cineFar > 0.0f ? (onStage ? 2.0f : 0.25f) : m_supportDrone.Active() ? 0.025f : 0.05f;
     // Out to the horizon at a site
     const bool comingIn = m_cine.Active() && m_cine.Playing().name.starts_with("surface_insertion") && m_map == MapChoice::Facility;
     const float farPlane = titleShot ? 3000.0f : m_cineFar > 0.0f ? m_cineFar : comingIn ? 80000.0f : 16000.0f;
@@ -4181,33 +4189,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // Aimed where the view is, every frame
             float ahead = cv_torchRange.Get();
             float nearest = ahead;
-            // Through any window
-            const auto past = [&](const glm::vec3& from, float reach, const auto& cast)
-            {
-                float gone = 0.0f;
-                for (int pane = 0; pane < 4; ++pane)
-                {
-                    const RayHit hit = cast(from + torchForward * gone, reach - gone);
-                    if (!hit)
-                    {
-                        return reach;
-                    }
-                    if (!m_facility.IsGlass(hit.body))
-                    {
-                        return gone + hit.distance;
-                    }
-                    gone += hit.distance + 0.03f;
-                    if (gone >= reach)
-                    {
-                        return reach;
-                    }
-                }
-                return gone;
-            };
-            nearest = past(torchEye, ahead, [&](const glm::vec3& from, float reach) { return m_app->GetPhysics().RayCastStatic(from, torchForward, reach); });
+            nearest = TorchMeets(torchEye, torchForward, ahead, true);
             ahead = nearest < ahead ? std::max(nearest, 2.5f) : ahead;
             // Anything else in front of it
-            nearest = std::min(nearest, 0.3f + past(torchEye + torchForward * 0.3f, nearest, [&](const glm::vec3& from, float reach) { return m_app->GetPhysics().RayCast(from, torchForward, reach); }));
+            nearest = std::min(nearest, 0.3f + TorchMeets(torchEye + torchForward * 0.3f, torchForward, nearest, false));
             nearest = std::min(nearest, NearestAvatarAlong(torchEye, torchForward, nearest));
             // Held out in front
             constexpr float kClearOf = 0.3f;
@@ -4215,7 +4200,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const float aside = heldOut / cv_torchReach.Get();
             const glm::vec3 held = torchEye + torchForward * heldOut + (right * 0.10f - glm::vec3(0.0f, 0.10f, 0.0f)) * aside;
             const glm::vec3 lens = glm::mix(held, torchEye + glm::vec3(0.0f, 0.06f, 0.0f) - torchForward * 0.1f, DeviceOpen() ? m_deviceBlend : 0.0f);
-            m_torchNear = m_torchNear <= 0.0f ? nearest : glm::mix(m_torchNear, nearest, std::min(m_lastFrameSeconds * 6.0f, 1.0f));
+            m_torchNear = m_torchNear <= 0.0f ? nearest : glm::mix(m_torchNear, nearest, std::min(m_lastFrameSeconds * kTorchDims, 1.0f));
             m_torchAhead = m_torchAhead <= 0.0f ? ahead : std::exp(glm::mix(std::log(m_torchAhead), std::log(ahead), std::min(m_lastFrameSeconds * 3.0f, 1.0f)));
             const glm::vec3 toward = torchEye + torchForward * m_torchAhead - lens;
             const glm::vec3 wanted = glm::length(toward) > 1e-3f ? glm::normalize(toward) : torchForward;
@@ -4226,7 +4211,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             torch.color = glm::vec3(1.0f, 0.97f, 0.88f);
             // Up close to a device, a hand's breadth off it
             const float toLit = std::max(m_torchNear - heldOut, kClearOf);
-            const float closeness = std::clamp((toLit * toLit) / (1.5f * 1.5f), 0.03f, 1.0f);
+            const float closeness = TorchDimmed(toLit);
             torch.intensity = cv_torchIntensity.Get() * TorchStrength() * (glm::mix(1.0f, 0.05f, DeviceOpen() ? m_deviceBlend : 0.0f)) * closeness;
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();
@@ -4328,7 +4313,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 torch.position = from + forward * (wall ? std::max(wall.distance - 0.3f, 0.05f) : out);
                 torch.direction = forward;
                 torch.color = glm::vec3(1.0f, 0.97f, 0.88f);
-                torch.intensity = cv_torchIntensity.Get();
+                float& near = m_othersTorchNear.try_emplace(avatar->id, 1.5f).first->second;
+                near = glm::mix(near, TorchMeets(torch.position, forward, 2.0f, true), std::min(m_lastFrameSeconds * kTorchDims, 1.0f));
+                torch.intensity = cv_torchIntensity.Get() * TorchDimmed(near);
                 torch.range = cv_torchRange.Get();
                 torch.innerAngle = cv_torchInner.Get();
                 torch.outerAngle = cv_torchOuter.Get();
@@ -4371,7 +4358,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             if (proxy.Active() && proxy.lightOn && !proxy.Disabled())
             {
                 PunctualLight lamp;
-                DroneLampFor(proxy, lamp);
+                DroneLampFor(owner, proxy, lamp);
                 lamp.shadowKey = 0x70C50000u + owner;
                 lamp.bounce = 0.0f;
                 othersTorches.push_back(lamp);
@@ -4518,7 +4505,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_mapReleaseIn = 1.0f;
         AskCampaign(CampaignAction::HoldMap, 0);
     }
-    if (m_hidingSpot >= 0 || !m_player.State().alive || DeviceOpen() || (m_mySeat >= 0 && (m_mySeat >= kChairs ? CinematicFilmed() : m_cine.Active())))
+    if (m_hidingSpot >= 0 || !Hands() || DeviceOpen() || (m_mySeat >= 0 && (m_mySeat >= kChairs ? CinematicFilmed() : m_cine.Active())))
     {
         m_interactions.ClearFocus();
     }
@@ -4530,6 +4517,15 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_interactions.UpdateFocus(m_scene, app.GetPhysics(), m_renderEye, m_renderForward);
         const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
         if (focus.valid && (focus.kind == InteractionKind::HidingSpot || focus.kind == InteractionKind::Seat || focus.kind == InteractionKind::Lift))
+        {
+            m_interactions.ClearFocus();
+        }
+    }
+    else if (!m_player.State().alive)
+    {
+        m_interactions.UpdateFocus(m_scene, app.GetPhysics(), m_supportDrone.Eye(), m_supportDrone.LookDirection());
+        const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
+        if (m_cameraMode == CameraMode::Fly || (focus.valid && !DroneWorks(focus.kind)))
         {
             m_interactions.ClearFocus();
         }

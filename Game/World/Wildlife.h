@@ -66,6 +66,8 @@ public:
     // Where each bird of a flock, and each fish of a school, is drawn
     std::vector<glm::vec3> BirdsOf(size_t flock) const;
     std::vector<glm::vec3> FishOf(size_t school) const;
+    // Which way a fish going so points, never far off level, from the way it pointed
+    static glm::vec3 FishWay(const glm::vec3& velocity, const glm::vec3& was);
     size_t Schools() const { return m_schools.size(); }
     glm::ivec3 SchoolOf(size_t school) const { return m_schools[school].cell; }
     // One of each kind as it is made, to be looked at

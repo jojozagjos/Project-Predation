@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Physics/PhysicsWorld.h"
+#include "Engine/Render/Material.h"
 #include "Engine/Render/Mesh.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -77,6 +78,8 @@ public:
     static const char* ModelOf(int piece);
     // Its parts as one mesh, coloured by what each is made of
     static MeshData MeshOf(const char* model);
+    // Its paint, by the picture made with it (drone.py)
+    static Material Paint();
 
     static constexpr float kHeadForward = -0.1f;
 
@@ -90,6 +93,8 @@ private:
     float m_lids = 0.0f; // 0 shut, 1 open and the fans up
     float m_screwSpin = 0.0f;
     std::array<float, 2> m_wheelSpin{};
+    // Under water, how its fans are turned and its legs drift: across, up and along
+    glm::vec3 m_steer{0.0f};
     float m_kick = 0.0f;
     // What it carries up and down on its legs
     float m_ride = 0.0f;

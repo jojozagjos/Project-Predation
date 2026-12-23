@@ -429,9 +429,9 @@ void PredationGame::DrawHud()
     }
     const float tick = 5.0f;
     // Dead, there is nothing in anybody's hands to aim
-    if (cv_crosshair.Get() && m_player.State().alive && !DeviceOpen() && ScopeView() <= 0.0f && sighted < 1.0f)
+    if (cv_crosshair.Get() && Hands() && m_cameraMode != CameraMode::Fly && !DeviceOpen() && ScopeView() <= 0.0f && sighted < 1.0f)
     {
-        if (m_weapon.HasWeapon())
+        if (m_weapon.HasWeapon() && m_player.State().alive)
         {
             draw->AddLine({centre.x - gap - tick, centre.y}, {centre.x - gap, centre.y}, reticleColor, 1.5f);
             draw->AddLine({centre.x + gap, centre.y}, {centre.x + gap + tick, centre.y}, reticleColor, 1.5f);

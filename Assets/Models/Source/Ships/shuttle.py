@@ -102,6 +102,17 @@ def half_at(z, y):
             best = max(best, x0 + (x1 - x0) * (y - y0) / (y1 - y0))
     return best
 
+def side_half(z):
+    """How far out the hull's straight side is at z (its outline's third point, to port)."""
+    return -at_z(z)[2][0]
+
+# The support drones' docks, let into her flanks fore and aft: (side, z), and the dock's floor
+DOCKS = ((-1, -3.05), (1, -3.05), (-1, 2.145), (1, 2.145))
+DOCK_FLOOR = 0.9
+DOCK_TOP = DOCK_FLOOR + 0.47
+HATCH = 0.045     # how thick a dock's hatch is
+HATCH_HALF = 0.34
+
 # The shell: one skin from the prow to the stern, lined inside
 shell = s.loft("shell", SECTIONS, paint, closed=True, cap_start=True, cap_end=True)
 shell.data.materials.append(lining)
@@ -117,7 +128,7 @@ SIDE_WINDOWS = [((sx * 1.9, 1.75, -5.05), (sx * 2.6, 2.45, -4.62)) for sx in (-1
                [((sx * 1.9, 2.35, -2.05), (sx * 2.6, 2.72, -1.45)) for sx in (-1, 1)]
 cutters = WINDSCREEN + [(tuple(min(a, b) for a, b in zip(lo, hi)), tuple(max(a, b) for a, b in zip(lo, hi))) for lo, hi in SIDE_WINDOWS] + [
     ((-OPEN_HALF, DECK - 0.008, STERN - 0.4), (OPEN_HALF, OPEN_TOP, STERN + 0.3)),
-]
+] + [((min(sx * 2.15, sx * 2.5), DOCK_FLOOR - HATCH - 0.005, z - HATCH_HALF - 0.005), (max(sx * 2.15, sx * 2.5), DOCK_TOP + 0.015, z + HATCH_HALF + 0.005)) for sx, z in DOCKS]
 for i, (lo, hi) in enumerate(cutters):
     c = s.box("cutter_%d" % i, lo, hi, None)
     mod = shell.modifiers.new("cut_%d" % i, "BOOLEAN")
@@ -188,12 +199,8 @@ def ring(name, z, width, proud, material):
     band.data.set_sharp_from_angle(angle=math.radians(38))
     return band
 
-for z in (-4.5, -2.1, 1.0, 2.55):
+for z in (-4.5, -2.1, 1.0, 2.62):
     ring("frame_ring", z, 0.16, 0.035, trim)
-
-def side_half(z):
-    """How far out the hull's straight side is at z (its outline's third point, to port)."""
-    return -at_z(z)[2][0]
 
 def side_strip(name, z0, z1, y0, y1, proud, material):
     """A strip painted along a side, following the skin from z0 to z1 (through every section between), `proud` of it."""
@@ -285,7 +292,7 @@ fl = lambda z, w: [(-w, DECK - 0.04), (w, DECK - 0.04), (w, DECK), (-w, DECK)]  
 s.loft("deck", [(-6.15, fl(-6.15, 1.4)), (-5.4, fl(-5.4, 1.88)), (-4.5, fl(-4.5, 2.12)), (2.6, fl(2.6, 2.12)), (STERN - 0.08, fl(STERN, 1.98))], deck,
        closed=True, cap_start=True, cap_end=True)
 # Ribs inside the hull, from the floor up and over (behind the cockpit)
-RIBS = (-2.6, 0.2, 1.75)
+RIBS = (-2.6, 0.2, 1.7)
 for z in RIBS:
     pts = inset(at_z(z), SKIN)
     upper = [p for p in pts if p[1] > DECK]
@@ -305,7 +312,7 @@ def wall_strip(name, z0, z1, y0, y1, proud, material, sides=(-1, 1)):
         s.loft(name, rows, material, closed=True, cap_start=True, cap_end=True, bevel=0.004)
 
 # The walls between the ribs: a kick panel, and panels over it with a seam between them
-for a, b in ((-2.54, 0.14), (0.26, 1.69), (1.81, STERN - 0.12)):
+for a, b in ((-2.54, 0.14), (0.26, 1.64), (2.53, STERN - 0.12)):
     wall_strip("wall_kick", a, b, 0.86, 1.2, 0.03, casing)
     if a > 1.7:
         continue
@@ -314,7 +321,7 @@ for a, b in ((-2.54, 0.14), (0.26, 1.69), (1.81, STERN - 0.12)):
         long = (b - a) / count
         wall_strip("wall_panel", a + k * long + 0.01, a + (k + 1) * long - 0.01, 1.23, 2.28, 0.018, panel)
 # The roof between the ribs in long panels, a seam down each side of the lamp
-for a, b in ((-2.54, 0.14), (0.26, 1.69)):
+for a, b in ((-2.54, 0.14), (0.26, 1.64)):
     for x0, x1 in ((-0.8, -0.36), (0.36, 0.8)):
         box("roof_panel", (x0, 3.375, a + 0.02), (x1, 3.43, b - 0.02), panel, bevel=0.006)
 # Rails to hold on to: along both walls aft, and overhead the length of the hold
@@ -557,47 +564,61 @@ for sx in (-1, 1):
     for z in (-4.1, 1.95):
         boxpart("solid_leg", (sx * 1.75, 0.2, z), (0.3, 0.4, 0.3))
 
-# The support drones' docks, low on her flanks fore and aft: a locker each, its hatch hinged at its foot, and the cradle that slides out
-DOCK_HALF = 0.36
-for i, (sx, z) in enumerate(((-1, -3.05), (1, -3.05), (-1, 2.36), (1, 2.36))):
-    x0, x1 = sx * 2.215, sx * 2.72
-    y0, y1 = 0.72, 1.26
-    z0, z1 = z - DOCK_HALF, z + DOCK_HALF
-    T = 0.035
-    n = "drone_dock_shell"
-    box(n, (x0, y0, z0), (x1, y0 + T, z1), paint, bevel=0.008)
-    # Let into the skin and no further: she draws in under its foot
-    wall, low = sx * 2.258, 0.8
-    box(n, (wall, y1 - T, z0), (x1, y1, z1), paint, bevel=0.008)
-    for za, zb in ((z0, z0 + T), (z1 - T, z1)):
-        box(n, (x0, y0 + T, za), (x1, low, zb), paint)
-        box(n, (wall, low, za), (x1, y1 - T, zb), paint)
+# The support drones' docks: a hatch flush with her side, hinged at its foot, that folds down level with the dock's floor, and the tray that slides out over it
+for i, (sx, z) in enumerate(DOCKS):
+    hx = side_half(z)
+    X = lambda by: sx * (hx + by)  # noqa: E731
+    f, c = DOCK_FLOOR, DOCK_TOP
+    half = HATCH_HALF - 0.015
     # Lined, with a lamp along the top
-    box("drone_dock_back", (sx * 2.31, y0 + T, z0 + T), (sx * 2.345, y1 - T, z1 - T), casing)
+    n = "drone_dock_shell"
+    box(n, (X(-0.41), f - 0.03, z - half), (X(-0.05), f, z + half), casing)
+    box(n, (X(-0.41), c, z - half), (X(-0.05), c + 0.03, z + half), casing)
+    for za, zb in ((z - half - 0.015, z - half), (z + half, z + half + 0.015)):
+        box(n, (X(-0.41), f - 0.03, za), (X(-0.05), c + 0.03, zb), casing)
+    box("drone_dock_back", (X(-0.41), f, z - half), (X(-0.4), c, z + half), casing)
     for k in range(4):
-        zz = z0 + 0.12 + k * 0.16
-        box("drone_dock_rib", (sx * 2.345, y0 + T, zz - 0.012), (sx * 2.36, y1 - T, zz + 0.012), trim)
-    box("fx_dock_lamp", (sx * 2.6, y1 - T - 0.012, z - 0.22), (sx * 2.63, y1 - T - 0.0005, z + 0.22), amber)
-    # A gutter over it, and struts to the hull under it
-    box("drone_dock_gutter", (sx * 2.6, y1 - 0.004, z0 - 0.02), (sx * 2.745, y1 + 0.016, z1 + 0.02), trim, bevel=0.004)
-    for zz in (z0 + 0.1, z1 - 0.1):
-        box("drone_dock_strut", (sx * 2.1, y0 - 0.05, zz - 0.025), (sx * 2.5, y0 + 0.004, zz + 0.025), trim, bevel=0.004)
-    # The hatch, shut
+        zz = z - 0.24 + k * 0.16
+        box("drone_dock_rib", (X(-0.4), f, zz - 0.012), (X(-0.386), c, zz + 0.012), trim)
+    box("fx_dock_lamp", (X(-0.155), c - 0.012, z - 0.22), (X(-0.125), c - 0.0005, z + 0.22), amber)
+    # A frame round the hatch on the skin
+    a0, a1, w = f - HATCH - 0.003, c + 0.013, HATCH_HALF + 0.003
+    box("drone_dock_frame", (X(-0.03), a0 - 0.035, z - w - 0.035), (X(0.012), a0, z + w + 0.035), trim, bevel=0.004)
+    box("drone_dock_frame", (X(-0.03), a1, z - w - 0.035), (X(0.012), a1 + 0.035, z + w + 0.035), trim, bevel=0.004)
+    for za, zb in ((z - w - 0.035, z - w), (z + w, z + w + 0.035)):
+        box("drone_dock_frame", (X(-0.03), a0, za), (X(0.012), a1, zb), trim)
+    # In the cabin, a low locker along the wall
+    n = "dock_locker"
+    box(n, (X(-0.435), DECK, z - 0.36), (X(-0.41), c + 0.03, z + 0.36), casing)
+    for za, zb in ((z - 0.36, z - half - 0.015), (z + half + 0.015, z + 0.36)):
+        box(n, (X(-0.41), 0.86, za), (X(-0.055), c + 0.03, zb), casing)
+        box(n, (X(-0.41), DECK, za), (X(-0.15), 0.86, zb), casing)
+    box(n, (X(-0.45), c + 0.03, z - 0.37), (X(-0.05), c + 0.06, z + 0.37), trim, bevel=0.006)
+    box(n, (X(-0.443), DECK + 0.1, z - 0.32), (X(-0.435), c - 0.01, z + 0.32), panel, bevel=0.003)
+    for zz in (z - 0.25, z + 0.25):
+        box(n, (X(-0.455), c - 0.07, zz - 0.03), (X(-0.443), c - 0.035, zz + 0.03), trim, bevel=0.003)
+    # The hatch, shut: its number in bars, and a pull
     h = "dock_hatch_%d" % i
-    box(h, (sx * 2.7205, y0 + 0.006, z0 + 0.008), (sx * 2.745, y1 - 0.01, z1 - 0.008), paint, bevel=0.006)
-    box(h, (sx * 2.709, y0 + T + 0.006, z0 + T + 0.006), (sx * 2.7205, y1 - T - 0.006, z1 - T - 0.006), casing)
-    for k in range(6):
-        zz = z0 + 0.08 + k * 0.112
-        box(h, (sx * 2.74, y0 + 0.03, zz - 0.026), (sx * 2.749, y0 + 0.075, zz + 0.026), hazard_y if k % 2 == 0 else hazard_k)
-    box(h, (sx * 2.745, y1 - 0.09, z - 0.07), (sx * 2.757, y1 - 0.06, z + 0.07), trim, bevel=0.004)
-    # The cradle, in
-    c = "dock_cradle_%d" % i
-    box(c, (sx * 2.37, y0 + T + 0.012, z - 0.24), (sx * 2.69, y0 + T + 0.03, z + 0.24), casing, bevel=0.004)
+    foot, head = f - HATCH, c + 0.01
+    box(h, (X(-0.029), foot, z - HATCH_HALF), (X(0.004), head, z + HATCH_HALF), paint, bevel=0.004)
+    box(h, (X(-0.041), foot + 0.004, z - HATCH_HALF + 0.012), (X(-0.029), head - 0.01, z + HATCH_HALF - 0.012), casing)
+    for zz in (z - 0.17, z + 0.17):
+        box(h, (X(-0.049), foot + 0.05, zz - 0.012), (X(-0.041), head - 0.05, zz + 0.012), bare)
+    box(h, (X(0.004), foot + 0.02, z - HATCH_HALF + 0.02), (X(0.006), foot + 0.05, z + HATCH_HALF - 0.02), hazard_y)
+    box(h, (X(0.004), head - 0.075, z - 0.08), (X(0.012), head - 0.05, z + 0.08), trim, bevel=0.003)
+    for k in range(i + 1):
+        zz = z - 0.28 + k * 0.032
+        box(h, (X(0.004), head - 0.12, zz), (X(0.006), head - 0.05, zz + 0.016), lettering)
+    for zz in (z - 0.22, z + 0.22):
+        cyl("drone_dock_hinge", (X(0.006), foot - 0.004, zz), 0.011, 0.14, "z", bare, segments=10)
+    # The tray, in
+    t = "dock_cradle_%d" % i
+    box(t, (X(-0.385), f + 0.012, z - 0.24), (X(-0.065), f + 0.03, z + 0.24), casing, bevel=0.004)
     for zz in (z - 0.2, z + 0.2):
-        box(c, (sx * 2.365, y0 + T + 0.001, zz - 0.014), (sx * 2.695, y0 + T + 0.014, zz + 0.014), bare)
-        box(c, (sx * 2.45, y0 + T + 0.03, zz - 0.02), (sx * 2.6, y0 + T + 0.044, zz + 0.02), rubber, bevel=0.003)
-    boxpart("solid_dock", ((x0 + x1) / 2 + sx * 0.012, (y0 + y1) / 2, z), (abs(x1 - x0) + 0.025, y1 - y0, 2 * DOCK_HALF))
-    socket("drone_dock_%d" % i, (sx * 2.525, y0 + T + 0.044 + 0.076, z))
+        box(t, (X(-0.39), f + 0.001, zz - 0.014), (X(-0.06), f + 0.014, zz + 0.014), bare)
+        box(t, (X(-0.305), f + 0.03, zz - 0.02), (X(-0.155), f + 0.044, zz + 0.02), rubber, bevel=0.003)
+    boxpart("solid_dock", (X(-0.215), (DECK + c + 0.06) / 2, z), (0.43, c + 0.06 - DECK, 0.72))
+    socket("drone_dock_%d" % i, (X(-0.23), f + 0.044 + 0.076, z))
 
 # Where things go
 socket("arrival", (0.0, DECK, -0.4), yaw=180.0)

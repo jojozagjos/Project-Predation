@@ -123,7 +123,7 @@ TEST_CASE("A support drone driven at a ledge too high to ride up climbs it, and 
     SupportDrone::Controls forward;
     forward.move = {0.0f, 1.0f};
     bool crawled = false;
-    for (int i = 0; i < 40; ++i)
+    for (int i = 0; i < 30; ++i)
     {
         floor.Run(drone, forward, 0.1f);
         crawled = crawled || drone.Form() == DroneForm::Crawl;
@@ -193,6 +193,151 @@ TEST_CASE("A support drone climbs a wall, holds on to it, and goes on along the 
     CHECK(Upright(drone));
     CHECK(drone.Position().y < 0.2f);
     CHECK(drone.Form() == DroneForm::Drive);
+}
+
+TEST_CASE("A support drone goes where its driver looks, at once on the flat and up, down and along a wall", "[drone]")
+{
+    Floor floor;
+    Transform wall;
+    wall.position = {0.0f, 3.0f, -2.5f};
+    floor.physics.CreateBox({9.0f, 3.0f, 0.5f}, wall, BodyMotion::Static);
+    floor.physics.OptimizeBroadPhase();
+    SupportDrone drone;
+    Awake(floor, drone, {0.0f, 0.0f, 0.0f});
+    floor.Run(drone, {}, 0.5f);
+
+    // Looking a quarter turn off its nose, it goes that way before it has turned round
+    SupportDrone::Controls go;
+    go.move = {0.0f, 1.0f};
+    go.lookYaw = -glm::half_pi<float>();
+    const glm::vec3 start = drone.Position();
+    floor.Run(drone, go, 0.25f);
+    CHECK(drone.Position().x < start.x - 0.3f);
+    CHECK(std::abs(drone.Position().z - start.z) < 0.1f);
+
+    // Looked straight at, up it
+    go.lookYaw = 0.0f;
+    floor.Run(drone, go, 2.6f);
+    REQUIRE(drone.Clinging());
+    const glm::vec3 up = drone.Position();
+    CHECK(up.y > 1.0f);
+    // Looked down, down it
+    go.lookPitch = -glm::radians(55.0f);
+    floor.Run(drone, go, 0.4f);
+    REQUIRE(drone.Clinging());
+    CHECK(drone.Position().y < up.y - 0.4f);
+    // Looking along it, along it
+    go.lookPitch = 0.0f;
+    go.lookYaw = glm::radians(85.0f);
+    const glm::vec3 from = drone.Position();
+    floor.Run(drone, go, 0.6f);
+    REQUIRE(drone.Clinging());
+    CHECK(drone.Position().x > from.x + 0.7f);
+    CHECK(std::abs(drone.Position().y - from.y) < 0.3f);
+}
+
+TEST_CASE("A support drone climbs out of the water onto a deck, by a ladder and by one of its legs", "[drone]")
+{
+    Floor floor;
+    // A deck over the sea, a leg under it a way in, and a ladder down its edge into the water
+    constexpr float kDeck = 5.0f;
+    constexpr float kSea = 3.0f;
+    Transform deck;
+    deck.position = {0.0f, kDeck - 0.125f, -6.0f};
+    floor.physics.CreateBox({4.0f, 0.125f, 4.0f}, deck, BodyMotion::Static);
+    Transform leg;
+    leg.position = {-2.0f, kDeck * 0.5f - 0.125f, -3.5f};
+    floor.physics.CreateBox({0.5f, kDeck * 0.5f - 0.125f, 0.5f}, leg, BodyMotion::Static);
+    floor.physics.OptimizeBroadPhase();
+    Ladder ladder;
+    ladder.foot = {1.5f, 0.8f, -2.0f};
+    ladder.out = {0.0f, 0.0f, 1.0f};
+    ladder.height = kDeck - 0.8f;
+    const std::vector<Ladder> ladders{ladder};
+
+    for (const float x : {1.5f, -2.0f})
+    {
+        SupportDrone drone;
+        Awake(floor, drone, {x, 1.6f, 0.0f});
+        SupportDrone::Controls go;
+        go.fast = true;
+        go.ladders = &ladders;
+        go.surface = kSea;
+        go.jump = true;
+        for (int i = 0; i < 40 && drone.Position().y < 2.0f; ++i)
+        {
+            go.underBy = kSea - drone.Position().y;
+            floor.Run(drone, go, 0.1f);
+        }
+        go.jump = false;
+        go.move = {0.0f, 1.0f};
+        bool held = false;
+        for (int i = 0; i < 160 && !(drone.Position().y > kDeck && drone.Form() == DroneForm::Drive); ++i)
+        {
+            go.underBy = kSea - drone.Position().y;
+            floor.Run(drone, go, 0.1f);
+            held = held || (drone.Clinging() && drone.Position().y < kSea - 0.2f);
+        }
+        INFO("from x " << x << ", at " << drone.Position().x << " " << drone.Position().y << " " << drone.Position().z);
+        CHECK(held);
+        CHECK(drone.Position().y > kDeck);
+        CHECK(drone.Position().z < -2.0f);
+        drone.Remove(floor.scene, floor.physics);
+    }
+}
+
+TEST_CASE("A support drone's folded wheels stay on their own side of each foot as it crawls", "[drone]")
+{
+    Floor floor;
+    DroneRig rig;
+    DroneRig::Doing doing;
+    doing.form = DroneForm::Crawl;
+    doing.position = {0.0f, 0.17f, 0.0f};
+    rig.Reset(doing);
+    std::array<glm::vec3, DroneRig::kLegs> was{};
+    float worst = 0.0f;
+    constexpr float dt = 1.0f / 120.0f;
+    for (int i = 0; i < 1800; ++i)
+    {
+        // All ways across it, turning now and then
+        const float at = static_cast<float>(i) * dt;
+        doing.position += glm::vec3(std::cos(at * 0.9f), 0.0f, std::sin(at * 0.9f)) * (1.8f * dt);
+        doing.rotation = glm::angleAxis(1.2f * std::sin(at * 0.7f), glm::vec3(0.0f, 1.0f, 0.0f));
+        rig.Update(&floor.physics, doing, dt);
+        for (int leg = 0; leg < DroneRig::kLegs; ++leg)
+        {
+            const auto piece = [&](int which) { return glm::vec3(rig.Of(DroneRig::FirstLeg + leg * DroneRig::kPerLeg + which)[3]); };
+            const glm::vec3 wheel = glm::inverse(doing.rotation) * (piece(DroneRig::Wheel) - piece(DroneRig::Fork));
+            if (i > 60)
+            {
+                worst = std::max(worst, glm::distance(wheel, was[static_cast<size_t>(leg)]));
+            }
+            was[static_cast<size_t>(leg)] = wheel;
+        }
+    }
+    CHECK(worst < 0.04f);
+}
+
+TEST_CASE("A support drone swims as fast as it is told a person does, the way its driver looks", "[drone]")
+{
+    Floor floor;
+    SupportDrone drone;
+    Awake(floor, drone, {0.0f, 0.0f, 0.0f});
+    SupportDrone::Controls swim;
+    swim.surface = 60.0f;
+    swim.underBy = 30.0f;
+    swim.move = {0.0f, 1.0f};
+    swim.lookPitch = glm::radians(30.0f);
+    for (const auto& [fast, speed] : {std::pair{false, 1.9f}, std::pair{true, 2.8f}})
+    {
+        swim.fast = fast;
+        floor.Run(drone, swim, 1.0f);
+        const glm::vec3 before = drone.Position();
+        floor.Run(drone, swim, 1.0f);
+        const glm::vec3 moved = drone.Position() - before;
+        CHECK(std::abs(glm::length(moved) - speed) < 0.15f);
+        CHECK(std::abs(moved.y / glm::length(moved) - 0.5f) < 0.05f);
+    }
 }
 
 TEST_CASE("A support drone leaps off a wall, and takes hold of the one across from it", "[drone]")

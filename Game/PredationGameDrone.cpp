@@ -34,8 +34,6 @@ constexpr float kSwatDamage = 34.0f;
 constexpr float kMotorHeardEvery = 0.6f;
 constexpr float kMotorReach = 4.0f;
 // A light on a mast
-constexpr float kDroneLampStrength = 0.7f;
-constexpr float kDroneLampReach = 0.8f;
 // Where a timer is parked for a death that is not coming back
 constexpr float kForGood = 1.0e9f;
 // Dead somewhere that is not a site
@@ -60,7 +58,7 @@ void PredationGame::RegisterDroneCommands()
                                 const glm::vec3 side = m_supportDrone.Rotation() * glm::vec3(1.0f, 0.0f, 0.0f);
                                 HitDrone(LocalPlayerId(), side * shove + glm::vec3(0.0f, shove * 0.5f, 0.0f), damage);
                             });
-    console.RegisterCommand("drone", "Play as a support drone, from where you stand or out of one of the shuttle's docks; again to come back where it is: drone [dock 0-3]",
+    console.RegisterCommand("drone", "Play as a support drone, out of one of the shuttle's docks or where you stand; again to come back where it is: drone [dock 0-3 | here]",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (!IsAuthority() || m_screen != Screen::Playing)
@@ -92,7 +90,7 @@ void PredationGame::RegisterDroneCommands()
                                 {
                                     KillPlayer(LocalPlayerId(), glm::vec3(0.0f));
                                 }
-                                if (args.size() >= 2 && DeployDroneFromDock(std::clamp(std::atoi(args[1].c_str()), 0, 3)))
+                                if ((args.size() < 2 || args[1] != "here") && DeployDroneFromDock(args.size() >= 2 ? std::clamp(std::atoi(args[1].c_str()), 0, 3) : LocalPlayerId() % 4))
                                 {
                                     return;
                                 }
@@ -112,8 +110,8 @@ void PredationGame::RegisterDroneCommands()
                                 const float amount = args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 40.0f;
                                 ApplyPlayerDamage(player, amount, kNoKiller, glm::vec3(0.0f, 0.0f, 1.0f), "console");
                             });
-    console.RegisterCommand("drone_here", "Move your support drone to where the free camera is looking from",
-                            [this](const std::vector<std::string>&)
+    console.RegisterCommand("drone_here", "Move your support drone to where the free camera is looking from, or in front of the nearest shut door: drone_here [door]",
+                            [this](const std::vector<std::string>& args)
                             {
                                 if (!m_supportDrone.Active())
                                 {
@@ -121,6 +119,25 @@ void PredationGame::RegisterDroneCommands()
                                 }
                                 Transform at;
                                 at.position = m_camera.position;
+                                if (args.size() >= 2 && args[1] == "door")
+                                {
+                                    float nearest = 1.0e9f;
+                                    for (int i = 0; const WorldObjects::Door* door = m_world.GetDoor(i); ++i)
+                                    {
+                                        const glm::quat shut = glm::angleAxis(door->closedYaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                                        const glm::vec3 out = shut * glm::vec3(0.0f, 0.0f, 1.0f);
+                                        const glm::vec3 middle = door->hinge + shut * door->panelOffset;
+                                        const float off = glm::distance(middle, m_supportDrone.Position());
+                                        if (off < nearest && !door->locked && !door->flat && door->panelOffset.y > 0.9f && std::abs(door->target - door->closedYaw) < 1.0e-3f)
+                                        {
+                                            nearest = off;
+                                            at.position = glm::vec3(middle.x, middle.y - door->panelOffset.y + 0.15f, middle.z) + out * 1.4f;
+                                            m_lookYaw = std::atan2(-out.x, out.z);
+                                            m_lookPitch = 0.3f;
+                                        }
+                                    }
+                                    PRED_LOG_INFO(Gameplay, "The drone put before a door {:.1f} m off, at {:.1f} {:.1f} {:.1f}", nearest, at.position.x, at.position.y, at.position.z);
+                                }
                                 m_app->GetPhysics().SetTransform(m_supportDrone.Body(), at);
                             });
 #endif
@@ -162,7 +179,7 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
         // A death that is only a pause is not worth a drone arriving for it
         const bool backSoon = !m_deadForGood;
         // Nor is one sent for nobody
-        const bool over = IsAuthority() && m_wipeTimer > 0.0f;
+        const bool over = (IsAuthority() && m_wipeTimer > 0.0f) || m_everybodyDownFor > 0.0f;
         if (m_droneArrivesIn > 0.0f || backSoon || over)
         {
             return;
@@ -192,7 +209,19 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
     controls.jump = input.jump;
     controls.sink = input.crouchHeld || input.proneHeld;
     controls.fast = input.sprint;
+    controls.swimSpeed = m_player.Config().swimSpeed;
+    controls.swimFast = m_player.Config().swimSprintSpeed;
+    if (m_cameraMode == CameraMode::Fly)
+    {
+        // The free camera has the keys and the mouse: it stays where it is, looking where it looked
+        controls = {};
+        controls.lookYaw = m_droneLook.x;
+        controls.lookPitch = m_droneLook.y;
+    }
+    m_droneLook = {controls.lookYaw, controls.lookPitch};
+    controls.ladders = &m_facility.Ladders();
     // The water it is in, where the site has any
+    m_droneUnderBy = 0.0f;
     if (m_swimWaterSet && m_swimWater.depth)
     {
         const glm::vec3 at = m_supportDrone.Position();
@@ -200,6 +229,7 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
         {
             controls.surface = m_swimWater.SurfaceAt(at);
             controls.underBy = controls.surface - at.y;
+            m_droneUnderBy = std::max(controls.underBy, 0.0f);
         }
     }
     const bool wasDisabled = m_supportDrone.Disabled();
@@ -263,10 +293,10 @@ void PredationGame::UpdateDroneDocks()
         const float side = (dock & 1) ? 1.0f : -1.0f;
         const glm::vec3 local = glm::inverse(shuttle.Home().rotation) * (stowed.position - shuttle.Home().position);
         // Swung down about its foot
-        const glm::vec3 hinge = local + glm::vec3(side * 0.205f, -0.165f, 0.0f);
+        const glm::vec3 hinge = local + glm::vec3(side * 0.234f, -0.165f, 0.0f);
         const float when = at[static_cast<size_t>(dock)];
         shuttle.SetMoved("dock_hatch_" + std::to_string(dock), glm::translate(glm::mat4(1.0f), hinge) *
-                                                                   glm::rotate(glm::mat4(1.0f), -side * SupportDrone::HatchOpen(when) * glm::radians(100.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
+                                                                   glm::rotate(glm::mat4(1.0f), -side * SupportDrone::HatchOpen(when) * glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
                                                                    glm::translate(glm::mat4(1.0f), -hinge));
         shuttle.SetMoved("dock_cradle_" + std::to_string(dock),
                          glm::translate(glm::mat4(1.0f), {side * SupportDrone::kCradleReach * SupportDrone::CradleOut(when), 0.0f, 0.0f}));
@@ -282,6 +312,17 @@ void PredationGame::DroneSounds(uint8_t owner, SupportDrone& drone, float before
     {
         if (passed(SupportDrone::kHatchAt))
         {
+            // The dock's air let out round its hatch
+            const glm::vec3 out = drone.Rotation() * glm::vec3((drone.Dock() & 1) ? 1.0f : -1.0f, 0.0f, 0.0f);
+            const glm::vec3 along = drone.Rotation() * glm::vec3(0.0f, 0.0f, 1.0f);
+            ParticleLook steam = Particles::Dust(glm::vec3(0.8f), 0.5f);
+            steam.alpha = 0.28f;
+            steam.speed = 1.6f;
+            for (int k = -2; k <= 2; ++k)
+            {
+                m_particles.Emit(drone.Position() + out * 0.26f + along * (0.15f * static_cast<float>(k)) + glm::vec3(0.0f, (k & 1) ? 0.33f : -0.14f, 0.0f),
+                                 glm::normalize(out + glm::vec3(0.0f, (k & 1) ? 0.5f : -0.5f, 0.0f)), 2, steam);
+            }
             PlayNamed("World/crate_open", drone.Position(), 0.7f, 0.8f, true);
         }
         if (passed(SupportDrone::kCradleAt))
@@ -351,10 +392,14 @@ void PredationGame::UpdateDroneVisuals(float dt)
         m_supportDrone.UpdateVisual(m_scene, physics, dt);
         DroneSounds(LocalPlayerId(), m_supportDrone, m_droneWas[LocalPlayerId()]);
         m_droneWas[LocalPlayerId()] = m_supportDrone.DeployAt();
+        DroneEffects(LocalPlayerId(), m_supportDrone, dt);
         m_supportDrone.SetHeadHidden(m_scene, m_cameraMode == CameraMode::FirstPerson && m_supportDrone.InsideShare() > 0.93f);
         // The mouse cannot look further than the mast tips
-        const float most = glm::radians(SupportDrone::kMostPitchDegrees);
-        m_lookPitch = std::clamp(m_lookPitch, -most, most);
+        if (m_cameraMode != CameraMode::Fly)
+        {
+            const float most = glm::radians(SupportDrone::kMostPitchDegrees);
+            m_lookPitch = std::clamp(m_lookPitch, -most, most);
+        }
     }
 
     // Everybody else's, where their machines say, eased between what they say
@@ -380,6 +425,7 @@ void PredationGame::UpdateDroneVisuals(float dt)
             proxy.UpdateVisual(m_scene, physics, dt);
             DroneSounds(remote.id, proxy, m_droneWas[remote.id]);
             m_droneWas[remote.id] = proxy.DeployAt();
+            DroneEffects(remote.id, proxy, dt);
         }
     }
     for (auto it = m_remoteDrones.begin(); it != m_remoteDrones.end();)
@@ -388,6 +434,8 @@ void PredationGame::UpdateDroneVisuals(float dt)
         {
             it->second.Remove(m_scene, physics);
             m_droneWas.erase(it->first);
+            m_droneTrails.erase(it->first);
+            m_droneLampNear.erase(it->first);
             m_droneForms.erase(it->first);
             it = m_remoteDrones.erase(it);
         }
@@ -399,6 +447,8 @@ void PredationGame::UpdateDroneVisuals(float dt)
     if (!m_supportDrone.Active())
     {
         m_droneWas.erase(LocalPlayerId());
+        m_droneTrails.erase(LocalPlayerId());
+        m_droneLampNear.erase(LocalPlayerId());
         m_droneForms.erase(LocalPlayerId());
     }
     UpdateDroneDocks();
@@ -415,6 +465,8 @@ void PredationGame::RemoveAllDrones()
     m_remoteDrones.clear();
     m_droneArrivesIn = -1.0f;
     m_droneWas.clear();
+    m_droneTrails.clear();
+    m_droneLampNear.clear();
     m_droneForms.clear();
     m_dockAt = {{99.0f, 99.0f, 99.0f, 99.0f}};
     m_droneSwatCooldown.clear();
@@ -635,106 +687,534 @@ void PredationGame::UpdateWipe(float dt)
     GoToMap(m_map == MapChoice::Facility ? MapChoice::Ship : m_map);
 }
 
-bool PredationGame::DroneLamp(PunctualLight& light) const
+bool PredationGame::DroneWorks(InteractionKind kind)
+{
+    return kind == InteractionKind::Door || kind == InteractionKind::Lift || kind == InteractionKind::ShuttleDoor || kind == InteractionKind::Device;
+}
+
+glm::vec3 PredationGame::ReachesFrom(uint8_t player) const
+{
+    if (player == LocalPlayerId() && m_supportDrone.Active())
+    {
+        return m_supportDrone.Eye();
+    }
+    for (const RemotePlayerView& remote : RemotePlayers())
+    {
+        if (remote.id == player && !remote.alive && remote.drone.active)
+        {
+            return remote.drone.position + glm::vec3(0.0f, 0.3f, 0.0f);
+        }
+    }
+    return PlayerPosition(player) + glm::vec3(0.0f, 1.2f, 0.0f);
+}
+
+bool PredationGame::DroneLamp(PunctualLight& light)
 {
     if (!m_supportDrone.Active() || !m_supportDrone.lightOn || m_supportDrone.Disabled())
     {
         return false;
     }
-    DroneLampFor(m_supportDrone, light);
+    DroneLampFor(LocalPlayerId(), m_supportDrone, light);
     return true;
 }
 
-void PredationGame::DroneLampFor(const SupportDrone& drone, PunctualLight& light) const
+void PredationGame::DroneLampFor(uint8_t owner, const SupportDrone& drone, PunctualLight& light)
 {
+    // The same torch a suit has
     const glm::vec3 forward = drone.LookDirection();
     light.position = drone.Eye() + forward * 0.08f;
     light.direction = forward;
-    light.color = glm::vec3(1.0f, 0.97f, 0.9f);
-    light.intensity = TorchIntensity() * kDroneLampStrength;
-    light.range = TorchRange() * kDroneLampReach;
+    light.color = glm::vec3(1.0f, 0.97f, 0.88f);
+    float& near = m_droneLampNear.try_emplace(owner, TorchRange()).first->second;
+    const float reach = TorchRange();
+    near = glm::mix(near, std::min(TorchMeets(light.position, forward, reach, true), NearestAvatarAlong(light.position, forward, reach)), std::min(m_lastFrameSeconds * kTorchDims, 1.0f));
+    light.intensity = TorchIntensity() * TorchDimmed(near);
+    light.range = reach;
     light.innerAngle = TorchInnerAngle();
     light.outerAngle = TorchOuterAngle();
     light.sourceRadius = 0.03f;
 }
 
-void PredationGame::DrawDroneHud()
+float PredationGame::TorchMeets(const glm::vec3& from, const glm::vec3& way, float reach, bool still) const
 {
-    if (!m_supportDrone.Active() || m_screen != Screen::Playing || m_supportDrone.InsideShare() < 0.98f)
+    float gone = 0.0f;
+    for (int pane = 0; pane < 4 && gone < reach; ++pane)
+    {
+        const PhysicsWorld& physics = m_app->GetPhysics();
+        const RayHit hit = still ? physics.RayCastStatic(from + way * gone, way, reach - gone) : physics.RayCast(from + way * gone, way, reach - gone);
+        if (!hit)
+        {
+            return reach;
+        }
+        if (!m_facility.IsGlass(hit.body))
+        {
+            return gone + hit.distance;
+        }
+        gone += hit.distance + 0.03f;
+    }
+    return std::min(gone, reach);
+}
+
+float PredationGame::TorchDimmed(float toLit)
+{
+    return std::clamp((toLit * toLit) / (1.5f * 1.5f), 0.03f, 1.0f);
+}
+
+void PredationGame::DroneEffects(uint8_t owner, const SupportDrone& drone, float dt)
+{
+    DroneTrail& trail = m_droneTrails[owner];
+    const glm::vec3 at = drone.Position();
+    if (!trail.known || drone.Deploying() || dt <= 1.0e-5f)
+    {
+        trail = DroneTrail{};
+        trail.known = true;
+        trail.at = at;
+        trail.health = drone.Health();
+        return;
+    }
+    const glm::vec3 moved = (at - trail.at) / dt;
+    trail.at = at;
+    trail.velocity = glm::length(moved) > 40.0f ? glm::vec3(0.0f) : glm::mix(trail.velocity, moved, std::min(dt * 12.0f, 1.0f));
+    const float speed = glm::length(trail.velocity);
+    const bool struck = drone.Health() < trail.health - 0.5f;
+    trail.health = drone.Health();
+    float surface = 0.0f;
+    const bool water = m_swimWaterSet && m_swimWater.depth && m_swimWater.depth(at) > 0.0f;
+    if (water)
+    {
+        surface = m_swimWater.SurfaceAt(at);
+    }
+    const bool under = water && surface - at.y > (trail.under ? 0.0f : 0.12f);
+    const bool crossed = under != trail.under;
+    trail.under = under;
+    trail.wet = under ? 5.0f : std::max(trail.wet - dt, 0.0f);
+    if (glm::distance(at, m_renderEye) > 45.0f)
     {
         return;
     }
+    static std::minstd_rand random(7u);
+    const auto unit = [] { return std::uniform_real_distribution<float>(0.0f, 1.0f)(random); };
+    const auto round = [&](float wide) { return glm::vec3(unit() - 0.5f, unit() - 0.5f, unit() - 0.5f) * wide; };
+    const glm::quat turned = drone.Rotation();
+    const glm::vec3 up = turned * glm::vec3(0.0f, 1.0f, 0.0f);
+    const glm::vec3 worldUp{0.0f, 1.0f, 0.0f};
+    // Rising, and gone before it would be out of the water
+    const auto bubbles = [&](const glm::vec3& from, const glm::vec3& way, int count, float size)
+    {
+        ParticleLook look;
+        look.look = Sprite::Look::Drop;
+        look.colour = look.endColour = glm::vec3(0.78f, 0.88f, 0.92f);
+        look.alpha = 0.75f;
+        look.size = size;
+        look.endSize = size * 1.7f;
+        look.vary = 0.7f;
+        look.life = std::clamp((surface - from.y) / 0.9f, 0.08f, 1.5f);
+        look.speed = 0.7f;
+        look.spread = 0.7f;
+        look.gravity = -1.5f;
+        look.drag = 2.2f;
+        look.bounce = 0.0f;
+        m_particles.Emit(from, way, count, look);
+    };
+    if (crossed)
+    {
+        const glm::vec3 top{at.x, surface, at.z};
+        const float hard = std::clamp(std::abs(trail.velocity.y) / 4.0f, 0.0f, 1.0f);
+        if (water)
+        {
+            m_splashes.Emit(top, 0.3f + 0.7f * hard, glm::vec3(0.8f, 0.85f, 0.9f));
+            AddRipple(top, 0.4f + 0.6f * hard);
+            PlayNamed("World/splash", top, 0.3f + 0.5f * hard, 1.25f, true);
+        }
+        if (under)
+        {
+            bubbles(at, worldUp, 24 + static_cast<int>(30.0f * hard), 0.026f);
+        }
+    }
+    if (struck)
+    {
+        m_particles.Emit(at + up * 0.08f, glm::normalize(up + round(1.0f)), under ? 4 : 18, Particles::Sparks());
+        m_particles.Emit(at + up * 0.08f, up, 4, Particles::Chips({0.62f, 0.56f, 0.44f}));
+    }
+
+    const glm::vec3 tail = at + turned * glm::vec3(0.0f, 0.05f, 0.26f);
+    // Shut down, or not far off it: it smokes, and spits sparks
+    if (drone.Disabled() || drone.Health() < SupportDrone::kMaxHealth * 0.25f)
+    {
+        const float often = drone.Disabled() ? 1.0f : 0.35f;
+        if (unit() < dt * 2.2f * often)
+        {
+            m_particles.Emit(at + turned * glm::vec3(0.08f * (unit() - 0.5f), 0.09f, 0.1f), glm::normalize(up + round(1.2f)), 5 + static_cast<int>(unit() * 7.0f), Particles::Sparks());
+            PlayNamed("World/spark", at, 0.25f, 1.3f + 0.3f * unit(), true);
+        }
+        if (unit() < dt * 7.0f * often)
+        {
+            if (under)
+            {
+                bubbles(at + round(0.2f), worldUp, 2, 0.012f);
+            }
+            else
+            {
+                ParticleLook smoke = Particles::Dust(glm::vec3(0.09f), 0.42f);
+                smoke.alpha = 0.3f;
+                smoke.life = 1.7f;
+                smoke.gravity = -0.7f;
+                smoke.drag = 1.4f;
+                m_particles.Emit(at + up * 0.1f, worldUp, 1, smoke);
+            }
+        }
+    }
+
+    const bool driving = drone.Form() == DroneForm::Drive;
+    const SiteMap* ground = GroundHere(at);
+    const float bed = ground != nullptr ? ground->Terrain().Height(at.x, at.z) : 0.0f;
+    const bool soft = ground != nullptr && at.y - bed < 0.3f && at.y - bed > -0.2f;
+    if (under)
+    {
+        // Its fans
+        const bool swims = drone.Form() == DroneForm::Swim;
+        trail.owed += dt * (swims ? 3.0f + 24.0f * std::min(speed, 3.0f) : 3.0f);
+        while (trail.owed >= 1.0f)
+        {
+            trail.owed -= 1.0f;
+            bubbles(tail + round(0.12f), turned * glm::vec3(0.0f, 0.15f, 1.0f), 1, 0.012f + 0.02f * unit() * unit());
+        }
+        // The bed stirred up as it passes over it
+        if (ground != nullptr && at.y - bed < 0.7f && speed > 0.6f && unit() < dt * 5.0f)
+        {
+            ParticleLook silt = Particles::Dust(ground->GroundTint(at.x, at.z) * 0.8f, 0.55f);
+            silt.alpha = 0.22f;
+            silt.life = 2.6f;
+            silt.speed = 0.35f;
+            silt.gravity = 0.0f;
+            m_particles.Emit(glm::vec3(at.x, bed + 0.06f, at.z), worldUp, 1, silt, bed);
+        }
+        return;
+    }
+    if (driving && trail.airFor > 0.25f)
+    {
+        // Come down
+        if (soft)
+        {
+            for (int leg = 0; leg < 4; ++leg)
+            {
+                const glm::vec3 out = turned * glm::vec3((leg & 1) ? 1.0f : -1.0f, 0.0f, (leg & 2) ? 1.0f : -1.0f);
+                m_particles.Emit(at + out * 0.18f - up * 0.08f, glm::normalize(out + worldUp * 0.4f), 2, Particles::Dust(ground->GroundTint(at.x, at.z), 0.4f), at.y - 0.1f);
+            }
+        }
+        else
+        {
+            m_particles.Emit(at - up * 0.08f, worldUp, 5, Particles::Sparks());
+        }
+    }
+    trail.airFor = drone.Form() == DroneForm::Leap ? trail.airFor + dt : 0.0f;
+    if (driving && speed > 0.9f)
+    {
+        // Thrown up behind its wheels, a side at a time
+        trail.owed += dt * (soft || water ? 4.0f * std::min(speed, 5.0f) : 0.0f);
+        while (trail.owed >= 1.0f)
+        {
+            trail.owed -= 1.0f;
+            trail.wheel ^= 1;
+            const glm::vec3 behind = -glm::normalize(trail.velocity);
+            const glm::vec3 foot = at + turned * glm::vec3(trail.wheel != 0 ? 0.175f : -0.175f, -0.08f, 0.0f) + behind * 0.2f;
+            if (water)
+            {
+                if (unit() < 0.4f)
+                {
+                    m_splashes.Emit({foot.x, surface, foot.z}, 0.12f + 0.05f * speed, glm::vec3(0.8f, 0.85f, 0.9f));
+                }
+                continue;
+            }
+            const glm::vec3 tint = ground->GroundTint(at.x, at.z);
+            ParticleLook dust = Particles::Dust(tint, 0.22f + 0.07f * speed);
+            dust.alpha = 0.2f + 0.04f * speed;
+            m_particles.Emit(foot, glm::normalize(behind + worldUp * 0.5f), 1, dust, foot.y);
+            if (speed > 2.2f)
+            {
+                ParticleLook grit = Particles::Chips(tint * 0.8f);
+                grit.size *= 0.5f;
+                grit.speed = 1.0f + 0.4f * speed;
+                m_particles.Emit(foot, glm::normalize(behind + worldUp * 0.8f), 1, grit, foot.y);
+            }
+        }
+    }
+    // Still wet
+    if (trail.wet > 0.0f && unit() < dt * 14.0f * trail.wet)
+    {
+        ParticleLook drip;
+        drip.look = Sprite::Look::Drop;
+        drip.colour = drip.endColour = glm::vec3(0.7f, 0.78f, 0.82f);
+        drip.alpha = 0.55f;
+        drip.size = drip.endSize = 0.009f;
+        drip.life = 0.7f;
+        drip.speed = 0.15f;
+        drip.drag = 0.2f;
+        drip.smear = 0.02f;
+        drip.vanishOnLanding = true;
+        const glm::vec3 from = at + turned * glm::vec3((unit() - 0.5f) * 0.4f, -0.07f, (unit() - 0.5f) * 0.5f);
+        m_particles.Emit(from, {0.0f, -1.0f, 0.0f}, 1, drip, from.y - 0.5f);
+    }
+}
+
+namespace
+{
+// Its picture's own lettering and lines, each with a dark edge so they read on snow
+struct DroneOverlay
+{
+    ImDrawList* draw;
+    ImFont* font;
+    float unit;
+    float size;
+
+    void Line(ImVec2 a, ImVec2 b, ImU32 colour, float thick = 1.5f) const
+    {
+        draw->AddLine({a.x + 1.0f, a.y + 1.0f}, {b.x + 1.0f, b.y + 1.0f}, IM_COL32(0, 0, 0, 110), thick * unit);
+        draw->AddLine(a, b, colour, thick * unit);
+    }
+    float Wide(const char* text, float scale = 1.0f) const { return font->CalcTextSizeA(size * scale, FLT_MAX, 0.0f, text).x; }
+    // `along`: 0 from the left, 0.5 about the middle, 1 from the right
+    void Text(ImVec2 at, const char* text, ImU32 colour, float along = 0.0f, float scale = 1.0f) const
+    {
+        at.x = std::floor(at.x - Wide(text, scale) * along);
+        at.y = std::floor(at.y);
+        draw->AddText(font, size * scale, {at.x + 1.0f, at.y + 1.0f}, IM_COL32(0, 0, 0, 170), text);
+        draw->AddText(font, size * scale, at, colour, text);
+    }
+};
+
+const char* DroneFormName(DroneForm form)
+{
+    switch (form)
+    {
+    case DroneForm::Crawl: return "CLIMB";
+    case DroneForm::Swim: return "SWIM";
+    case DroneForm::Leap: return "AIR";
+    case DroneForm::Drive: return "DRIVE";
+    default: return "STOWED";
+    }
+}
+}
+
+void PredationGame::DrawDroneHud()
+{
+    if (!m_supportDrone.Active() || m_screen != Screen::Playing || m_cameraMode == CameraMode::Fly || m_supportDrone.InsideShare() < 0.98f)
+    {
+        m_droneHudHealth = -1.0f;
+        m_droneJolt = 0.0f;
+        return;
+    }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
-    const ImVec2 min = viewport->Pos;
-    const ImVec2 max{viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y};
     const float width = viewport->Size.x;
     const float height = viewport->Size.y;
+    const ImVec2 min = viewport->Pos;
+    const ImVec2 max{min.x + width, min.y + height};
+    const float u = std::max(height / 1080.0f, 0.6f);
+    const DroneOverlay o{ImGui::GetBackgroundDrawList(), ImGui::GetFont(), u, std::max(ImGui::GetFontSize(), 16.0f * u)};
+    ImDrawList* draw = o.draw;
+    const ImU32 ink = IM_COL32(222, 230, 226, 225);
+    const ImU32 dim = IM_COL32(222, 230, 226, 120);
+    const ImU32 amber = IM_COL32(255, 176, 64, 235);
+    const ImU32 red = IM_COL32(240, 92, 70, 240);
+    const bool disabled = m_supportDrone.Disabled();
+    std::minstd_rand noise(static_cast<uint32_t>(m_time * 30.0) + 1u);
+    std::uniform_real_distribution<float> any(0.0f, 1.0f);
 
-    // A camera's picture
-    const ImU32 frame = IM_COL32(210, 215, 220, 150);
-    const float inset = 28.0f;
-    const float arm = 36.0f;
-    const ImVec2 corners[4] = {{min.x + inset, min.y + inset},
-                               {max.x - inset, min.y + inset},
-                               {min.x + inset, max.y - inset},
-                               {max.x - inset, max.y - inset}};
+    // Struck, its picture tears for a moment
+    const float dt = ImGui::GetIO().DeltaTime;
+    if (m_droneHudHealth >= 0.0f && m_supportDrone.Health() < m_droneHudHealth - 0.5f)
+    {
+        m_droneJolt = 1.0f;
+    }
+    m_droneHudHealth = m_supportDrone.Health();
+    m_droneJolt = std::max(m_droneJolt - dt * 2.2f, 0.0f);
+
+    // The edge of its glass, seen through it
+    const bool through = m_cameraMode == CameraMode::FirstPerson;
+    const ImU32 dark = IM_COL32(4, 7, 8, through ? 105 : 0);
+    const ImU32 clear = IM_COL32(4, 7, 8, 0);
+    const float deep = height * 0.2f;
+    draw->AddRectFilledMultiColor(min, {max.x, min.y + deep}, dark, dark, clear, clear);
+    draw->AddRectFilledMultiColor({min.x, max.y - deep}, max, clear, clear, dark, dark);
+    draw->AddRectFilledMultiColor(min, {min.x + deep, max.y}, dark, clear, clear, dark);
+    draw->AddRectFilledMultiColor({max.x - deep, min.y}, max, clear, dark, dark, clear);
+    for (float y = min.y; through && y < max.y; y += 4.0f)
+    {
+        draw->AddLine({min.x, y}, {max.x, y}, IM_COL32(0, 0, 0, 18), 1.0f);
+    }
+
+    if (disabled)
+    {
+        draw->AddRectFilled(min, max, IM_COL32(10, 12, 13, 255));
+        for (float y = min.y; y < max.y; y += 3.0f)
+        {
+            const int g = 10 + static_cast<int>(any(noise) * 46.0f);
+            draw->AddRectFilled({min.x, y}, {max.x, y + 3.0f}, IM_COL32(g, g + 2, g + 2, 255));
+        }
+        for (int speck = 0; speck < 500; ++speck)
+        {
+            const float x = min.x + any(noise) * width;
+            const float y = min.y + any(noise) * height;
+            const int g = 70 + static_cast<int>(any(noise) * 90.0f);
+            draw->AddRectFilled({x, y}, {x + (3.0f + any(noise) * 14.0f) * u, y + 2.0f * u}, IM_COL32(g, g, g, 200));
+        }
+    }
+    else if (m_droneJolt > 0.0f || m_droneHudHealth < SupportDrone::kMaxHealth * 0.25f)
+    {
+        // Badly broken, it does it now and then by itself
+        const float torn = std::max(m_droneJolt, any(noise) > 0.93f ? 0.35f : 0.0f);
+        for (int band = 0; band < static_cast<int>(torn * 22.0f); ++band)
+        {
+            const float y = min.y + any(noise) * height;
+            const float x = min.x + (any(noise) - 0.3f) * width;
+            const int g = static_cast<int>(any(noise) * 200.0f);
+            draw->AddRectFilled({x, y}, {x + width * (0.15f + any(noise) * 0.6f), y + (2.0f + any(noise) * 9.0f) * u}, IM_COL32(g, g, g, static_cast<int>(130.0f * torn)));
+        }
+    }
+
+    // The corners of the picture
+    const float inset = 18.0f * u;
+    const float arm = 30.0f * u;
     for (int i = 0; i < 4; ++i)
     {
         const float sx = (i % 2 == 0) ? 1.0f : -1.0f;
         const float sy = (i < 2) ? 1.0f : -1.0f;
-        draw->AddLine(corners[i], {corners[i].x + arm * sx, corners[i].y}, frame, 2.0f);
-        draw->AddLine(corners[i], {corners[i].x, corners[i].y + arm * sy}, frame, 2.0f);
-    }
-    for (float y = min.y; y < max.y; y += 4.0f)
-    {
-        draw->AddLine({min.x, y}, {max.x, y}, IM_COL32(0, 0, 0, 22), 1.0f);
+        const ImVec2 c{sx > 0.0f ? min.x + inset : max.x - inset, sy > 0.0f ? min.y + inset : max.y - inset};
+        o.Line(c, {c.x + arm * sx, c.y}, dim, 2.0f);
+        o.Line(c, {c.x, c.y + arm * sy}, dim, 2.0f);
     }
 
-    if (m_supportDrone.Disabled())
+    char text[48];
+    const float middle = min.x + width * 0.5f;
+    std::snprintf(text, sizeof(text), "SD-4  %02d", LocalPlayerId() + 1);
+    o.Text({max.x - inset - 14.0f * u, max.y - inset - 12.0f * u - o.size}, text, ink, 1.0f);
+
+    if (disabled)
     {
-        std::minstd_rand noise(static_cast<uint32_t>(m_time * 60.0));
-        std::uniform_int_distribution<int> grey(10, 90);
-        draw->AddRectFilled(min, max, IM_COL32(12, 12, 14, 255));
-        for (float y = min.y; y < max.y; y += 3.0f)
+        const ImVec2 centre{middle, min.y + height * 0.5f};
+        const float half = 150.0f * u;
+        draw->AddRectFilled({centre.x - half, centre.y - 52.0f * u}, {centre.x + half, centre.y + 46.0f * u}, IM_COL32(6, 8, 9, 225));
+        o.Text({centre.x, centre.y - 40.0f * u}, "NO SIGNAL", red, 0.5f, 1.5f);
+        o.Text({centre.x, centre.y - 4.0f * u}, "RESTARTING", dim, 0.5f);
+        constexpr int kBlocks = 20;
+        const float wide = (half * 2.0f - 40.0f * u) / kBlocks;
+        for (int i = 0; i < kBlocks; ++i)
         {
-            const int g = grey(noise);
-            draw->AddRectFilled({min.x, y}, {max.x, y + 3.0f}, IM_COL32(g, g, g + 4, 255));
+            const float x = centre.x - half + 20.0f * u + wide * static_cast<float>(i);
+            const bool full = static_cast<float>(i) < m_supportDrone.RebootProgress() * kBlocks;
+            draw->AddRectFilled({x, centre.y + 22.0f * u}, {x + wide - 3.0f * u, centre.y + 32.0f * u}, full ? ink : IM_COL32(222, 230, 226, 40));
         }
-        std::uniform_real_distribution<float> along(0.0f, 1.0f);
-        for (int speck = 0; speck < 700; ++speck)
-        {
-            const float x = min.x + along(noise) * width;
-            const float y = min.y + along(noise) * height;
-            const int g = grey(noise) + 90;
-            draw->AddRectFilled({x, y}, {x + 6.0f, y + 2.0f}, IM_COL32(g, g, g, 255));
-        }
-        const float progress = m_supportDrone.RebootProgress();
-        const ImVec2 centre{min.x + width * 0.5f, min.y + height * 0.5f};
-        const char* label = "NO SIGNAL";
-        const ImVec2 size = ImGui::CalcTextSize(label);
-        draw->AddRectFilled({centre.x - 110.0f, centre.y - 34.0f}, {centre.x + 110.0f, centre.y + 30.0f},
-                            IM_COL32(0, 0, 0, 200));
-        draw->AddText({centre.x - size.x * 0.5f, centre.y - 26.0f}, IM_COL32(230, 230, 230, 255), label);
-        const char* rebooting = "Rebooting";
-        const ImVec2 rebootSize = ImGui::CalcTextSize(rebooting);
-        draw->AddText({centre.x - rebootSize.x * 0.5f, centre.y - 8.0f}, IM_COL32(170, 170, 170, 255), rebooting);
-        draw->AddRect({centre.x - 90.0f, centre.y + 12.0f}, {centre.x + 90.0f, centre.y + 20.0f},
-                      IM_COL32(170, 170, 170, 255));
-        draw->AddRectFilled({centre.x - 88.0f, centre.y + 14.0f},
-                            {centre.x - 88.0f + 176.0f * progress, centre.y + 18.0f}, IM_COL32(200, 200, 200, 255));
         return;
     }
 
-    const ImVec2 at{min.x + inset + 12.0f, max.y - inset - 58.0f};
-    draw->AddText(at, IM_COL32(220, 225, 230, 230), "DRONE");
-    const float health = std::clamp(m_supportDrone.Health() / SupportDrone::kMaxHealth, 0.0f, 1.0f);
-    const ImU32 barColour = health > 0.35f ? IM_COL32(200, 205, 210, 220) : IM_COL32(230, 110, 90, 230);
-    draw->AddRect({at.x, at.y + 20.0f}, {at.x + 122.0f, at.y + 28.0f}, IM_COL32(200, 205, 210, 160));
-    draw->AddRectFilled({at.x + 2.0f, at.y + 22.0f}, {at.x + 2.0f + 118.0f * health, at.y + 26.0f}, barColour);
+    // Which way it looks, on a tape along the top
+    const float heading = glm::degrees(m_supportDrone.HeadYaw());
+    const float tape = 250.0f * u;
+    const float perDegree = tape / 50.0f;
+    const float tapeY = min.y + inset + 16.0f * u;
+    for (int mark = static_cast<int>(std::floor((heading - 50.0f) / 5.0f)); mark <= static_cast<int>(std::ceil((heading + 50.0f) / 5.0f)); ++mark)
+    {
+        const float off = static_cast<float>(mark) * 5.0f - heading;
+        const float edge = 1.0f - std::abs(off) / 50.0f;
+        if (edge <= 0.0f)
+        {
+            continue;
+        }
+        const int alpha = static_cast<int>(std::min(edge * 3.0f, 1.0f) * 210.0f);
+        const ImU32 colour = IM_COL32(222, 230, 226, alpha);
+        const float x = middle + off * perDegree;
+        const bool large = mark % 3 == 0;
+        draw->AddLine({x, tapeY}, {x, tapeY + (large ? 11.0f : 6.0f) * u}, colour, 1.5f * u);
+        if (large)
+        {
+            std::snprintf(text, sizeof(text), "%03d", ((mark * 5) % 360 + 360) % 360);
+            draw->AddText(o.font, o.size * 0.85f, {std::floor(x - o.Wide(text, 0.85f) * 0.5f), std::floor(tapeY + 14.0f * u)}, colour, text);
+        }
+    }
+    draw->AddTriangleFilled({middle - 6.0f * u, tapeY - 10.0f * u}, {middle + 6.0f * u, tapeY - 10.0f * u}, {middle, tapeY - 2.0f * u}, amber);
+
+    // How far up or down, on a scale at the right
+    const float pitch = glm::degrees(m_supportDrone.HeadPitch());
+    const float scaleX = max.x - inset - 16.0f * u;
+    const float scaleY = min.y + height * 0.5f;
+    const float perPitch = height * 0.17f / SupportDrone::kMostPitchDegrees;
+    for (int mark = -60; mark <= 60; mark += 15)
+    {
+        const float y = scaleY - static_cast<float>(mark) * perPitch;
+        o.Line({scaleX - (mark == 0 ? 16.0f : 8.0f) * u, y}, {scaleX, y}, dim);
+    }
+    const float needle = scaleY - pitch * perPitch;
+    draw->AddTriangleFilled({scaleX - 30.0f * u, needle - 6.0f * u}, {scaleX - 30.0f * u, needle + 6.0f * u}, {scaleX - 20.0f * u, needle}, amber);
+
+    // Its body seen from over it, the way it looks being up
+    const ImVec2 plan{min.x + inset + 52.0f * u, max.y - inset - 58.0f * u};
+    {
+        const glm::vec3 nose = m_supportDrone.Rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const float yaw = m_supportDrone.HeadYaw();
+        const glm::vec3 right{std::cos(yaw), 0.0f, std::sin(yaw)};
+        const glm::vec3 ahead{std::sin(yaw), 0.0f, -std::cos(yaw)};
+        glm::vec2 way{glm::dot(nose, right), glm::dot(nose, ahead) + nose.y};
+        way = glm::length(way) > 0.05f ? glm::normalize(way) : glm::vec2(0.0f, 1.0f);
+        const auto at = [&](float across, float along)
+        { return ImVec2{plan.x + (way.y * across + way.x * along) * u, plan.y + (way.x * across - way.y * along) * u}; };
+        const float health = m_supportDrone.Health() / SupportDrone::kMaxHealth;
+        const ImU32 body = health > 0.35f ? ink : red;
+        // What it sees, ahead of it
+        draw->AddTriangleFilled({plan.x, plan.y}, {plan.x - 24.0f * u, plan.y - 46.0f * u}, {plan.x + 24.0f * u, plan.y - 46.0f * u}, m_supportDrone.lightOn ? IM_COL32(255, 214, 140, 80) : IM_COL32(222, 230, 226, 34));
+        const DroneForm form = m_supportDrone.Form();
+        for (const glm::vec2 corner : {glm::vec2{-1.0f, 1.0f}, glm::vec2{1.0f, 1.0f}, glm::vec2{-1.0f, -1.0f}, glm::vec2{1.0f, -1.0f}})
+        {
+            const float reach = form == DroneForm::Crawl ? 25.0f : form == DroneForm::Drive ? 19.0f : 14.0f;
+            const float back = form == DroneForm::Crawl ? 23.0f : 18.0f;
+            o.Line(at(corner.x * 9.0f, corner.y * 12.0f), at(corner.x * reach, corner.y * back), body, 2.0f);
+            if (form == DroneForm::Drive || form == DroneForm::Crawl)
+            {
+                draw->AddQuadFilled(at(corner.x * reach - 2.5f, corner.y * back - 5.5f), at(corner.x * reach + 2.5f, corner.y * back - 5.5f),
+                                    at(corner.x * reach + 2.5f, corner.y * back + 5.5f), at(corner.x * reach - 2.5f, corner.y * back + 5.5f), body);
+            }
+        }
+        draw->AddQuadFilled(at(-10.0f, -17.0f), at(10.0f, -17.0f), at(8.0f, 17.0f), at(-8.0f, 17.0f), IM_COL32(16, 20, 21, 200));
+        draw->AddQuad(at(-10.0f, -17.0f), at(10.0f, -17.0f), at(8.0f, 17.0f), at(-8.0f, 17.0f), body, 1.5f * u);
+        o.Line(at(-8.0f, 11.0f), at(8.0f, 11.0f), amber, 2.0f);
+        if (form == DroneForm::Swim)
+        {
+            draw->AddCircle(at(0.0f, -7.0f), 5.0f * u, body, 12, 1.5f * u);
+            draw->AddCircle(at(0.0f, 4.0f), 5.0f * u, body, 12, 1.5f * u);
+        }
+    }
+
+    // What is left of it, what it is doing, and how fast
+    const float x = plan.x + 58.0f * u;
+    const float step = o.size + 5.0f * u;
+    float y = max.y - inset - 12.0f * u - o.size;
+    const float left = std::clamp(m_supportDrone.Health() / SupportDrone::kMaxHealth, 0.0f, 1.0f);
+    constexpr int kCells = 10;
+    for (int i = 0; i < kCells; ++i)
+    {
+        const float cell = x + static_cast<float>(i) * 13.0f * u;
+        const bool full = left * kCells > static_cast<float>(i) + 0.01f;
+        const ImVec2 a{cell, y + o.size * 0.5f - 5.0f * u};
+        const ImVec2 b{cell + 10.0f * u, a.y + 10.0f * u};
+        draw->AddRectFilled({a.x + 1.0f, a.y + 1.0f}, {b.x + 1.0f, b.y + 1.0f}, IM_COL32(0, 0, 0, 120));
+        draw->AddRectFilled(a, b, full ? (left > 0.35f ? ink : red) : IM_COL32(222, 230, 226, 45));
+    }
+    std::snprintf(text, sizeof(text), "%d", static_cast<int>(std::ceil(m_supportDrone.Health())));
+    o.Text({x + kCells * 13.0f * u + 8.0f * u, y}, text, left > 0.35f ? ink : red);
+    y -= step;
+    const float speed = glm::length(m_app->GetPhysics().GetLinearVelocity(m_supportDrone.Body()));
+    std::snprintf(text, sizeof(text), "%.1f M/S", speed < 0.05f ? 0.0f : speed);
+    o.Text({x, y}, text, ink);
+    if (m_droneUnderBy > 0.1f)
+    {
+        std::snprintf(text, sizeof(text), "DEPTH %.1f M", m_droneUnderBy);
+        o.Text({x + 92.0f * u, y}, text, ink);
+    }
+    y -= step;
+    const char* doing = m_supportDrone.Upended() ? "OVERTURNED" : DroneFormName(m_supportDrone.Form());
+    o.Text({x, y}, doing, m_supportDrone.Upended() ? red : amber);
     if (m_supportDrone.lightOn)
     {
-        draw->AddText({at.x, at.y + 36.0f}, IM_COL32(220, 225, 230, 200), "LAMP");
+        o.Text({x + o.Wide(doing) + 16.0f * u, y}, "LAMP", IM_COL32(255, 214, 140, 235));
     }
 }
 

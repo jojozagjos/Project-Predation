@@ -211,6 +211,21 @@ Material Apply(Material material, const std::string& name, float metres, float k
     return material;
 }
 
+Material Skin(const std::string& name)
+{
+    Material material = Material::Diffuse(glm::vec3(1.0f), 0.6f);
+    if (g_textures == nullptr)
+    {
+        return material;
+    }
+    const std::filesystem::path folder = Paths::AssetsRoot() / "Textures";
+    material.baseColorTexture = g_textures->LoadFromFile((folder / (name + ".png")).string(), "skin/" + name);
+    material.normalTexture = g_textures->LoadFromFile((folder / (name + "_surface.png")).string(), "skin/" + name + "_surface");
+    material.normalByUV = material.normalTexture.IsValid();
+    material.normalPacked = material.normalByUV;
+    return material;
+}
+
 Material ApplyWorn(Material material, const std::string& name, float metres, float wear)
 {
     if (g_textures == nullptr || metres <= 0.0f || wear <= 0.0f)

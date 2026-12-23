@@ -186,3 +186,15 @@ TEST_CASE("What grows on the sea's floor stands on it, in no more than can be dr
     INFO("cups " << each[0] << ", folds " << each[1] << ", sponge " << each[2] << ", weed " << each[3]);
     CHECK(vertices < 2'200'000);
 }
+
+TEST_CASE("A fish pushed straight up stays near level", "[wildlife]")
+{
+    glm::vec3 way{1.0f, 0.0f, 0.0f};
+    for (const glm::vec3 velocity : {glm::vec3(0.0f, 3.0f, 0.0f), glm::vec3(0.02f, 2.0f, -0.01f), glm::vec3(0.5f, -4.0f, 0.5f), glm::vec3(0.0f, 0.0f, 1.0f)})
+    {
+        way = Wildlife::FishWay(velocity, way);
+        CHECK(std::abs(way.y) < 0.36f);
+        CHECK(std::abs(glm::length(way) - 1.0f) < 1.0e-4f);
+    }
+    CHECK(way.z > 0.99f);
+}

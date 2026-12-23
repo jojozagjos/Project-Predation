@@ -39,6 +39,8 @@ Material Apply(Material material, const std::string& name, float metres, float k
 Material ApplySteep(Material material, const std::string& name, float metres);
 // A second ground set across the first in patches, `share` of it about (Material::blendShare)
 Material ApplyBlend(Material material, const std::string& name, float metres, const glm::vec3& colour, float share, float shore);
+// A model's own painted picture, laid by its own coordinates: Assets/Textures/<name>.png, and its relief and shine (skin.py)
+Material Skin(const std::string& name);
 // `material` painted and worn
 Material ApplyWorn(Material material, const std::string& name, float metres, float wear);
 

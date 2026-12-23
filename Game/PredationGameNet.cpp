@@ -115,7 +115,7 @@ void PredationGame::ServeClientRequests()
             continue;
         }
         const glm::vec3 focus = transform->position + transform->rotation * target->focusOffset;
-        const glm::vec3 from = PlayerPosition(request.player) + glm::vec3(0.0f, 1.2f, 0.0f);
+        const glm::vec3 from = ReachesFrom(request.player);
         const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
         const bool fromCabin = kind == InteractionKind::Launch && m_facility.Shuttle().Aboard(PlayerPosition(request.player) + glm::vec3(0.0f, 1.0f, 0.0f));
         if (kind == InteractionKind::Launch && !fromCabin)
