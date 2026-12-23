@@ -826,6 +826,14 @@ private:
     void GetUp();
     void RemoveAllDrones();
     DroneState LocalDroneState() const;
+    // Out of one of the shuttle's docks, where there is one to come out of
+    bool DeployDroneFromDock(int dock);
+    void UpdateDroneDocks();
+    void DroneSounds(uint8_t owner, SupportDrone& drone, float before);
+    std::array<float, 4> m_dockAt{{99.0f, 99.0f, 99.0f, 99.0f}};
+    // By owner, how far into coming out it was heard, and the form it was last heard in
+    std::map<uint8_t, float> m_droneWas;
+    std::map<uint8_t, DroneForm> m_droneForms;
     // Whose drone a body is, or -1
     int DroneOwnerOf(BodyHandle body) const;
     // Where a player's drone is looking from, when they are driving one

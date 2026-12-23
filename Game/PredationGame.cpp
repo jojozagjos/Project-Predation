@@ -608,7 +608,7 @@ void PredationGame::UpdateRespawns(float dt)
     }
 
     // A client does not decide when it comes back, and this ran everywhere
-    if (m_sessionMode != SessionMode::Client && !m_player.State().alive && m_respawnTimer > 0.0f)
+    if (m_sessionMode != SessionMode::Client && !m_player.State().alive && !m_playingDrone && m_respawnTimer > 0.0f)
     {
         m_respawnTimer -= dt;
         if (m_respawnTimer <= 0.0f)
@@ -3135,8 +3135,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
 
     case CameraMode::ThirdPerson:
     {
-        // Orbits the torso along the look direction
-        const glm::vec3 focus = (m_body.GetPose().GlobalPosition(m_body.Rig().head) +
+        // Orbits the torso along the look direction, or the drone driven
+        const bool drone = m_supportDrone.Active();
+        const glm::vec3 focus = drone ? m_supportDrone.Position() + glm::vec3(0.0f, 0.12f, 0.0f) : (m_body.GetPose().GlobalPosition(m_body.Rig().head) +
                                  m_body.GetPose().GlobalPosition(m_body.Rig().pelvis)) *
                                 0.5f +
                                 (m_mySeat >= 0 || m_standBlend < 1.0f ? glm::vec3(0.0f) : m_player.View().renderPosition - m_bodyPosedAt);
@@ -3149,10 +3150,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
 
         // Pull the camera in when something is in the way
         constexpr float kCameraSkin = 0.25f;
-        m_thirdPersonDistance = std::clamp(cv_thirdDistance.Get(), 0.5f, 20.0f);
+        m_thirdPersonDistance = drone ? 1.5f : std::clamp(cv_thirdDistance.Get(), 0.5f, 20.0f);
         float distance = m_thirdPersonDistance;
         const RayHit blocked =
-            app.GetPhysics().RayCast(focus, -lookDirection, m_thirdPersonDistance + kCameraSkin);
+            drone ? app.GetPhysics().RayCastStatic(focus, -lookDirection, m_thirdPersonDistance + kCameraSkin)
+                  : app.GetPhysics().RayCast(focus, -lookDirection, m_thirdPersonDistance + kCameraSkin);
         if (blocked)
         {
             distance = std::max(0.35f, blocked.distance - kCameraSkin);
@@ -3160,7 +3162,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
 
         viewPosition = focus - lookDirection * distance;
         // Never let the orbit drop the camera through the floor
-        viewPosition.y = std::max(viewPosition.y, m_player.View().renderPosition.y + 0.4f);
+        if (!drone)
+        {
+            viewPosition.y = std::max(viewPosition.y, m_player.View().renderPosition.y + 0.4f);
+        }
         view = glm::lookAtRH(viewPosition, focus, glm::vec3(0.0f, 1.0f, 0.0f));
         break;
     }
@@ -3171,8 +3176,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // Dead and driving a drone
         if (m_supportDrone.Active())
         {
-            view = m_supportDrone.ViewMatrix();
-            viewPosition = m_supportDrone.Eye();
+            view = m_supportDrone.Picture(viewPosition);
             break;
         }
         // Dead, the camera moves to a living teammate's eyes

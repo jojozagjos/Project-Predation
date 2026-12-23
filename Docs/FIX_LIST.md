@@ -1538,3 +1538,8 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1479 | (Your note) Snow lay on the transmitter's panel once it was opened | What is under its lid is kept out of the weather. |
 | 1480 | (Your note) Where the shuttle was landing got bright | The world changed from its picture to the real land inside a circle that grew out of the landing place, tight on worlds with no air. It now gives way evenly over all that is in sight. |
 | 1481 | With everybody down on a job the screen counted down to coming back, which never came | It only counts where the crew does come back. |
+| 1482 | (Your note) Support drones remade | A new model with four legs: wheels to drive on, clawed feet to climb with, and two fans under lids in its back to swim with. It changes from one to the next by itself, folding and unfolding its legs as it goes. |
+| 1483 | (Your note) Drones climb walls and ceilings | Pushed against something too high to drive up, the drone takes hold and climbs it, goes round inside and outside corners and along ceilings, and drives on once it is level again. Its picture stays level. Crouch lets go; jump leaps off, and it can catch the next wall. |
+| 1484 | (Your note) Drones come out of the shuttle | Four docks on the shuttle's sides. The hatch drops, a cradle slides out, the drone unfolds, drops and wakes, watched from outside before the view goes into its camera. It takes about 10 seconds in all, up from 3. Everybody sees the hatches open. |
+| 1485 | (Your note) Drone controls | Sprint makes it drive, climb and swim faster. The key list at the bottom of its picture is gone. |
+| 1486 | Third person follows the drone | The outside camera stayed on the body while a drone was driven. |

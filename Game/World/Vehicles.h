@@ -6,8 +6,11 @@
 #include "Game/Cinematic/Cinematic.h"
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,11 +71,9 @@ public:
     void SetPartsHidden(Scene& scene, const std::string& prefix, bool hidden);
 
     // Its parts whose names begin so, this far down out of the rest when next shown (the feet of its legs)
-    void SetDrop(const std::string& prefix, float metres)
-    {
-        m_dropPrefix = prefix;
-        m_drop = metres;
-    }
+    void SetDrop(const std::string& prefix, float metres) { SetMoved(prefix, glm::translate(glm::mat4(1.0f), {0.0f, -metres, 0.0f})); }
+    // The same, moved any way in its own frame
+    void SetMoved(const std::string& prefix, const glm::mat4& moved) { m_moved[prefix] = moved; }
 
     bool Built() const { return m_model != nullptr; }
     const CinePose& Home() const { return m_home; }
@@ -118,8 +119,7 @@ private:
     std::vector<size_t> m_bodyParts;
     std::vector<Transform> m_bodyAt;           // and where it stands when solid
     std::vector<uint8_t> m_bodyOff;            // put out of the way (SetPartSolid)
-    std::string m_dropPrefix;
-    float m_drop = 0.0f;
+    std::map<std::string, glm::mat4> m_moved;
     std::string m_restClip;
     float m_restTime = 0.0f;
     glm::vec3 m_lo{0.0f};

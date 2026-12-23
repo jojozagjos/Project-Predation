@@ -556,6 +556,45 @@ for sx in (-1, 1):
     for z in (-4.1, 1.95):
         boxpart("solid_leg", (sx * 1.75, 0.2, z), (0.3, 0.4, 0.3))
 
+# The support drones' docks, low on her flanks fore and aft: a locker each, its hatch hinged at its foot, and the cradle that slides out
+DOCK_HALF = 0.36
+for i, (sx, z) in enumerate(((-1, -3.05), (1, -3.05), (-1, 2.36), (1, 2.36))):
+    x0, x1 = sx * 2.2, sx * 2.72
+    y0, y1 = 0.72, 1.26
+    z0, z1 = z - DOCK_HALF, z + DOCK_HALF
+    T = 0.035
+    n = "drone_dock_shell"
+    box(n, (x0, y0, z0), (x1, y0 + T, z1), paint, bevel=0.008)
+    box(n, (x0, y1 - T, z0), (x1, y1, z1), paint, bevel=0.008)
+    box(n, (x0, y0 + T, z0), (x1, y1 - T, z0 + T), paint, bevel=0.004)
+    box(n, (x0, y0 + T, z1 - T), (x1, y1 - T, z1), paint, bevel=0.004)
+    # Lined, with a lamp along the top
+    box("drone_dock_back", (sx * 2.31, y0 + T, z0 + T), (sx * 2.345, y1 - T, z1 - T), casing)
+    for k in range(4):
+        zz = z0 + 0.12 + k * 0.16
+        box("drone_dock_rib", (sx * 2.345, y0 + T, zz - 0.012), (sx * 2.36, y1 - T, zz + 0.012), trim)
+    box("fx_dock_lamp", (sx * 2.6, y1 - T - 0.012, z - 0.22), (sx * 2.63, y1 - T - 0.0005, z + 0.22), amber)
+    # A gutter over it, and struts to the hull under it
+    box("drone_dock_gutter", (sx * 2.6, y1 - 0.004, z0 - 0.02), (sx * 2.745, y1 + 0.016, z1 + 0.02), trim, bevel=0.004)
+    for zz in (z0 + 0.1, z1 - 0.1):
+        box("drone_dock_strut", (sx * 2.1, y0 - 0.05, zz - 0.025), (sx * 2.5, y0 + 0.004, zz + 0.025), trim, bevel=0.004)
+    # The hatch, shut
+    h = "dock_hatch_%d" % i
+    box(h, (sx * 2.7205, y0 + 0.006, z0 + 0.008), (sx * 2.745, y1 - 0.01, z1 - 0.008), paint, bevel=0.006)
+    box(h, (sx * 2.709, y0 + T + 0.006, z0 + T + 0.006), (sx * 2.7205, y1 - T - 0.006, z1 - T - 0.006), casing)
+    for k in range(6):
+        zz = z0 + 0.08 + k * 0.112
+        box(h, (sx * 2.745, y0 + 0.03, zz - 0.026), (sx * 2.7462, y0 + 0.075, zz + 0.026), hazard_y if k % 2 == 0 else hazard_k)
+    box(h, (sx * 2.745, y1 - 0.09, z - 0.07), (sx * 2.757, y1 - 0.06, z + 0.07), trim, bevel=0.004)
+    # The cradle, in
+    c = "dock_cradle_%d" % i
+    box(c, (sx * 2.37, y0 + T + 0.012, z - 0.24), (sx * 2.69, y0 + T + 0.03, z + 0.24), casing, bevel=0.004)
+    for zz in (z - 0.2, z + 0.2):
+        box(c, (sx * 2.365, y0 + T + 0.001, zz - 0.014), (sx * 2.695, y0 + T + 0.014, zz + 0.014), bare)
+        box(c, (sx * 2.45, y0 + T + 0.03, zz - 0.02), (sx * 2.6, y0 + T + 0.044, zz + 0.02), rubber, bevel=0.003)
+    boxpart("solid_dock", ((x0 + x1) / 2 + sx * 0.012, (y0 + y1) / 2, z), (abs(x1 - x0) + 0.025, y1 - y0, 2 * DOCK_HALF))
+    socket("drone_dock_%d" % i, (sx * 2.525, y0 + T + 0.044 + 0.076, z))
+
 # Where things go
 socket("arrival", (0.0, DECK, -0.4), yaw=180.0)
 socket("console", (0.0, DECK, -5.0), yaw=180.0)

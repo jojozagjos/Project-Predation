@@ -440,8 +440,8 @@ def finish(glb_path, blend_path, join=True, bay=False):
         for o in [o for o in scene.objects if o.type == "MESH"]:
             if o.name.startswith("solid_") or "_solid_" in o.name or "fx_" in o.name or "bench_" in o.name and o.name.rsplit("bench_", 1)[1].split(".")[0] in ("screen", "case"):
                 continue
-            slot = re.match(r"slot\d+_[a-z]+_", o.name)
-            prefix = slot.group(0) if slot else o.name.split("_", 1)[0] + "_" if any(o.name.startswith(p) for p in ("drive", "sensors", "stage_", "rooms_", "ramp_", "innerdoor_", "supply_")) else ""
+            slot = re.match(r"slot\d+_[a-z]+_|dock_(hatch|cradle)_\d_?", o.name)
+            prefix = slot.group(0).rstrip("_") + "_" if slot else o.name.split("_", 1)[0] + "_" if any(o.name.startswith(p) for p in ("drive", "sensors", "stage_", "rooms_", "ramp_", "innerdoor_", "supply_")) else ""
             key = (prefix, o.data.materials[0].name if o.data.materials else "")
             groups.setdefault(key, []).append(o)
         for (prefix, material), objs in groups.items():

@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 81;
+inline constexpr uint16_t kProtocolVersion = 82;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -472,6 +472,9 @@ struct DroneState
     float health = 100.0f;
     float rebootLeft = 0.0f; // shut down while above zero
     bool lightOn = false;
+    uint8_t form = 0;       // DroneForm
+    float deployAt = 7.2f;  // SupportDrone::DeployAt
+    int dock = -1;          // of the shuttle's, while it comes out of one
 };
 
 struct InputCommand

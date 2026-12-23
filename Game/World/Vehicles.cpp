@@ -518,6 +518,7 @@ void VehicleProp::Clear(Scene& scene, PhysicsWorld* physics)
     m_bodyOff.clear();
     m_restClip.clear();
     m_restTime = 0.0f;
+    m_moved.clear();
     m_model = nullptr;
 }
 
@@ -598,9 +599,12 @@ void VehicleProp::Show(Scene& scene, const CinePose& pose, const std::string& cl
     {
         float visible = 1.0f;
         glm::mat4 world = root * m_model->PartMatrixAt(m_model->parts[i], animation, clipTime, &visible);
-        if (m_drop != 0.0f && m_model->parts[i].name.rfind(m_dropPrefix, 0) == 0)
+        for (const auto& [prefix, moved] : m_moved)
         {
-            world[3] -= root[1] * m_drop;
+            if (m_model->parts[i].name.rfind(prefix, 0) == 0)
+            {
+                world = root * moved * glm::inverse(root) * world;
+            }
         }
         if (Transform* transform = scene.GetTransform(m_parts[i]))
         {

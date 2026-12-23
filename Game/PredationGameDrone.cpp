@@ -81,8 +81,8 @@ void PredationGame::RegisterDroneCommands()
                                 m_perfHandOver = m_perfHandIdle = 0.0;
                                 m_perfFrameMs = m_perfWorstMs = m_perfGpuMs = m_perfDraws = 0.0;
                             });
-    console.RegisterCommand("drone", "Play as a support drone, from where you stand; again to come back where it is",
-                            [this](const std::vector<std::string>&)
+    console.RegisterCommand("drone", "Play as a support drone, from where you stand or out of one of the shuttle's docks; again to come back where it is: drone [dock 0-3]",
+                            [this](const std::vector<std::string>& args)
                             {
                                 if (!IsAuthority() || m_screen != Screen::Playing)
                                 {
@@ -112,6 +112,10 @@ void PredationGame::RegisterDroneCommands()
                                 if (m_player.State().alive)
                                 {
                                     KillPlayer(LocalPlayerId(), glm::vec3(0.0f));
+                                }
+                                if (args.size() >= 2 && DeployDroneFromDock(std::clamp(std::atoi(args[1].c_str()), 0, 3)))
+                                {
+                                    return;
                                 }
                                 m_supportDrone.Deploy(m_scene, m_app->GetMeshes(), physics, feet + ahead * 0.8f, yaw);
                                 m_lookYaw = yaw;
@@ -1025,44 +1029,19 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
         {
             return;
         }
-        // Put down near where they fell, outside
-        const glm::vec3 body = m_player.State().position;
-        const bool atSite = m_facility.Built() && m_facility.Contains(body);
+        m_spectating = -1;
+        m_lookPitch = 0.0f;
+        if (DeployDroneFromDock(LocalPlayerId() % 4))
+        {
+            return;
+        }
+        // With no shuttle, where they came in
+        const bool atSite = m_facility.Built() && m_facility.Contains(m_player.State().position);
         const float yaw = atSite ? m_facility.SpawnYaw() : m_spawnYaw;
         const glm::vec3 across{std::cos(yaw), 0.0f, std::sin(yaw)};
-        glm::vec3 at = (atSite ? m_facility.Spawn() : m_spawnPoint) + across * ((static_cast<float>(LocalPlayerId()) - 1.5f) * 0.7f);
-        // Only over the site's own navigation
-        if (atSite && m_nav.Valid() && !m_navRebuilding)
-        {
-            uint32_t seed = 0x5EED0u + LocalPlayerId() * 977u;
-            float nearest = 1.0e9f;
-            for (const float radius : {12.0f, 25.0f, 50.0f})
-            {
-                for (int i = 0; i < 64; ++i)
-                {
-                    glm::vec3 candidate;
-                    if (!m_nav.RandomPointNear(body, radius, seed, candidate) || m_facility.Plan().Indoors(candidate))
-                    {
-                        continue;
-                    }
-                    const float away = glm::length(glm::vec2(candidate.x - body.x, candidate.z - body.z));
-                    if (away > 2.5f && away < nearest)
-                    {
-                        nearest = away;
-                        at = candidate + glm::vec3(0.0f, 0.1f, 0.0f);
-                    }
-                }
-                if (nearest < 1.0e9f)
-                {
-                    break;
-                }
-            }
-        }
+        const glm::vec3 at = (atSite ? m_facility.Spawn() : m_spawnPoint) + across * ((static_cast<float>(LocalPlayerId()) - 1.5f) * 0.7f);
         m_supportDrone.Deploy(m_scene, m_app->GetMeshes(), physics, at, yaw);
-        m_spectating = -1;
         m_lookYaw = yaw;
-        m_lookPitch = 0.0f;
-        PlayNamed("Items/battery_in", at, 0.6f, 0.9f, true);
         PRED_LOG_INFO(Gameplay, "Support drone deployed at {:.1f} {:.1f} {:.1f}", at.x, at.y, at.z);
         return;
     }
@@ -1074,6 +1053,7 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
     controls.rightItself = input.jump;
     controls.jump = input.jump;
     controls.sink = input.crouchHeld || input.proneHeld;
+    controls.fast = input.sprint;
     // The water it is in, where the site has any
     if (m_swimWaterSet && m_swimWater.depth)
     {
@@ -1092,6 +1072,118 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
     }
 }
 
+bool PredationGame::DeployDroneFromDock(int dock)
+{
+    CinePose stowed;
+    if (m_map != MapChoice::Facility || !m_facility.Shuttle().Built() || m_facility.Shuttle().Hidden() ||
+        !m_facility.Shuttle().Socket("drone_dock_" + std::to_string(dock), stowed))
+    {
+        return false;
+    }
+    const glm::vec3 ahead = stowed.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+    const float yaw = std::atan2(ahead.x, -ahead.z);
+    const glm::vec3 out = stowed.rotation * glm::vec3((dock & 1) ? 1.0f : -1.0f, 0.0f, 0.0f);
+    m_supportDrone.DeployFrom(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), stowed.position, yaw, out, dock);
+    m_lookYaw = yaw;
+    m_lookPitch = 0.0f;
+    PRED_LOG_INFO(Gameplay, "Support drone from dock {} at {:.1f} {:.1f} {:.1f}", dock, stowed.position.x, stowed.position.y, stowed.position.z);
+    return true;
+}
+
+void PredationGame::UpdateDroneDocks()
+{
+    // Whoever is coming out of one, its hatch and cradle as far as they have got
+    std::array<float, 4> at{{99.0f, 99.0f, 99.0f, 99.0f}};
+    const auto from = [&at](int dock, float when)
+    {
+        if (dock >= 0 && dock < 4 && when < SupportDrone::kAwakeAt)
+        {
+            at[static_cast<size_t>(dock)] = when;
+        }
+    };
+    if (m_supportDrone.Active())
+    {
+        from(m_supportDrone.Dock(), m_supportDrone.DeployAt());
+    }
+    for (const auto& [owner, proxy] : m_remoteDrones)
+    {
+        from(proxy.Dock(), proxy.DeployAt());
+    }
+    if (at == m_dockAt || !m_facility.Shuttle().Built())
+    {
+        return;
+    }
+    m_dockAt = at;
+    VehicleProp& shuttle = m_facility.Shuttle();
+    for (int dock = 0; dock < 4; ++dock)
+    {
+        CinePose stowed;
+        if (!shuttle.Socket("drone_dock_" + std::to_string(dock), stowed))
+        {
+            continue;
+        }
+        const float side = (dock & 1) ? 1.0f : -1.0f;
+        const glm::vec3 local = glm::inverse(shuttle.Home().rotation) * (stowed.position - shuttle.Home().position);
+        // Swung down about its foot
+        const glm::vec3 hinge = local + glm::vec3(side * 0.205f, -0.165f, 0.0f);
+        const float when = at[static_cast<size_t>(dock)];
+        shuttle.SetMoved("dock_hatch_" + std::to_string(dock), glm::translate(glm::mat4(1.0f), hinge) *
+                                                                   glm::rotate(glm::mat4(1.0f), -side * SupportDrone::HatchOpen(when) * glm::radians(100.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
+                                                                   glm::translate(glm::mat4(1.0f), -hinge));
+        shuttle.SetMoved("dock_cradle_" + std::to_string(dock),
+                         glm::translate(glm::mat4(1.0f), {side * SupportDrone::kCradleReach * SupportDrone::CradleOut(when), 0.0f, 0.0f}));
+    }
+    shuttle.Show(m_scene, shuttle.Shown());
+}
+
+void PredationGame::DroneSounds(uint8_t owner, SupportDrone& drone, float before)
+{
+    const float at = drone.DeployAt();
+    const auto passed = [&](float when) { return before < when && at >= when; };
+    if (drone.Dock() >= 0)
+    {
+        if (passed(SupportDrone::kHatchAt))
+        {
+            PlayNamed("World/crate_open", drone.Position(), 0.7f, 0.8f, true);
+        }
+        if (passed(SupportDrone::kCradleAt))
+        {
+            PlayNamed("Weapons/slide", drone.Position(), 0.8f, 0.45f, true);
+        }
+        if (passed(SupportDrone::kLetGoAt))
+        {
+            PlayNamed("World/switch", drone.Position(), 0.8f, 0.7f, true);
+        }
+        if (passed(SupportDrone::kLetGoAt + 1.3f))
+        {
+            PlayNamed("World/crate_close", drone.Position(), 0.6f, 0.85f, true);
+        }
+    }
+    if (passed(SupportDrone::kUnfoldAt))
+    {
+        PlayNamed("Weapons/holster", drone.Position(), 0.7f, 0.7f, true);
+    }
+    if (passed(SupportDrone::kAwakeAt - 1.2f))
+    {
+        PlayNamed("Items/battery_in", drone.Position(), 0.6f, 0.9f, true);
+    }
+    // Into another form
+    DroneForm& was = m_droneForms.try_emplace(owner, drone.Form()).first->second;
+    if (was != drone.Form())
+    {
+        const DroneForm form = drone.Form();
+        if (!drone.Deploying())
+        {
+            PlayNamed(form == DroneForm::Swim || was == DroneForm::Swim ? "Weapons/slide" : "Weapons/holster", drone.Position(), form == DroneForm::Leap ? 0.3f : 0.5f, 1.25f, true);
+        }
+        was = form;
+    }
+    for (int steps = drone.TakeSteps(); steps > 0; --steps)
+    {
+        PlayNamed("Footsteps/metal", drone.Position(), 0.16f, 1.9f, true);
+    }
+}
+
 DroneState PredationGame::LocalDroneState() const
 {
     DroneState state;
@@ -1107,6 +1199,9 @@ DroneState PredationGame::LocalDroneState() const
     state.health = m_supportDrone.Health();
     state.rebootLeft = m_supportDrone.RebootLeft();
     state.lightOn = m_supportDrone.lightOn;
+    state.form = static_cast<uint8_t>(m_supportDrone.Form());
+    state.deployAt = m_supportDrone.DeployAt();
+    state.dock = m_supportDrone.Dock();
     return state;
 }
 
@@ -1116,7 +1211,9 @@ void PredationGame::UpdateDroneVisuals(float dt)
     if (m_supportDrone.Active())
     {
         m_supportDrone.UpdateVisual(m_scene, physics, dt);
-        m_supportDrone.SetHeadHidden(m_scene, m_cameraMode == CameraMode::FirstPerson);
+        DroneSounds(LocalPlayerId(), m_supportDrone, m_droneWas[LocalPlayerId()]);
+        m_droneWas[LocalPlayerId()] = m_supportDrone.DeployAt();
+        m_supportDrone.SetHeadHidden(m_scene, m_cameraMode == CameraMode::FirstPerson && m_supportDrone.InsideShare() > 0.93f);
         // The mouse cannot look further than the mast tips
         const float most = glm::radians(SupportDrone::kMostPitchDegrees);
         m_lookPitch = std::clamp(m_lookPitch, -most, most);
@@ -1136,12 +1233,15 @@ void PredationGame::UpdateDroneVisuals(float dt)
             SupportDrone& proxy = m_remoteDrones[remote.id];
             if (!proxy.Active())
             {
-                proxy.DeployProxy(m_scene, m_app->GetMeshes(), physics, remote.drone.position, remote.drone.rotation);
+                proxy.DeployProxy(m_scene, m_app->GetMeshes(), physics, remote.drone.position, remote.drone.rotation, static_cast<DroneForm>(remote.drone.form));
             }
             proxy.SetPose(remote.drone.position, remote.drone.rotation, remote.drone.headYaw, remote.drone.headPitch);
             proxy.SetStatus(remote.drone.health, remote.drone.rebootLeft);
             proxy.lightOn = remote.drone.lightOn;
+            proxy.SetForm(static_cast<DroneForm>(remote.drone.form), remote.drone.deployAt, remote.drone.dock);
             proxy.UpdateVisual(m_scene, physics, dt);
+            DroneSounds(remote.id, proxy, m_droneWas[remote.id]);
+            m_droneWas[remote.id] = proxy.DeployAt();
         }
     }
     for (auto it = m_remoteDrones.begin(); it != m_remoteDrones.end();)
@@ -1149,6 +1249,8 @@ void PredationGame::UpdateDroneVisuals(float dt)
         if (shown.count(it->first) == 0)
         {
             it->second.Remove(m_scene, physics);
+            m_droneWas.erase(it->first);
+            m_droneForms.erase(it->first);
             it = m_remoteDrones.erase(it);
         }
         else
@@ -1156,6 +1258,12 @@ void PredationGame::UpdateDroneVisuals(float dt)
             ++it;
         }
     }
+    if (!m_supportDrone.Active())
+    {
+        m_droneWas.erase(LocalPlayerId());
+        m_droneForms.erase(LocalPlayerId());
+    }
+    UpdateDroneDocks();
 }
 
 void PredationGame::RemoveAllDrones()
@@ -1168,6 +1276,9 @@ void PredationGame::RemoveAllDrones()
     }
     m_remoteDrones.clear();
     m_droneArrivesIn = -1.0f;
+    m_droneWas.clear();
+    m_droneForms.clear();
+    m_dockAt = {{99.0f, 99.0f, 99.0f, 99.0f}};
     m_droneSwatCooldown.clear();
     m_droneHeardAt.clear();
 }
@@ -1411,7 +1522,7 @@ void PredationGame::DroneLampFor(const SupportDrone& drone, PunctualLight& light
 
 void PredationGame::DrawDroneHud()
 {
-    if (!m_supportDrone.Active() || m_screen != Screen::Playing)
+    if (!m_supportDrone.Active() || m_screen != Screen::Playing || m_supportDrone.InsideShare() < 0.98f)
     {
         return;
     }
@@ -1487,17 +1598,6 @@ void PredationGame::DrawDroneHud()
     {
         draw->AddText({at.x, at.y + 36.0f}, IM_COL32(220, 225, 230, 200), "LAMP");
     }
-
-    // What can be done with it, bottom middle, and only what applies
-    std::string hint = "[" + KeyFor(m_app->GetInput(), "flashlight") + "] lamp";
-    if (m_supportDrone.Upended())
-    {
-        hint = "[" + KeyFor(m_app->GetInput(), "jump") + "] right it    " + hint;
-    }
-
-    const ImVec2 hintSize = ImGui::CalcTextSize(hint.c_str());
-    draw->AddText({min.x + (width - hintSize.x) * 0.5f, max.y - inset - 24.0f}, IM_COL32(200, 205, 210, 200),
-                  hint.c_str());
 }
 
 } // namespace pred

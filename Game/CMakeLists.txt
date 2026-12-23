@@ -103,6 +103,7 @@ set(PRED_GAME_SOURCES
     Player/Ragdoll.h
     Player/Ragdoll.cpp
     Player/SupportDrone.h
+    Player/DroneRig.cpp
     Player/SupportDrone.cpp
     Player/PlayerBody.h
     Player/PlayerBody.cpp

@@ -11,6 +11,7 @@
 #include "Game/World/Landmark.h"
 #include "Game/World/Lettering.h"
 #include "Game/World/MapBuilder.h"
+#include "Game/Player/DroneRig.h"
 #include "Game/World/PropKit.h"
 #include "Game/World/SeaFloor.h"
 #include "Game/World/ShipMap.h"
@@ -264,12 +265,13 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     const std::vector<std::string> mission{"mission_", "beacon_", "cold_case", "drill_", "plant_", "rack_bay", "rack_board", "rack_led", "rack_port", "rack_sled", "rack_unit", "survey_"};
     // Shown as they are put together, below
     const std::vector<std::string> roofs{"roof_"};
+    const std::vector<std::string> drones{"drone_"};
     const std::vector<std::string> structures{"gantry", "pipe_rack_", "solar_", "fence_", "headframe_"};
     yard.Section("furniture");
     for (const std::string& name : names)
     {
         bool elsewhere = name == "clock_hour" || name == "clock_minute" || name.rfind("item_", 0) == 0 || (name.rfind("plant_", 0) == 0 && name != "plant_pot");
-        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission, &structures, &roofs})
+        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission, &structures, &roofs, &drones})
         {
             elsewhere = elsewhere || (name != "plant_pot" && std::any_of(group->begin(), group->end(), [&](const std::string& start) { return name.rfind(start, 0) == 0; }));
         }
@@ -429,6 +431,25 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     for (const ShipKind& kind : kShipKinds)
     {
         yard.Show(kind.id, HullParts(kind));
+    }
+
+    yard.Section("support drone");
+    for (const auto& [form, name] : {std::pair{DroneForm::Folded, "drone_stowed"}, std::pair{DroneForm::Drive, "drone_driving"}, std::pair{DroneForm::Crawl, "drone_climbing"},
+                                     std::pair{DroneForm::Leap, "drone_leaping"}, std::pair{DroneForm::Swim, "drone_swimming"}})
+    {
+        DroneRig rig;
+        rig.Reset({glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), form, false});
+        for (int i = 0; i < 60; ++i)
+        {
+            rig.Update(nullptr, {glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), form, false}, 1.0f / 60.0f);
+        }
+        MeshData whole;
+        for (int piece = 0; piece < DroneRig::kPieces; ++piece)
+        {
+            whole.Append(DroneRig::MeshOf(DroneRig::ModelOf(piece)), rig.Of(piece));
+        }
+        whole.Append(DroneRig::MeshOf("drone_head"), glm::translate(glm::mat4(1.0f), {0.0f, rig.NeckHeight(), DroneRig::kHeadForward}));
+        yard.Show(name, {{Material::Diffuse(glm::vec3(1.0f), 0.8f), whole}});
     }
 
     yard.Section("aboard");

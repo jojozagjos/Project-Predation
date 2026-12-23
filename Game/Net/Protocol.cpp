@@ -142,6 +142,9 @@ void WriteDroneState(BitWriter& writer, const DroneState& drone)
     writer.WriteQuantised(drone.health, 0.0f, 100.0f, 7);
     writer.WriteQuantised(drone.rebootLeft, 0.0f, 16.0f, 7);
     writer.WriteBool(drone.lightOn);
+    writer.WriteBits(drone.form, 3);
+    writer.WriteQuantised(drone.deployAt, 0.0f, 7.2f, 7);
+    writer.WriteBits(static_cast<uint32_t>(drone.dock + 1), 3);
 }
 
 DroneState ReadDroneState(BitReader& reader)
@@ -163,6 +166,9 @@ DroneState ReadDroneState(BitReader& reader)
     drone.health = reader.ReadQuantised(0.0f, 100.0f, 7);
     drone.rebootLeft = reader.ReadQuantised(0.0f, 16.0f, 7);
     drone.lightOn = reader.ReadBool();
+    drone.form = static_cast<uint8_t>(std::min(reader.ReadBits(3), 4u));
+    drone.deployAt = reader.ReadQuantised(0.0f, 7.2f, 7);
+    drone.dock = static_cast<int>(std::min(reader.ReadBits(3), 4u)) - 1;
     return drone;
 }
 
