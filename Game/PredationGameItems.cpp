@@ -32,7 +32,7 @@ constexpr float kFlareCatches = 0.68f;
 ItemPose RadioRaised(float raised)
 {
     ItemPose pose;
-    pose.offset = glm::vec3(-0.12f, 0.06f, -0.16f) * raised;
+    pose.offset = glm::vec3(-0.08f, 0.01f, -0.12f) * raised;
     pose.turn = glm::vec3(18.0f, -18.0f, 0.0f) * raised;
     pose.pieces.push_back({"key", glm::vec3(raised > 0.7f ? 0.003f : 0.0f, 0.0f, 0.0f), glm::vec3(0.0f), true});
     return pose;

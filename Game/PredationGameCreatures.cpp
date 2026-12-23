@@ -3321,6 +3321,14 @@ void PredationGame::RegisterCreatureCommands()
                     }
                 }
             }
+            // A number along with what it is to be like: the same one of those each time
+            uint32_t random = static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand());
+            if (seeded && (kind || person || wrong != Deformity::Count || !shape.empty()))
+            {
+                random = seed * 2654435761u + 1013904223u;
+                seeded = false;
+            }
+            const auto another = [&random] { random = random * 1664525u + 1013904223u; };
             // A giant: one at a site, far enough off to be seen whole
             if (giant != 0)
             {
@@ -3346,7 +3354,8 @@ void PredationGame::RegisterCreatureCommands()
                 uint32_t one = seed;
                 for (int tries = 0; tries < 400 && !seeded; ++tries)
                 {
-                    one = CreatureSeed::Chosen(static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand()), family, CreatureSize::Big, BodyPlan::Count);
+                    another();
+                    one = CreatureSeed::Chosen(random, family, CreatureSize::Big, BodyPlan::Count);
                     if (shape.empty() || Giant::ShapeOf(made, one) == shape)
                     {
                         break;
@@ -3371,7 +3380,6 @@ void PredationGame::RegisterCreatureCommands()
             const glm::vec3 from = CommandPosition();
             const glm::vec3 middle = from + flat * howFar;
             // A pack is one kind
-            uint32_t random = static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand());
             if (pack > 1 && family == ColourFamily::Count)
             {
                 family = static_cast<ColourFamily>(random % static_cast<uint32_t>(ColourFamily::Count));
@@ -3392,7 +3400,7 @@ void PredationGame::RegisterCreatureCommands()
                     {
                         break;
                     }
-                    random = static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand());
+                    another();
                 }
                 glm::vec3 at = middle;
                 if (k > 0)

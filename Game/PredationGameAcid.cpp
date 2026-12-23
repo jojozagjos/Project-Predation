@@ -117,6 +117,10 @@ void PredationGame::UpdateLiquidBurns(float dt)
             const glm::vec3 out{std::cos(round), 0.0f, std::sin(round)};
             if (in && Unit() < 0.72f)
             {
+                if (Unit() < 0.09f)
+                {
+                    AddRipple({at.x, surface, at.z}, 0.2f);
+                }
                 m_particles.Emit(glm::vec3(at.x, surface + 0.015f, at.z) + out * (0.16f + 0.2f * Unit()), glm::vec3(0.0f, 1.0f, 0.0f) + out * 0.3f, 1, Particles::AcidFroth(), surface);
             }
             else
@@ -176,9 +180,9 @@ void PredationGame::AcidFumes(std::vector<Sprite>& out, const glm::vec3& eye)
         }
         const float fog = std::clamp((away - light.fogStart) / std::max(light.fogEnd - light.fogStart, 1.0f), 0.0f, 1.0f);
         const float fade = 1.0f - glm::smoothstep(kFumesSeen * 0.6f, kFumesSeen, away);
-        for (int k = 0; k < 2; ++k)
+        for (int k = 0; k < 3; ++k)
         {
-            const int cell = static_cast<int>(i) * 2 + k;
+            const int cell = static_cast<int>(i) * 3 + k;
             const float life = 9.0f + 5.0f * Part(cell, 0, 3u);
             const double cycle = seconds / life + Part(cell, 0, 4u);
             const float t = static_cast<float>(cycle - std::floor(cycle));
@@ -189,11 +193,11 @@ void PredationGame::AcidFumes(std::vector<Sprite>& out, const glm::vec3& eye)
             sprite.look = Sprite::Look::Puff;
             sprite.frame = 0.2f + 0.75f * t;
             sprite.turn = round + 0.35f * t;
-            sprite.size = 2.8f + 5.5f * t;
+            sprite.size = 3.2f + 6.5f * t;
             sprite.at = from + glm::vec3(std::cos(round), 0.0f, std::sin(round)) * (3.5f * Part(cell, again, 6u)) + wind * (t * life * 0.09f) + glm::vec3(0.0f, sprite.size * 0.2f + 1.1f * t * t, 0.0f);
-            sprite.colour = glm::mix(kFume * lit * 0.8f, light.fogColor, fog);
+            sprite.colour = glm::mix(kFume * lit * 0.95f, light.fogColor, fog);
             // None of it in the eye itself
-            sprite.alpha = 0.36f * fade * glm::smoothstep(0.0f, 0.25f, t) * (1.0f - glm::smoothstep(0.45f, 1.0f, t)) * glm::smoothstep(1.0f, 5.0f, glm::distance(eye, sprite.at));
+            sprite.alpha = 0.66f * fade * glm::smoothstep(0.0f, 0.25f, t) * (1.0f - glm::smoothstep(0.45f, 1.0f, t)) * glm::smoothstep(1.0f, 5.0f, glm::distance(eye, sprite.at));
             out.push_back(sprite);
         }
     }

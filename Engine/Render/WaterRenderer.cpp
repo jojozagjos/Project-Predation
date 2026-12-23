@@ -202,8 +202,8 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     {
         bgfx::setTexture(0, m_sStorm, look.storm);
     }
-    // The open water's waves, seen from over them
-    const bool nearestOnly = waves > 0 && !look.below;
+    // The open water's waves, seen from over them, and acid, which is not seen through
+    const bool nearestOnly = (waves > 0 || look.kind == 2) && !look.below;
     const auto shape = [&mesh]
     {
         if (mesh.IsDynamic())

@@ -212,11 +212,11 @@ ParticleLook Particles::AcidFroth()
     look.colour = {0.8f, 0.82f, 0.5f};
     look.endColour = look.colour;
     look.alpha = 0.75f;
-    look.size = 0.012f;
-    look.endSize = 0.02f;
+    look.size = 0.02f;
+    look.endSize = 0.03f;
     look.vary = 0.6f;
-    look.life = 0.35f;
-    look.speed = 0.9f;
+    look.life = 0.45f;
+    look.speed = 1.3f;
     look.spread = 0.5f;
     look.drag = 1.0f;
     look.bounce = 0.0f;
@@ -228,8 +228,8 @@ ParticleLook Particles::AcidFroth()
 ParticleLook Particles::AcidSmoke()
 {
     ParticleLook look = Dust({0.78f, 0.78f, 0.56f}, 0.5f);
-    look.alpha = 0.16f;
-    look.size = 0.06f;
+    look.alpha = 0.3f;
+    look.size = 0.1f;
     look.life = 1.5f;
     look.speed = 0.5f;
     look.gravity = -0.7f;

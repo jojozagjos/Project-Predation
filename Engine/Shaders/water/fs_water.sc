@@ -190,7 +190,7 @@ void main()
 	// Its depth alone, first
 	if (u_waterPass.x > 0.5)
 	{
-		if (depth < 2.0)
+		if (depth < (u_waterKind.x > 1.5 && u_waterKind.x < 2.5 ? 0.08 : 2.0))
 		{
 			discard;
 		}
@@ -475,9 +475,23 @@ void main()
 		milk = mix(milk, vec3(0.018, 0.075, 0.055), smoothstep(1.8, 5.0, down));
 		milk = mix(milk, vec3(0.62, 0.66, 0.36), smoothstep(0.86, 1.0, vein) * 0.14 * WaterKeep(0.4, pixel));
 		vec3 lit = u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) * 0.9 + onTop + torchHere * 0.6 + vec3(0.75, 0.8, 1.0) * flash * 0.6;
-		colour = mix(milk * lit, sky * vec3(0.85, 0.9, 0.65), fresnel * 0.55) + glint * 0.5 + torchGlint * 0.7;
+		colour = mix(milk * lit, sky * vec3(0.85, 0.9, 0.65), fresnel * 0.55) + torchGlint * 0.7;
+		// The sun in it, through the haze that lies on it
+		float toSun = max(dot(normalize(R + vec3(bent.x, 0.0, bent.y) * 0.12 + vec3(vein - 0.5, 0.0, swirl - 0.5) * 0.05), L), 0.0);
+		colour += u_waterSunColor.rgb * u_waterSun.w * (pow(toSun, 1800.0) * 3.0 + pow(toSun, 90.0) * 0.16);
 		// Gas coming up through it in patches: froth, and bubbles that swell and break
 		float fizz = smoothstep(0.56, 0.74, WaterNoise(p * 0.13 + vec2(t * 0.02, 11.0)) * 0.7 + WaterNoise(p * 0.5 + vec2_splat(2.0)) * 0.3) * smoothstep(0.05, 0.3, depth);
+		// And seething round whoever stands in it
+		float seethe = 0.0;
+		for (int k = 0; k < 16; ++k)
+		{
+			if (float(k) < u_waterFogParams.w)
+			{
+				vec4 who = u_waterRipples[k];
+				seethe = max(seethe, (1.0 - smoothstep(0.25, 0.75 + 0.12 * who.z, length(p - who.xy) + (WaterNoise(p * 4.0 + vec2(0.0, t * 0.6)) - 0.5) * 0.35)) * (1.0 - smoothstep(1.2, 3.2, who.z)));
+			}
+		}
+		fizz = max(fizz, seethe);
 		float keepFizz = WaterKeep(3.0, pixel);
 		if (fizz * keepFizz > 0.01)
 		{
@@ -502,6 +516,16 @@ void main()
 			}
 			float froth = smoothstep(0.55, 0.8, WaterTorn(p * 3.1 + vec2(t * 0.15, 0.0))) * smoothstep(0.35, 0.9, fizz);
 			colour = mix(colour, vec3(0.72, 0.73, 0.5) * lit, froth * 0.5 * keepFizz);
+			float boil = smoothstep(0.38, 0.62, WaterTorn(p * 7.0 + vec2(t * 0.5, -t * 0.35)) + 0.25 * seethe - 0.1) * smoothstep(0.1, 0.6, seethe);
+			// In bubbles, small ones packed among larger
+			float lace = 0.0;
+			for (int each = 0; each < 2; ++each)
+			{
+				vec2 foamAt = p * (each == 0 ? 17.0 : 38.0) + vec2(WaterNoise(p * 9.0 + vec2(t * 0.7, 0.0)), WaterNoise(p * 9.0 + vec2(5.0, -t * 0.6))) * 1.3;
+				lace = max(lace, 1.0 - smoothstep(0.04, 0.24, WaterPlates(foamAt + vec2_splat(float(each) * 7.0))));
+			}
+			lace = mix(0.55, lace, WaterKeep(26.0, pixel));
+			colour = mix(colour, vec3(0.7, 0.71, 0.45) * lit, boil * (0.36 + 0.4 * lace));
 		}
 		// The crust: in plates grown out from the shore and rafts broken off it
 		float ragged = WaterTorn(p * 0.55 + vec2_splat(8.0));

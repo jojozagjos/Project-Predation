@@ -1251,6 +1251,10 @@ void PredationGame::RegisterCommands()
     console.RegisterCommand("interact", "Press the interact key: use whatever the player is looking at",
                             [this](const std::vector<std::string>&) { PressInteract(); });
 
+    console.RegisterCommand("voice_show", "Hold yourself as if talking, with no microphone: voice_show [seconds]",
+                            [this](const std::vector<std::string>& args)
+                            { m_voiceSendingFor = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 4.0f; });
+
     console.RegisterCommand("drop", "Drop the selected item in front of the player",
                             [this](const std::vector<std::string>&) { DropSelected(); });
 

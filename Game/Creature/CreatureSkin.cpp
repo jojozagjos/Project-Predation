@@ -1232,10 +1232,32 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         for (const float side : {-1.0f, 1.0f})
         {
             const glm::vec3 out = glm::normalize(glm::vec3(side, -0.35f, 0.0f));
-            muscle(headBack + glm::vec3(side * neckTop * 0.8f, -neckTop * 0.05f, -neckTop * 0.2f), pose.neckBase + glm::vec3(side * neckRoot * 0.35f, -neckRoot * 1.0f, -neckRoot * 0.1f), out,
-                   neckTop * 0.34f, neckTop * 0.3f, neckHigh, neckLow, neckTop * 0.24f, 0.55f);
-            muscle(headBack + glm::vec3(side * neckTop * 0.35f, neckTop * 0.8f, 0.0f), onTorso(0.84f, side * 0.5f, 0.9f), glm::normalize(glm::vec3(side * 0.4f, 1.0f, 0.0f)),
-                   neckRoot * 0.46f, neckRoot * 0.34f, neckHigh, neckLow, neckTop * 0.4f, 0.6f);
+            const glm::vec3 jaw = headBack + glm::vec3(side * neckTop * 0.8f, -neckTop * 0.05f, -neckTop * 0.2f);
+            const glm::vec3 breast = pose.neckBase + glm::vec3(side * neckRoot * 0.35f, -neckRoot * 1.0f, -neckRoot * 0.1f);
+            const glm::vec3 nape = headBack + glm::vec3(side * neckTop * 0.35f, neckTop * 0.8f, 0.0f);
+            const glm::vec3 withers = onTorso(0.84f, side * 0.5f, 0.9f);
+            const glm::vec3 upOut = glm::normalize(glm::vec3(side * 0.4f, 1.0f, 0.0f));
+            if (a.deformity == Deformity::LongNeck)
+            {
+                // Along the curve of it
+                constexpr float kTurns[] = {2.8f, 2.4f, 2.0f, 1.6f, 1.25f};
+                glm::vec3 from = jaw;
+                glm::vec3 fromNape = nape;
+                for (int k = 0; k <= 5; ++k)
+                {
+                    const float share = static_cast<float>(k + 1) / 6.0f;
+                    const glm::vec3 to = k == 5 ? breast : neck->On(kTurns[k], side * glm::radians(glm::mix(95.0f, 155.0f, share)), 0.9f);
+                    const glm::vec3 toNape = k == 5 ? withers : neck->On(kTurns[k], side * glm::radians(24.0f), 0.86f);
+                    const int bone = k < 3 ? neckHigh : neckLow;
+                    cone(from, to, neckTop * 0.24f, neckTop * 0.24f, bone, neckTop * 0.24f);
+                    cone(fromNape, toNape, neckTop * 0.3f, neckTop * 0.3f, bone, neckTop * 0.4f);
+                    from = to;
+                    fromNape = toNape;
+                }
+                continue;
+            }
+            muscle(jaw, breast, out, neckTop * 0.34f, neckTop * 0.3f, neckHigh, neckLow, neckTop * 0.24f, 0.55f);
+            muscle(nape, withers, upOut, neckRoot * 0.46f, neckRoot * 0.34f, neckHigh, neckLow, neckTop * 0.4f, 0.6f);
         }
         if (a.deformity == Deformity::LongNeck)
         {

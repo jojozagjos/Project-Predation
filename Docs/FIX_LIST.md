@@ -1565,3 +1565,8 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1506 | The way in is a hole in its roof | The shuttle flies over the land, stops above the hole over the landing pad and goes straight down through it, and straight up when it leaves. Woods grow on the land round the rim. |
 | 1507 | Light in a giant cave | The day comes down only at the hole, as a shaft of light in the air, and a little of it is thrown back up on to the roof. Rain and snow fall only under the hole. The rest is lit by the site's lamps and your torch. Steps and shots echo. |
 | 1508 | Cliffs repeated in a grid | The rock on steep sides showed the same patch over and over. A second larger copy is laid across it in patches, as the ground had already. |
+| 1509 | `spawn_creature` with a number ignored the words beside it | `spawn_creature 7 crawler` made creature 7, whatever it was. Now it makes a crawler, the same one each time for the same number. |
+| 1510 | The cords of a long neck stood off it | They ran straight from the jaw to the breast under an arched neck, a gap between. They follow its curve. |
+| 1511 | The sun in an acid lake was a hard white blob, and its fumes could hardly be seen | A small sun with a haze round it, and three times the fumes, thicker, lying along the lake. |
+| 1512 | The radio still came up into the middle of the view while talking | Lower again, clear of the middle. |
+| 1513 | Legs showed through acid as an embossed outline, and nothing frothed round them | The shading of corners is taken from the acid's own surface, and it seethes white round whoever stands in it. |
