@@ -660,14 +660,19 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
         const float maxOffset = glm::radians(m_config.maxTorsoTwistDegrees * 0.9f);
         hipTarget = view.yaw + std::clamp(offset, -maxOffset, maxOffset);
         turnSpeed = m_config.hipTurnSpeedMoving;
+        m_turningRound = false;
+        m_twistedFor = 0.0f;
     }
     else
     {
-        const float twist = WrapAngle(view.yaw - m_bodyYaw);
-        if (std::abs(twist) > glm::radians(m_config.maxTorsoTwistDegrees))
+        // Turned far enough, or stood twisted long enough, they go all the way round
+        const float twist = std::abs(WrapAngle(view.yaw - m_bodyYaw));
+        m_twistedFor = twist > glm::radians(18.0f) ? m_twistedFor + dt : 0.0f;
+        m_turningRound = twist > glm::radians(m_config.maxTorsoTwistDegrees) || m_twistedFor > m_config.squareAfter ||
+                         (m_turningRound && twist > glm::radians(3.0f));
+        if (m_turningRound)
         {
-            const float sign = twist > 0.0f ? 1.0f : -1.0f;
-            hipTarget = view.yaw - sign * glm::radians(m_config.turnInPlaceDegrees);
+            hipTarget = view.yaw;
         }
     }
     // On a ladder, square to it, whichever way the head turns

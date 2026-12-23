@@ -483,7 +483,11 @@ void PredationGame::RecoverFallen()
 glm::vec3 PredationGame::ArrivalFor(uint8_t player) const
 {
     float ignored = 0.0f;
-    return m_map == MapChoice::Facility ? MissionArrival(player) : m_map == MapChoice::Ship ? ShipArrival(player, ignored) : m_spawnPoint;
+    // On the test maps a step apart, either side of the first
+    const float side = 0.9f * static_cast<float>((player + 1) / 2) * (player % 2 == 1 ? 1.0f : -1.0f);
+    return m_map == MapChoice::Facility ? MissionArrival(player)
+           : m_map == MapChoice::Ship   ? ShipArrival(player, ignored)
+                                        : m_spawnPoint + glm::vec3(side, 0.0f, 0.0f);
 }
 
 void PredationGame::SendShipState(int player)

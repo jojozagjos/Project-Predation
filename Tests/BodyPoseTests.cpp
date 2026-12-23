@@ -2803,7 +2803,7 @@ TEST_CASE("Standing on a slope puts both feet on the slope", "[body][pose]")
     for (int step = 0; step <= 24; ++step)
     {
         harness.input.yaw = glm::radians(15.0f) * static_cast<float>(step);
-        harness.Settle(45);
+        harness.Settle(180); // Any step it takes for the turn done with
 
         for (int side = 0; side < 2; ++side)
         {
@@ -4030,7 +4030,7 @@ TEST_CASE("Standing still after a walk, the feet settle once and then stay", "[b
         harness.Settle(100);
         harness.SetTravel(glm::vec3(0.0f));
         harness.input.lean = walk.lean;
-        harness.Settle(120); // the stop, and the settling steps it takes
+        harness.Settle(240); // the stop, squaring up, and the settling steps it takes
 
         float moved = 0.0f;
         float rose = 0.0f;
@@ -4053,6 +4053,20 @@ TEST_CASE("Standing still after a walk, the feet settle once and then stay", "[b
         INFO("yaw " << walk.yaw << ", travel " << walk.travel.x << " " << walk.travel.z << ", lean " << walk.lean << (walk.wall ? ", by a wall" : "") << ", slope " << walk.slope << ": feet moved "
                     << moved << " m (" << rose << " m up and down) in ten seconds of standing still");
         CHECK(moved < 0.02f);
+    }
+}
+
+TEST_CASE("Turned on the spot, the whole body comes round", "[body][gait]")
+{
+    for (const float yaw : {180.0f, 75.0f, -60.0f, 40.0f, -25.0f})
+    {
+        BodyHarness harness;
+        harness.Settle();
+        harness.input.yaw = glm::radians(yaw);
+        harness.Settle(240);
+        const float off = std::remainder(glm::degrees(harness.body.BodyYaw()) - yaw, 360.0f);
+        INFO("turned to " << yaw << ", the hips " << off << " degrees off");
+        CHECK(std::abs(off) < 5.0f);
     }
 }
 

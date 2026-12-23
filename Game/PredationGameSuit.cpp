@@ -160,7 +160,7 @@ void PredationGame::UpdateSuitChoices()
     {
         m_suitToldTo = m_sessionMode;
         m_suitTold = ~0ull;
-        m_suitBits.fill(0);
+        m_suitBits.fill(SuitChoice{}.Bits()); // As issued until they say
     }
     if (mine == m_suitTold || (m_sessionMode == SessionMode::Client && !m_client.Connected()))
     {

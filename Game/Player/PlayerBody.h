@@ -67,7 +67,7 @@ public:
         float settleDistance = 0.07f;
         float settleWait = 0.8f;
         float settleTime = 0.28f;
-        float settleTurn = 35.0f;
+        float settleTurn = 20.0f;
         float footPlantSmoothing = 22.0f;
         float weaponHandSmoothing = 26.0f;
         // Where the trigger grip sits when a weapon is carried
@@ -174,7 +174,7 @@ public:
         float hipTurnSpeedMoving = 9.0f;
         float hipTurnSpeedIdle = 6.0f;
         float maxTorsoTwistDegrees = 55.0f; // past this, the hips turn to catch up
-        float turnInPlaceDegrees = 42.0f;   // how far a turn-in-place swings the hips
+        float squareAfter = 1.0f;           // seconds stood twisted before they square up anyway
 
         // Crawling
         float crawlCycleLength = 0.84f;
@@ -722,6 +722,8 @@ private:
 
     glm::vec3 m_rootPosition{0.0f};
     float m_bodyYaw = 0.0f;
+    bool m_turningRound = false; // the hips on their way round to where the eyes look
+    float m_twistedFor = 0.0f;
     float m_lean = 0.0f;
     // Whether the crawl had the arms last frame
     bool m_crawlArmsOn = false;

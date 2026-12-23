@@ -449,6 +449,11 @@ void PredationGame::UpdateCampaign(float dt)
             ApplyDocument(document.kind, document.text);
         }
     }
+    // Campaign or not: on the test maps too
+    else if (m_sessionMode == SessionMode::Host && m_screen == Screen::Playing)
+    {
+        ServeCampaignRequests();
+    }
     if (!m_campaignOpen || m_screen != Screen::Playing)
     {
         return;
@@ -465,7 +470,6 @@ void PredationGame::UpdateCampaign(float dt)
         m_campaignDirty = false;
         return;
     }
-    ServeCampaignRequests();
     m_campaignSendIn -= dt;
     m_campaignClockIn -= dt;
     if ((m_campaignDirty && m_campaignSendIn <= 0.0f) || m_campaignClockIn <= 0.0f)
