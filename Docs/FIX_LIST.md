@@ -1494,3 +1494,6 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1435 | Building while the game or another build runs | A running game is set aside instead of failing the build, and a second build waits for the first |
 | 1436 | (Your note) Scripts cleaned up | run.cmd and smoke.cmd gone (Play.cmd and the tests do their work), and three scripts that made textures and fixes already in the game |
 | 1437 | (Your note) More body types | About four in ten creatures have something wrong with them: the ribs parted with what is inside showing (off either side of the front like fingers on those that stand up, down both flanks on the rest), two to four rows of thin arms down the body that stir one after another, a body swollen out to the sides, or a long neck with its bones standing up along it |
+| 1438 | (Your note) Things lying in the airlocks | Bags, luggage and fallen chairs are kept out of every airlock, as papers and stains already were |
+| 1439 | (Your note) The slot beside an airlock | An airlock inside a building goes out to the room's wall wherever that is within 2.2 m; it was meant to before, but the gap was always just over the limit and left a dead slot |
+| 1440 | (Your note) A clean room's door saying airlock | Only a way out says it |

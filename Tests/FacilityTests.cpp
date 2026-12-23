@@ -295,9 +295,13 @@ TEST_CASE("Through an airlock's inner door there is room to walk into the buildi
         const std::vector<Solid> solids = SolidsOf(blueprint);
         for (const FacilityMap::Blueprint::Vestibule& room : blueprint.vestibules)
         {
-            const glm::vec3 centre = (room.min + room.max) * 0.5f;
+            glm::vec3 centre = (room.min + room.max) * 0.5f;
             const glm::vec3 half = (room.max - room.min) * 0.5f;
             const glm::vec3 in{room.inward.x, 0.0f, room.inward.y};
+            // In line with its doors, which may be off to one side of it
+            const WorldObjects::PlacedDoor& door = blueprint.placements.doors[room.inner];
+            const glm::vec3 middle = door.hinge + glm::vec3(std::cos(door.closedYaw), 0.0f, -std::sin(door.closedYaw)) * (door.width * 0.5f);
+            (std::abs(in.x) > 0.5f ? centre.z : centre.x) = std::abs(in.x) > 0.5f ? middle.z : middle.x;
             // Out through its outer door the same
             for (const float way : {1.0f, -1.0f})
             {
@@ -318,6 +322,42 @@ TEST_CASE("Through an airlock's inner door there is room to walk into the buildi
         }
     }
     CHECK(checked > 60);
+}
+
+TEST_CASE("Nothing is left lying in an airlock, no slot is left beside one, and a clean room's door does not say airlock", "[facility][door]")
+{
+    int locks = 0;
+    int clean = 0;
+    for (uint32_t seed = 1; seed <= 60; ++seed)
+    {
+        FacilityLayout::Options options;
+        options.exits = 3;
+        options.program = seed % 2 == 0 ? FacilityLayout::Program::Research : options.program;
+        FacilityLayout layout = FacilityLayout::Generate(seed, options);
+        for (const bool airless : {true, false})
+        {
+            layout.outside.airlocks = airless;
+            const FacilityMap::Blueprint blueprint = FacilityMap::Draw(layout);
+            INFO("seed " << seed << (airless ? ", no air outside" : ""));
+            for (const auto& [lo, hi] : blueprint.locks)
+            {
+                ++locks;
+                for (const FacilityMap::Dressing& thing : blueprint.furnishing)
+                {
+                    const bool within = glm::all(glm::greaterThan(thing.centre, lo)) && glm::all(glm::lessThan(thing.centre, hi));
+                    INFO(thing.text << " at " << thing.centre.x << " " << thing.centre.y << " " << thing.centre.z);
+                    CHECK_FALSE((within && (thing.text.rfind("scene_", 0) == 0 || thing.text == "chair_fallen")));
+                }
+            }
+            if (!airless)
+            {
+                clean += static_cast<int>(blueprint.locks.size());
+                CHECK(std::none_of(blueprint.dressing.begin(), blueprint.dressing.end(), [](const FacilityMap::Dressing& words) { return words.text == "AIRLOCK"; }));
+            }
+        }
+    }
+    CHECK(locks > 60);
+    CHECK(clean > 0);
 }
 
 TEST_CASE("Where there is no air, every way out is through an airlock: two doors that know each other, and nothing solid in the way", "[facility][door]")

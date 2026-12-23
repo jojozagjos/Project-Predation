@@ -236,6 +236,8 @@ public:
             glm::vec2 inward{0.0f};
         };
         std::vector<Vestibule> vestibules;
+        // The inside of every one of them, and of the clean rooms' own: nothing is left lying there
+        std::vector<std::pair<glm::vec3, glm::vec3>> locks;
         // Every place to sit down, the top of its seat, facing its -z
         struct Seat
         {

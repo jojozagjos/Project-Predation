@@ -1608,7 +1608,8 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
         const float a = -0.27f + 0.09f * static_cast<float>(k);
         dressed(Kind::Steel, a, a + 0.03f, mid - 0.27f, mid + 0.27f, base + 0.012f, base + 0.018f);
     }
-    // Its name over its door, outside
+    // Its name over its door, outside, but for a clean room's
+    if (outside || wayOut)
     {
         FacilityMap::Dressing words;
         words.form = FacilityMap::Dressing::Form::Text;
@@ -1655,6 +1656,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     outer.partner = static_cast<int>(inner);
     out.placements.doors[inner].style = WorldObjects::PlacedDoor::Style::Airlock;
     out.placements.doors[inner].partner = static_cast<int>(out.placements.doors.size());
+    out.locks.emplace_back(glm::min(world(lo, skin, base), world(hi, front, top)), glm::max(world(lo, skin, base), world(hi, front, top)));
     if (outside || wayOut)
     {
         Blueprint::Vestibule room;
@@ -1730,14 +1732,15 @@ void InsideAirlock(const FacilityLayout& layout, const FacilityLayout::Exit& exi
         {
             depth = std::max(roomDeep - kInFront, FacilitySpec::kCleanAirlockDepth + 0.6f);
         }
-        // Either side, out to the room's wall where that is near
+        // Either side, out to the room's wall where that is near, and no slot left between them
+        constexpr float kSlot = 2.2f;
         float sideA = -width * 0.5f;
         float sideB = width * 0.5f;
-        if (toWall[0] - width * 0.5f < 1.5f)
+        if (toWall[0] - width * 0.5f < kSlot)
         {
             sideA = -(toWall[0] - 0.02f);
         }
-        if (toWall[1] - width * 0.5f < 1.5f)
+        if (toWall[1] - width * 0.5f < kSlot)
         {
             sideB = toWall[1] - 0.02f;
         }
@@ -3025,6 +3028,8 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     FacilityServices::Fit(layout, out);
     out.placements.doors.insert(out.placements.doors.end(), fittedDoors.begin(), fittedDoors.end());
     const size_t conditionFrom = out.dressing.size();
+    const size_t leftFrom = out.furnishing.size();
+    const size_t solidFrom = out.pieces.size();
     FacilityCondition::Dress(layout, out);
     // Nothing of the litter and the wear over a moon pool's opening
     if (layout.HasMoonPool())
@@ -3037,20 +3042,19 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
         out.dressing.erase(std::remove_if(out.dressing.begin() + static_cast<std::ptrdiff_t>(conditionFrom), out.dressing.end(), over), out.dressing.end());
     }
     {
-        const auto inLock = [&](const Dressing& d)
+        // Within this far of the inside of one
+        const auto inLock = [&](const glm::vec3& at, float near_)
         {
-            for (const Blueprint::Vestibule& room : out.vestibules)
-            {
-                const glm::vec3 lo = room.min - glm::vec3(0.45f, 0.1f, 0.45f);
-                const glm::vec3 hi = room.max + glm::vec3(0.45f, 0.1f, 0.45f);
-                if (d.centre.x > lo.x && d.centre.x < hi.x && d.centre.y > lo.y && d.centre.y < hi.y && d.centre.z > lo.z && d.centre.z < hi.z)
-                {
-                    return true;
-                }
-            }
-            return false;
+            const glm::vec3 round{near_, 0.1f, near_};
+            return std::any_of(out.locks.begin(), out.locks.end(),
+                               [&](const auto& lock) { return glm::all(glm::greaterThan(at, lock.first - round)) && glm::all(glm::lessThan(at, lock.second + round)); });
         };
-        out.dressing.erase(std::remove_if(out.dressing.begin() + static_cast<std::ptrdiff_t>(conditionFrom), out.dressing.end(), inLock), out.dressing.end());
+        out.dressing.erase(std::remove_if(out.dressing.begin() + static_cast<std::ptrdiff_t>(conditionFrom), out.dressing.end(), [&](const Dressing& d) { return inLock(d.centre, 0.45f); }),
+                           out.dressing.end());
+        // What was dropped and knocked over, and what of it is solid
+        out.furnishing.erase(std::remove_if(out.furnishing.begin() + static_cast<std::ptrdiff_t>(leftFrom), out.furnishing.end(), [&](const Dressing& d) { return inLock(d.centre, 0.8f); }),
+                             out.furnishing.end());
+        out.pieces.erase(std::remove_if(out.pieces.begin() + static_cast<std::ptrdiff_t>(solidFrom), out.pieces.end(), [&](const Piece& p) { return inLock(p.centre, 0.8f); }), out.pieces.end());
     }
     Lamps(layout, out);
     if (layout.ruin.Has())
