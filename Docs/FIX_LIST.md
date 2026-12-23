@@ -1561,3 +1561,7 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1502 | Lamps left out where many are close together | A spot far off could be reached by more lamps than the 48 drawn for it, and the rest went dark. It is 96 now, at the same frame time. |
 | 1503 | Sofas and pillows standing in the middle of halls | Halls get rows of seats; sofas are for rooms. |
 | 1504 | Oil on the landing pads was square cards | It is pools with what ran out of them. |
+| 1505 | (Your note) Underground sites as one giant cave | Some mines, labs, habitats and depots stand on the floor of one cave about 330 m across and up to 46 m high, with pillars, stone hanging from the roof and standing up from the floor, and buttressed walls. The buried bunker is still its own kind of site. No giants, water, windsock or solar panels in it. |
+| 1506 | The way in is a hole in its roof | The shuttle flies over the land, stops above the hole over the landing pad and goes straight down through it, and straight up when it leaves. Woods grow on the land round the rim. |
+| 1507 | Light in a giant cave | The day comes down only at the hole, as a shaft of light in the air, and a little of it is thrown back up on to the roof. Rain and snow fall only under the hole. The rest is lit by the site's lamps and your torch. Steps and shots echo. |
+| 1508 | Cliffs repeated in a grid | The rock on steep sides showed the same patch over and over. A second larger copy is laid across it in patches, as the ground had already. |

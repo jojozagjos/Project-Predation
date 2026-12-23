@@ -626,7 +626,10 @@ void PredationGame::UpdateAmbience(float dt)
         const RayHit roof = m_app->GetPhysics().RayCastStatic(ear, glm::vec3(0.0f, 1.0f, 0.0f), 30.0f);
         const RayHit floor = m_app->GetPhysics().RayCastStatic(ear, glm::vec3(0.0f, -1.0f, 0.0f), 4.0f);
         const float headroom = roof && floor ? roof.distance + floor.distance : 99.0f;
-        m_zoneIndoor = roof ? 1.0f : 0.0f;
+        // The roof of the cave a site stands in is no room's
+        const bool site = m_facility.Built() && m_facility.Contains(ear);
+        m_zoneCave = site && !m_facility.Indoors(ear) && !m_facility.Shuttle().Aboard(ear) ? m_facility.InCavern(ear) * (1.0f - 0.7f * m_facility.Plan().cavern.Lit(ear.x, ear.z)) : 0.0f;
+        m_zoneIndoor = roof && !(m_zoneCave > 0.0f && roof.distance > 6.0f) ? 1.0f : 0.0f;
         m_zoneTight = headroom < 2.2f ? 1.0f : 0.0f;
         float shore = 0.0f;
         const SiteMap::Look::Liquid liquid = m_facility.GetLook().liquid;
@@ -682,6 +685,10 @@ void PredationGame::UpdateAmbience(float dt)
             const float size = std::clamp((across - 2.0f) / 16.0f + (roof ? std::min(roof.distance, 10.0f) / 40.0f : 0.0f), 0.0f, 1.0f);
             room = {size, glm::mix(0.45f - 0.2f * size, 0.8f, 0.6f * m_openAir), (0.14f + 0.22f * size) * (1.0f - 0.6f * m_openAir)};
         }
+        else if (m_zoneCave > 0.2f)
+        {
+            room = {1.0f, 0.35f, 0.34f};
+        }
         else
         {
             room = {0.35f, 0.8f, 0.04f};
@@ -716,7 +723,7 @@ void PredationGame::UpdateAmbience(float dt)
     const bool riding = cabin > 0.5f || (m_map == MapChoice::Ship && m_ship.Built() && m_ship.Shuttle().Aboard(m_renderEye));
     const float under = std::max(m_zoneIndoor, cabin);
     // What shuts the weather out, less what a broken window lets in
-    const float shut = under * (1.0f - 0.8f * m_openAir * (1.0f - cabin));
+    const float shut = std::max(under * (1.0f - 0.8f * m_openAir * (1.0f - cabin)), 0.85f * m_zoneCave);
     float roofOver = 1.0f;
     if (atSite && cabin < 0.5f && m_zoneIndoor > 0.5f)
     {
@@ -837,7 +844,7 @@ void PredationGame::UpdateAmbience(float dt)
     {
         m_dripIn -= dt;
         const std::string& biome = m_facility.GetLook().biome;
-        const bool damp = m_screen == Screen::Playing && m_facility.Built() && m_facility.Contains(m_renderEye) && m_zoneIndoor > 0.5f &&
+        const bool damp = m_screen == Screen::Playing && m_facility.Built() && m_facility.Contains(m_renderEye) && (m_zoneIndoor > 0.5f || m_zoneCave > 0.5f) &&
                           m_zoneTight < 0.5f && m_underwater < 0.1f && !m_facility.Shuttle().Aboard(m_renderEye) &&
                           (m_surfaceWet > 0.15f || biome == "jungle" || biome == "oceanic" || biome == "temperate");
         if (damp && m_dripIn <= 0.0f)

@@ -396,7 +396,7 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     const float farParams[4] = {1.0f / static_cast<float>(std::max<uint16_t>(m_sunFarShadow.Resolution(), 1)),
                                 m_shadowSettings.sunBias, sun ? 1.0f : 0.0f, m_shadowSettings.sunNormalOffset};
     bgfx::setUniform(m_uSunFarShadowParams, farParams);
-    const float farTexel[4] = {m_sunFarShadow.TexelSize(), 0.0f, 0.0f, 0.0f};
+    const float farTexel[4] = {m_sunFarShadow.TexelSize(), m_shadowSettings.skyOnlyAt.x, m_shadowSettings.skyOnlyAt.y, m_shadowSettings.skyOnlyAt.z};
     bgfx::setUniform(m_uSunFarShadowTexel, farTexel);
     bgfx::setUniform(m_uSunShadowParams, sunParams);
     bgfx::setUniform(m_uSkyShadowParams, skyParams);

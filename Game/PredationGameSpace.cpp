@@ -683,7 +683,7 @@ bool PredationGame::DiveFrame(glm::quat& leaving, CinePose& start, glm::vec3& pa
     }
     if (!m_diveKnown)
     {
-        const auto found = m_cinematics.find("surface_insertion");
+        const auto found = m_cinematics.find(SiteFlight("surface_insertion"));
         if (found == m_cinematics.end() || !m_facility.Built())
         {
             return false;
@@ -774,11 +774,11 @@ float PredationGame::DeckNear() const
     {
         return 0.0f;
     }
-    if (m_cine.Active() && m_mySeat >= 0 && m_cine.Playing().name == "surface_insertion")
+    if (m_cine.Active() && m_mySeat >= 0 && m_cine.Playing().name.starts_with("surface_insertion"))
     {
         return glm::smoothstep(0.0f, kHandOver, m_cine.Time());
     }
-    if (m_cine.Active() && m_mySeat >= 0 && m_cine.Playing().name == "surface_extraction")
+    if (m_cine.Active() && m_mySeat >= 0 && m_cine.Playing().name.starts_with("surface_extraction"))
     {
         return 1.0f - glm::smoothstep(m_cine.Playing().duration - kHandOver, m_cine.Playing().duration - 0.1f, m_cine.Time());
     }
@@ -807,7 +807,7 @@ void PredationGame::HandOverSky(Environment& now)
         now.ambientGround = glm::mix(now.ambientGround, all, amount);
     };
     const bool flown = m_cine.Active() && m_mySeat >= 0 &&
-                       (m_map == MapChoice::Facility ? m_cine.Playing().name == "surface_insertion" : m_cine.Playing().name == "ship_docking");
+                       (m_map == MapChoice::Facility ? m_cine.Playing().name.starts_with("surface_insertion") : m_cine.Playing().name == "ship_docking");
     if (flown && m_cine.Time() < kHandOver && m_skyFrom)
     {
         const Environment& from = *m_skyFrom;

@@ -64,7 +64,7 @@ std::vector<std::string> TestSiteWords()
     {
         words.emplace_back(type.word);
     }
-    for (const char* feature : {"cave", "ruin", "bunker"})
+    for (const char* feature : {"cave", "ruin", "bunker", "cavern"})
     {
         words.emplace_back(feature);
     }
@@ -112,6 +112,17 @@ std::optional<uint16_t> TestSiteSeed(const std::string& word, uint16_t base, boo
                 }
             }
             return std::nullopt;
+        }
+    }
+    if (word == "cavern")
+    {
+        for (uint32_t step = 0; step < 8192u; ++step)
+        {
+            const uint16_t seed = SitePlan::SeedFor(static_cast<uint16_t>((base + step) & 0x1FFFu), SitePlan::SiteKind::Facility);
+            if (SitePlan::Caverned(seed))
+            {
+                return seed;
+            }
         }
     }
     if (word == "cave" || word == "ruin" || word == "bunker")

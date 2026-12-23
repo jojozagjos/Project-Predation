@@ -2,6 +2,7 @@
 
 #include "Engine/Assets/ModelAsset.h"
 #include "Game/World/FacilityLayout.h"
+#include "Game/World/SiteCavern.h"
 #include "Game/World/SitePads.h"
 
 #include <glm/vec2.hpp>
@@ -60,6 +61,8 @@ struct SitePlan
     static const char* TypeName(FacilityType type);
     // Whether all of it is under the ground, only its ways in showing
     static bool Underground(uint32_t seed);
+    // Whether it stands on the floor of one huge cave (SiteCavern)
+    static bool Caverned(uint32_t seed);
 
     enum class BlockKind : uint8_t
     {
@@ -287,6 +290,8 @@ struct SitePlan
     // No cliffs or ravines round where anybody may go, only the soft limit
     bool openEdge = false;
 
+    // The cave it stands in, where it does
+    SiteCavern cavern;
     // `submerged`
     bool submerged = false;
     static SitePlan Generate(uint32_t seed, bool submerged = false);

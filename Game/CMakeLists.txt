@@ -21,6 +21,8 @@ set(PRED_GAME_SOURCES
     PredationGameFire.cpp
     PredationGameSounds.cpp
     PredationGameDrone.cpp
+    PredationGamePerf.cpp
+    PredationGameSiteCommands.cpp
     PredationGameMission.cpp
     PredationGameResources.cpp
     PredationGameLifts.cpp
@@ -211,6 +213,7 @@ set(PRED_GAME_SOURCES
     World/Signs.h
     World/SiteFauna.h
     World/Signs.cpp
+    World/SiteCavern.cpp
     World/SiteFauna.cpp
     World/Wildlife.cpp
     World/Spoor.cpp

@@ -386,7 +386,49 @@ float SiteTerrain::Natural(float x, float z) const
         // A little further, the shelf's edge
         return std::min(h - 0.12f * std::max(out, 0.0f) - 25.0f * Smooth(0.0f, 400.0f, out) - 200.0f * Smooth(120.0f, 420.0f, out), under);
     }
+    // The floor of a cave, rising a little to its walls
+    if (m_cavern.There())
+    {
+        const float wall = m_cavern.Wall(x, z);
+        if (wall < 24.0f)
+        {
+            const float foot = Smooth(-30.0f, 2.0f, wall);
+            const float floor = 2.4f * Fbm(x, z, 55.0f, 3, s + 401u) + 0.7f * Fbm(x, z, 14.0f, 2, s + 402u) + 4.5f * foot * foot;
+            h = glm::mix(floor, std::max(h, -3.0f), Smooth(0.0f, 14.0f, wall));
+        }
+    }
     return h + Edge(x, z);
+}
+
+float SiteTerrain::LandOver(float x, float z) const
+{
+    // Out past the rim its own ground; over the cave, that eased across
+    const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
+    const float low = 3.0f * Fbm(x, z, 90.0f, 3, m_seed + 403u) + 2.0f;
+    const float wall = m_cavern.Wall(x, z);
+    if (wall < -40.0f)
+    {
+        return m_base + SiteCavern::kLand + low;
+    }
+    // The ground as it is on the rim that way
+    const glm::vec2 out = glm::vec2(x, z) - middle;
+    const glm::vec2 at = wall < 16.0f ? glm::vec2(x, z) + glm::normalize(out) * (16.0f - wall) : glm::vec2(x, z);
+    return m_base + SiteCavern::kLand + glm::mix(low, std::max(Natural(at.x, at.y) - Edge(at.x, at.y), -3.0f), Smooth(-40.0f, 14.0f, wall));
+}
+
+bool SiteTerrain::InRock(float x, float z) const
+{
+    if (!m_cavern.There())
+    {
+        return false;
+    }
+    const float wall = m_cavern.Wall(x, z);
+    return (wall > -8.0f && wall < 19.0f) || (wall <= -8.0f && m_cavern.OnPillar({x, z}, 1.0f));
+}
+
+float SiteTerrain::Daylight(float x, float z) const
+{
+    return m_cavern.There() && m_cavern.Wall(x, z) < 10.0f ? m_cavern.Lit(x, z) : 1.0f;
 }
 
 float SiteTerrain::SeabedDepth(uint32_t seed)
@@ -397,6 +439,10 @@ float SiteTerrain::SeabedDepth(uint32_t seed)
 
 float SiteTerrain::PastRoam(float x, float z, float rounded) const
 {
+    if (m_cavern.There())
+    {
+        return m_cavern.Wall(x, z) - 1.0f;
+    }
     const glm::vec2 at{x, z};
     const glm::vec2 local = at - (m_origin + glm::vec2(m_size * 0.5f));
     const glm::vec2 q = glm::abs(local) - glm::vec2(m_size * 0.5f);
@@ -493,6 +539,11 @@ float SiteTerrain::Passages(float x, float z, float* openness) const
 
 float SiteTerrain::Edge(float x, float z) const
 {
+    // Up behind a cave's wall to the land over it
+    if (m_cavern.There())
+    {
+        return SiteCavern::kLand * Smooth(5.0f, 13.5f, m_cavern.Wall(x, z));
+    }
     // Round an island the sea is the edge all the way round
     if (m_water == Water::Island || m_water == Water::Seabed || m_openEdge)
     {
@@ -950,6 +1001,12 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     {
         water = Water::None;
     }
+    m_cavern = plan.cavern;
+    if (m_cavern.There())
+    {
+        water = Water::None;
+        stream = false;
+    }
     m_water = water;
     // Where the land stops anybody going further (Edge)
     for (glm::vec2& wave : m_edgeWaves)
@@ -1398,7 +1455,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         PlanLake(plan, levelRects, (static_cast<uint64_t>(m_seed) << 16) ^ 0x1A4Eull);
     }
     m_ravine = {};
-    if (m_water == Water::None && !stream && !m_openEdge)
+    if (m_water == Water::None && !stream && !m_openEdge && !m_cavern.There())
     {
         PlanRavine(plan, levelRects, (static_cast<uint64_t>(m_seed) << 18) ^ 0x4A71ull);
     }

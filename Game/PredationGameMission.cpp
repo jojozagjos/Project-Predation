@@ -1054,10 +1054,10 @@ void PredationGame::OnMissionOver()
     PRED_LOG_INFO(Gameplay, "The shuttle has gone{}, {} aboard", m_mission.recovered ? " with the data" : " without the data",
                   std::popcount(static_cast<unsigned>(m_mission.aboard)));
     // It leaves
-    if (IsAuthority() && m_map == MapChoice::Facility && HasCinematic("surface_extraction") && !m_missionLeaving)
+    if (IsAuthority() && m_map == MapChoice::Facility && HasCinematic(SiteFlight("surface_extraction")) && !m_missionLeaving)
     {
         m_missionLeaving = true;
-        PlayCinematic("surface_extraction");
+        PlayCinematic(SiteFlight("surface_extraction"));
     }
 }
 

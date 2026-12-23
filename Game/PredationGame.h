@@ -494,6 +494,8 @@ private:
     void DrawCreatureOverlays(DebugDraw& draw);
     void RegisterCreatureCommands();
     void RegisterDroneCommands();
+    void RegisterSiteCommands();
+    void RegisterPerfCommands();
     void RegisterMissionCommands();
     // perf_report
     void UpdatePerfReport();
@@ -1990,6 +1992,8 @@ private:
     glm::vec3 m_renderForward{0.0f, 0.0f, -1.0f};
     // How far out in the open air that eye is, 0 under a roof to 1 outside
     float m_eyeOutdoors = 1.0f;
+    glm::vec3 m_cavernSky{0.0f}; // the sky's light over the cave a site stands in
+    float m_zoneCave = 0.0f; // the ears in the cave a site stands in
     glm::vec3 m_eyeOutdoorsAt{0.0f};
 
     ItemDatabase m_items;
@@ -2625,6 +2629,8 @@ private:
     // The weather over the land round the place the eye is at, and as thick as it is there
     WeatherField m_weatherField;
     bgfx::TextureHandle DrawWeatherField();
+    // The day coming down into the cave a site stands in, the eye `in` it so far
+    bgfx::TextureHandle DrawCavernDay(float in);
     // The prints left walking over soft ground at a site
     Footprints m_footprints;
     // Water thrown up by feet and strokes (Splashes), drawn with the weather
@@ -2893,6 +2899,8 @@ private:
     std::vector<Vents::Vent> m_outpostSteam;
     // Whether a point is under cover at the outpost the ship stands at
     bool UnderOutpostRoof(const glm::vec3& at, float margin) const;
+    // The shuttle's flight to or from the site: its own where it goes down through a cave's hole
+    std::string SiteFlight(const char* flight) const;
     // The ship, and the site whose planet it is over
     ShipMap m_ship;
     uint16_t m_shipOrbiting = 0;

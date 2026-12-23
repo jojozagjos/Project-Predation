@@ -6,6 +6,7 @@ Everything they can do, and how to see each one. Open the console (`~`) and type
 ```
 campaign_new mytest 77        (a scratch campaign: your own is left alone)
 test_site temperate flat none any 5   (a site of any kind: biome, ground, water, kind, seed)
+test_site temperate rolling none cavern 1   (a site on the floor of a giant cave)
 lab                           (the creature lab: a flat, lit test ground with doors and rooms)
 ```
 

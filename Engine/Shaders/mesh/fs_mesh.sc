@@ -148,7 +148,7 @@ SAMPLER2D(s_sunNearShadow, 5);
 uniform mat4 u_sunFarShadowMtx;
 uniform vec4 u_sunFarShadowAxis;
 uniform vec4 u_sunFarShadowParams;
-uniform vec4 u_sunFarShadowTexel; // x = how much world a texel covers
+uniform vec4 u_sunFarShadowTexel; // x = how much world a texel covers, yzw = where the sky comes in past the sky's map (ShadowSettings::skyOnlyAt)
 SAMPLER2D(s_sunFarShadow, 15);
 // xyz = the plane's normal, w = its offset
 uniform vec4 u_clipPlane;
@@ -207,6 +207,15 @@ uniform vec4 u_fullbright;
 
 float skyReaching(vec3 P, vec3 N, float slack)
 {
+	if (u_sunFarShadowTexel.w > 0.0)
+	{
+		vec4 on = mul(u_skyShadowMtx, vec4(P, 1.0));
+		vec2 off = abs(on.xy / on.w - vec2_splat(0.5));
+		if (max(off.x, off.y) > 0.49)
+		{
+			return 1.0 - smoothstep(u_sunFarShadowTexel.w * 0.8, u_sunFarShadowTexel.w * 1.2, length(P.xz - u_sunFarShadowTexel.yz));
+		}
+	}
 	// A wall or the underside of a slope, judged from a little out in front of it: not by its own skin
 	// Never a body or what it holds, whose feet that would put in the ground
 	float under = u_surfaceParams.w > 1.5 || u_blendShape.z > 0.5 ? 0.0 : 1.0 - smoothstep(-0.2, 0.4, N.y);
@@ -561,6 +570,28 @@ vec3 clusteredLights(vec3 P, vec3 N, vec3 V, float NoV, float roughness, vec3 f0
 	return color;
 }
 
+// The set on a side of something, its colour linear; on rock, a second larger copy across the first in patches so that no repeat shows
+vec4 OnSide(vec2 uv, vec2 dx, vec2 dy, vec2 place, out vec3 bump)
+{
+	bump = texture2DGrad(s_normalMap, uv, dx, dy).xyz * 2.0 - 1.0;
+	vec4 c = texture2DGrad(s_baseColor, uv, dx, dy);
+	c.rgb = pow(c.rgb, vec3_splat(2.2));
+	if (u_surfaceParams.z > 0.5)
+	{
+		vec2 wide = mul(mat2(0.921, -0.390, 0.390, 0.921), uv) * 0.43 + vec2(0.37, 0.71);
+		vec2 dxW = mul(mat2(0.921, -0.390, 0.390, 0.921), dx) * 0.43;
+		vec2 dyW = mul(mat2(0.921, -0.390, 0.390, 0.921), dy) * 0.43;
+		float inWide = smoothstep(0.3, 0.7, SurfaceClouds(place * 0.13));
+		vec3 other = texture2DGrad(s_normalMap, wide, dxW, dyW).xyz * 2.0 - 1.0;
+		other.xy = mul(mat2(0.921, 0.390, -0.390, 0.921), other.xy);
+		bump = normalize(mix(bump, other, inWide));
+		vec4 w = texture2DGrad(s_baseColor, wide, dxW, dyW);
+		c = mix(c, vec4(pow(w.rgb, vec3_splat(2.2)), w.a), inWide);
+		c.rgb *= 0.8 + 0.4 * SurfaceClouds(place * 0.041 + vec2_splat(17.0));
+	}
+	return c;
+}
+
 void main()
 {
 	// Thrown away if it is behind the mirror
@@ -633,11 +664,11 @@ void main()
 		vec3 normalSum = vec3_splat(0.0);
 		if (blend.x > 0.0)
 		{
-			vec3 nX = texture2DGrad(s_normalMap, uvX, dxX, dyX).xyz * 2.0 - 1.0;
+			vec3 nX = vec3_splat(0.0);
+			vec4 c = OnSide(uvX, dxX, dyX, v_worldPos.zy, nX);
 			// Whiteout blend
 			nX = vec3(nX.xy * vec2(s.x, 1.0) + N.zy, abs(nX.z) * N.x);
-			vec4 c = texture2DGrad(s_baseColor, uvX, dxX, dyX);
-			albedoSum += pow(c.rgb, vec3_splat(2.2)) * blend.x;
+			albedoSum += c.rgb * blend.x;
 			roughSum += c.a * blend.x;
 			normalSum += nX.zyx * blend.x;
 		}
@@ -743,10 +774,10 @@ void main()
 		}
 		if (blend.z > 0.0)
 		{
-			vec3 nZ = texture2DGrad(s_normalMap, uvZ, dxZ, dyZ).xyz * 2.0 - 1.0;
+			vec3 nZ = vec3_splat(0.0);
+			vec4 c = OnSide(uvZ, dxZ, dyZ, v_worldPos.xy + vec2_splat(71.0), nZ);
 			nZ = vec3(nZ.xy * vec2(-s.z, 1.0) + N.xy, abs(nZ.z) * N.z);
-			vec4 c = texture2DGrad(s_baseColor, uvZ, dxZ, dyZ);
-			albedoSum += pow(c.rgb, vec3_splat(2.2)) * blend.z;
+			albedoSum += c.rgb * blend.z;
 			roughSum += c.a * blend.z;
 			normalSum += nZ.xyz * blend.z;
 		}

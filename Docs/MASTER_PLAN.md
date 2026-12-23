@@ -771,7 +771,7 @@ Suggested order when we reach it: 13 and 14 first (they make the rest safe), the
 - **Far detail**: past the site the land is flat and bare; real mountains and ranges on the skyline, ice fields and the like
   further out, seen on the way down. Cheap to draw.
 - **The ground's look**: textures that follow the land (slope, height, wet, wind) instead of looking scattered.
-- **Fully underground facilities**.
+- **Fully underground facilities**. *Done: buried bunkers, and sites on the floor of one giant cave, the shuttle flown down through its roof (FIX 1505-1508).*
 - **Every kind of site different**: laid out, generated and played differently, some with a challenge of their own -- not
   reskins.
 - **The site's kind on the navigation map as an upgrade**: the company gives the basic navigation; the rest is bought.
@@ -1153,7 +1153,7 @@ were in already. With it this round's giant and leviathan fixes (FIX 669-681). *
 
 **2026-12-22 -- the stopping point before your solo and multiplayer tests (FIX 1307-1321).** What is left, in order:
 1. Whatever your tests turn up.
-2. Sites in one giant cavern, beside the buried two-bunker kind (Phase 10B2).
+2. Sites in one giant cavern, beside the buried two-bunker kind (Phase 10B2). *Done (FIX 1505-1508).*
 3. The models made better: the crew without and with the suit, all five ships and the shuttle.
 4. Phase 11, space places: stations and derelicts, docking in play, black holes and other sights, worlds with more than one sun.
 5. Phase 11B, wrecks: those stations and ships come down on a world, with salvage.

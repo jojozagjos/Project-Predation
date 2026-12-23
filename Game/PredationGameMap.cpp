@@ -1614,7 +1614,7 @@ bool PredationGame::ShuttleFlying() const
         return false;
     }
     const std::string& name = m_cine.Playing().name;
-    return name == "ship_launch" || name == "surface_insertion" || name == "surface_extraction" || name == "ship_docking";
+    return name == "ship_launch" || name.starts_with("surface_insertion") || name.starts_with("surface_extraction") || name == "ship_docking";
 }
 
 float PredationGame::LaunchDiveSeconds() const

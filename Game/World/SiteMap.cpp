@@ -847,6 +847,95 @@ void CaveCaches(const SitePlan::Cave& cave, WorldObjects::Placements& placements
     }
 }
 
+// The colour of the rock of a cave the site stands in, on this world
+glm::vec3 CavernRock(const SiteMap::Look& look)
+{
+    return glm::clamp(look.rock * 1.6f, glm::vec3(0.1f), glm::vec3(0.55f));
+}
+
+// A cave the whole site stands in (SiteCavern), in blocks each drawn on its own
+void BuildCavern(const SiteCavern& cavern, const SiteTerrain& terrain, const SiteMap::Look& look, uint32_t seed, MapBuilder& builder, const Material& landMaterial,
+                 const glm::vec3* grown, const glm::vec3& cliff, const std::vector<Entity>& entities, std::vector<Entity>& over)
+{
+    const auto started = std::chrono::steady_clock::now();
+    SiteCavern::Rock rock = LoadingAside([&] { return cavern.Build([&](float x, float z) { return terrain.LandOver(x, z); }); });
+    LoadingAside([&]
+                 {
+                     ParallelFor(rock.inside.vertices.size(), [&](size_t from, size_t to)
+                                 {
+                                     for (size_t v = from; v < to; ++v)
+                                     {
+                                         MeshVertex& vertex = rock.inside.vertices[v];
+                                         const glm::vec3 p = vertex.position;
+                                         const float side = 1.0f - std::abs(vertex.normal.y);
+                                         // In beds, darker where it hangs over, stained down the walls by what seeps
+                                         const float bed = 0.5f + 0.5f * std::sin(p.y * 0.8f + 8.0f * Sdf::Fbm(p * 0.03f, seed + 13u, 2));
+                                         float shade = 0.72f + 0.42f * Sdf::Fbm(p * 0.09f, seed + 21u, 3);
+                                         shade *= glm::mix(1.0f, 0.82f + 0.25f * bed, side) * glm::mix(1.0f, 0.8f, glm::smoothstep(0.3f, 0.9f, -vertex.normal.y));
+                                         glm::vec3 colour(shade);
+                                         const float seep = side * glm::smoothstep(0.58f, 0.76f, Sdf::Fbm({p.x * 0.16f, p.y * 0.025f, p.z * 0.16f}, seed + 31u, 3));
+                                         colour *= glm::mix(glm::vec3(1.0f), glm::vec3(0.72f, 0.6f, 0.48f), seep * 0.8f);
+                                         // Moss round the hole where the world is green
+                                         if (grown != nullptr)
+                                         {
+                                             const float moss = cavern.Lit(p.x, p.z) * glm::smoothstep(0.35f, 0.7f, Sdf::Fbm(p * 0.2f, seed + 41u, 2));
+                                             colour = glm::mix(colour, *grown * 2.2f, moss * 0.7f);
+                                         }
+                                         vertex.color = (PaintVertex(glm::clamp(colour, glm::vec3(0.0f), glm::vec3(1.0f))) & 0x00FFFFFFu) |
+                                                        (static_cast<uint32_t>(glm::mix(1.0f, 0.55f, seep) * 255.0f) << 24);
+                                     }
+                                 }, 512);
+                     ParallelFor(rock.over.vertices.size(), [&](size_t from, size_t to)
+                                 {
+                                     for (size_t v = from; v < to; ++v)
+                                     {
+                                         MeshVertex& vertex = rock.over.vertices[v];
+                                         vertex.color = PaintVertex(glm::clamp(terrain.Colour(vertex.position.x, vertex.position.z, vertex.normal, look.ground, cliff, grown), glm::vec3(0.0f), glm::vec3(1.0f)));
+                                         vertex.uv = {terrain.SecondLean(vertex.position.x, vertex.position.z), SiteTerrain::kLeanKnown};
+                                     }
+                                 }, 512);
+                 });
+    Material stone = Surfaces::Apply(Material::Diffuse(CavernRock(look) * 1.25f, 0.85f), "rock_cliff", 9.0f, 0.4f, true);
+    stone = Surfaces::ApplyBlend(stone, "basalt", 5.0f, CavernRock(look) * 0.8f, 0.5f, 0.0f);
+    // Cut up by where each triangle is
+    constexpr float kBlock = 64.0f;
+    const auto blocks = [&](const MeshData& whole, const char* name, const Material& material, bool solid)
+    {
+        std::map<std::pair<int, int>, MeshData> cut;
+        std::map<std::pair<int, int>, std::unordered_map<uint32_t, uint32_t>> placed;
+        for (size_t t = 0; t + 2 < whole.indices.size(); t += 3)
+        {
+            const glm::vec3& first = whole.vertices[whole.indices[t]].position;
+            const std::pair<int, int> key{static_cast<int>(std::floor(first.x / kBlock)), static_cast<int>(std::floor(first.z / kBlock))};
+            MeshData& block = cut[key];
+            std::unordered_map<uint32_t, uint32_t>& to = placed[key];
+            for (size_t k = 0; k < 3; ++k)
+            {
+                const uint32_t from = whole.indices[t + k];
+                const auto [found, fresh] = to.emplace(from, static_cast<uint32_t>(block.vertices.size()));
+                if (fresh)
+                {
+                    block.vertices.push_back(whole.vertices[from]);
+                }
+                block.indices.push_back(found->second);
+            }
+        }
+        for (const auto& [key, block] : cut)
+        {
+            builder.AddMesh(name, Transform{}, block, material, solid);
+            LoadingRest();
+        }
+    };
+    blocks(rock.inside, "site_cavern", stone, true);
+    builder.FlushBatches();
+    const size_t before = entities.size();
+    blocks(rock.over, "site_cavern_over", landMaterial, false);
+    builder.FlushBatches();
+    over.assign(entities.begin() + static_cast<std::ptrdiff_t>(before), entities.end());
+    PRED_LOG_INFO(Gameplay, "Site cavern: {} triangles inside and {} over it, {} pillars, in {:.0f} ms", rock.inside.indices.size() / 3, rock.over.indices.size() / 3,
+                  cavern.Pillars().size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+}
+
 // A cave (SitePlan::Cave)
 void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std::pair<glm::vec2, glm::vec2>& opening, MapBuilder& builder, const Material& rock,
                MeshData& mouthGround)
@@ -1448,6 +1537,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         previous = std::chrono::steady_clock::now();
     };
     m_plan = plan;
+    const bool caverned = m_plan.cavern.There();
+    if (caverned)
+    {
+        m_look.water = SiteTerrain::Water::None;
+    }
     // What lives here, and so where its signs are (SiteFauna)
     m_fauna = groundOnly ? SiteFauna{} : SiteFauna::Plan(m_plan, m_look.biome, m_look.signs, seed, m_look.fauna);
     m_signStrength = !m_fauna.Any() ? 0.0f
@@ -1461,7 +1555,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     m_stilts.assign(m_plan.buildings.size(), 0.0f);
     // On the sea's floor, every one of them
     const bool submerged = !groundOnly && m_look.water == SiteTerrain::Water::Seabed;
-    const bool stilted = !groundOnly && !m_look.airless && m_look.biome != "toxic" &&
+    const bool stilted = !groundOnly && !caverned && !m_look.airless && m_look.biome != "toxic" &&
                          (m_look.biome == "frozen" || m_look.biome == "jungle" || m_look.biome == "oceanic" || submerged);
     for (size_t b = 0; stilted && b < m_plan.buildings.size(); ++b)
     {
@@ -1494,7 +1588,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                            shape == Shape::Karst || shape == Shape::Highlands || shape == Shape::Mesas || shape == Shape::Pillars ||
                            shape == Shape::Cratered;
         int banked = 0;
-        for (size_t b = 0; hilly && !groundOnly && b < m_plan.buildings.size() && banked < 2; ++b)
+        for (size_t b = 0; hilly && !groundOnly && !caverned && b < m_plan.buildings.size() && banked < 2; ++b)
         {
             const uint32_t roll = Mix(seed, 0xBA4Cu + static_cast<uint32_t>(b));
             if (m_stilts[b] <= 0.0f && roll % 100u < 45u && SetIntoHillside(m_plan, b, roll))
@@ -1523,7 +1617,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     m_plan.tubes.clear();
     const bool closedWays = submerged || (!m_look.airless && (m_look.biome == "frozen" || m_look.weather == "snow"));
     const bool openWays = !closedWays && !m_look.airless && m_look.biome != "toxic" && Mix(seed, 0xC07E4u) % 100u < 65u;
-    if (!groundOnly && (closedWays || openWays))
+    if (!groundOnly && !caverned && (closedWays || openWays))
     {
         const auto outOf = [](int side) { return side == 0 ? glm::vec2(-1.0f, 0.0f) : side == 1 ? glm::vec2(1.0f, 0.0f) : side == 2 ? glm::vec2(0.0f, -1.0f) : glm::vec2(0.0f, 1.0f); };
         const glm::vec2 pad{m_plan.landing.x, m_plan.landing.z};
@@ -2180,12 +2274,73 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             LoadingAwait(row);
         }
     }
-    for (const Piece& piece : pieces)
+    // The floor of a cave is its own rock and grit, the land's ground lying only where the day gets in
+    Material cavernFloor = Surfaces::Apply(Material::Diffuse(glm::vec3(1.0f), 1.0f), "rock_ground", 3.0f, 0.5f, true);
+    cavernFloor = Surfaces::ApplySteep(cavernFloor, "basalt", 9.0f);
+    for (Piece& piece : pieces)
     {
-        if (!piece.mesh.indices.empty())
+        if (piece.mesh.indices.empty())
         {
-            builder.AddMesh("site_ground", Transform{}, piece.mesh, terrainMaterial, piece.shape);
+            continue;
         }
+        if (caverned)
+        {
+            MeshData inside;
+            MeshData outside;
+            std::vector<int> in(piece.mesh.vertices.size(), -1);
+            std::vector<int> out(piece.mesh.vertices.size(), -1);
+            for (size_t t = 0; t + 2 < piece.mesh.indices.size(); t += 3)
+            {
+                const glm::vec3 middle = (piece.mesh.vertices[piece.mesh.indices[t]].position + piece.mesh.vertices[piece.mesh.indices[t + 1]].position +
+                                          piece.mesh.vertices[piece.mesh.indices[t + 2]].position) / 3.0f;
+                const float wall = m_plan.cavern.Wall(middle.x, middle.z);
+                // Inside the rock itself it is never seen
+                if (wall > 6.0f && wall < 11.0f)
+                {
+                    continue;
+                }
+                MeshData& into = wall <= 6.0f ? inside : outside;
+                std::vector<int>& placed = wall <= 6.0f ? in : out;
+                for (size_t k = 0; k < 3; ++k)
+                {
+                    const uint32_t index = piece.mesh.indices[t + k];
+                    if (placed[index] < 0)
+                    {
+                        placed[index] = static_cast<int>(into.vertices.size());
+                        into.vertices.push_back(piece.mesh.vertices[index]);
+                    }
+                    into.indices.push_back(static_cast<uint32_t>(placed[index]));
+                }
+            }
+            for (MeshVertex& vertex : inside.vertices)
+            {
+                const glm::vec3 p = vertex.position;
+                const float tone = 0.72f + 0.45f * Sdf::Fbm({p.x * 0.08f, 0.0f, p.z * 0.08f}, seed + 71u, 3);
+                const float worn = m_terrain.Worn(p.x, p.z);
+                const glm::vec3 grit = CavernRock(m_look) * tone * glm::mix(1.0f, 0.75f, worn);
+                const glm::vec3 soil = grassy ? grownOver : m_look.ground;
+                vertex.color = PaintVertex(glm::clamp(glm::mix(grit, soil, 0.7f * m_plan.cavern.Lit(p.x, p.z) * (1.0f - worn)), glm::vec3(0.0f), glm::vec3(1.0f)));
+            }
+            if (!inside.indices.empty())
+            {
+                builder.AddMesh("site_cavern_floor", Transform{}, inside, cavernFloor, false);
+            }
+            if (!outside.indices.empty())
+            {
+                builder.AddMesh("site_ground", Transform{}, outside, terrainMaterial, false);
+            }
+            if (piece.shape.Valid())
+            {
+                m_bodies.push_back(physics.CreateMeshBody(piece.shape, Transform{}));
+            }
+            continue;
+        }
+        builder.AddMesh("site_ground", Transform{}, piece.mesh, terrainMaterial, piece.shape);
+    }
+    m_cavernOver.clear();
+    if (caverned)
+    {
+        BuildCavern(m_plan.cavern, m_terrain, m_look, seed, builder, terrainMaterial, grassy ? &grownOver : nullptr, cliffColour, m_entities, m_cavernOver);
     }
     if (!caveMouthGround.indices.empty())
     {
@@ -3022,6 +3177,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                              }),
                               m_landmarks.end());
         }
+        // Nor in a cave, nor in the rock of its rim
+        if (caverned)
+        {
+            std::erase_if(m_landmarks, [&](const Landmark::Placed& placed) { return m_plan.cavern.Wall(placed.at.x, placed.at.z) < 24.0f + placed.radius; });
+        }
         std::vector<glm::vec3> clearings;
         for (const SitePlan::Block& block : m_plan.blocks)
         {
@@ -3189,6 +3349,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         constexpr size_t kBatch = 512;
         constexpr size_t kSlices = 8;
         std::vector<Ready> ready(kBatch);
+        size_t beforeOver = 0;
         for (size_t first = 0; first < scattered.size(); first += kBatch)
         {
             const size_t count = std::min(kBatch, scattered.size() - first);
@@ -3210,6 +3371,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             for (size_t i = 0; i < count; ++i)
             {
                 const SiteScatter::Item& item = scattered[first + i];
+                if (item.over && beforeOver == 0)
+                {
+                    builder.FlushBatches();
+                    beforeOver = m_entities.size();
+                }
                 if (ready[i].skip)
                 {
                     continue;
@@ -3223,7 +3389,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 if (!ready[i].placed.vertices.empty())
                 {
                     // Solid only where anybody could walk into it
-                    const bool reachable = WithinRoam(item.at) == item.at;
+                    const bool reachable = !item.over && WithinRoam(item.at) == item.at;
                     builder.AddMesh("site_scatter", Transform{item.at}, ready[i].placed, materialOf(item.kind),
                                     reachable && SiteScatter::Solid(item.kind, item.scale));
                 }
@@ -3233,6 +3399,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     builder.AddMesh("site_foliage", Transform{item.at}, ready[i].leafy, leaves, false);
                 }
             }
+        }
+        if (beforeOver > 0)
+        {
+            builder.FlushBatches();
+            m_cavernOver.insert(m_cavernOver.end(), m_entities.begin() + static_cast<std::ptrdiff_t>(beforeOver), m_entities.end());
         }
         mark("near scatter");
         // What grows on the sea's floor
@@ -4317,7 +4488,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         Wildlife::Setup animals;
         animals.seed = seed;
         animals.biome = m_look.biome;
-        animals.air = !m_look.airless;
+        animals.air = !m_look.airless && !caverned;
         animals.water = m_terrain.HasWater() && m_look.liquid == Look::Liquid::Water;
         animals.middle = glm::vec2(m_plan.origin.x, m_plan.origin.z) + glm::vec2(m_plan.size * 0.5f);
         animals.size = m_plan.size;
@@ -4480,6 +4651,16 @@ void SiteMap::Bounds(glm::vec3& min, glm::vec3& max) const
     max = m_plan.origin + glm::vec3(m_plan.size + kRock, 150.0f, m_plan.size + kRock);
 }
 
+float SiteMap::InCavern(const glm::vec3& at) const
+{
+    if (!m_built || !m_plan.cavern.There())
+    {
+        return 0.0f;
+    }
+    const float up = at.y - m_plan.cavern.Floor();
+    return (1.0f - glm::smoothstep(SiteCavern::kHigh - 6.0f, SiteCavern::kLand + 4.0f, up)) * (1.0f - glm::smoothstep(-2.0f, 8.0f, m_plan.cavern.Wall(at.x, at.z)));
+}
+
 bool SiteMap::InReach(const glm::vec3& at) const
 {
     constexpr float kFoot = 14.0f;
@@ -4492,6 +4673,24 @@ void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)
     const bool over = m_built && there && Overhead(eye);
     std::vector<Entity> far{m_farLand, m_farRange, m_farScatter};
     far.insert(far.end(), m_farTrees.begin(), m_farTrees.end());
+    // Nothing of the land is seen from in the cave
+    const bool shut = over && InCavern(eye) > 0.99f;
+    for (const Entity each : far)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(each))
+        {
+            renderer->visible = over && !shut;
+        }
+    }
+    // Still in the way of the sun and the sky
+    for (const Entity each : m_cavernOver)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(each))
+        {
+            renderer->hiddenFromCamera = shut;
+        }
+    }
+    far.clear();
     far.insert(far.end(), m_farParts.begin(), m_farParts.end());
     for (const Entity each : far)
     {
@@ -4920,7 +5119,8 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
                 const float x = (static_cast<float>(px) + hash(px, pz, static_cast<uint32_t>(i * 4))) * kPatch;
                 const float z = (static_cast<float>(pz) + hash(px, pz, static_cast<uint32_t>(i * 4 + 1))) * kPatch;
                 // On the site, on ground it could grow on (not too steep)
-                if (m_terrain.WaterDepth(x, z) > -0.1f || m_terrain.BedAt(x, z) > 0.4f || m_terrain.NearOpening(x, z, 2.0f))
+                if (m_terrain.WaterDepth(x, z) > -0.1f || m_terrain.BedAt(x, z) > 0.4f || m_terrain.NearOpening(x, z, 2.0f) || m_terrain.InRock(x, z) ||
+                    m_terrain.Daylight(x, z) < 0.25f + 0.5f * hash(px, pz, static_cast<uint32_t>(i * 4 + 902)))
                 {
                     continue;
                 }
@@ -5014,7 +5214,7 @@ MeshData SiteMap::BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margi
                 const float y = m_terrain.Height(at.x, at.y);
                 if (!m_terrain.OnField(at.x, at.y) || m_terrain.WaterDepth(at.x, at.y) > -0.15f || m_terrain.BedAt(at.x, at.y) > 0.3f || m_terrain.NearOpening(at.x, at.y, 2.0f) ||
                     m_terrain.Wildness(at.x, at.y) < 0.45f || m_terrain.Worn(at.x, at.y) > 0.3f || m_terrain.Normal(at.x, at.y).y < 0.88f ||
-                    m_plan.Indoors(glm::vec3(at.x, y + 0.3f, at.y), 0.4f))
+                    m_terrain.InRock(at.x, at.y) || m_terrain.Daylight(at.x, at.y) < 0.6f || m_plan.Indoors(glm::vec3(at.x, y + 0.3f, at.y), 0.4f))
                 {
                     continue;
                 }

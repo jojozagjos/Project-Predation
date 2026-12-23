@@ -105,6 +105,8 @@ public:
         float cracked = 0.0f;
     };
     void SetLook(const Look& look) { m_look = look; }
+    // How far in the cave the site stands in a point is, 0 to 1
+    float InCavern(const glm::vec3& at) const;
     // How much of its weather is coming down just now (Look::weatherAmount)
     void SetWeatherAmount(float amount) { m_look.weatherAmount = amount; }
     const Look& GetLook() const { return m_look; }
@@ -217,6 +219,7 @@ private:
     std::vector<MeshHandle> m_meshHandles;
     MeshLibrary* m_meshLibrary = nullptr;
     Entity m_farLand;
+    std::vector<Entity> m_cavernOver; // the land over the cave the site stands in
     Entity m_farRange;
     SiteFauna m_fauna;
     Wildlife m_wildlife;

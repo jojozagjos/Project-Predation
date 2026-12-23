@@ -826,7 +826,7 @@ bool SitePlan::OnBuilding(glm::vec2 xz, float margin) const
             return true;
         }
     }
-    return false;
+    return cavern.There() && cavern.OnPillar(xz, margin);
 }
 
 glm::vec2 SitePlan::OnPad(const glm::vec2& at) const
@@ -861,7 +861,7 @@ bool SitePlan::InBuilding(glm::vec2 xz, float margin) const
             return true;
         }
     }
-    return false;
+    return cavern.There() && cavern.OnPillar(xz, margin);
 }
 
 SitePlan::Cave::Lining SitePlan::Cave::LiningOf(const Adit& drift) const
@@ -1135,6 +1135,17 @@ bool SitePlan::Underground(uint32_t seed)
     return Mix(seed, 0xDEE9u) % 100u < chance;
 }
 
+bool SitePlan::Caverned(uint32_t seed)
+{
+    if (KindOf(seed) != SiteKind::Facility || Underground(seed))
+    {
+        return false;
+    }
+    const FacilityType type = TypeOf(seed, SiteKind::Facility);
+    const uint32_t chance = type == FacilityType::Mining ? 24u : type == FacilityType::ResearchLab ? 20u : type == FacilityType::Habitat ? 14u : type == FacilityType::CargoDepot ? 10u : 0u;
+    return Mix(seed, 0xCA4E4Bu) % 100u < chance;
+}
+
 const char* SitePlan::TypeName(FacilityType type)
 {
     switch (type)
@@ -1180,6 +1191,11 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
 
     // The buildings
     const bool underground = !submerged && Underground(seed);
+    const bool caverned = !submerged && Caverned(seed);
+    if (caverned)
+    {
+        plan.cavern.Plan(Mix(seed, 0xCA4E12u), glm::vec2(O.x, O.z) + glm::vec2(S * 0.5f), S * 0.5f, glm::vec2(plan.landing.x, plan.landing.z), O.y);
+    }
     const Grounds grounds = GroundsOf(plan.type, kind, underground, random.Unit());
     const int count = grounds.count;
     // The side of the first its row of halls is off, or where round it they start
@@ -1347,6 +1363,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                              (condition == FacilityLayout::Condition::Abandoned || condition == FacilityLayout::Condition::Burnt) &&
                              Mix(seed, 0x2F11u + static_cast<uint32_t>(b)) % 100u < 50u;
         }
+        options.cave = options.cave && !caverned;
         // On the sea's floor
         if (submerged)
         {
@@ -1370,6 +1387,52 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         plan.buildings.push_back(FacilityLayout::Generate(Mix(seed, static_cast<uint32_t>(b) + 1u), options));
         planned.push_back({options, Mix(seed, static_cast<uint32_t>(b) + 1u)});
         finish(plan.buildings.size() - 1);
+    }
+
+    // The pillars that hold the cave's roof up, clear of everything built
+    if (caverned)
+    {
+        Random stone(Mix(seed, 0xCA4E77u));
+        const auto rect = [&](const FacilityLayout& building, float margin, const glm::vec2& at)
+        {
+            glm::vec2 min;
+            glm::vec2 max;
+            Footprint(building, margin, min, max);
+            return at.x > min.x && at.x < max.x && at.y > min.y && at.y < max.y;
+        };
+        for (int attempt = 0; attempt < 700 && plan.cavern.Pillars().size() < 30; ++attempt)
+        {
+            // The great ones first, then what stands up from the floor under the drips
+            const bool great = attempt < 200 && plan.cavern.Pillars().size() < 7;
+            if (attempt < 200 && !great)
+            {
+                continue;
+            }
+            const glm::vec2 at = glm::vec2(O.x, O.z) + glm::vec2(stone.Range(10.0f, S - 10.0f), stone.Range(10.0f, S - 10.0f));
+            const float radius = great ? stone.Range(3.4f, 6.5f) : stone.Range(1.6f, 3.6f);
+            const float wall = plan.cavern.Wall(at.x, at.y);
+            bool fits = wall < (great ? -22.0f : -8.0f) && wall > -90.0f && glm::distance(at, flat(plan.landing)) > (great ? 46.0f : 34.0f);
+            for (size_t b = 0; b < plan.buildings.size() && fits; ++b)
+            {
+                fits = !rect(plan.buildings[b], radius + (great ? 13.0f : 7.0f), at);
+                // Nor on the way from the landing to its doors
+                for (const FacilityLayout::Exit& exit : plan.buildings[b].exits)
+                {
+                    const glm::vec2 door = flat(ExitPoint(plan.buildings[b], exit, 3.0f));
+                    const glm::vec2 way = door - flat(plan.landing);
+                    const float t = glm::clamp(glm::dot(at - flat(plan.landing), way) / std::max(glm::dot(way, way), 1.0e-3f), 0.0f, 1.0f);
+                    fits = fits && glm::distance(at, flat(plan.landing) + way * t) > radius + (great ? 10.0f : 4.0f);
+                }
+            }
+            for (const SiteCavern::Pillar& other : plan.cavern.Pillars())
+            {
+                fits = fits && glm::distance(at, other.at) > (great ? 55.0f : other.radius + radius + 2.5f);
+            }
+            if (fits)
+            {
+                plan.cavern.AddPillar({at, radius, great ? 0.0f : radius * stone.Range(1.7f, 3.2f)});
+            }
+        }
     }
 
     // Now and then the main building joined to a neighbour under the ground
@@ -1718,6 +1781,13 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     }
 
     // The valleys out into the land from the open ground
+    if (caverned)
+    {
+        // None out of a cave; the land over it low enough to fly in across
+        const glm::vec2 hole = flat(plan.landing);
+        plan.keepLow.emplace_back(hole.x - 34.0f, hole.y - 34.0f, hole.x + 34.0f, hole.y + 34.0f);
+    }
+    else
     {
         Random valleys((static_cast<uint64_t>(seed) << 9) ^ 0x7A11E75ull);
         const glm::vec2 middle{plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f};
@@ -1746,7 +1816,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             plan.valleys.push_back(valley);
         }
     }
-    if (!submerged)
+    if (!submerged && !caverned)
     {
         plan.roads = SiteRoad::Plan(plan, seed);
     }
@@ -2481,6 +2551,17 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         for (Cave& cave : plan.caves)
         {
             FallIn(cave, plan);
+        }
+    }
+    // Nothing in a cave that wants the sky
+    if (caverned)
+    {
+        std::erase_if(plan.blocks, [](const Block& block) { return block.kind == Kind::SolarArray || block.kind == Kind::WeatherStation || block.kind == Kind::FlareStack; });
+        plan.windsock = glm::vec3(0.0f);
+        for (FacilityLayout& building : plan.buildings)
+        {
+            building.outside.solar = false;
+            building.outside.dishes = 0;
         }
     }
     return plan;

@@ -29,6 +29,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <set>
 #include <map>
@@ -1833,7 +1834,14 @@ TEST_CASE("A building is broken into a cave (a mine's always): an adit into pass
                 {
                     continue;
                 }
-                const glm::vec3 middle = (passage.a + passage.b) * 0.5f;
+                glm::vec3 middle = (passage.a + passage.b) * 0.5f;
+                // Beside it, room to get by over the heap
+                if (cave.sink.w > 0.0f)
+                {
+                    middle.y = std::max(middle.y, cave.HeapAt(middle.x, middle.z) + 0.5f);
+                }
+                INFO("passage " << (&passage - cave.passages.data()) << " of " << cave.passages.size() << " at " << middle.x << " " << middle.y << " " << middle.z << ", "
+                                << passage.radius << " wide; the hole at " << cave.sink.x << " " << cave.sink.y << " " << cave.sink.z << ", " << cave.sink.w << " wide");
                 CHECK(cave.Distance(middle) < 0.0f);
                 CHECK(plan.Indoors(middle));
             }
@@ -2813,6 +2821,159 @@ TEST_CASE("An underground site is all under the ground but its ways in, its two 
     }
     CHECK(found > asked / 20);
     CHECK(found < asked / 3);
+}
+
+TEST_CASE("A site in a cavern: all of it in one great cave with rock over it, the shuttle's way down through the hole clear, every door walked to", "[site][cavern]")
+{
+    int found = 0;
+    int asked = 0;
+    std::vector<uint16_t> seeds;
+    for (uint16_t base = 1; base <= 300; ++base)
+    {
+        const uint16_t seed = SitePlan::SeedFor(base, SitePlan::SiteKind::Facility);
+        ++asked;
+        if (!SitePlan::Caverned(seed))
+        {
+            continue;
+        }
+        ++found;
+        CHECK_FALSE(SitePlan::Underground(seed));
+        if (std::find(seeds.begin(), seeds.end(), seed) == seeds.end())
+        {
+            seeds.push_back(seed);
+        }
+        const SitePlan plan = SitePlan::Generate(seed);
+        INFO("seed " << seed);
+        const SiteCavern& cavern = plan.cavern;
+        REQUIRE(cavern.There());
+        CHECK(plan.buildings.size() >= 2);
+        CHECK(plan.caves.empty());
+        CHECK(plan.valleys.empty());
+        CHECK(cavern.Hole(plan.landing.x, plan.landing.z) < -10.0f);
+        CHECK(cavern.Pillars().size() >= 5);
+        for (const FacilityLayout& building : plan.buildings)
+        {
+            const float top = building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey;
+            for (const glm::vec2 corner : {glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec2(1.0f, 1.0f)})
+            {
+                const glm::vec2 at = glm::vec2(building.origin.x, building.origin.z) +
+                                     corner * glm::vec2(static_cast<float>(building.width), static_cast<float>(building.depth)) * FacilityLayout::kCell;
+                CHECK(cavern.Wall(at.x, at.y) < -8.0f);
+                CHECK(cavern.Roof(at.x, at.y) > top + 6.0f);
+                CHECK_FALSE(cavern.OnPillar(at, 1.0f));
+            }
+        }
+        for (const SitePlan::Block& block : plan.blocks)
+        {
+            INFO("a block of kind " << static_cast<int>(block.kind) << " at " << block.centre.x << " " << block.centre.y << " " << block.centre.z);
+            CHECK(block.centre.y + block.size.y * 0.5f < cavern.Roof(block.centre.x, block.centre.z));
+        }
+    }
+    CHECK(found > asked / 25);
+    CHECK(found < asked / 4);
+
+    REQUIRE(seeds.size() >= 2);
+    for (size_t which = 0; which < 2; ++which)
+    {
+        const uint16_t seed = seeds[which];
+        INFO("built, seed " << seed);
+        PhysicsWorld physics;
+        PhysicsWorld::Settings settings;
+        settings.workerThreads = 2;
+        REQUIRE(physics.Init(settings));
+        Scene scene;
+        MeshLibrary meshes;
+        meshes.SetHeadless(true);
+        SiteMap site;
+        SiteMap::Look look;
+        look.terrain = which == 0 ? SiteTerrain::Shape::Rolling : SiteTerrain::Shape::Mountainous;
+        look.biome = "temperate";
+        look.weather = "rain";
+        look.water = SiteTerrain::Water::Lakes;
+        site.SetLook(look);
+        site.Build(seed, scene, meshes, physics, nullptr);
+        const SitePlan& plan = site.Plan();
+        const float ground = plan.landing.y;
+        // Straight down through the hole, as wide as the shuttle comes
+        for (int k = 0; k < 9; ++k)
+        {
+            const float angle = static_cast<float>(k) * 0.785398f;
+            const float out = k == 8 ? 0.0f : 9.0f;
+            const glm::vec3 from{plan.landing.x + std::cos(angle) * out, ground + 130.0f, plan.landing.z + std::sin(angle) * out};
+            const RayHit hit = physics.RayCast(from, glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
+            REQUIRE(hit.hit);
+            CHECK(hit.position.y < ground + 12.0f);
+        }
+        // Rock over everybody else, and nowhere off the edge of it
+        int open = 0;
+        for (int k = 0; k < 400; ++k)
+        {
+            const float angle = static_cast<float>(k) * 2.39996f;
+            const float out = 45.0f + 100.0f * std::sqrt(static_cast<float>(k) / 400.0f);
+            const glm::vec2 at = glm::vec2(plan.origin.x, plan.origin.z) + plan.size * 0.5f + glm::vec2(std::cos(angle), std::sin(angle)) * out;
+            if (plan.cavern.Hole(at.x, at.y) < 12.0f || plan.cavern.Wall(at.x, at.y) > -12.0f || plan.cavern.OnPillar(at, 1.0f))
+            {
+                continue;
+            }
+            const bool over = physics.RayCast({at.x, ground + 20.0f, at.y}, glm::vec3(0.0f, 1.0f, 0.0f), 60.0f).hit;
+            INFO("at " << at.x << " " << at.y << ", " << plan.cavern.Hole(at.x, at.y) << " out from the hole, " << plan.cavern.Wall(at.x, at.y) << " from the wall, the roof at "
+                       << plan.cavern.Roof(at.x, at.y) - ground);
+            CHECK(over);
+            open += over ? 0 : 1;
+        }
+        CHECK(open == 0);
+        for (int k = 0; k < 90; ++k)
+        {
+            const float angle = static_cast<float>(k) * 0.0698132f;
+            const RayHit wall = physics.RayCast({plan.origin.x + plan.size * 0.5f, ground + 17.0f, plan.origin.z + plan.size * 0.5f}, glm::vec3(std::cos(angle), 0.0f, std::sin(angle)), 260.0f);
+            CHECK(wall.hit);
+        }
+        CHECK(site.InCavern(plan.landing + glm::vec3(0.0f, 2.0f, 0.0f)) > 0.99f);
+        CHECK(site.InCavern(plan.landing + glm::vec3(0.0f, 100.0f, 0.0f)) == 0.0f);
+
+        NavMesh nav;
+        std::string error;
+        const bool built = nav.Build(physics.StaticTriangles(), NavSettings{}, &error);
+        INFO(error);
+        REQUIRE(built);
+        for (size_t b = 0; b < plan.buildings.size(); ++b)
+        {
+            for (const FacilityLayout::Exit& exit : plan.buildings[b].exits)
+            {
+                const glm::vec3 inside = FacilityMap::ExitOutside(plan.buildings[b], exit, -2.0f) + glm::vec3(0.0f, 0.1f, 0.0f);
+                std::vector<glm::vec3> corners;
+                bool reached = false;
+                nav.FindPath(site.Spawn(), inside, corners, &reached, nullptr, 0);
+                INFO("building " << b << " door at " << inside.x << " " << inside.y << " " << inside.z);
+                CHECK(reached);
+            }
+        }
+    }
+}
+
+TEST_CASE("The shuttle's flights at a cavern stay in the hole on their way through it", "[site][cavern]")
+{
+    for (const char* name : {"surface_insertion_cavern", "surface_extraction_cavern"})
+    {
+        std::ifstream file(std::string(PRED_SOURCE_DIR) + "/Assets/Cinematics/" + name + ".json");
+        REQUIRE(file.good());
+        const nlohmann::json film = nlohmann::json::parse(file);
+        float before = -1.0f;
+        int through = 0;
+        for (const nlohmann::json& key : film["actor_tracks"][0]["keys"])
+        {
+            const float t = key["t"].get<float>();
+            CHECK(t > before);
+            before = t;
+            const nlohmann::json& p = key["position"];
+            if (p[1].get<float>() < SiteCavern::kLand + 12.0f)
+            {
+                ++through;
+                CHECK(std::hypot(p[0].get<float>(), p[2].get<float>()) < 1.0f);
+            }
+        }
+        CHECK(through > 30);
+    }
 }
 
 TEST_CASE("Each kind of site stands on its ground its own way", "[site]")

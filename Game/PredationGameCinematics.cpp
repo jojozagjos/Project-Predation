@@ -254,6 +254,12 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
     return true;
 }
 
+std::string PredationGame::SiteFlight(const char* flight) const
+{
+    const std::string own = std::string(flight) + "_cavern";
+    return m_facility.Built() && m_facility.Plan().cavern.There() && HasCinematic(own) ? own : flight;
+}
+
 void PredationGame::StartCinematic(const std::string& name, float from, bool film)
 {
     // Started here or told of by the host, the same way
@@ -285,7 +291,7 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
         m_diveApproachSet = false;
     }
     // The shuttle flies with its ramp up
-    if (name == "ship_launch" || name == "surface_insertion" || name == "surface_extraction" || name == "ship_docking" || name == "ship_return_empty")
+    if (name == "ship_launch" || name.starts_with("surface_insertion") || name.starts_with("surface_extraction") || name == "ship_docking" || name == "ship_return_empty")
     {
         const int which = name == "ship_launch" || name == "ship_docking" || name == "ship_return_empty" ? 0 : 1;
         ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(which)];
@@ -725,7 +731,7 @@ void PredationGame::CineMoveBound(const std::string& bind, const CinePose& pose)
             last = m_cine.Time();
         }
         // Coming in to a site, on the heading it dived on (DiveApproach)
-        if (bind == "site_shuttle" && m_cine.Active() && m_cine.Playing().name == "surface_insertion" && m_diveApproach != 0.0f && m_facility.Built())
+        if (bind == "site_shuttle" && m_cine.Active() && m_cine.Playing().name.starts_with("surface_insertion") && m_diveApproach != 0.0f && m_facility.Built())
         {
             const glm::vec3 pad = m_facility.Plan().ShuttleBase();
             const glm::quat turn = DiveApproach(m_cine.Time());

@@ -46,6 +46,8 @@ struct ShadowSettings
     float spotRange = 14.0f;
     // What is left of the ambient where the sky cannot reach
     float indoorLight = 0.06f;
+    // Under a roof wider than the map: where the sky comes in, x and z and how far round, nowhere past the map else
+    glm::vec3 skyOnlyAt{0.0f};
     // 0 draws the scene, 1 draws the sun's occlusion on its own, 2 the sky's
     int debugView = 0;
 };

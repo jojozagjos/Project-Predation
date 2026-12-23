@@ -39,11 +39,14 @@ struct Item
     float yaw = 0.0f;
     float tip = 0.0f;
     glm::vec3 scale{1.0f};
+    bool over = false; // on the land over a cavern: after all the others
 };
 
 inline constexpr int kVariants = 4;
 // How far past the site's open ground Plan's own trees go (every leaf of them)
 inline constexpr float kTreeReach = 200.0f;
+// And from the edge of a cavern's hole, on the land over it
+inline constexpr float kRimTrees = 70.0f;
 
 // What lies on a site of this world
 std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& plan, const SiteTerrain& terrain,

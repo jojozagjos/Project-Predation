@@ -316,6 +316,8 @@ bool PredationGame::OnInit(Application& app)
     RegisterNetCommands();
     RegisterCreatureCommands();
     RegisterDroneCommands();
+    RegisterSiteCommands();
+    RegisterPerfCommands();
     RegisterMissionCommands();
     RegisterCinematicCommands();
     RegisterShipCommands();
@@ -943,9 +945,9 @@ void PredationGame::GoToMap(MapChoice map)
     // Going in is shown, when it is gone into in the shuttle (go_to_site)
     const bool flying = m_arriveFlying;
     m_arriveFlying = false;
-    if (map == MapChoice::Facility && flying && HasCinematic("surface_insertion"))
+    if (map == MapChoice::Facility && flying && HasCinematic(SiteFlight("surface_insertion")))
     {
-        PlayCinematic("surface_insertion");
+        PlayCinematic(SiteFlight("surface_insertion"));
     }
 }
 
@@ -3105,6 +3107,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
                          {
                              // From under a roof nothing may reach in at all
                              const float margin = glm::mix(reach, std::min(reach, 0.6f), m_eyeOutdoors);
+                             if (atSite && m_facility.InCavern(at) > 0.0f && m_facility.Plan().cavern.Hole(at.x, at.z) + margin > 0.0f)
+                             {
+                                 return true;
+                             }
                              return atSite ? m_facility.Indoors(at, margin) || m_facility.Shuttle().Within(at, 0.4f + margin) || m_facility.UnderDeck(at, margin)
                                            : UnderOutpostRoof(at, margin);
                          });
@@ -3432,7 +3438,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     const bool titleShot = m_screen == Screen::Title;
     const float nearPlane = titleShot ? 2.0f : m_cineFar > 0.0f ? (onStage ? 2.0f : 0.25f) : 0.05f;
     // Out to the horizon at a site
-    const bool comingIn = m_cine.Active() && m_cine.Playing().name == "surface_insertion" && m_map == MapChoice::Facility;
+    const bool comingIn = m_cine.Active() && m_cine.Playing().name.starts_with("surface_insertion") && m_map == MapChoice::Facility;
     const float farPlane = titleShot ? 3000.0f : m_cineFar > 0.0f ? m_cineFar : comingIn ? 80000.0f : 16000.0f;
     const glm::mat4 projection = Depth::Perspective(verticalFov, aspect, nearPlane, farPlane);
     renderer.SetCamera(view, projection, viewPosition);
@@ -3469,7 +3475,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // In the open air or under a roof
         {
             const bool atOutpost = !atSite && m_screen == Screen::Playing && m_outpostGround.Built() && m_outpostGround.Contains(m_renderEye);
-            const float outdoors = (atSite && m_facility.Indoors(m_renderEye)) ||
+            // In the cave the site stands in, but for where its hole is over it
+            const float cave = atSite ? m_facility.InCavern(m_renderEye) * (1.0f - m_facility.Plan().cavern.Lit(m_renderEye.x, m_renderEye.z)) : 0.0f;
+            const float outdoors = cave > 0.5f || (atSite && m_facility.Indoors(m_renderEye)) ||
                                            (atOutpost && UnderOutpostRoof(m_renderEye, 0.0f))
                                        ? 0.0f
                                        : 1.0f;
@@ -3657,7 +3665,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                     environment.starTurn = fromBody * glm::transpose(bodyToSite);
                 }
                 // High over it, coming down or going back up
-                if (m_cine.Active() && m_mySeat >= 0 && (m_cine.Playing().name == "surface_insertion" || m_cine.Playing().name == "surface_extraction"))
+                if (m_cine.Active() && m_mySeat >= 0 && (m_cine.Playing().name.starts_with("surface_insertion") || m_cine.Playing().name.starts_with("surface_extraction")))
                 {
                     environment.skyAbove = std::exp(-std::max(m_renderEye.y - groundMap.Plan().origin.y, 0.0f) / 7000.0f);
                 }
@@ -3665,7 +3673,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 environment.farColor = SiteFarSeen();
                 environment.farOffset = SiteFarOffset(groundMap.Seed());
                 environment.farHaze.w = siteBody->air >= 0.015f ? 1.0f : 0.0f;
-                const bool diving = m_cine.Active() && m_cine.Playing().name == "surface_insertion" && m_mySeat >= 0;
+                const bool diving = m_cine.Active() && m_cine.Playing().name.starts_with("surface_insertion") && m_mySeat >= 0;
                 if (diving || high > 150.0f)
                 {
                     // High up, the land seen to its rim and fading away there
@@ -3818,6 +3826,23 @@ void PredationGame::OnUpdate(double dt, double alpha)
             environment.fogColor = usual.fogColor;
         }
         m_skyAtSite = atSite;
+        // Down in the cave the site stands in, the day is only what comes in at its hole
+        if (const float cave = atSite ? m_facility.InCavern(m_renderEye) : 0.0f; cave > 0.0f)
+        {
+            const glm::vec3 day = environment.ambientSky + environment.sunColor * environment.sunIntensity * std::max(-environment.sunDirection.y, 0.0f) * 0.25f;
+            const float bright = glm::dot(day, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+            m_cavernSky = environment.ambientSky;
+            const glm::vec3 dim = glm::mix(day, glm::vec3(bright), 0.75f) * 0.05f + glm::vec3(0.0035f, 0.0036f, 0.0038f);
+            environment.ambientSky = glm::mix(environment.ambientSky, dim * 1.6f, cave);
+            environment.ambientGround = glm::mix(environment.ambientGround, dim, cave);
+            environment.fogColor = glm::mix(environment.fogColor, dim * 0.3f, cave);
+            environment.fogStart = glm::mix(environment.fogStart, 25.0f, cave);
+            environment.fogEnd = glm::mix(environment.fogEnd, 520.0f, cave);
+            environment.fogHeight = glm::mix(environment.fogHeight, 5000.0f, cave);
+            environment.lightning *= 1.0f - cave;
+            environment.skyHaze *= 1.0f - cave;
+            environment.eyeOutdoors = m_facility.Indoors(m_renderEye) ? m_eyeOutdoors : std::max(m_eyeOutdoors, cave);
+        }
         if (m_cine.Active())
         {
             const CinematicSampler sampler = m_cine.Sampler();
@@ -4423,6 +4448,22 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 }
             }
         }
+        // And into the cave a site stands in, off the floor under it up over its roof and walls
+        if (m_facility.Built() && m_facility.InCavern(m_renderEye) > 0.0f)
+        {
+            const float high = std::max(-environment.sunDirection.y, 0.0f);
+            PunctualLight day;
+            day.position = m_facility.Plan().landing + glm::vec3(0.0f, 7.0f, 0.0f);
+            day.direction = glm::vec3(0.0f, 1.0f, 0.0f);
+            day.color = m_cavernSky + environment.sunColor * (environment.sunIntensity * 0.3f * high * high);
+            day.intensity = 600.0f;
+            day.range = 120.0f;
+            day.innerAngle = 40.0f;
+            day.outerAngle = 88.0f;
+            day.sourceRadius = 12.0f;
+            day.bounce = 0.3f;
+            environment.sceneLights.push_back(day);
+        }
         // Only the lamps whose light reaches anywhere near the eye
         {
             constexpr float kReach = 250.0f;
@@ -4535,7 +4576,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
     shadows.skyEnabled = cv_skyShadows.Get();
     app.GetSceneRenderer().SetLampShadowsEnabled(cv_lampShadows.Get());
     shadows.distance = std::clamp(cv_shadowDistance.Get(), 10.0f, 160.0f);
-    shadows.indoorLight = std::clamp(cv_indoorLight.Get(), 0.0f, 1.0f);
+    // What light there is in a cave the site stands in is the same all through it
+    shadows.indoorLight = glm::mix(std::clamp(cv_indoorLight.Get(), 0.0f, 1.0f), 1.0f, m_facility.InCavern(m_renderEye));
+    shadows.skyOnlyAt = m_facility.InCavern(m_renderEye) > 0.5f ? glm::vec3(m_facility.Plan().landing.x, m_facility.Plan().landing.z, SiteCavern::kHoleAcross) : glm::vec3(0.0f);
     shadows.sunBias = cv_sunShadowBias.Get();
     shadows.sunNormalOffset = cv_sunShadowOffset.Get();
     shadows.skyBias = cv_skyShadowBias.Get();
@@ -5058,9 +5101,37 @@ glm::vec3 PredationGame::WeatherColour(const SiteMap::Look& look) const
     return glm::min(stuff * lit * glows, glm::vec3(1.0f));
 }
 
+bgfx::TextureHandle PredationGame::DrawCavernDay(float in)
+{
+    const SiteCavern& cavern = m_facility.Plan().cavern;
+    const Environment& lit = m_scene.GetEnvironment();
+    PostProcess::DayShaft shaft;
+    shaft.eye = m_renderEye;
+    shaft.hole = m_facility.Plan().landing;
+    shaft.hole.y = cavern.Floor() + SiteCavern::kHigh - 4.0f;
+    shaft.radius = SiteCavern::kHoleAcross;
+    shaft.floor = cavern.Floor() - 3.0f;
+    shaft.top = cavern.Floor() + SiteCavern::kLand;
+    shaft.toSun = -lit.sunDirection;
+    // Low in the sky, most of it falls on the sides of the hole
+    const float up = std::max(shaft.toSun.y, 0.02f);
+    const float aside = (SiteCavern::kLand - SiteCavern::kHigh) * std::sqrt(std::max(1.0f - up * up, 0.0f)) / up;
+    shaft.sunShare = std::clamp(1.0f - aside / (2.0f * shaft.radius), 0.0f, 1.0f) * in;
+    shaft.sun = lit.sunColor * lit.sunIntensity;
+    shaft.sky = m_cavernSky * in;
+    shaft.skyThick = 1.0f + 3.0f * std::clamp(m_stormNow, 0.0f, 1.0f);
+    shaft.day = glm::smoothstep(-0.05f, 0.2f, -lit.sunDirection.y);
+    shaft.drift = static_cast<float>(std::fmod(m_campaign.clock, 40960.0));
+    return m_app->GetPostProcess().DrawDayShaft(shaft);
+}
+
 bgfx::TextureHandle PredationGame::DrawWeatherField()
 {
     const SiteMap* here = GroundHere(m_renderEye);
+    if (const float in = here == &m_facility && m_screen != Screen::Title ? m_facility.InCavern(m_renderEye) : 0.0f; in > 0.0f)
+    {
+        return DrawCavernDay(in);
+    }
     if (here == nullptr || m_screen == Screen::Title || !m_weatherField.Laid() || m_viewUnder > 0.5f || m_eyeSealed)
     {
         return BGFX_INVALID_HANDLE;

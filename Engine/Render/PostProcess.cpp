@@ -114,6 +114,7 @@ bool PostProcess::Init(ShaderLibrary& shaders)
     m_sAirNoise = bgfx::createUniform("s_airNoise", bgfx::UniformType::Sampler);
     m_airNoise = MakeAirNoise();
     m_stormProgram = shaders.LoadProgram("vs_post", "fs_post_storm");
+    m_shaftProgram = shaders.LoadProgram("vs_post", "fs_post_shaft");
     m_stormUpProgram = shaders.LoadProgram("vs_post", "fs_post_stormup");
     m_stormOnProgram = shaders.LoadProgram("vs_post", "fs_post_stormon");
     {
@@ -251,7 +252,7 @@ void PostProcess::Shutdown()
         }
         handle = BGFX_INVALID_HANDLE;
     }
-    m_stormProgram = m_stormUpProgram = m_stormOnProgram = BGFX_INVALID_HANDLE;
+    m_shaftProgram = m_stormProgram = m_stormUpProgram = m_stormOnProgram = BGFX_INVALID_HANDLE;
     for (bgfx::UniformHandle* handle : {&m_uFire, &m_sAirNoise, &m_sStorm, &m_uStormOn})
     {
         if (bgfx::isValid(*handle))
@@ -350,14 +351,44 @@ void PostProcess::FullScreen(bgfx::ViewId view, bgfx::ProgramHandle program, uin
 
 bgfx::TextureHandle PostProcess::DrawStorm(const Storm& storm)
 {
-    if (!storm.on || !Active() || !bgfx::isValid(m_sceneDepth) || !bgfx::isValid(m_storm) || !bgfx::isValid(m_stormUp) || !bgfx::isValid(m_stormProgram) ||
+    if (!storm.on)
+    {
+        return BGFX_INVALID_HANDLE;
+    }
+    const glm::vec4 values[] = {storm.way,
+                                storm.middle,
+                                glm::vec4(storm.eye, storm.from),
+                                storm.body,
+                                storm.thick,
+                                glm::vec4(storm.light, storm.creases),
+                                glm::vec4(glm::normalize(storm.toSun + glm::vec3(0.0f, 1.0e-4f, 0.0f)), storm.sun),
+                                glm::vec4(storm.haze, std::max(storm.hazeEnd, 10.0f))};
+    return DrawInAir(m_stormProgram, values, storm.amounts, storm.rolled);
+}
+
+bgfx::TextureHandle PostProcess::DrawDayShaft(const DayShaft& shaft)
+{
+    const glm::vec4 values[] = {glm::vec4(0.0f),
+                                glm::vec4(shaft.hole, shaft.radius),
+                                glm::vec4(shaft.eye, 0.0f),
+                                glm::vec4(shaft.floor, shaft.top, shaft.sunShare, shaft.skyThick),
+                                glm::vec4(0.0f),
+                                glm::vec4(shaft.sun, 0.0f),
+                                glm::vec4(glm::normalize(shaft.toSun + glm::vec3(0.0f, 1.0e-4f, 0.0f)), 0.0f),
+                                glm::vec4(shaft.sky, shaft.day)};
+    return DrawInAir(m_shaftProgram, values, {}, shaft.drift);
+}
+
+bgfx::TextureHandle PostProcess::DrawInAir(bgfx::ProgramHandle program, const glm::vec4 (&values)[8], const std::array<glm::vec4, 16>& amounts, float rolled)
+{
+    if (!Active() || !bgfx::isValid(m_sceneDepth) || !bgfx::isValid(m_storm) || !bgfx::isValid(m_stormUp) || !bgfx::isValid(program) ||
         !bgfx::isValid(m_stormUpProgram) || !bgfx::isValid(m_stormOnProgram))
     {
         return BGFX_INVALID_HANDLE;
     }
     m_stormDrawn = true;
     const Settings& s = m_settings;
-    const float flip[4] = {bgfx::getCaps()->originBottomLeft ? 1.0f : 0.0f, 0.0f, 0.0f, storm.rolled};
+    const float flip[4] = {bgfx::getCaps()->originBottomLeft ? 1.0f : 0.0f, 0.0f, 0.0f, rolled};
     const float texel[4] = {1.0f / static_cast<float>(m_width), 1.0f / static_cast<float>(m_height), static_cast<float>(m_width), static_cast<float>(m_height)};
     const float depth[4] = {0.0f, 0.0f, Depth::Clear(), bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f};
     const glm::mat4 unturn = glm::transpose(glm::mat4(glm::mat3(s.view)));
@@ -372,25 +403,17 @@ bgfx::TextureHandle PostProcess::DrawStorm(const Storm& storm)
         bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
         bgfx::setTexture(4, m_sDepth, m_sceneDepth);
     };
-    const glm::vec4 values[] = {storm.way,
-                                storm.middle,
-                                glm::vec4(storm.eye, storm.from),
-                                storm.body,
-                                storm.thick,
-                                glm::vec4(storm.light, storm.creases),
-                                glm::vec4(glm::normalize(storm.toSun + glm::vec3(0.0f, 1.0e-4f, 0.0f)), storm.sun),
-                                glm::vec4(storm.haze, std::max(storm.hazeEnd, 10.0f))};
     bgfx::setViewFrameBuffer(Renderer::kViewStorm, m_storm);
     bgfx::setViewRect(Renderer::kViewStorm, 0, 0, static_cast<uint16_t>((m_width + 1) / 2), static_cast<uint16_t>((m_height + 1) / 2));
     bgfx::setViewClear(Renderer::kViewStorm, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
     frame();
-    bgfx::setUniform(m_uStorm[0], storm.amounts.data(), 16);
+    bgfx::setUniform(m_uStorm[0], amounts.data(), 16);
     for (size_t i = 0; i < std::size(values); ++i)
     {
         bgfx::setUniform(m_uStorm[i + 1], glm::value_ptr(values[i]));
     }
     bgfx::setTexture(5, m_sAirNoise, m_airNoise);
-    FullScreen(Renderer::kViewStorm, m_stormProgram, write);
+    FullScreen(Renderer::kViewStorm, program, write);
 
     bgfx::setViewFrameBuffer(Renderer::kViewStorm + 1, m_stormUp);
     bgfx::setViewRect(Renderer::kViewStorm + 1, 0, 0, static_cast<uint16_t>(m_width), static_cast<uint16_t>(m_height));

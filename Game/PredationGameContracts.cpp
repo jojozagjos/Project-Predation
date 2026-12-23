@@ -1173,9 +1173,9 @@ void PredationGame::UpdateShuttleScreens(float dt)
     }
     row(which == 0 ? "CREW SEATED" : "CREW ABOARD", std::to_string(counted) + " OF " + std::to_string(everybody), counted == everybody ? good : amber);
     const std::string flight = m_cine.Active() ? m_cine.Playing().name : std::string();
-    if (flight == "ship_launch" || flight == "surface_insertion" || flight == "surface_extraction" || flight == "ship_docking")
+    if (flight == "ship_launch" || flight.starts_with("surface_") || flight == "ship_docking")
     {
-        row("FLIGHT", flight == "surface_extraction" ? "CLIMBING" : flight == "ship_docking" ? "DOCKING" : which == 0 && m_cine.Time() < 12.0f ? "LAUNCHING" : "DESCENDING", good);
+        row("FLIGHT", flight.starts_with("surface_extraction") ? "CLIMBING" : flight == "ship_docking" ? "DOCKING" : which == 0 && m_cine.Time() < 12.0f ? "LAUNCHING" : "DESCENDING", good);
     }
     else if (which == 1)
     {

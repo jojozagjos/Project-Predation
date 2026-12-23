@@ -497,7 +497,14 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
         {
             return false;
         }
-        if (terrain.Worn(at.x, at.y) > 0.15f || terrain.Road(at.x, at.y) > 0.15f)
+        if (terrain.Worn(at.x, at.y) > 0.15f || terrain.Road(at.x, at.y) > 0.15f || terrain.InRock(at.x, at.y))
+        {
+            return false;
+        }
+        // What grows, only where the day gets in
+        const bool grows = kind == Kind::Tree || kind == Kind::DeadTree || kind == Kind::Shrub || kind == Kind::Grass;
+        const bool inside = terrain.Cavern().There() && terrain.Cavern().Wall(at.x, at.y) < 0.0f;
+        if (grows && (terrain.Daylight(at.x, at.y) < 0.4f || (inside && kind == Kind::Tree)))
         {
             return false;
         }
@@ -507,7 +514,7 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
             return false;
         }
         // Nothing standing up in the way a ship comes in to an outpost
-        if (kind != Kind::Grass && kind != Kind::Shrub &&
+        if (kind != Kind::Grass && kind != Kind::Shrub && !inside &&
             std::any_of(plan.keepLow.begin(), plan.keepLow.end(), [&](const glm::vec4& r) { return at.x > r.x && at.x < r.z && at.y > r.y && at.y < r.w; }))
         {
             return false;
@@ -592,6 +599,33 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
                     continue;
                 }
                 place(share.kind, at, share.grow);
+            }
+        }
+    }
+    // Round the hole into a cavern, on the land over it
+    if (const SiteCavern& cavern = terrain.Cavern(); cavern.There() && woods.cover > 0.0f)
+    {
+        const float across = SiteCavern::kHoleAcross + kRimTrees + 6.0f;
+        const int cells = static_cast<int>(across * 2.0f / woods.spacing);
+        for (int j = 0; j < cells; ++j)
+        {
+            for (int i = 0; i < cells; ++i)
+            {
+                const glm::vec2 at = glm::vec2(plan.landing.x, plan.landing.z) - across +
+                                     (glm::vec2(static_cast<float>(i), static_cast<float>(j)) + glm::vec2(random.Range(0.1f, 0.9f), random.Range(0.1f, 0.9f))) * woods.spacing;
+                const float out = cavern.Hole(at.x, at.y);
+                if (!random.Chance(Woodland(seed, biome, at.x, at.y) * 0.85f) || out < 9.0f || out > kRimTrees || cavern.Wall(at.x, at.y) > 13.0f)
+                {
+                    continue;
+                }
+                Item item;
+                item.kind = Kind::Tree;
+                item.variant = random.Int(0, 1) * 2 + (random.Chance(woods.broadleaf) ? 0 : 1);
+                item.scale = SizeOf(Kind::Tree, random);
+                item.yaw = random.Range(0.0f, kTau);
+                item.at = {at.x, terrain.LandOver(at.x, at.y) - 0.4f, at.y};
+                item.over = true;
+                items.push_back(item);
             }
         }
     }
@@ -1052,7 +1086,9 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
                 const bool broadleaf = random.Chance(woods.broadleaf);
                 const float chance = random.Unit();
                 const float out = std::max(std::abs(x - middle.x), std::abs(z - middle.z));
-                if (out < from || out < nearest || Cleared(clearings, glm::vec2(x, z)) || terrain.PastRoam(x, z) < 15.0f)
+                // On the land over a cavern as well, its own ground and Plan's trees being under it
+                const bool over = terrain.Cavern().There() && terrain.Cavern().Wall(x, z) < 19.0f;
+                if (out < from || (over ? terrain.Cavern().Hole(x, z) < kRimTrees : out < nearest || Cleared(clearings, glm::vec2(x, z)) || terrain.PastRoam(x, z) < 15.0f))
                 {
                     continue;
                 }
@@ -1061,13 +1097,12 @@ MeshData FarTrees(uint32_t seed, const std::string& biome, const SitePlan& plan,
                 {
                     continue;
                 }
-                const glm::vec3 normal = terrain.GroundNormal(x, z);
-                if (!TreeGround(terrain, x, z, normal.y))
+                if (!over && !TreeGround(terrain, x, z, terrain.GroundNormal(x, z).y))
                 {
                     continue;
                 }
                 const float h = (5.0f + 7.0f * size) * (band == 0 ? 1.0f : 1.25f);
-                tree({x, terrain.GroundHeight(x, z) - 0.2f, z}, h, broadleaf, band == 0);
+                tree({x, (over ? terrain.LandOver(x, z) - 0.5f : terrain.GroundHeight(x, z)) - 0.2f, z}, h, broadleaf, band == 0);
             }
         }
     }

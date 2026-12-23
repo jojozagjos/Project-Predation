@@ -117,6 +117,24 @@ public:
         glm::vec3 haze{0.5f};
         float hazeEnd = 5000.0f;
     };
+    // The day coming down a hole into a cave the eye is in, lit up in the air (fs_post_shaft)
+    struct DayShaft
+    {
+        glm::vec3 eye{0.0f};
+        glm::vec3 hole{0.0f}; // its middle, at its lower edge
+        float radius = 10.0f;
+        float floor = 0.0f; // the heights it is lit between
+        float top = 0.0f;
+        glm::vec3 toSun{0.0f, 1.0f, 0.0f};
+        glm::vec3 sun{0.0f};
+        float sunShare = 0.0f; // how much of the sun's comes all the way down
+        glm::vec3 sky{0.0f};
+        float skyThick = 1.0f; // with rain or snow coming down in it, more
+        float day = 0.0f;      // 0 at night
+        float drift = 0.0f; // the dust in it, metres
+    };
+    // As DrawStorm, in its place
+    bgfx::TextureHandle DrawDayShaft(const DayShaft& shaft);
     // Over the solid world drawn so far, under what is drawn see-through after it. What it hides, to lay over that: rgb = its light, a = what comes through
     bgfx::TextureHandle DrawStorm(const Storm& storm);
 
@@ -193,6 +211,8 @@ private:
     bgfx::UniformHandle m_uVisor = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uVisorMove = BGFX_INVALID_HANDLE;
     // Weather in the distance
+    bgfx::TextureHandle DrawInAir(bgfx::ProgramHandle program, const glm::vec4 (&values)[8], const std::array<glm::vec4, 16>& amounts, float rolled);
+    bgfx::ProgramHandle m_shaftProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_stormProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_stormUpProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_stormOnProgram = BGFX_INVALID_HANDLE;

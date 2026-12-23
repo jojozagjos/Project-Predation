@@ -120,7 +120,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
     // A giant: on the sea's floor most of the time, a leviathan
     {
         const float giantDraw = random.Unit();
-        const float chance = farOut < 0.25f ? 0.0f : site.submerged ? 0.75f : std::clamp(0.06f + 0.12f * farOut, 0.0f, 0.2f);
+        const float chance = farOut < 0.25f || site.cavern.There() ? 0.0f : site.submerged ? 0.75f : std::clamp(0.06f + 0.12f * farOut, 0.0f, 0.2f);
         fauna.giant = wanted.giant >= 0 ? wanted.giant > 0 : giantDraw < chance;
         if (fauna.giant)
         {

@@ -86,6 +86,14 @@ public:
     };
     const Ravine& GetRavine() const { return m_ravine; }
     MeshData SpanMesh(size_t span) const;
+    // The cave the site stands in, where it does
+    const SiteCavern& Cavern() const { return m_cavern; }
+    // How high the land is over it, in the world
+    float LandOver(float x, float z) const;
+    // Whether a place is in the rock round the cave, where nothing may stand
+    bool InRock(float x, float z) const;
+    // How much of the day a place gets: all of it anywhere but in the cave
+    float Daylight(float x, float z) const;
     bool HasStreams() const { return !m_streams.empty(); }
     const std::vector<Stream>& Streams() const { return m_streams; }
     // Where they go over an edge, and the sheet of each worked out against the rock
@@ -285,6 +293,7 @@ private:
     std::vector<Arm> m_arms;
     std::vector<glm::vec4> m_keepLow; // SitePlan::keepLow
     bool m_openEdge = false;          // SitePlan::openEdge
+    SiteCavern m_cavern;
 };
 
 } // namespace pred
