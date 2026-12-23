@@ -164,6 +164,17 @@ std::vector<glm::vec3> PredationGame::NavTriangles() const
     return kept;
 }
 
+NavSettings PredationGame::NavShape() const
+{
+    NavSettings settings;
+    if (m_facility.Built() && m_facility.Shuttle().Built())
+    {
+        // Nothing crawls under the shuttle
+        settings.noCrawl.push_back(glm::vec4(m_facility.Shuttle().Middle(), m_facility.Shuttle().Reach() + 0.5f));
+    }
+    return settings;
+}
+
 std::vector<NavMesh::Link> PredationGame::NavLinks() const
 {
     std::vector<NavMesh::Link> links;
@@ -201,7 +212,7 @@ std::vector<NavMesh::Link> PredationGame::NavLinks() const
 void PredationGame::BuildNavigation()
 {
     std::string error;
-    if (!m_nav.Build(NavTriangles(), NavSettings{}, &error, NavLinks()))
+    if (!m_nav.Build(NavTriangles(), NavShape(), &error, NavLinks()))
     {
         PRED_LOG_ERROR(AI, "No navigation mesh, so no creature can move: {}", error);
     }
@@ -778,6 +789,21 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
         m_shotsHeard.push_back(origin);
     }
     GasSpark(origin, shooter);
+    if (IsAuthority() && shooter >= 0 && result)
+    {
+        // Whatever it went by on the way knows it
+        const glm::vec3 along = result.position - origin;
+        const float length2 = std::max(glm::dot(along, along), 1.0e-4f);
+        const Creature* struck = CreatureForBody(result.body);
+        for (const std::unique_ptr<Creature>& creature : m_creatures)
+        {
+            const float t = std::clamp(glm::dot(creature->Eye() - origin, along) / length2, 0.0f, 1.0f);
+            if (creature->Alive() && creature.get() != struck && glm::distance(origin + along * t, creature->Eye()) < 3.0f)
+            {
+                creature->Brain().OnShotPast(shooter, origin, m_creatureClock);
+            }
+        }
+    }
     if (!result)
     {
         return false;
@@ -835,12 +861,17 @@ void PredationGame::CreatureHurt(Creature& creature, float amount, int by, const
     for (const std::unique_ptr<Creature>& other : m_creatures)
     {
         const float apart = glm::distance(other->Eye(), creature.Eye());
-        if (other.get() == &creature || !other->Alive() || apart > 25.0f || apart < 1e-3f)
+        const bool killed = !creature.Alive();
+        if (other.get() == &creature || !other->Alive() || apart > (killed ? 45.0f : 25.0f) || apart < 1e-3f)
         {
             continue;
         }
         const RayHit wall = m_app->GetPhysics().RayCastStatic(other->Eye(), (creature.Eye() - other->Eye()) / apart, apart);
-        if (!wall)
+        if (killed)
+        {
+            other->Brain().OnKinKilled(by, from, creature.Position(), !wall, m_creatureClock);
+        }
+        else if (!wall)
         {
             other->Brain().OnKinHurt(by, amount, m_creatureClock, other->MaxHealth());
         }
@@ -1176,6 +1207,10 @@ void PredationGame::UpdateCreatures(float dt)
         if (cv_aiFreeze.Get())
         {
             continue;
+        }
+        if (m_facility.Built() && m_facility.Shuttle().Built())
+        {
+            creature->SetNoClimb(glm::vec4(m_facility.Shuttle().Middle(), m_facility.Shuttle().Reach()));
         }
         creature->Update(std::move(senses), m_creatureClock, dt);
         RideLift(*creature, dt);
@@ -1980,6 +2015,7 @@ void PredationGame::SendCreatureState()
         entry.down = creature->Down() && creature->Alive();
         entry.crouch = creature->Crouch();
         entry.behavior = static_cast<uint8_t>(creature->Brain().Current());
+        entry.quiet = creature->Quiet();
         const Creature::Action& action = creature->CurrentAction();
         entry.action = static_cast<uint8_t>(action.kind);
         entry.actionPhase = action.phase;
@@ -2047,6 +2083,7 @@ void PredationGame::ApplyCreatureState(const CreatureStateMessage& state)
         creature->SetShownStand(shown.stand);
         creature->SetShownBehavior(shown.behavior <= static_cast<uint8_t>(Behavior::Bait) ? static_cast<Behavior>(shown.behavior)
                                                                                          : Behavior::Roam);
+        creature->SetShownQuiet(shown.quiet);
     }
 }
 
@@ -2388,8 +2425,6 @@ void PredationGame::DrawGiantMind()
 #if PRED_DEV_TOOLS
     Giant& giant = *m_giant;
     const glm::vec3 me = m_player.State().position;
-    ImGui::TextColored(kWarning, "GIANT");
-    ImGui::SameLine();
     ImGui::TextWrapped("%s", giant.Describe().c_str());
     ImGui::Text("%s -- %s", Giant::ModeName(giant.CurrentMode()), giant.Goal().c_str());
     ImGui::Text("%.0f m from you%s", glm::distance(giant.Position(), me),
@@ -2404,7 +2439,6 @@ void PredationGame::DrawGiantMind()
         ImGui::TextColored(caught ? kDanger : kQuiet, "%s (%d %s)", caught ? "You are in its light" : "Its light is not on you", static_cast<int>(giant.LampCount()),
                            giant.LampCount() == 1 ? "light" : "lights");
     }
-    if (m_creatures.empty())
     {
         DrawMindMap(giant.Position(), glm::vec3(-std::sin(giant.Yaw()), 0.0f, -std::cos(giant.Yaw())), nullptr, std::clamp(glm::distance(giant.Position(), me) * 1.25f, 60.0f, 400.0f));
     }
@@ -2462,10 +2496,10 @@ void PredationGame::DrawBrainInspector()
         return;
     }
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetMainViewport()->WorkSize.x - 560.0f, 60.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(540.0f, 720.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f, 300.0f), ImVec2(FLT_MAX, FLT_MAX));
+    ImGui::SetNextWindowSize(ImVec2(560.0f, 780.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(480.0f, 460.0f), ImVec2(FLT_MAX, FLT_MAX));
     bool open = true;
-    const bool shown = ImGui::Begin("Creature brain", &open);
+    const bool shown = ImGui::Begin("Creature brain", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (!open)
     {
         m_showBrain = false;
@@ -2491,175 +2525,162 @@ void PredationGame::DrawBrainInspector()
         ImGui::End();
         return;
     }
-    // The giant, when there is one
-    if (m_giant)
-    {
-        DrawGiantMind();
-        ImGui::Separator();
-    }
-    if (m_creatures.empty())
+    const glm::vec3 me = m_player.State().position;
+    const bool some = !m_creatures.empty() || m_giant;
+    if (!some)
     {
         if (m_arrivalsPending > 0)
         {
-            ImGui::Text("Arrives in %.0f s, somewhere nobody is looking.",
-                        std::max(m_arrivalAt - m_creatureClock, 0.0f));
+            ImGui::Text("Arrives in %.0f s, somewhere nobody is looking.", std::max(m_arrivalAt - m_creatureClock, 0.0f));
         }
         else
         {
-            ImGui::TextUnformatted("No creatures. None arrive on their own (ai.creatures is 0).");
+            ImGui::TextUnformatted("No creatures.");
         }
         if (ImGui::Button("Make one in front of me"))
         {
             m_app->GetConsole().Execute("spawn_creature 0 ahead");
         }
-        ImGui::SameLine();
-        ImGui::TextDisabled("spawn_creature [seed] [ahead]");
+        ImGui::End();
+        return;
+    }
+    m_inspectedCreature = std::clamp(m_inspectedCreature, 0, std::max(static_cast<int>(m_creatures.size()) - 1, 0));
+    m_inspectGiant = m_giant && (m_inspectGiant || m_creatures.empty());
+    if (m_brainFollowNearest && !m_creatures.empty())
+    {
+        float nearest = 1.0e9f;
+        for (size_t i = 0; i < m_creatures.size(); ++i)
+        {
+            const float away = glm::distance(m_creatures[i]->Position(), me);
+            if (m_creatures[i]->Alive() && away < nearest)
+            {
+                nearest = away;
+                m_inspectedCreature = static_cast<int>(i);
+            }
+        }
+        m_inspectGiant = false;
+    }
+
+    // One line of text that never runs onto a second, so nothing under it moves
+    const auto line = [](const ImVec4& colour, const std::string& text)
+    {
+        const float wide = ImGui::GetContentRegionAvail().x;
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float high = ImGui::GetTextLineHeight();
+        ImGui::Dummy(ImVec2(wide, high));
+        const ImVec4 clip(at.x, at.y, at.x + wide, at.y + high + 2.0f);
+        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at, ImGui::GetColorU32(colour), text.c_str(), nullptr, 0.0f, &clip);
+        if (ImGui::IsItemHovered() && ImGui::CalcTextSize(text.c_str()).x > wide)
+        {
+            ImGui::SetTooltip("%s", text.c_str());
+        }
+    };
+    const auto bar = [](const ImVec2& at, const ImVec2& size, float share, const ImVec4& colour, const char* text)
+    {
+        ImDrawList& draw = *ImGui::GetWindowDrawList();
+        const ImVec2 end(at.x + size.x, at.y + size.y);
+        draw.AddRectFilled(at, end, IM_COL32(40, 42, 48, 255), 2.0f);
+        draw.AddRectFilled(at, ImVec2(at.x + size.x * std::clamp(share, 0.0f, 1.0f), end.y), ImGui::GetColorU32(ImVec4(colour.x * 0.62f, colour.y * 0.62f, colour.z * 0.62f, 1.0f)), 2.0f);
+        const ImVec2 wide = ImGui::CalcTextSize(text);
+        draw.AddText(ImVec2((at.x + end.x - wide.x) * 0.5f, (at.y + end.y - wide.y) * 0.5f), IM_COL32(240, 240, 240, 255), text);
+    };
+    const auto healthColour = [](float share) { return share > 0.5f ? kChosen : share > 0.25f ? kUnsure : kDanger; };
+
+    // Who: always there, one line each, clicked on
+    {
+        const float high = ImGui::GetTextLineHeight() + 6.0f;
+        const size_t count = m_creatures.size() + (m_giant ? 1 : 0);
+        const float tall = (high + ImGui::GetStyle().ItemSpacing.y) * static_cast<float>(std::clamp<size_t>(count, 1, 6)) + ImGui::GetStyle().WindowPadding.y * 2.0f;
+        ImGui::BeginChild("##who", ImVec2(0.0f, tall), ImGuiChildFlags_Borders);
+        const auto row = [&](const std::string& id, const std::string& what, const std::string& doing, const ImVec4& colour, float away, float health, float full, bool chosen)
+        {
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const float wide = ImGui::GetContentRegionAvail().x;
+            const bool clicked = ImGui::Selectable(("###" + id).c_str(), chosen, ImGuiSelectableFlags_None, ImVec2(wide, high));
+            ImDrawList& draw = *ImGui::GetWindowDrawList();
+            const float text = at.y + 3.0f;
+            const float barWide = std::min(wide * 0.26f, 150.0f);
+            const float barAt = at.x + wide - barWide;
+            const float doingAt = at.x + wide * 0.44f;
+            const ImU32 plain = ImGui::GetColorU32(health > 0.0f ? ImVec4(0.90f, 0.91f, 0.93f, 1.0f) : kQuiet);
+            const ImVec4 first(at.x, at.y, doingAt - 6.0f, at.y + high);
+            const ImVec4 second(doingAt, at.y, barAt - 56.0f, at.y + high);
+            draw.AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + 4.0f, text), plain, what.c_str(), nullptr, 0.0f, &first);
+            draw.AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(doingAt, text), ImGui::GetColorU32(colour), doing.c_str(), nullptr, 0.0f, &second);
+            char number[32];
+            std::snprintf(number, sizeof(number), "%.0f m", away);
+            draw.AddText(ImVec2(barAt - 50.0f, text), ImGui::GetColorU32(kQuiet), number);
+            std::snprintf(number, sizeof(number), "%.0f / %.0f", std::max(health, 0.0f), full);
+            const float share = health / std::max(full, 1.0f);
+            bar(ImVec2(barAt, at.y + 2.0f), ImVec2(barWide, high - 4.0f), share, healthColour(share), health > 0.0f ? number : "dead");
+            return clicked;
+        };
+        if (m_giant)
+        {
+            const bool leviathan = m_giant->Kind() == GiantKind::Swimmer;
+            if (row("giant", leviathan ? "Leviathan" : "Giant", Giant::ModeName(m_giant->CurrentMode()), kUnsure, glm::distance(m_giant->Position(), me), m_giant->Health(), m_giant->MaxHealth(), m_inspectGiant))
+            {
+                m_inspectGiant = true;
+                m_brainFollowNearest = false;
+            }
+        }
+        for (size_t i = 0; i < m_creatures.size(); ++i)
+        {
+            const Creature& c = *m_creatures[i];
+            const std::string what = "#" + std::to_string(c.NetId()) + "  " + SizeClassName(c.Capabilities().size) + " " + BodyPlanName(c.Anatomy().plan);
+            const char* doing = !c.Alive() ? "Dead" : c.Brain().Holding() >= 0 ? "Holding" : c.Down() ? "Playing dead" : c.Brain().Asleep() ? "Asleep" : BehaviorName(c.Brain().Current());
+            if (row("creature" + std::to_string(i), what, doing, c.Alive() ? BehaviorColour(c.Brain().Current()) : kQuiet, glm::distance(c.Position(), me), c.Alive() ? c.Health() : 0.0f, c.MaxHealth(),
+                    !m_inspectGiant && static_cast<int>(i) == m_inspectedCreature))
+            {
+                m_inspectedCreature = static_cast<int>(i);
+                m_inspectGiant = false;
+                m_brainFollowNearest = false;
+            }
+        }
+        ImGui::EndChild();
+    }
+    ImGui::Checkbox("Follow the nearest", &m_brainFollowNearest);
+    ImGui::SameLine();
+    if (ImGui::Button("The one I look at"))
+    {
+        float best = std::cos(glm::radians(14.0f));
+        for (size_t i = 0; i < m_creatures.size(); ++i)
+        {
+            const glm::vec3 to = m_creatures[i]->Eye() - m_camera.position;
+            const float length = glm::length(to);
+            const float along = length > 1e-3f ? glm::dot(to / length, m_camera.Forward()) : 0.0f;
+            if (along > best)
+            {
+                best = along;
+                m_inspectedCreature = static_cast<int>(i);
+                m_inspectGiant = false;
+                m_brainFollowNearest = false;
+            }
+        }
+    }
+    ImGui::SameLine();
+    bool frozen = cv_aiFreeze.Get();
+    if (ImGui::Checkbox("Freeze them all", &frozen))
+    {
+        cv_aiFreeze.Set(frozen);
+    }
+    ImGui::Separator();
+
+    if (m_inspectGiant)
+    {
+        ImGui::BeginChild("##giant", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+        DrawGiantMind();
+        ImGui::EndChild();
         ImGui::End();
         return;
     }
 
-    // Which one
-    const glm::vec3 me = m_player.State().position;
-    const auto nearestTo = [&](const glm::vec3& point)
-    {
-        int best = 0;
-        float bestDistance = 1.0e9f;
-        for (size_t i = 0; i < m_creatures.size(); ++i)
-        {
-            const float away = glm::distance(m_creatures[i]->Position(), point);
-            if (m_creatures[i]->Alive() && away < bestDistance)
-            {
-                bestDistance = away;
-                best = static_cast<int>(i);
-            }
-        }
-        return best;
-    };
-    if (m_brainFollowNearest)
-    {
-        m_inspectedCreature = nearestTo(me);
-    }
-    m_inspectedCreature = std::clamp(m_inspectedCreature, 0, static_cast<int>(m_creatures.size()) - 1);
-    const auto labelOf = [&](const Creature& c)
-    {
-        char label[128];
-        std::snprintf(label, sizeof(label), "#%u  %s %s %s  %.0f m  %s%s", c.NetId(),
-                      TemperamentName(c.Brain().Traits().temperament), SizeClassName(c.Capabilities().size),
-                      BodyPlanName(c.Anatomy().plan), glm::distance(c.Position(), me), BehaviorName(c.Brain().Current()),
-                      c.Alive() ? "" : "  (dead)");
-        return std::string(label);
-    };
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 150.0f);
-    if (ImGui::BeginCombo("##which", labelOf(*m_creatures[static_cast<size_t>(m_inspectedCreature)]).c_str()))
-    {
-        for (size_t i = 0; i < m_creatures.size(); ++i)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, BehaviorColour(m_creatures[i]->Brain().Current()));
-            const std::string item = labelOf(*m_creatures[i]) + "###creature" + std::to_string(i);
-            if (ImGui::Selectable(item.c_str(), static_cast<int>(i) == m_inspectedCreature))
-            {
-                m_inspectedCreature = static_cast<int>(i);
-                m_brainFollowNearest = false;
-            }
-            ImGui::PopStyleColor();
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::SameLine();
-    ImGui::Checkbox("Nearest", &m_brainFollowNearest);
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip("Always show whichever living creature is nearest you.");
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Tools"))
-    {
-        ImGui::OpenPopup("##tools");
-    }
-
     Creature& creature = *m_creatures[static_cast<size_t>(m_inspectedCreature)];
     const CreatureBrain& brain = creature.Brain();
+    const CreatureBrain::State& feelings = brain.Feelings();
+    const float anger = brain.Anger(m_creatureClock);
 
-    bool frozen = cv_aiFreeze.Get();
-    if (ImGui::BeginPopup("##tools"))
-    {
-        if (ImGui::MenuItem("Pick the one I am looking at"))
-        {
-            const glm::vec3 from = m_camera.position;
-            const glm::vec3 forward = m_camera.Forward();
-            float best = std::cos(glm::radians(14.0f));
-            for (size_t i = 0; i < m_creatures.size(); ++i)
-            {
-                const glm::vec3 to = m_creatures[i]->Eye() - from;
-                const float length = glm::length(to);
-                const float along = length > 1e-3f ? glm::dot(to / length, forward) : 0.0f;
-                if (along > best)
-                {
-                    best = along;
-                    m_inspectedCreature = static_cast<int>(i);
-                    m_brainFollowNearest = false;
-                }
-            }
-        }
-        if (ImGui::MenuItem("Go to it"))
-        {
-            // Behind it, a few metres off
-            m_player.Teleport(creature.Position() - creature.Forward() * 4.0f + glm::vec3(0.0f, 0.2f, 0.0f));
-        }
-        if (ImGui::MenuItem("Freeze them all", nullptr, frozen))
-        {
-            frozen = !frozen;
-            cv_aiFreeze.Set(frozen);
-        }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Hurt it by a quarter"))
-        {
-            creature.TakeDamage(creature.MaxHealth() * 0.25f / std::max(1.0f - creature.Capabilities().armour, 0.1f),
-                                LocalPlayerId(), me + glm::vec3(0.0f, 1.5f, 0.0f), m_creatureClock);
-        }
-        if (ImGui::MenuItem("Kill it"))
-        {
-            creature.TakeDamage(creature.MaxHealth() * 50.0f, LocalPlayerId(), me + glm::vec3(0.0f, 1.5f, 0.0f), m_creatureClock);
-        }
-        if (ImGui::MenuItem("Write its mind to the log"))
-        {
-            m_app->GetConsole().Execute("creature_mind");
-        }
-        ImGui::EndPopup();
-    }
-    ImGui::Spacing();
-
-    // Make it do something, at you
-    if (creature.Alive() && ImGui::TreeNodeEx("Make it", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen))
-    {
-        const auto row = [&](const char* name, std::initializer_list<std::pair<const char*, const char*>> all)
-        {
-            ImGui::TextColored(kQuiet, "%s", name);
-            for (const auto& [label, word] : all)
-            {
-                ImGui::SameLine();
-                if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(label).x + 16.0f)
-                {
-                    ImGui::NewLine();
-                }
-                if (ImGui::SmallButton(label))
-                {
-                    m_app->GetConsole().Execute("creature_do " + std::string(word) + " " + std::to_string(m_inspectedCreature) + " " + std::to_string(m_makeSeconds));
-                }
-            }
-        };
-        row("Fight ", {{"Hunt", "hunt"}, {"Attack", "attack"}, {"Flank", "flank"}, {"Ambush", "ambush"}, {"Warn", "warn"}});
-        row("Sneak ", {{"Stalk", "stalk"}, {"Watch", "observe"}, {"Lure", "lure"}, {"Search", "search"}, {"Look into", "investigate"}, {"Lights out", "darken"}, {"Leave bait", "bait"}});
-        row("Calm  ", {{"Roam", "roam"}, {"Feed", "feed"}, {"Sleep", "sleep"}, {"Back off", "avoid"}, {"Flee", "retreat"}, {"Play dead", "playdead"}});
-        ImGui::SetNextItemWidth(160.0f);
-        ImGui::SliderInt("for", &m_makeSeconds, 5, 120, "%d s");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Let it choose"))
-        {
-            creature.Brain().Force(brain.Current(), -1, m_creatureClock, 0.0f);
-        }
-    }
-    // What it is doing, to whom, in a line or two
+    // What it is doing, why, and who sees it: always these lines
     {
         std::string target;
         for (const CreatureBrain::Track& track : brain.Tracks())
@@ -2674,92 +2695,115 @@ void PredationGame::DrawBrainInspector()
                             : creature.Down()          ? "Playing dead"
                             : brain.Asleep()           ? "Asleep"
                                                        : BehaviorName(brain.Current());
-        ImGui::PushStyleColor(ImGuiCol_Text, brain.Dead() ? kDanger : BehaviorColour(brain.Current()));
-        ImGui::SetWindowFontScale(1.6f);
-        ImGui::Text("%s%s", state, target.c_str());
+        ImGui::SetWindowFontScale(1.5f);
+        line(brain.Dead() ? kDanger : BehaviorColour(brain.Current()), state + target);
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::PopStyleColor();
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextUnformatted(brain.CurrentGoal().c_str());
-        const CreatureBrain::Option* chosen = nullptr;
+        line(ImVec4(0.90f, 0.91f, 0.93f, 1.0f), brain.CurrentGoal().empty() ? "-" : brain.CurrentGoal());
+        std::string why = "-";
         for (const CreatureBrain::Option& option : brain.Options())
         {
-            if (option.behavior == brain.Current() && option.target == brain.CurrentTarget())
+            if (option.behavior == brain.Current() && option.target == brain.CurrentTarget() && !option.considerations.empty())
             {
-                chosen = &option;
+                const auto [least, most] = std::minmax_element(option.considerations.begin(), option.considerations.end(), [](const auto& a, const auto& b) { return a.value < b.value; });
+                const std::string against = least->value < 0.6f ? std::string("Against: ") + least->name : std::string();
+                why = most->value > 1.01f ? std::string("For: ") + most->name + (against.empty() ? "" : ".  " + against) : against.empty() ? "-" : against;
                 break;
             }
         }
-        if (chosen != nullptr && !chosen->considerations.empty())
-        {
-            const auto most = std::max_element(chosen->considerations.begin(), chosen->considerations.end(), [](const auto& a, const auto& b) { return a.value < b.value; });
-            const auto least = std::min_element(chosen->considerations.begin(), chosen->considerations.end(), [](const auto& a, const auto& b) { return a.value < b.value; });
-            ImGui::TextDisabled("For: %s.%s%s", most->name, least->value < 0.6f ? "  Against: " : "", least->value < 0.6f ? least->name : "");
-        }
+        line(kQuiet, why);
         if (brain.Screens().empty())
         {
-            ImGui::TextColored(kChosen, "Nobody can see it (%.0f s)", brain.UnseenFor(m_creatureClock));
+            char text[64];
+            std::snprintf(text, sizeof(text), "Nobody can see it (%.0f s)", brain.UnseenFor(m_creatureClock));
+            line(kChosen, text);
         }
         else
         {
-            std::string who;
+            std::string who = "Seen by ";
             for (const CreatureBrain::OnScreen& screen : brain.Screens())
             {
                 const auto track = std::find_if(brain.Tracks().begin(), brain.Tracks().end(), [&](const auto& t) { return t.id == screen.id; });
-                who += (who.empty() ? "" : ", ") + (track != brain.Tracks().end() ? track->name : "player " + std::to_string(screen.id));
+                who += (&screen == &brain.Screens().front() ? "" : ", ") + (track != brain.Tracks().end() ? track->name : "player " + std::to_string(screen.id));
             }
-            ImGui::TextColored(kDanger, "Seen by %s", who.c_str());
+            line(kDanger, who);
         }
-        ImGui::PopTextWrapPos();
+        const float share = creature.Health() / std::max(creature.MaxHealth(), 1.0f);
+        char text[64];
+        std::snprintf(text, sizeof(text), "Health %.0f of %.0f", std::max(creature.Health(), 0.0f), creature.MaxHealth());
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetTextLineHeight() + 8.0f);
+        ImGui::Dummy(size);
+        bar(at, size, share, healthColour(share), text);
     }
-    ImGui::Spacing();
-
-    // How it is
-    if (ImGui::BeginTable("##state", 4, ImGuiTableFlags_SizingStretchProp))
+    if (ImGui::BeginTable("##state", 3, ImGuiTableFlags_SizingStretchSame))
     {
-        ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, 64.0f);
-        ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("c", ImGuiTableColumnFlags_WidthFixed, 64.0f);
-        ImGui::TableSetupColumn("d", ImGuiTableColumnFlags_WidthStretch);
-        const auto level = [](const char* name, float value, const ImVec4& colour)
+        const auto level = [&](const char* name, float value, const ImVec4& colour)
         {
             ImGui::TableNextColumn();
-            ImGui::TextDisabled("%s", name);
-            ImGui::TableNextColumn();
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetTextLineHeight() * 0.32f);
-            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, colour);
-            ImGui::ProgressBar(std::clamp(value, 0.0f, 1.0f), ImVec2(-8.0f, 6.0f), "");
-            ImGui::PopStyleColor();
+            char text[48];
+            std::snprintf(text, sizeof(text), "%s %.0f%%", name, std::clamp(value, 0.0f, 1.0f) * 100.0f);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetTextLineHeight() + 2.0f);
+            ImGui::Dummy(size);
+            bar(at, size, value, colour, text);
         };
-        const CreatureBrain::State& feelings = brain.Feelings();
-        const float fraction = creature.Health() / std::max(creature.MaxHealth(), 1.0f);
-        level("Health", fraction, fraction > 0.5f ? kChosen : fraction > 0.25f ? kUnsure : kDanger);
         level("Fear", feelings.fear, ImVec4(0.62f, 0.70f, 0.98f, 1.0f));
-        level("Pain", feelings.pain, kDanger);
+        level("Anger", anger, kDanger);
         level("Roused", feelings.arousal, ImVec4(0.96f, 0.64f, 0.38f, 1.0f));
+        level("Pain", feelings.pain, kDanger);
         level("Hunger", brain.Hunger(), ImVec4(0.86f, 0.42f, 0.42f, 1.0f));
         level("Tired", brain.Fatigue(), ImVec4(0.58f, 0.58f, 0.80f, 1.0f));
         ImGui::EndTable();
     }
 
-    // Where it is, and where it thinks everybody else is
+    if (!ImGui::BeginTabBar("##brain", ImGuiTabBarFlags_FittingPolicyScroll))
     {
-        float reach = 14.0f;
+        ImGui::End();
+        return;
+    }
+    // A tab asked for from the console is selected once
+    const std::string wantedTab = std::exchange(m_brainTab, std::string());
+    // Each tab scrolls by itself, its bar always there
+    const auto beginTab = [&](const char* name, const char* key)
+    {
+        if (!ImGui::BeginTabItem(name, nullptr, wantedTab == key ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None))
+        {
+            return false;
+        }
+        ImGui::BeginChild("##page", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+        return true;
+    };
+    const auto endTab = []
+    {
+        ImGui::EndChild();
+        ImGui::EndTabItem();
+    };
+
+    if (beginTab("Now", "now"))
+    {
+        float reach = std::max(14.0f, glm::distance(me, creature.Position()));
         for (const CreatureBrain::Track& track : brain.Tracks())
         {
             reach = std::max(reach, glm::distance(track.lastKnown, creature.Position()));
         }
-        DrawMindMap(creature.Position(), creature.Forward(), &creature, std::clamp(std::max(reach, glm::distance(me, creature.Position())) * 1.2f, 16.0f, 260.0f));
+        // In steps, and not back in until well inside the next
+        const float wanted = std::clamp(reach * 1.2f, 20.0f, 320.0f);
+        while (m_brainSpan < wanted)
+        {
+            m_brainSpan *= 2.0f;
+        }
+        while (m_brainSpan > 20.0f && wanted < m_brainSpan * 0.4f)
+        {
+            m_brainSpan *= 0.5f;
+        }
+        DrawMindMap(creature.Position(), creature.Forward(), &creature, m_brainSpan);
         if (ImGui::IsItemHovered())
         {
             ImGui::SetTooltip("Green: it, and where it is going.\nRed cross: where it thinks they are.\nYellow: what it heard.");
         }
-    }
-
-    // Its last few changes of mind
-    {
+        ImGui::SeparatorText("Changes of mind");
         int shownLines = 0;
-        for (auto it = brain.Timeline().rbegin(); it != brain.Timeline().rend() && shownLines < 4; ++it)
+        for (auto it = brain.Timeline().rbegin(); it != brain.Timeline().rend() && shownLines < 10; ++it)
         {
             const size_t arrow = it->what.find(" -> ");
             if (arrow == std::string::npos)
@@ -2772,36 +2816,75 @@ void PredationGame::DrawBrainInspector()
             {
                 what.resize(sums);
             }
-            ImGui::TextDisabled("%-9s", Ago(m_creatureClock - it->time).c_str());
-            ImGui::SameLine(90.0f);
-            ImGui::TextWrapped("%s", what.c_str());
+            ImGui::TextDisabled("%s", Ago(m_creatureClock - it->time).c_str());
+            ImGui::SameLine(100.0f);
+            line(ImVec4(0.90f, 0.91f, 0.93f, 1.0f), what);
             ++shownLines;
         }
+        endTab();
     }
-    ImGui::Spacing();
 
-    if (!m_brainTab.empty())
+    if (beginTab("Do", "do"))
     {
-        ImGui::SetNextItemOpen(m_brainTab != "now");
+        const auto row = [&](const char* name, std::initializer_list<std::pair<const char*, const char*>> all)
+        {
+            ImGui::SeparatorText(name);
+            bool first = true;
+            for (const auto& [label, word] : all)
+            {
+                if (!first)
+                {
+                    ImGui::SameLine();
+                    if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(label).x + 20.0f)
+                    {
+                        ImGui::NewLine();
+                    }
+                }
+                first = false;
+                if (ImGui::Button(label))
+                {
+                    m_app->GetConsole().Execute("creature_do " + std::string(word) + " " + std::to_string(m_inspectedCreature) + " " + std::to_string(m_makeSeconds));
+                }
+            }
+        };
+        ImGui::BeginDisabled(!creature.Alive());
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::SliderInt("for this long", &m_makeSeconds, 5, 120, "%d s");
+        row("Fight", {{"Hunt", "hunt"}, {"Attack", "attack"}, {"Flank", "flank"}, {"Ambush", "ambush"}, {"Warn", "warn"}});
+        row("Sneak", {{"Stalk", "stalk"}, {"Watch", "observe"}, {"Lure", "lure"}, {"Search", "search"}, {"Look into", "investigate"}, {"Lights out", "darken"}, {"Leave bait", "bait"}});
+        row("Calm", {{"Roam", "roam"}, {"Feed", "feed"}, {"Sleep", "sleep"}, {"Back off", "avoid"}, {"Flee", "retreat"}, {"Play dead", "playdead"}});
+        ImGui::Spacing();
+        if (ImGui::Button("Let it choose again"))
+        {
+            creature.Brain().Force(brain.Current(), -1, m_creatureClock, 0.0f);
+        }
+        ImGui::SeparatorText("Tools");
+        const glm::vec3 from = me + glm::vec3(0.0f, 1.5f, 0.0f);
+        if (ImGui::Button("Hurt it by a quarter"))
+        {
+            creature.TakeDamage(creature.MaxHealth() * 0.25f / std::max(1.0f - creature.Capabilities().armour, 0.1f), LocalPlayerId(), from, m_creatureClock);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Kill it"))
+        {
+            creature.TakeDamage(creature.MaxHealth() * 50.0f, LocalPlayerId(), from, m_creatureClock);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::Button("Go to it"))
+        {
+            // Behind it, a few metres off
+            m_player.Teleport(creature.Position() - creature.Forward() * 4.0f + glm::vec3(0.0f, 0.2f, 0.0f));
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Write its mind to the log"))
+        {
+            m_app->GetConsole().Execute("creature_mind");
+        }
+        endTab();
     }
-    if (!ImGui::CollapsingHeader("Details"))
-    {
-        m_brainTab.clear();
-        ImGui::End();
-        return;
-    }
-    if (!ImGui::BeginTabBar("##brain"))
-    {
-        ImGui::End();
-        return;
-    }
-    // A tab asked for from the console is selected once
-    const std::string wantedTab = std::exchange(m_brainTab, std::string());
-    const auto TabFlags = [&](const char* key)
-    { return wantedTab == key ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
 
     // Thinking: every option it weighed, best first, and why
-    if (ImGui::BeginTabItem("Thinking", nullptr, TabFlags("thinking")))
+    if (beginTab("Why", "thinking"))
     {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("Each score is its considerations multiplied together. Open a row to see them.");
@@ -2844,10 +2927,10 @@ void PredationGame::DrawBrainInspector()
             }
             ImGui::EndTable();
         }
-        ImGui::EndTabItem();
+        endTab();
     }
 
-    if (ImGui::BeginTabItem("Senses", nullptr, TabFlags("senses")))
+    if (beginTab("Senses", "senses"))
     {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("Sees %.0f m, hears x%.2f. Somebody counts as seen once \"made out\" fills; the six "
@@ -2938,11 +3021,11 @@ void PredationGame::DrawBrainInspector()
             ImGui::TextColored(kUnsure, "Wants to look into %s (%.0f%%)", brain.Interest().what.c_str(),
                                brain.Interest().strength * 100.0f);
         }
-        ImGui::EndTabItem();
+        endTab();
     }
 
     // Memory: lockers, searching, where people go
-    if (ImGui::BeginTabItem("Memory", nullptr, TabFlags("memory")))
+    if (beginTab("Memory", "memory"))
     {
         if (brain.Current() == Behavior::Search)
         {
@@ -2973,10 +3056,10 @@ void PredationGame::DrawBrainInspector()
                 Meter(label, place.suspicion, place.suspicion > 0.5f ? kDanger : kUnsure);
             }
         }
-        ImGui::EndTabItem();
+        endTab();
     }
 
-    if (ImGui::BeginTabItem("Body", nullptr, TabFlags("body")))
+    if (beginTab("Body", "body"))
     {
         const CreatureCapabilities& caps = creature.Capabilities();
         const CreatureTraits& traits = brain.Traits();
@@ -3007,25 +3090,80 @@ void PredationGame::DrawBrainInspector()
             ImGui::TextUnformatted(caps.fitsVents ? "fits" : "no");
             ImGui::EndTable();
         }
-        ImGui::SeparatorText("Temperament");
-        const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-        Meter("aggression", traits.aggression, kDanger, half);
-        ImGui::SameLine();
-        Meter("fear", traits.fear, ImVec4(0.62f, 0.70f, 0.98f, 1.0f), half);
-        Meter("curiosity", traits.curiosity, kUnsure, half);
-        ImGui::SameLine();
-        Meter("patience", traits.patience, kQuiet, half);
-        Meter("stealth", traits.stealth, kQuiet, half);
-        ImGui::SameLine();
-        Meter("carrying off", traits.carrying, ImVec4(0.78f, 0.62f, 0.90f, 1.0f), half);
+        endTab();
+    }
+
+    if (beginTab("Nature", "personality"))
+    {
+        const CreatureTraits& traits = brain.Traits();
+        // How it feels this moment
+        const char* mood = brain.Dead()              ? "Dead"
+                           : brain.Asleep()          ? "Asleep"
+                           : feelings.fear > 0.6f    ? "Frightened"
+                           : anger > 0.1f            ? "Furious"
+                           : feelings.fear > 0.3f    ? "Nervous"
+                           : brain.Hunger() > 0.7f   ? "Hungry"
+                           : brain.Fatigue() > 0.75f ? "Worn out"
+                           : feelings.arousal > 0.5f ? "On edge"
+                                                     : "Calm";
+        ImGui::Text("Mood: %s", mood);
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", traits.Describe().c_str());
+        switch (traits.temperament)
+        {
+        case Temperament::Predator: ImGui::TextUnformatted("A predator: hunts people."); break;
+        case Temperament::Territorial: ImGui::TextUnformatted("Territorial: warns people off its ground, then fights."); break;
+        case Temperament::Timid: ImGui::TextUnformatted("Timid: keeps away, and fights only when cornered."); break;
+        case Temperament::Curious: ImGui::TextUnformatted("Curious: follows and watches, until it is hurt."); break;
+        case Temperament::Count: break;
+        }
+        ImGui::SeparatorText("Nature");
+        if (ImGui::BeginTable("##nature", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+        {
+            ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+            ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+            ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch);
+            const auto nature = [&](const char* name, float value, const char* low, const char* middle, const char* high)
+            {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(name);
+                ImGui::TableNextColumn();
+                Meter("", value, kQuiet);
+                ImGui::TableNextColumn();
+                line(ImVec4(0.90f, 0.91f, 0.93f, 1.0f), value < 0.34f ? low : value < 0.67f ? middle : high);
+            };
+            nature("Aggression", traits.aggression, "needs a good reason to attack", "attacks when it likes its chances", "attacks on sight");
+            nature("Fear", traits.fear, "hardly anything drives it off", "backs off once hurt", "runs from gunfire");
+            nature("Curiosity", traits.curiosity, "leaves odd noises alone", "looks into most noises", "goes to see everything");
+            nature("Patience", traits.patience, "soon tired of waiting", "waits a while", "waits as long as it takes");
+            nature("Stealth", traits.stealth, "comes straight at them", "uses cover when it is there", "never lets itself be seen");
+            nature("Loners", traits.isolationPreference, "takes on groups", "would rather they were alone", "picks off whoever is alone");
+            nature("Carrying", traits.carrying, "leaves them where they fall", "sometimes drags them away", "drags them away");
+            ImGui::EndTable();
+        }
+        ImGui::SeparatorText("Habits");
+        bool any = false;
+        for (int q = 0; q < static_cast<int>(Quirk::Count); ++q)
+        {
+            if (traits.Has(static_cast<Quirk>(q)))
+            {
+                any = true;
+                ImGui::TextColored(kUnsure, "%s", QuirkName(static_cast<Quirk>(q)));
+                ImGui::Indent();
+                ImGui::TextDisabled("%s", QuirkDetail(static_cast<Quirk>(q)));
+                ImGui::Unindent();
+            }
+        }
+        if (!any)
+        {
+            ImGui::TextDisabled("None.");
+        }
         ImGui::PopTextWrapPos();
-        ImGui::EndTabItem();
+        endTab();
     }
 
     // Timeline: every change of mind, with the reason
-    if (ImGui::BeginTabItem("Timeline", nullptr, TabFlags("timeline")))
+    if (beginTab("Log", "timeline"))
     {
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##filter", "filter, e.g. Hunt or sees", m_brainFilter, sizeof(m_brainFilter));
@@ -3062,7 +3200,7 @@ void PredationGame::DrawBrainInspector()
             }
             ImGui::EndTable();
         }
-        ImGui::EndTabItem();
+        endTab();
     }
 
     ImGui::EndTabBar();
@@ -3076,9 +3214,10 @@ void PredationGame::RegisterCreatureCommands()
     Console& console = m_app->GetConsole();
     console.RegisterCommand(
         "spawn_creature",
-        "Make a creature (or several of a kind): spawn_creature [seed] [ahead [metres [turn degrees]]] "
-        "[tiny|small|usual|big] [giant|leviathan] [four|six|two|crawler] [predator|territorial|timid|curious] [a colour family: ember, blood, ochre, abyss, bone, moss, toxic, violet, "
-        "ice, sand, iridescent, flesh, amber, jungle, slate, obsidian] [pack <how many>] [asleep|hungry|tired]",
+        "Make a creature, several of a kind, a giant or a leviathan, its words in any order: spawn_creature [seed] [ahead [metres [turn degrees]]] "
+        "[tiny|small|usual|big] [four|six|two|crawler|person] [plain|arms|swollen|longneck] [predator|territorial|timid|curious] [pack <how many>] [asleep|hungry|tired] "
+        "[a colour family: ember, blood, ochre, abyss, bone, moss, toxic, violet, ice, sand, iridescent, flesh, amber, jungle, slate, obsidian]; "
+        "giant [heavy|starved|ribbed|swollen|upright|long] [light]; leviathan [serpent|eel|armoured|barbed|paddled|dragon|starved]",
         [this](const std::vector<std::string>& args)
         {
             if (ForwardToHost(args))
@@ -3100,6 +3239,11 @@ void PredationGame::RegisterCreatureCommands()
             Temperament temperament = Temperament::Count;
             int giant = 0; // 1 a strider on land, 2 a leviathan in the sea
             std::string mood;
+            // What has to be looked for, seed by seed
+            Deformity wrong = Deformity::Count;
+            bool person = false;
+            bool light = false;
+            std::string shape;
             const auto number = [](const std::string& word) { return !word.empty() && std::all_of(word.begin(), word.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == '-'; }); };
             for (size_t i = 1; i < args.size(); ++i)
             {
@@ -3125,6 +3269,23 @@ void PredationGame::RegisterCreatureCommands()
                 {
                     temperament = word == "predator" ? Temperament::Predator : word == "territorial" ? Temperament::Territorial
                                   : word == "timid"  ? Temperament::Timid    : Temperament::Curious;
+                }
+                else if (word == "arms" || word == "longneck" || word == "plain" || (word == "swollen" && giant == 0))
+                {
+                    wrong = word == "arms" ? Deformity::ManyArms : word == "longneck" ? Deformity::LongNeck : word == "plain" ? Deformity::None : Deformity::Swollen;
+                    shape = word;
+                }
+                else if (word == "person")
+                {
+                    person = true;
+                }
+                else if (word == "light")
+                {
+                    light = true;
+                }
+                else if (Giant::IsShape(word))
+                {
+                    shape = word;
                 }
                 else if (word == "asleep" || word == "hungry" || word == "tired")
                 {
@@ -3184,13 +3345,25 @@ void PredationGame::RegisterCreatureCommands()
                         at.y = floor + 0.5f + depth * 0.5f;
                     }
                 }
-                const uint32_t one = seeded ? seed : CreatureSeed::Chosen(static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand()), family,
-                                                                          CreatureSize::Big, BodyPlan::Count);
+                const GiantKind made = giant == 1 ? GiantKind::Walker : GiantKind::Swimmer;
+                uint32_t one = seed;
+                for (int tries = 0; tries < 400 && !seeded; ++tries)
+                {
+                    one = CreatureSeed::Chosen(static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand()), family, CreatureSize::Big, BodyPlan::Count);
+                    if (shape.empty() || Giant::ShapeOf(made, one) == shape)
+                    {
+                        break;
+                    }
+                }
                 const glm::vec3 toYou = CommandPosition() - at;
-                if (!SpawnGiant(giant == 1 ? GiantKind::Walker : GiantKind::Swimmer, one, at, std::atan2(-toYou.x, -toYou.z)))
+                if (!SpawnGiant(made, one, at, std::atan2(-toYou.x, -toYou.z)))
                 {
                     m_app->GetConsole().PrintError("A giant is only made at a site.");
                     return;
+                }
+                if (light)
+                {
+                    m_giant->SetSearches(true);
                 }
                 m_app->GetConsole().Print("Giant " + std::to_string(one) + ": " + m_giant->Describe());
                 return;
@@ -3209,9 +3382,21 @@ void PredationGame::RegisterCreatureCommands()
             int made = 0;
             for (int k = 0; k < pack; ++k)
             {
-                const uint32_t one = seeded ? seed
-                                     : (kind || pack > 1) ? CreatureSeed::Chosen((random & ~0x7u) | (static_cast<uint32_t>(k) & 0x7u), family, size, plan)
-                                                          : static_cast<uint32_t>(std::rand());
+                uint32_t one = seed;
+                for (int tries = 0; tries < 2000 && !seeded; ++tries)
+                {
+                    one = (kind || pack > 1) ? CreatureSeed::Chosen((random & ~0x7u) | (static_cast<uint32_t>(k) & 0x7u), family, size, plan) : static_cast<uint32_t>(std::rand());
+                    if (wrong == Deformity::Count && !person)
+                    {
+                        break;
+                    }
+                    const CreatureAnatomy body = CreatureAnatomy::FromSeed(one);
+                    if ((wrong == Deformity::Count || body.deformity == wrong) && (!person || body.person))
+                    {
+                        break;
+                    }
+                    random = static_cast<uint32_t>(std::rand()) * 7919u + static_cast<uint32_t>(std::rand());
+                }
                 glm::vec3 at = middle;
                 if (k > 0)
                 {
@@ -3273,7 +3458,7 @@ void PredationGame::RegisterCreatureCommands()
                 m_inspectedCreature = static_cast<int>(m_creatures.size()) - made;
             }
         },
-        "spawn_creature [seed] [ahead [metres [turn]]] [tiny|small|usual|big] [giant|leviathan] [four|six|two|crawler] [predator|territorial|timid|curious] [colour] [pack N] [lair] [asleep|hungry|tired]");
+        "spawn_creature [seed] [ahead [metres [turn]]] [size] [legs|person] [plain|arms|swollen|longneck] [temperament] [colour] [pack N] [asleep|hungry|tired] | giant [shape] [light] | leviathan [shape]");
     console.RegisterCommand(
         "hide", "Get into a locker, or out of the one you are in, as pressing interact at it does: hide [index]",
         [this](const std::vector<std::string>& args)
@@ -3439,7 +3624,7 @@ void PredationGame::RegisterCreatureCommands()
                                                           " creature(s) can climb");
                             });
     console.RegisterCommand(
-        "ai_brain", "Show or hide the creature brain inspector, or open it at a tab: ai_brain [now|thinking|senses|memory|body|timeline]",
+        "ai_brain", "Show or hide the creature brain inspector, or open it at a tab: ai_brain [now|do|thinking|senses|memory|personality|body|timeline]",
         [this](const std::vector<std::string>& args)
         {
             if (args.size() >= 2)
@@ -3754,11 +3939,11 @@ void PredationGame::RequestNavRebuild()
     m_navRebuilding = true;
     NavMesh* spare = m_navSpare.get();
     m_navRebuild = std::async(std::launch::async,
-                              [spare, triangles = std::move(triangles), links = std::move(links)]()
+                              [spare, triangles = std::move(triangles), links = std::move(links), settings = NavShape()]()
                               {
                                   const Background background;
                                   std::string error;
-                                  if (!spare->Build(triangles, NavSettings{}, &error, links))
+                                  if (!spare->Build(triangles, settings, &error, links))
                                   {
                                       PRED_LOG_ERROR(AI, "Could not rebuild navigation: {}", error);
                                   }

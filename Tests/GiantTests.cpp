@@ -496,6 +496,65 @@ TEST_CASE("A strider's strand goes in at an open door, feels round the room, and
     CHECK(found > 0);
 }
 
+TEST_CASE("A strider's strands grow from its flanks, clear of its face and its hips", "[giant][strands]")
+{
+    int strands = 0;
+    for (uint32_t seed = 1; seed <= 14; ++seed)
+    {
+        GiantLab lab(false);
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+        INFO("seed " << seed << ": " << giant.Describe());
+        for (const glm::vec3& root : giant.StrandRoots())
+        {
+            ++strands;
+            CHECK(glm::distance(root, giant.NeckAt()) > giant.Size() * 0.06f);
+            // Out at one side, not under the middle of it
+            CHECK(std::abs(root.x) > giant.Size() * 0.015f);
+        }
+    }
+    CHECK(strands > 5);
+}
+
+TEST_CASE("Somebody held by a strider is never drawn into what stands in the way", "[giant][strands]")
+{
+    int held = 0;
+    for (const uint32_t seed : {7u, 8u, 14u})
+    {
+        GiantLab lab(false);
+        // A wall right behind them, between them and it
+        lab.world.slide = [](const glm::vec3& from, const glm::vec3& to, float thick)
+        {
+            const float face = -12.0f - thick;
+            return from.z <= face + 0.01f && to.z > face && to.y < 9.0f ? glm::vec3(to.x, to.y, std::min(to.z, face)) : to;
+        };
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+        if (!giant.HasStrands())
+        {
+            continue;
+        }
+        GiantSensed person;
+        person.id = 0;
+        person.feet = {0.0f, 0.0f, -14.0f};
+        person.light = 1.0f;
+        giant.TakeDamage(1.0f, person.id, 0.0f);
+        const float dt = 1.0f / 30.0f;
+        for (float time = 0.0f; time < 40.0f; time += dt)
+        {
+            giant.Think(lab.world, {person}, time, dt);
+            giant.Animate(lab.world, time, dt);
+            (void)giant.TakeBlows();
+            if (giant.CurrentMode() == Giant::Mode::Hold)
+            {
+                ++held;
+                person.feet = giant.HoldPoint();
+                const bool within = person.feet.z > -12.5f && person.feet.z < -11.5f && person.feet.y < 7.0f;
+                CHECK_FALSE(within);
+            }
+        }
+    }
+    CHECK(held > 0);
+}
+
 TEST_CASE("Some striders carry a light, and somebody still in the dark is found far sooner in it", "[giant][searchlight]")
 {
     int with = 0;

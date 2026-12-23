@@ -94,8 +94,7 @@ CreatureTraits CreatureTraits::FromSeed(uint32_t seed)
         {
             const auto is = [&](Quirk x, Quirk y)
             { return (a == static_cast<int>(x) && b == static_cast<int>(y)) || (a == static_cast<int>(y) && b == static_cast<int>(x)); };
-            return is(Quirk::LightChaser, Quirk::LightShy) || is(Quirk::Silent, Quirk::Clicker) ||
-                   is(Quirk::Silent, Quirk::Knocker) || is(Quirk::Silent, Quirk::Shrieker);
+            return is(Quirk::LightChaser, Quirk::LightShy) || is(Quirk::Silent, Quirk::Knocker) || is(Quirk::Silent, Quirk::Shrieker);
         };
         const auto& weights = Tuning().quirkWeights;
         for (int pick = 0; pick < Tuning().quirksPerCreature; ++pick)
@@ -147,13 +146,34 @@ const char* QuirkName(Quirk quirk)
     case Quirk::LightChaser: return "goes for lights";
     case Quirk::LightShy: return "afraid of lights";
     case Quirk::Faker: return "plays dead";
-    case Quirk::Pacer: return "paces";
-    case Quirk::Clicker: return "clicks in the dark";
+    case Quirk::Vengeful: return "holds a grudge";
+    case Quirk::Opportunist: return "waits for a weakness";
     case Quirk::Silent: return "silent";
     case Quirk::Baiter: return "waits by the dead";
     case Quirk::Count: break;
     }
     return "?";
+}
+
+const char* QuirkDetail(Quirk quirk)
+{
+    switch (quirk)
+    {
+    case Quirk::CeilingDweller: return "Wanders overhead wherever there is a ceiling to hang from.";
+    case Quirk::Knocker: return "Taps on the walls while it stalks, when nobody can see it.";
+    case Quirk::Shrieker: return "Cries out the moment it sees somebody, and its own kind hear.";
+    case Quirk::Watcher: return "Stalks for twice as long before it comes.";
+    case Quirk::HitAndRun: return "One blow, away, and back again.";
+    case Quirk::LightChaser: return "Goes for whoever carries a light.";
+    case Quirk::LightShy: return "Keeps away from lights.";
+    case Quirk::Faker: return "Plays dead readily, and more than once.";
+    case Quirk::Vengeful: return "Whoever hurt it, or killed one of its own, it is after for good.";
+    case Quirk::Opportunist: return "Comes when somebody is on their own or reloading, and holds back otherwise.";
+    case Quirk::Silent: return "Makes no sound until it strikes.";
+    case Quirk::Baiter: return "Waits by a body for whoever comes to it.";
+    case Quirk::Count: break;
+    }
+    return "";
 }
 
 const char* TemperamentName(Temperament temperament)

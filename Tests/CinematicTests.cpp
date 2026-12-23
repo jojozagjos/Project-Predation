@@ -1,9 +1,11 @@
 #include "Game/Cinematic/Cinematic.h"
+#include "Game/World/Suspension.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <glm/geometric.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <string>
@@ -390,4 +392,34 @@ TEST_CASE("The ship's take-off, landing and delivery keep every camera inside th
             }
         }
     }
+}
+
+TEST_CASE("Landing legs touch first, give under the weight, and settle where it stands", "[cinematic][vehicle]")
+{
+    Suspension legs;
+    float height = 3.0f;
+    float lowest = 0.0f;
+    constexpr float dt = 1.0f / 60.0f;
+    for (int i = 0; i < 60 * 8; ++i)
+    {
+        height = std::max(height - 0.9f * std::clamp(height, 0.12f, 1.0f) * dt, 0.0f);
+        const float sag = legs.Step(height, dt);
+        lowest = std::min(lowest, sag);
+        // From when they touch, the feet stay on the ground
+        if (height < legs.travel - 0.02f)
+        {
+            CHECK(std::abs(height + sag - legs.reach) < 1.0e-3f);
+        }
+    }
+    CHECK(lowest < -0.02f);
+    CHECK(lowest > -legs.travel);
+    CHECK(std::abs(legs.sag) < 1.0e-3f);
+    CHECK_FALSE(legs.Moving());
+    // And lifting off, they hang to their full length
+    for (int i = 0; i < 120; ++i)
+    {
+        height += 0.6f * dt;
+        legs.Step(height, dt);
+    }
+    CHECK(legs.reach > legs.travel * 0.98f);
 }

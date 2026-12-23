@@ -4,6 +4,7 @@
 #include "Game/PredationGameShared.h"
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -516,6 +517,7 @@ void PredationGame::UpdateGiant(float dt)
     for (const glm::vec3& foot : m_giant->TakeFootfalls())
     {
         PlayGiant("Creature/step_heavy", foot, 1.0f, std::clamp(0.55f - m_giant->Size() * 0.008f, 0.28f, 0.45f));
+        GiantStep(foot, 0.45f);
         const float away = glm::distance(foot, m_renderEye);
         // Felt within one and a half times its size
         m_tremor = std::max(m_tremor, std::clamp(1.0f - away / (m_giant->Size() * 1.5f), 0.0f, 1.0f));
@@ -536,6 +538,7 @@ void PredationGame::UpdateGiant(float dt)
     {
         PlayGiant("Creature/step_heavy", slam, 1.0f, 0.25f);
         PlayGiant("World/door_bash", slam, 1.0f, 0.35f);
+        GiantStep(slam, 1.0f);
         const float away = glm::distance(slam, m_renderEye);
         m_tremor = std::max(m_tremor, 1.6f * std::clamp(1.0f - away / (m_giant->Size() * 1.2f), 0.0f, 1.0f));
         MakeNoise(NoiseKind::Impact, slam, 120.0f, -1);
@@ -548,6 +551,53 @@ void PredationGame::UpdateGiant(float dt)
             const float hard = 1.0f - near / 9.0f;
             state.velocity += way * (4.0f + 7.0f * hard) + glm::vec3(0.0f, 2.5f + 3.0f * hard, 0.0f);
         }
+    }
+}
+
+void PredationGame::GiantStep(const glm::vec3& at, float hard)
+{
+    if (!m_giant || glm::distance(at, m_renderEye) > 260.0f)
+    {
+        return;
+    }
+    const float size = m_giant->Size();
+    float surface = 0.0f;
+    if (m_facility.WaterAt(at + glm::vec3(0.0f, 0.1f, 0.0f), surface) > 0.15f)
+    {
+        m_splashes.Heave(glm::vec3(at.x, surface, at.z), size * 0.09f * (0.6f + hard), 0.4f + 0.6f * hard, {0.8f, 0.86f, 0.9f});
+        return;
+    }
+    // The ground thrown out from under it, low and all round, and what was loose on it
+    const glm::vec3 ground = m_facility.GroundTint(at.x, at.z);
+    const float round = size * 0.045f;
+    ParticleLook dust = Particles::PadGrit(ground);
+    dust.speed = 5.0f + 11.0f * hard;
+    dust.size = 0.5f + size * 0.012f;
+    dust.endSize = 2.2f + size * 0.06f * hard;
+    dust.life = 1.4f + 1.6f * hard;
+    dust.alpha = 0.22f + 0.24f * hard;
+    dust.drag = 2.4f;
+    ParticleLook bits = Particles::Chips(ground * 0.7f);
+    bits.size = bits.endSize = 0.035f + 0.05f * hard;
+    bits.speed = 3.5f + 6.0f * hard;
+    bits.spread = 0.4f;
+    const int around = 10 + static_cast<int>(16.0f * hard);
+    for (int k = 0; k < around; ++k)
+    {
+        const float a = glm::two_pi<float>() * (static_cast<float>(k) + Random01()) / static_cast<float>(around);
+        const glm::vec3 out{std::cos(a), 0.0f, std::sin(a)};
+        const glm::vec3 from = at + out * round + glm::vec3(0.0f, 0.25f, 0.0f);
+        m_particles.Emit(from, glm::normalize(out + glm::vec3(0.0f, 0.12f, 0.0f)), hard > 0.6f ? 2 : 1, dust, at.y + 0.02f);
+        m_particles.Emit(from, glm::normalize(out + glm::vec3(0.0f, 1.0f, 0.0f)), hard > 0.6f ? 4 : 1, bits, at.y + 0.02f);
+    }
+    if (hard > 0.6f)
+    {
+        ParticleLook hangs = Particles::Dust(ground, 3.0f + size * 0.07f);
+        hangs.alpha = 0.26f;
+        hangs.life = 3.4f;
+        hangs.speed = 2.2f;
+        hangs.spread = 0.9f;
+        m_particles.Emit(at + glm::vec3(0.0f, 0.6f, 0.0f), {0.0f, 1.0f, 0.0f}, 9, hangs, at.y + 0.02f);
     }
 }
 
@@ -595,7 +645,16 @@ void PredationGame::ReleaseGiantHold(const char* why)
     }
     const uint8_t who = static_cast<uint8_t>(m_giantHeld);
     m_giantHeld = -1;
-    PinPlayer(who, kNotHeld, m_giant ? m_giant->HoldPoint() : m_player.State().position, 0.0f);
+    glm::vec3 feet = m_giant ? m_giant->HoldPoint() : m_player.State().position;
+    // Clear of whatever is beside them
+    for (int k = 0; k < 8; ++k)
+    {
+        const float a = glm::quarter_pi<float>() * static_cast<float>(k);
+        const glm::vec3 way{std::cos(a), 0.0f, std::sin(a)};
+        const RayHit wall = m_app->GetPhysics().RayCastStatic(feet + glm::vec3(0.0f, 0.9f, 0.0f), way, 0.45f);
+        feet -= wall ? way * (0.45f - wall.distance) : glm::vec3(0.0f);
+    }
+    PinPlayer(who, kNotHeld, feet, 0.0f);
     PRED_LOG_INFO(AI, "The giant let player {} go: {}", who, why);
 }
 

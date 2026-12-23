@@ -2342,7 +2342,7 @@ ModelAsset ShipMap::GearPistonModel()
     // The piston
     ModelAsset model;
     model.name = "gear_piston";
-    HullCylinder(model, "piston", {0.0f, kPiston * 0.5f + 0.02f, 0.0f}, 0.16f, kPiston + 0.04f, {0.0f, 0.0f, 0.0f}, {0.7f, 0.71f, 0.72f}, 0.95f);
+    HullCylinder(model, "piston", {0.0f, (kPiston + kGearTravel) * 0.5f + 0.02f, 0.0f}, 0.16f, kPiston + kGearTravel + 0.04f, {0.0f, 0.0f, 0.0f}, {0.7f, 0.71f, 0.72f}, 0.95f);
     Stout(model);
     return model;
 }
@@ -2726,7 +2726,7 @@ void ShipMap::ShowFittings(Scene& scene, int which)
     const float fold = (1.0f - Eased((t - 0.16f) / 0.5f)) * 1.5707963f;
     const float run = Eased((t - 0.62f) / 0.3f);
     const float settle = t > 0.9f ? 0.025f * std::sin((t - 0.9f) / 0.1f * 3.14159265f) * (1.0f - m_gearRising[which]) : 0.0f;
-    const float extension = run * kPiston + settle;
+    const float extension = run * (kPiston + (which == 1 ? m_gearReach : 0.0f)) + settle;
     const bool stowed = t <= 0.0f;
     const float podHalf = kPodHalf * GearScale();
     for (int leg = 0; leg < LegCount(); ++leg)

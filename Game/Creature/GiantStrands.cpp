@@ -308,7 +308,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 {
                     const glm::vec3 off = m_skinned[v].position + origin - strand.points[0];
                     const float d = glm::dot(off, off);
-                    if (d < nearest && m_skinned[v].normal.y < 0.2f)
+                    if (d < nearest && (strand.lamp ? m_skinned[v].normal.y > -0.1f : m_skinned[v].normal.y < 0.35f))
                     {
                         nearest = d;
                         strand.skin = static_cast<int>(v);
@@ -319,7 +319,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             {
                 const MeshVertex& at = m_skinned[static_cast<size_t>(strand.skin)];
                 const float n = glm::length(at.normal);
-                outward = n > 1e-3f ? glm::normalize(glm::mix(at.normal / n, glm::vec3(0.0f, -1.0f, 0.0f), 0.4f)) : outward;
+                outward = n > 1e-3f ? glm::normalize(glm::mix(at.normal / n, strand.lamp ? bodyTurn * glm::vec3(0.0f, 0.95f, -0.3f) : glm::vec3(0.0f, -1.0f, 0.0f), strand.lamp ? 0.5f : 0.2f)) : outward;
                 strand.points[0] = at.position + origin - outward * (strand.thick * 0.9f);
             }
         }
@@ -415,10 +415,15 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             };
             if (strand.lamp)
             {
-                // Hung from its chest and lifted out ahead under its head, looking where its light does
-                const float aside2 = strand.which == 0 ? 0.0f : strand.which == 1 ? -0.55f : 0.55f;
-                goal = root + bodyTurn * glm::vec3(aside2 * reach, -reach * (0.42f - 0.12f * std::abs(aside2)), -reach * (0.62f - 0.3f * std::abs(aside2))) + drift * (reach * 0.07f) +
-                       m_lamps[strand.which].way * (reach * 0.12f);
+                // Up over its head and out ahead of it, looking where its light does
+                const float aside2 = strand.which == 0 ? 0.0f : strand.which == 1 ? -0.5f : 0.5f;
+                goal = root + bodyTurn * glm::vec3(aside2 * reach, reach * (0.36f - 0.2f * std::abs(aside2)), -reach * (0.76f - 0.36f * std::abs(aside2))) + drift * (reach * 0.06f) +
+                       m_lamps[strand.which].way * (reach * 0.06f);
+                if (strand.which == 0 && (m_mode == Mode::Linger || m_mode == Mode::Feel))
+                {
+                    // Let down to look in where they went
+                    goal = m_lookAt - toLook * 8.0f + glm::vec3(0.0f, 3.0f, 0.0f) + drift * 1.2f;
+                }
                 lay.sway = 1.0f;
                 lay.ripple = 0.05f;
                 lay.curl = 0.1f;
@@ -823,12 +828,39 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             const glm::vec3 hung = Unit(tip - line[line.size() - 2], glm::vec3(0.0f, -1.0f, 0.0f));
             const glm::vec3 wanted = dead ? hung : lamp.aimed ? Unit(lamp.aim - tip, HeadForward()) : HeadForward();
             lamp.way = Unit(lamp.way + (wanted - lamp.way) * std::min(dt * 6.0f, 1.0f), wanted);
-            glm::vec3 above = glm::vec3(0.0f, 1.0f, 0.0f) - lamp.way * lamp.way.y;
-            above = glm::length(above) > 0.05f ? glm::normalize(above) : side;
             const float size = m_bodyHeight * kLampSize;
-            const glm::vec3 middle = tip + lamp.way * (size * 1.45f);
-            frames[static_cast<size_t>(fine + 1)] = glm::mat4(glm::vec4(lamp.way, 0.0f), glm::vec4(glm::cross(above, lamp.way), 0.0f), glm::vec4(above, 0.0f), glm::vec4(middle - origin, 1.0f));
-            lamp.at = middle + lamp.way * (size * 1.35f);
+            const glm::vec3 faces = Towards(hung, lamp.way, 2.0f);
+            lamp.way = faces;
+            glm::vec3 above = glm::vec3(0.0f, 1.0f, 0.0f) - faces * faces.y;
+            above = glm::length(above) > 0.05f ? glm::normalize(above) : Unit(side - faces * glm::dot(side, faces), glm::vec3(0.0f, 0.0f, 1.0f));
+            glm::vec3 middle = tip + (hung + faces) * (size * 2.05f);
+            // Never into anything
+            if (world.slide)
+            {
+                middle = world.slide(tip, middle, size * 1.1f);
+            }
+            middle.y = std::max(middle.y, floorAt(middle) + size * 1.1f);
+            frames[static_cast<size_t>(fine + 1)] = glm::mat4(glm::vec4(faces, 0.0f), glm::vec4(glm::cross(above, faces), 0.0f), glm::vec4(above, 0.0f), glm::vec4(middle - origin, 1.0f));
+            lamp.at = middle + lamp.way * (size * 0.6f);
+            // The limb bent round into it
+            {
+                const glm::vec3 end = middle - faces * (size * 0.7f);
+                const glm::vec3 one = tip + hung * (size * 1.4f);
+                const glm::vec3 two = end - faces * (size * 1.4f);
+                glm::vec3 up = above;
+                for (int k = kNeckRings - 1; k >= 0; --k)
+                {
+                    const float u = static_cast<float>(k) / 5.0f;
+                    const float t = std::max(u - 1.0f, 0.0f) / 4.0f;
+                    const float r = 1.0f - t;
+                    // From a little way back down the limb
+                    const glm::vec3 back = hung * (size * (0.55f * r * r * r + 0.1f * std::max(1.0f - u, 0.0f)));
+                    const glm::vec3 at = tip * (r * r * r) + one * (3.0f * r * r * t) + two * (3.0f * r * t * t) + end * (t * t * t) - back;
+                    const glm::vec3 on = Unit((one - tip) * (r * r) + (two - one) * (2.0f * r * t) + (end - two) * (t * t), faces);
+                    up = Unit(up - on * glm::dot(up, on), above);
+                    frames[static_cast<size_t>(fine + 3) + kLids * kLidRings + static_cast<size_t>(k)] = glm::mat4(glm::vec4(on, 0.0f), glm::vec4(glm::cross(up, on), 0.0f), glm::vec4(up, 0.0f), glm::vec4(at - origin, 1.0f));
+                }
+            }
             const glm::mat4 head = frames[static_cast<size_t>(fine + 1)];
             // The organ swells out between its flaps, beating
             float shown = 0.0f;
@@ -838,8 +870,8 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
             const float beat = dead ? 0.0f : std::pow(0.5f + 0.5f * std::sin(clock * 3.4f + static_cast<float>(strand.which)), 6.0f);
             const float swell = glm::mix(0.86f, 1.12f, shown) * (1.0f + 0.05f * beat);
-            const glm::vec3 organ = glm::vec3(glm::mix(0.05f, 0.5f, shown), 0.0f, 0.0f) * size;
-            frames[static_cast<size_t>(fine + 2)] = head * glm::translate(glm::mat4(1.0f), organ) * glm::scale(glm::mat4(1.0f), glm::vec3(swell));
+            const glm::vec3 organ = glm::vec3(glm::mix(-0.3f, 0.02f, shown), 0.0f, 0.0f) * size;
+            frames[static_cast<size_t>(fine + 2)] = head * glm::translate(glm::mat4(1.0f), organ) * glm::scale(glm::mat4(1.0f), glm::vec3(swell * 0.7f, swell, swell));
             const auto placed = [&](glm::mat4 ring)
             {
                 ring[3] = glm::vec4(glm::vec3(ring[3]) * size, 1.0f);
@@ -852,36 +884,11 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                     frames[static_cast<size_t>(fine + 3) + i * kLidRings + static_cast<size_t>(k)] = placed(LidRing(i, k, lamp.lid[i]));
                 }
             }
-            // Slime from flap to flap: drawn out thin, hanging, and gone once it is drawn too far
-            for (size_t i = 0; i < kThreads; ++i)
-            {
-                const size_t one = i % kLids;
-                const size_t other = (i + (i < kLids ? 1u : 2u)) % kLids;
-                const int up = 3 + static_cast<int>(i * 3u % 5u);
-                const auto on = [&](size_t lid, int ring) { return glm::vec3(LidRing(lid, ring, lamp.lid[lid]) * glm::vec4(0.0f, 0.0f, -0.1f, 1.0f)) * size; };
-                const glm::vec3 a = on(one, up);
-                const glm::vec3 b = on(other, std::max(up - 1, 2));
-                const float far = glm::distance(a, b) / size;
-                const float most = 1.05f + 0.17f * static_cast<float>(i * 5u % 6u);
-                lamp.snapped[i] = lamp.snapped[i] ? far > 0.5f : far > most;
-                const float parted = glm::smoothstep(0.06f, 0.3f, std::min(lamp.lid[one], lamp.lid[other]));
-                const float thin = lamp.snapped[i] ? 0.0f : parted * std::clamp(0.55f / std::max(far, 0.2f), 0.25f, 1.3f);
-                const glm::vec3 falls = glm::transpose(glm::mat3(head)) * glm::vec3(0.0f, -1.0f, 0.0f);
-                const glm::vec3 way = Unit(b - a, glm::vec3(1.0f, 0.0f, 0.0f));
-                const glm::vec3 across = Unit(glm::cross(way, falls + glm::vec3(0.01f, 0.02f, 0.0f)), glm::vec3(0.0f, 1.0f, 0.0f));
-                for (int k = 0; k < kThreadRings; ++k)
-                {
-                    const float t = static_cast<float>(k) / static_cast<float>(kThreadRings - 1);
-                    const glm::vec3 at = glm::mix(a, b, t) + falls * (size * 0.55f * t * (1.0f - t) * std::max(1.3f - far, 0.15f));
-                    frames[static_cast<size_t>(fine + 3) + kLids * kLidRings + i * kThreadRings + static_cast<size_t>(k)] =
-                        head * glm::mat4(glm::vec4(way, 0.0f), glm::vec4(across * thin, 0.0f), glm::vec4(glm::cross(way, across) * thin, 0.0f), glm::vec4(at, 1.0f));
-                }
-            }
             if (Transform* sac = lamp.entity.IsValid() ? m_scene.GetTransform(lamp.entity) : nullptr)
             {
-                sac->position = middle + lamp.way * organ.x;
-                sac->rotation = glm::rotation(glm::vec3(0.0f, 0.0f, 1.0f), lamp.way);
-                sac->scale = glm::vec3(swell);
+                sac->position = middle + faces * organ.x;
+                sac->rotation = glm::rotation(glm::vec3(0.0f, 0.0f, 1.0f), faces);
+                sac->scale = glm::vec3(swell, swell, swell * 0.7f);
             }
             if (MeshRenderer* renderer = lamp.entity.IsValid() ? m_scene.GetMeshRenderer(lamp.entity) : nullptr)
             {

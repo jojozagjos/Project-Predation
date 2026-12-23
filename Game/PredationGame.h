@@ -71,6 +71,7 @@
 #include "Game/World/Outpost.h"
 #include "Game/World/OutpostInteriors.h"
 #include "Game/World/ShipMap.h"
+#include "Game/World/Suspension.h"
 #include "Game/World/SiteMap.h"
 #include "Game/World/Surfaces.h"
 #include "Tools/ModelEditor/ModelEditor.h"
@@ -156,6 +157,8 @@ private:
     float m_creatureClock = 0.0f;
     bool m_showBrain = false;
     int m_inspectedCreature = 0;
+    bool m_inspectGiant = false;
+    float m_brainSpan = 20.0f; // how far the mind map reaches
     // The inspector
     bool m_brainFollowNearest = false;
     char m_brainFilter[64] = {};
@@ -237,6 +240,7 @@ private:
     std::vector<glm::vec3> NavTriangles() const;
     // The ways between its floors that are not floor
     std::vector<NavMesh::Link> NavLinks() const;
+    NavSettings NavShape() const;
     void SpawnCreatures();
     // The giant at a site, if there is one
     std::unique_ptr<Giant> m_giant;
@@ -252,6 +256,8 @@ private:
     float m_giantMoanAt = 20.0f;
     static constexpr uint8_t kGiantHolder = 0xFE; // Held, by the giant
     void UpdateGiantHold(float dt);
+    // What a foot of its throws up, `hard` 0 to 1
+    void GiantStep(const glm::vec3& at, float hard);
     bool InSiteShuttle(const glm::vec3& at) const; // In the shuttle's cabin on its pad
     void DrawGiantMind(); // The creature brain window's
     // A map of what is round it, drawn in the same window
@@ -2730,6 +2736,13 @@ private:
     bool m_cineFilm = false; // PlayCinematic
     bool m_wayInShown = false; // ship_new: the ship itself seen, not the stage's
     float m_cineLift = 0.0f;   // how hard its lift jets blow
+    // The legs of what stands on some: the site's shuttle, the ship's, and the stage ship
+    std::array<Suspension, 3> m_sprung;
+    std::array<float, 3> m_sprungAt{};
+    VehicleProp* Sprung(size_t which);
+    // One of them `height` over where it stands, on its legs
+    void ShowSprung(size_t which, const CinePose& pose, float dt);
+    void ResetSprung();
     float m_liftDustIn = 0.0f;
     int m_liftDust = 0;
     void BlowLiftDust(float dt);
@@ -2837,7 +2850,6 @@ private:
         float health = 1.0f;
         bool alive = true;
         float breathAt = 0.0f;
-        float clickAt = 0.0f;
         float stepAt = 0.0f;
         float voiceAt = 0.0f;
         float hurtAt = -10.0f;

@@ -53,7 +53,6 @@ enum class HeadShape : uint8_t
 enum class Deformity : uint8_t
 {
     None,
-    OpenRibs, // the ribs parted and what is inside them showing
     ManyArms, // rows of thin arms down the body
     Swollen,
     LongNeck,

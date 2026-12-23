@@ -38,7 +38,7 @@ const char* GiantTrunk::Name(Kind kind)
     case Kind::Torso:
         return "starved";
     case Kind::Husk:
-        return "open-ribbed";
+        return "ribbed";
     case Kind::Sacs:
         return "swollen";
     case Kind::Column:
@@ -183,23 +183,6 @@ float GiantTrunk::Torso(const glm::vec3& p) const
     return d;
 }
 
-float GiantTrunk::Organs(const glm::vec3& p) const
-{
-    const glm::vec3& r = m_radii;
-    // Two long lungs, a heart between and below them, and a gut behind, all hung from the back
-    const glm::vec3 m{std::abs(p.x), p.y, p.z};
-    float d = Sdf::Ellipsoid(m - glm::vec3(r.x * 0.27f, r.y * 0.12f, -r.z * 0.3f), {r.x * 0.27f, r.y * 0.42f, r.z * 0.36f});
-    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(r.x * 0.06f, -r.y * 0.35f, -r.z * 0.18f), {r.x * 0.24f, r.y * 0.26f, r.z * 0.17f}), r.y * 0.05f);
-    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(-r.x * 0.05f, -r.y * 0.1f, r.z * 0.3f), {r.x * 0.4f, r.y * 0.36f, r.z * 0.28f}), r.y * 0.06f);
-    const float coils = std::sin(p.x / r.x * 11.0f + 2.0f * std::sin(p.z / r.z * 9.0f)) * std::sin(p.z / r.z * 17.0f + p.y / r.y * 6.0f);
-    d += glm::smoothstep(0.05f, 0.2f, p.z / r.z) * coils * r.y * 0.035f;
-    for (const float z : {-0.42f, -0.1f, 0.28f})
-    {
-        d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, {0.0f, r.y * 0.78f, z * r.z}, {r.x * 0.1f * std::sin(z * 9.0f), r.y * 0.2f, z * r.z}, r.y * 0.09f, r.y * 0.12f), r.y * 0.1f);
-    }
-    return d;
-}
-
 float GiantTrunk::Husk(const glm::vec3& p) const
 {
     const glm::vec3& r = m_radii;
@@ -239,9 +222,10 @@ float GiantTrunk::Husk(const glm::vec3& p) const
     d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, {0.0f, -r.y * 0.62f, -r.z * 0.62f}, {0.0f, -r.y * 0.9f, r.z * 0.12f}, r.y * 0.13f, r.y * 0.1f), r.y * 0.08f);
     // Its hips
     d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, r.y * 0.42f, r.z * 0.88f), {r.x * 0.55f, r.y * 0.34f, r.z * 0.17f}), r.y * 0.12f);
-    // Skin still stretched between a few of them, up by its back
-    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, r.y * 0.62f, -r.z * 0.45f), {r.x * 0.72f, r.y * 0.2f, r.z * 0.42f}), r.y * 0.1f);
-    return std::min(d, Organs(p));
+    // The skin drawn tight between them, fallen in behind the last
+    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, -r.y * 0.02f, -r.z * 0.16f), {r.x * 0.93f, r.y * 0.84f, r.z * 0.74f}), r.y * 0.06f);
+    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, r.y * 0.26f, r.z * 0.5f), {r.x * 0.58f, r.y * 0.42f, r.z * 0.5f}), r.y * 0.14f);
+    return d;
 }
 
 float GiantTrunk::Sacs(const glm::vec3& p) const
@@ -338,15 +322,6 @@ float GiantTrunk::Distance(const glm::vec3& p) const
     default:
         return Sdf::Ellipsoid(p, m_radii);
     }
-}
-
-float GiantTrunk::Raw(const glm::vec3& p) const
-{
-    if (m_kind != Kind::Husk)
-    {
-        return 0.0f;
-    }
-    return 1.0f - glm::smoothstep(m_cell * 0.4f, m_cell * 2.2f, std::abs(Organs(p)));
 }
 
 GiantArm::GiantArm(const glm::vec3& at, const glm::vec3& in, float side, float length, float thickness, uint32_t seed) : inside(in), shoulder(at), thick(thickness)

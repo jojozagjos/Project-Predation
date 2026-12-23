@@ -201,6 +201,9 @@ public:
     static ModelAsset PressureDoorModel(int which);
     // The landing gear, wanted down or up, and the boarding stair, out or in
     void SetGear(bool rooms, bool stage);
+    // How far the stage ship's feet are out past where they stand, with less weight on them or more
+    void SetGearReach(float metres) { m_gearReach = metres; }
+    static constexpr float kGearTravel = 0.24f;
     void SetStair(bool rooms, bool stage);
     // The stage's straight to how they are wanted
     void SnapStage();
@@ -372,6 +375,7 @@ private:
     float m_gearDown[2] = {0.0f, 0.0f};
     float m_gearRising[2] = {0.0f, 0.0f}; // 1 folding away, 0 coming down, eased between
     bool m_gearWanted[2] = {false, false};
+    float m_gearReach = 0.0f;
     float m_stairOut[2] = {0.0f, 0.0f};
     bool m_stairWanted[2] = {false, false};
     bool m_stairSolid = false;

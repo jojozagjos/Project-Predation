@@ -245,6 +245,7 @@ set(PRED_GAME_SOURCES
     World/Outpost.cpp
     World/OutpostInteriors.h
     World/OutpostInteriors.cpp
+    World/Suspension.h
     World/Vehicles.h
     World/PropKit.cpp
     World/Vehicles.cpp

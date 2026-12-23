@@ -147,6 +147,7 @@ CreatureTraits Creature::WithBody(CreatureTraits traits, const CreatureCapabilit
     traits.strikeReach = caps.strikeReach;
     traits.headAhead = std::max(-caps.eye.z, 0.3f);
     traits.mass = caps.mass;
+    traits.large = caps.size == SizeClass::Large;
     traits.eyeHeight = caps.eye.y;
     traits.bodyMiddle = caps.bodyCentre.y;
     traits.fitsVents = caps.fitsVents;
@@ -337,7 +338,7 @@ bool Creature::FindWall()
         const glm::vec3 direction{std::cos(angle), 0.0f, std::sin(angle)};
         // Out to seven metres
         const RayHit hit = m_physics.RayCastStatic(from, direction, 7.0f);
-        if (!hit || std::abs(hit.normal.y) > 0.3f || hit.distance >= nearest)
+        if (!hit || std::abs(hit.normal.y) > 0.3f || hit.distance >= nearest || Horizontal(hit.position, glm::vec3(m_noClimb.x, hit.position.y, m_noClimb.z)) < m_noClimb.w)
         {
             continue;
         }

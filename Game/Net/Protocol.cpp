@@ -1598,6 +1598,7 @@ void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message)
         writer.WriteBool(creature.down);
         writer.WriteQuantised(creature.crouch, 0.0f, 1.0f, 3);
         writer.WriteBits(creature.behavior, 5);
+        writer.WriteBool(creature.quiet);
         writer.WriteBits(creature.action, 4);
         if (creature.action != 0)
         {
@@ -1670,6 +1671,7 @@ bool ReadCreatureState(BitReader& reader, CreatureStateMessage& out)
         creature.down = reader.ReadBool();
         creature.crouch = reader.ReadQuantised(0.0f, 1.0f, 3);
         creature.behavior = static_cast<uint8_t>(reader.ReadBits(5));
+        creature.quiet = reader.ReadBool();
         creature.action = static_cast<uint8_t>(reader.ReadBits(4));
         if (creature.action != 0)
         {

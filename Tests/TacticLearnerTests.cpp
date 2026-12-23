@@ -53,7 +53,7 @@ TEST_CASE("Every creature has habits of its own, as many and as likely as creatu
         const CreatureTraits traits = CreatureTraits::FromSeed(seed);
         INFO("seed " << seed);
         CHECK(std::bitset<16>(traits.quirks).count() == 2);
-        CHECK_FALSE((traits.Has(Quirk::Silent) && traits.Has(Quirk::Clicker)));
+        CHECK_FALSE((traits.Has(Quirk::Silent) && traits.Has(Quirk::Knocker)));
         CHECK_FALSE((traits.Has(Quirk::LightChaser) && traits.Has(Quirk::LightShy)));
         ++kinds[traits.quirks];
         // The same seed, the same habits, every time

@@ -129,6 +129,11 @@ public:
     // What it has in mind
     Behavior Doing() const { return m_hasReceived ? m_shownBehavior : m_brain.Current(); }
     void SetShownBehavior(Behavior behavior) { m_shownBehavior = behavior; }
+    // Whether it has a reason to make no sound (CreatureBrain::KeepsQuiet)
+    bool Quiet() const { return m_hasReceived ? m_shownQuiet : m_brain.KeepsQuiet(); }
+    void SetShownQuiet(bool quiet) { m_shownQuiet = quiet; }
+    // Where it climbs nothing: a middle, and how far round it in w
+    void SetNoClimb(const glm::vec4& place) { m_noClimb = place; }
     bool StandWanted() const { return m_standWanted; }
     void SetShownStand(bool stand) { m_standWanted = stand; }
 
@@ -400,6 +405,8 @@ private:
     bool m_hasReceived = false;
     bool m_followedOnce = false;
     Behavior m_shownBehavior = Behavior::Roam;
+    bool m_shownQuiet = false;
+    glm::vec4 m_noClimb{0.0f};
 
     BodyHandle m_body;
     glm::vec3 m_bodyHalfExtents{0.2f};

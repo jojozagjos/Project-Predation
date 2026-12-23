@@ -644,12 +644,12 @@ void CreatureBrain::ActAmbush(const CreatureSenses& senses, float dt)
     for (const Track& other : m_tracks)
     {
         const SensedPlayer* player = FindPlayer(senses, other.id);
-        if (player == nullptr || !player->alive || player->hidden || !other.inView)
+        if (player == nullptr || !player->alive || player->hidden || (!other.inView && !(other.watching && m_ambush.kind != AmbushKind::Crawlspace)))
         {
             continue;
         }
         const float apart = Horizontal(senses.position, player->feet);
-        if (apart < std::max(m_traits.strikeReach * 2.2f, 3.0f))
+        if (other.inView && apart < std::max(m_traits.strikeReach * 2.2f, 3.0f))
         {
             m_ambush.valid = false;
             m_intent.climb = false;

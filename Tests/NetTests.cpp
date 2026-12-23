@@ -967,6 +967,7 @@ TEST_CASE("Creatures are sent as state: what they are, where, and what their bod
         c.down = i == 3; // lying there, alive
         c.crouch = (i % 2) == 0 ? 1.0f : 0.0f;
         c.behavior = static_cast<uint8_t>(i % 13); // Roam to Warn
+        c.quiet = i % 3 == 0;
     }
     // A body that has turned round twice and a bit
     sent.creatures[7].yaw = 7.0f;
@@ -975,7 +976,7 @@ TEST_CASE("Creatures are sent as state: what they are, where, and what their bod
     WriteCreatureState(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
     // Eight creatures in 172 bytes
-    CHECK(bytes.size() <= 174);
+    CHECK(bytes.size() <= 175);
 
     BitReader reader(bytes.data(), bytes.size());
     CreatureStateMessage received;
@@ -997,6 +998,7 @@ TEST_CASE("Creatures are sent as state: what they are, where, and what their bod
         CHECK(b.down == a.down);
         CHECK(b.crouch == Catch::Approx(a.crouch).margin(0.08));
         CHECK(b.behavior == a.behavior);
+        CHECK(b.quiet == a.quiet);
     }
     for (uint8_t i = 0; i < 7; ++i)
     {

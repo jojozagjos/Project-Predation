@@ -67,7 +67,7 @@ lab                           (the creature lab: a flat, lit test ground with do
 **Learning (over a campaign)**
 - Shot in encounter after encounter, it gets careful (round the side, from hiding). Lit then shot twice, it learns to fear your light. Its kind learns which tactics work.
 
-**Quirks** (some have one): goes about on the ceiling; taps on walls while it stalks; shrieks and brings the others; extra patient watcher; one blow and away; goes for lights; afraid of lights; plays dead readily; paces; clicks in the dark; silent; always waits by a body.
+**Quirks** (some have one): goes about on the ceiling; taps on walls while it stalks; shrieks and brings the others; extra patient watcher; one blow and away; goes for lights; afraid of lights; plays dead readily; holds a grudge; waits for a weakness; silent; always waits by a body.
 
 ## Giants (striders)
 

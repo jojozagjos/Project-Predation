@@ -132,8 +132,6 @@ const char* DeformityName(Deformity deformity)
 {
     switch (deformity)
     {
-    case Deformity::OpenRibs:
-        return "its ribs open";
     case Deformity::ManyArms:
         return "rows of arms";
     case Deformity::Swollen:
@@ -798,16 +796,11 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         const bool shelled = a.build == BodyBuild::Shelled;
         if (luck < 0.42f)
         {
-            a.deformity = kind < 0.3f && !shelled ? Deformity::OpenRibs : kind < 0.58f && !manyLegged ? Deformity::ManyArms : kind < 0.76f && !shelled ? Deformity::Swollen : Deformity::LongNeck;
+            const float of = kind < 0.3f ? 0.3f + kind / 0.3f * 0.7f : kind;
+            a.deformity = of < 0.58f && !manyLegged ? Deformity::ManyArms : of < 0.76f && !shelled ? Deformity::Swollen : Deformity::LongNeck;
         }
         switch (a.deformity)
         {
-        case Deformity::OpenRibs:
-            a.plates = 0;
-            a.fins = 0;
-            a.belly = 0.0f;
-            a.ribs = 1.0f;
-            break;
         case Deformity::ManyArms:
         {
             const int rows = RangeInt(wrong, 2, a.person || crawler ? 3 : 4);

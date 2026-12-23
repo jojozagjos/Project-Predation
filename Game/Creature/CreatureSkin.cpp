@@ -46,7 +46,7 @@ enum class Zone : uint8_t
 };
 
 // Its parts that open against one another: each is joined and carved on its own, then met with the rest
-constexpr size_t kGroups = 4; // the body, the skull, the jaw, and what is inside an open chest
+constexpr size_t kGroups = 3; // the body, the skull and the jaw
 
 struct Shape
 {
@@ -101,7 +101,7 @@ class Sculpture
 public:
     std::vector<Shape> shapes;
     // How softly each group meets the ones before it
-    std::array<float, kGroups> joins{0.02f, 0.02f, 0.005f, 0.01f};
+    std::array<float, kGroups> joins{0.02f, 0.02f, 0.005f};
 
     void Finish(float cell)
     {
@@ -925,7 +925,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
 
     // The sculpture
     Sculpture sculpture;
-    sculpture.joins = {0.03f * scale, 0.03f * scale, fine * 0.8f, skin.cell * 0.9f};
+    sculpture.joins = {0.03f * scale, 0.03f * scale, fine * 0.8f};
     const auto cone = [&](const glm::vec3& from, const glm::vec3& to, float r0, float r1, int bone, float blend, Zone zone = Zone::Skin, uint8_t group = 0)
     {
         Shape shape;
@@ -1095,12 +1095,11 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
              glm::angleAxis(glm::radians(-16.0f), glm::vec3(1.0f, 0.0f, 0.0f)), spineBoneAt(t), vertebra * 1.6f);
     }
     // Ribs under the skin of the chest, sloping back as they come round
-    const bool opened = a.deformity == Deformity::OpenRibs && !shelled;
     const int ribCount = crawler ? 7 : 5 + static_cast<int>(ribs * 4.0f);
     const float ribFrom = a.build == BodyBuild::Waisted ? 0.62f : 0.46f;
     const float ribTo = 0.88f;
     const float ribRadius = skin.cell * (0.9f + 0.9f * ribs) * std::sqrt(scale);
-    for (int r = 0; r < ribCount && ribs > 0.3f && !shelled && !opened; ++r)
+    for (int r = 0; r < ribCount && ribs > 0.3f && !shelled; ++r)
     {
         const float t = ribFrom + (ribTo - ribFrom) * (static_cast<float>(r) + 0.5f) / static_cast<float>(ribCount);
         for (const float side : {-1.0f, 1.0f})
@@ -1118,65 +1117,6 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
                     cone(previous, point, thin, thin, skin.chest, ribRadius * 2.4f);
                 }
                 previous = point;
-            }
-        }
-    }
-    if (opened)
-    {
-        const auto inside = [&](const glm::vec3& at, const glm::vec3& radii, float t, Zone zone, float blend) { blob(at, radii, noTurn, spineBoneAt(t), blend, zone, false, 3); };
-        const float bar = std::max(ribRadius * 0.95f, skin.cell * 1.5f);
-        const float from = 0.46f;
-        const float to = 0.88f;
-        const float middle = (from + to) * 0.5f;
-        const float longHalf = spineLength * (to - from) * 0.54f;
-        const glm::vec3 size = Profile(keys, middle);
-        const bool front = crawler || a.person;
-        if (front)
-        {
-            // Split down the front, the ribs standing off either side of it like fingers
-            blob(spineAt(middle) - glm::vec3(0.0f, halfDepth * size.z * 0.62f, 0.0f), {halfWidth * size.x * 0.66f, halfDepth * size.z * 0.84f, longHalf}, noTurn, skin.chest, skin.cell * 1.6f, Zone::Gums, true);
-            const float deep = halfDepth * size.z;
-            inside(spineAt(middle + 0.05f) + glm::vec3(-halfWidth * 0.22f, deep * 0.08f, 0.0f), {halfWidth * 0.24f, deep * 0.3f, longHalf * 0.52f}, middle, Zone::Tongue, skin.cell * 1.2f);
-            inside(spineAt(middle + 0.03f) + glm::vec3(halfWidth * 0.24f, deep * 0.1f, 0.0f), {halfWidth * 0.22f, deep * 0.28f, longHalf * 0.46f}, middle, Zone::Tongue, skin.cell * 1.2f);
-            inside(spineAt(middle + 0.02f) + glm::vec3(-halfWidth * 0.03f, -deep * 0.12f, 0.0f), {halfWidth * 0.19f, deep * 0.24f, longHalf * 0.26f}, middle, Zone::Gums, skin.cell * 1.2f);
-            inside(spineAt(from + 0.05f) + glm::vec3(0.0f, deep * 0.08f, 0.0f), {halfWidth * 0.34f, deep * 0.28f, longHalf * 0.3f}, from, Zone::Gums, skin.cell * 1.4f);
-        }
-        else
-        {
-            for (const float side : {-1.0f, 1.0f})
-            {
-                blob(spineAt(middle) + glm::vec3(side * halfWidth * size.x * 0.82f, -halfDepth * 0.06f, 0.0f), {halfWidth * size.x * 0.58f, halfDepth * size.z * 0.66f, longHalf}, noTurn, skin.chest,
-                     skin.cell * 1.6f, Zone::Gums, true);
-                inside(spineAt(middle + 0.06f) + glm::vec3(side * halfWidth * size.x * 0.3f, halfDepth * 0.08f, 0.0f), {halfWidth * 0.3f, halfDepth * 0.4f, longHalf * 0.46f}, middle, Zone::Tongue,
-                       skin.cell * 1.2f);
-                inside(spineAt(middle - 0.08f) + glm::vec3(side * halfWidth * size.x * 0.3f, -halfDepth * 0.22f, 0.0f), {halfWidth * 0.26f, halfDepth * 0.26f, longHalf * 0.36f}, middle, Zone::Gums,
-                       skin.cell * 1.2f);
-            }
-        }
-        const int bars = std::clamp(static_cast<int>(spineLength * (to - from) / (bar * 4.2f)), 4, 7);
-        for (int r = 0; r < bars; ++r)
-        {
-            const float t = glm::mix(from + 0.03f, to - 0.03f, (static_cast<float>(r) + 0.5f) / static_cast<float>(bars));
-            const float off = Detail(a.seed, 640u + static_cast<uint32_t>(r));
-            for (const float side : {-1.0f, 1.0f})
-            {
-                glm::vec3 previous{0.0f};
-                constexpr int kPieces = 9;
-                for (int k = 0; k <= kPieces; ++k)
-                {
-                    const float u = static_cast<float>(k) / kPieces;
-                    // Round the flank from the back to the belly, or from the side out over the front and off it
-                    const float angle = side * glm::radians(front ? 82.0f + (70.0f + 10.0f * off) * u : 34.0f + 106.0f * u);
-                    const float out = front ? 0.9f + (0.3f + 0.22f * off) * u * u : 0.93f + 0.05f * std::sin(u * glm::pi<float>());
-                    const glm::vec3 point = onTorso(std::max(t - 0.05f * std::sin(u * 2.4f), 0.0f), angle, out);
-                    if (k > 0)
-                    {
-                        const float thin = bar * (front ? 1.05f - 0.6f * u : 0.85f + 0.3f * std::sin(u * 2.6f));
-                        const float before = bar * (front ? 1.05f - 0.6f * (u - 1.0f / kPieces) : 0.85f + 0.3f * std::sin((u - 1.0f / kPieces) * 2.6f));
-                        cone(previous, point, before, thin, spineBoneAt(t), skin.cell * 0.6f, Zone::Bone, 3);
-                    }
-                    previous = point;
-                }
             }
         }
     }

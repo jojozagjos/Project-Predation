@@ -376,9 +376,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
 
         // What it has in mind decides how much of it is heard
         const Behavior intent = creature.Doing();
-        const bool sneaking = intent == Behavior::Stalk || intent == Behavior::Ambush || intent == Behavior::Lure ||
-                              intent == Behavior::Flank || intent == Behavior::Search || intent == Behavior::Observe ||
-                              creature.Crouch() > 0.5f;
+        const bool sneaking = creature.Quiet() || creature.Crouch() > 0.5f;
         const float listenerAway = glm::distance(m_renderEye, head);
 
         // Its feet, as they come down
@@ -463,12 +461,6 @@ void PredationGame::UpdateCreatureSounds(float dt)
         heard.doing = intent;
         const CreatureTraits& habits = creature.Brain().Traits();
         const bool silent = habits.Has(Quirk::Silent);
-        // A clicker, in the dark or looking for something, clicks
-        if (habits.Has(Quirk::Clicker) && !sneaking && m_soundClock >= heard.clickAt)
-        {
-            PlayNamed("Creature/chitter", head, 0.45f * kCreatureLoud, pitch * 1.6f);
-            heard.clickAt = m_soundClock + 2.0f + 3.0f * Random01();
-        }
         if (m_soundClock >= heard.breathAt && !heldBreath && !silent)
         {
             PlayNamed("Creature/breath", head, (stalking || sneaking ? 0.06f : 0.14f) * kCreatureLoud * 1.4f, pitch * (0.95f + 0.1f * Random01()));
@@ -482,6 +474,10 @@ void PredationGame::UpdateCreatureSounds(float dt)
             const float stealth = creature.Brain().Traits().stealth;
             std::string voice;
             float gain = 0.8f;
+            // Its own kind near enough to answer
+            const bool company = std::any_of(m_creatures.begin(), m_creatures.end(), [&](const std::unique_ptr<Creature>& other) {
+                return other.get() != &creature && other->Alive() && glm::distance(other->Position(), creature.Position()) < 40.0f;
+            });
             switch (doing)
             {
             case Behavior::Hunt:
@@ -493,7 +489,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
             case Behavior::Observe:
             case Behavior::Roam:
                 // Low, and only now and then
-                voice = Random01() < 0.45f ? "" : "Creature/chitter";
+                voice = Random01() < (company ? 0.7f : 0.2f) ? "Creature/chitter" : "";
                 gain = 0.3f;
                 break;
             case Behavior::Warn:
@@ -503,7 +499,7 @@ void PredationGame::UpdateCreatureSounds(float dt)
             default:
                 break;
             }
-            if (!voice.empty() && !(silent && doing != Behavior::Attack))
+            if (!voice.empty() && !sneaking && !(silent && doing != Behavior::Attack))
             {
                 PlayNamed(voice, head, gain * kCreatureLoud, pitch * (0.95f + 0.1f * Random01()));
             }

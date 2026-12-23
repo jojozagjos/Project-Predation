@@ -2365,6 +2365,60 @@ TEST_CASE("A prone reload puts the arm back on the floor rather than through it"
     CHECK(worstStep < 0.05f);
 }
 
+TEST_CASE("Getting down to crawl and up again, the arms do not spin round", "[body][pose][prone]")
+{
+    for (const bool armed : {false, true})
+    {
+        for (const float pitch : {0.0f, -40.0f, 25.0f})
+        {
+            BodyHarness harness;
+            if (armed)
+            {
+                WeaponDefinition weapon;
+                weapon.id = 1;
+                weapon.key = "test_rifle";
+                weapon.size = {0.06f, 0.16f, 0.62f};
+                EquipSynthetic(harness, weapon);
+            }
+            harness.input.pitch = glm::radians(pitch);
+            harness.Settle(120);
+            const std::array<BoneIndex, 6> bones{harness.Rig().upperArm[0], harness.Rig().lowerArm[0], harness.Rig().hand[0],
+                                                 harness.Rig().upperArm[1], harness.Rig().lowerArm[1], harness.Rig().hand[1]};
+            static const char* const kNames[6] = {"left upper arm", "left forearm", "left hand", "right upper arm", "right forearm", "right hand"};
+            for (const PlayerStance to : {PlayerStance::Prone, PlayerStance::Standing, PlayerStance::Prone, PlayerStance::Crouching})
+            {
+                std::array<glm::quat, 6> last{};
+                std::array<float, 6> most{};
+                std::array<float, 6> turned{};
+                for (size_t b = 0; b < 6; ++b)
+                {
+                    last[b] = glm::normalize(glm::quat_cast(glm::mat3(harness.body.SuitFrame(bones[b]))));
+                }
+                harness.SetStance(to);
+                for (int i = 0; i < 150; ++i)
+                {
+                    harness.Tick();
+                    for (size_t b = 0; b < 6; ++b)
+                    {
+                        const glm::quat now = glm::normalize(glm::quat_cast(glm::mat3(harness.body.SuitFrame(bones[b]))));
+                        const float by = glm::degrees(2.0f * std::acos(std::min(std::abs(glm::dot(now, last[b])), 1.0f)));
+                        most[b] = std::max(most[b], by);
+                        turned[b] += by;
+                        last[b] = now;
+                    }
+                }
+                for (size_t b = 0; b < 6; ++b)
+                {
+                    INFO((armed ? "armed" : "empty handed") << ", looking " << pitch << ", to stance " << static_cast<int>(to) << ", the " << kNames[b] << " turned "
+                                                            << turned[b] << " degrees in all, " << most[b] << " in one tick");
+                    CHECK(turned[b] < 420.0f);
+                    CHECK(most[b] < 32.0f);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("Walking into a wall keeps the barrel out of it", "[body][pose][weapons][walls]")
 {
     BodyHarness harness;

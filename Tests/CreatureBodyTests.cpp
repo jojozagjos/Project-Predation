@@ -308,7 +308,6 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
         {"spurs", [](const CreatureAnatomy& a) { return a.spurs; }},
         {"fins", [](const CreatureAnatomy& a) { return a.fins > 0; }},
         {"a belly", [](const CreatureAnatomy& a) { return a.belly > 0.0f; }},
-        {"ribs open, on all fours", [](const CreatureAnatomy& a) { return a.deformity == Deformity::OpenRibs && !a.person && a.plan != BodyPlan::Crawler; }},
         {"rows of arms", [](const CreatureAnatomy& a) { return a.deformity == Deformity::ManyArms; }},
         {"a swollen body", [](const CreatureAnatomy& a) { return a.deformity == Deformity::Swollen; }},
         {"a long neck", [](const CreatureAnatomy& a) { return a.deformity == Deformity::LongNeck; }},
@@ -341,32 +340,21 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
     }
 }
 
-TEST_CASE("A creature whose ribs are open is still one piece, and its rows of arms are never walked on", "[creature][skin]")
+TEST_CASE("Rows of arms are never walked on", "[creature][skin]")
 {
-    int open = 0;
     int armed = 0;
-    for (uint32_t seed = 1; seed <= 400 && (open < 4 || armed < 4); ++seed)
+    for (uint32_t seed = 1; seed <= 400 && armed < 4; ++seed)
     {
         const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
         INFO("seed " << seed << ": " << anatomy.Describe());
-        if (anatomy.deformity == Deformity::ManyArms && armed < 4)
+        if (anatomy.deformity == Deformity::ManyArms)
         {
             ++armed;
             const auto held = std::count_if(anatomy.legs.begin(), anatomy.legs.end(), [](const LegPair& pair) { return pair.held; });
             CHECK(held >= 2);
             CHECK(anatomy.legs.size() > static_cast<size_t>(held));
         }
-        if (anatomy.deformity == Deformity::OpenRibs && open < 4)
-        {
-            ++open;
-            const CreatureSkin skin = CreatureSkin::Build(anatomy);
-            const AABB bounds = skin.mesh.ComputeBounds();
-            // Nothing of it lost with a part cut off
-            CHECK(bounds.max.z - bounds.min.z > anatomy.length * 0.9f);
-            CHECK(bounds.min.y < 0.08f);
-        }
     }
-    CHECK(open == 4);
     CHECK(armed == 4);
 }
 

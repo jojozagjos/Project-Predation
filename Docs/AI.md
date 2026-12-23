@@ -27,7 +27,7 @@ has each change in full):
   when calm; `uprightLean` is the spine tilt it stands to.
 - **No blind ones** (FIX 448). **Swimming** by body (FIX 467); **bodies float** where they would (FIX 485; plated ones sink).
 - **Bodies** (FIX 443, 494): colour families and patterns, horns, sails, tendrils, plates, spines, growths, glowing spots --
-  and tail clubs, stingers, fans and spikes, tusks or mandibles, feelers, quill manes, spurs, fins and swollen bellies,
+  stingers, fans and spikes, tusks or mandibles, feelers, quill manes, spurs, fins and swollen bellies,
   each on its own chance (`CreatureAnatomy::FromSeed`, `Describe`). **Sounds** are recordings (FIX 492, CREDITS.md), the
   call and the warning kept.
 - **Giants** (Giant.h, FIX 484, 486): striders (three to eight legs, 18 to 70 m tall) on land and leviathans (serpent, whale,
@@ -455,12 +455,12 @@ Besides its body and its temperament, every creature has two habits of its own f
 | goes for lights | hunts whoever carries a torch or a flare before anybody else |
 | afraid of lights | as if it had already learnt what comes after a light |
 | plays dead | readily, when only somewhat hurt, and up to four times |
-| paces | back and forth, back and forth, when it has nothing to do |
-| clicks in the dark | a dry run of clicks every few seconds, unless it is sneaking |
+| holds a grudge | whoever hurt it, or killed one of its own, it is after for as long as it lives |
+| waits for a weakness | comes when somebody is on their own, or reloading |
 | silent | no breathing, no growling -- only its feet and its attack |
 | waits by the dead | always lies in wait by a body after feeding |
 
-Never two that contradict each other: nothing is both silent and a clicker, or afraid of lights and
+Never two that contradict each other: nothing is both silent and a knocker, or afraid of lights and
 drawn to them.
 
 ### Playing dead

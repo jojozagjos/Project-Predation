@@ -504,7 +504,7 @@ TEST_CASE("Badly hurt, it gets away from whoever hurt it", "[creature][retreat]"
     bool logged = false;
     for (const CreatureBrain::TimelineEntry& entry : harness.creature->Brain().Timeline())
     {
-        logged = logged || entry.what.find("-> Retreat") != std::string::npos;
+        logged = logged || entry.what.find("-> Retreat") != std::string::npos || entry.what.find("-> out of their fire") != std::string::npos;
     }
     CHECK(logged);
 }

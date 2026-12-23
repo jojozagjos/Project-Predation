@@ -16,7 +16,7 @@ public:
     {
         Hull,   // one great lump of it
         Torso,  // a chest and hips with next to nothing between
-        Husk,   // ribs standing open with what is in them showing
+        Husk,   // skin and ribs
         Sacs,   // swollen, in bags
         Column, // on end
         Long,   // many legs down both sides
@@ -36,15 +36,12 @@ public:
     glm::vec3 Core(float z) const;
     // `wish`, or as near it as is inside
     glm::vec3 Within(const glm::vec3& wish) const;
-    // How much a point of its skin is raw, wet flesh
-    float Raw(const glm::vec3& p) const;
     // Where its neck comes out of it
     glm::vec3 NeckRoot() const;
 
 private:
     float Torso(const glm::vec3& p) const;
     float Husk(const glm::vec3& p) const;
-    float Organs(const glm::vec3& p) const;
     float Sacs(const glm::vec3& p) const;
     float Column(const glm::vec3& p) const;
     float Long(const glm::vec3& p) const;

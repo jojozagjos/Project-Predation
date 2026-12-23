@@ -597,7 +597,11 @@ void VehicleProp::Show(Scene& scene, const CinePose& pose, const std::string& cl
     for (size_t i = 0; i < m_parts.size() && i < m_model->parts.size(); ++i)
     {
         float visible = 1.0f;
-        const glm::mat4 world = root * m_model->PartMatrixAt(m_model->parts[i], animation, clipTime, &visible);
+        glm::mat4 world = root * m_model->PartMatrixAt(m_model->parts[i], animation, clipTime, &visible);
+        if (m_drop != 0.0f && m_model->parts[i].name.rfind(m_dropPrefix, 0) == 0)
+        {
+            world[3] -= root[1] * m_drop;
+        }
         if (Transform* transform = scene.GetTransform(m_parts[i]))
         {
             transform->position = glm::vec3(world[3]);

@@ -27,14 +27,16 @@ enum class Quirk : uint8_t
     LightChaser,    // goes for whoever carries a light
     LightShy,       // afraid of lights from the first
     Faker,          // plays dead readily, and more than once
-    Pacer,
-    Clicker,        // clicks to itself in the dark
+    Vengeful,       // never forgets who hurt it or killed one of its own
+    Opportunist,    // comes when they are alone, or cannot fire
     Silent,
     Baiter,         // always waits by a body for whoever comes
     Count
 };
 
 const char* QuirkName(Quirk quirk);
+// What it does about it, for the inspector
+const char* QuirkDetail(Quirk quirk);
 
 struct CreatureTraits
 {
@@ -88,6 +90,7 @@ struct CreatureTraits
     // How far its head is ahead of its feet
     float headAhead = 1.0f;
     float mass = 150.0f; // kilograms
+    bool large = false;
     // How high its eyes are and the middle of its body, above its feet
     float eyeHeight = 1.0f;
     float bodyMiddle = 0.7f;

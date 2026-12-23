@@ -286,6 +286,8 @@ public:
     Config& Tuning() { return m_config; }
     const Config& Tuning() const { return m_config; }
     const Skeleton& GetSkeleton() const { return m_skeleton; }
+    // A bone as the suit shows it
+    const glm::mat4& SuitFrame(BoneIndex bone) const { return m_suitFrames[static_cast<size_t>(bone)]; }
     const Pose& GetPose() const { return m_pose; }
     const HumanoidRig& Rig() const { return m_rig; }
 
@@ -699,6 +701,13 @@ private:
     float m_lean = 0.0f;
     // Whether the crawl had the arms last frame
     bool m_crawlArmsOn = false;
+    // How the suit's arms were turned when last shown: upper, forearm and hand
+    std::array<std::array<glm::quat, 3>, 2> m_armShown{};
+    bool m_armShownSet = false;
+    // How long the arms still turn no faster than arms can, getting down and up
+    float m_armEase = 0.0f;
+    float m_frameSeconds = 0.0f;
+    void SetSuitBind(float armDegrees, float legDegrees);
     // The live posture, smoothed towards the target stance so transitions animate
     Config::StancePose m_pose_blend;
     bool m_offFloor = false; // on its way up from lying down, or down to it

@@ -274,9 +274,10 @@ for sx in (-1, 1):
         x = sx * 1.75
         box("leg_pod", (x - 0.24, 0.32, z - 0.32), (x + 0.24, 0.46, z + 0.32), trim, bevel=0.02)
         cyl("leg_sleeve", (x, 0.27, z), 0.11, 0.14, "y", trim, segments=12)
-        cyl("leg_strut", (x, 0.16, z), 0.065, 0.24, "y", bare, segments=12)
-        cyl("leg_piston", (x + sx * 0.18, 0.2, z + 0.12), 0.03, 0.26, "y", bare, segments=8)
-        cyl("leg_foot", (x, 0.035, z), 0.26, 0.07, "y", trim, segments=16, radius2=0.22)
+        # What slides out of the sleeve as the weight comes off (VehicleProp::SetDrop), long enough to stay in it
+        cyl("gear_strut", (x, 0.24, z), 0.065, 0.4, "y", bare, segments=12)
+        cyl("gear_piston", (x + sx * 0.18, 0.255, z + 0.12), 0.03, 0.37, "y", bare, segments=8)
+        cyl("gear_foot", (x, 0.035, z), 0.26, 0.07, "y", trim, segments=16, radius2=0.22)
 
 # Inside: the floor, the ribs, the ceiling's lamp and trays
 fl = lambda z, w: [(-w, DECK - 0.04), (w, DECK - 0.04), (w, DECK), (-w, DECK)]  # noqa: E731

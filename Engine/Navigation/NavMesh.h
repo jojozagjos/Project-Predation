@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -26,6 +27,8 @@ struct NavSettings
     // How finely the level is sampled
     float cellSize = 0.12f;
     float cellHeight = 0.08f;
+    // Where nothing crawls: middles, and how far round them in w
+    std::vector<glm::vec4> noCrawl;
 };
 
 class NavMesh

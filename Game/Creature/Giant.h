@@ -208,6 +208,17 @@ public:
     const std::vector<glm::vec3>& Spine() const { return m_spineAt; }
     const std::vector<float>& SpineRadii() const { return m_radius; }
     // A strider's strands' links, as drawn this frame
+    // Where those it feels with grow from, on its body
+    std::vector<glm::vec3> StrandRoots() const
+    {
+        std::vector<glm::vec3> all;
+        for (size_t s = 0; s < Arms(); ++s)
+        {
+            all.push_back(m_strands[s].root);
+        }
+        return all;
+    }
+    const glm::vec3& NeckAt() const { return m_neck; }
     std::vector<glm::vec3> StrandPoints() const
     {
         std::vector<glm::vec3> all;
@@ -251,6 +262,9 @@ public:
 
     static const char* ModeName(Mode mode);
     static const char* FormName(Form form);
+    // The word for the kind of body a seed makes, and whether it is one
+    static std::string ShapeOf(GiantKind kind, uint32_t seed);
+    static bool IsShape(const std::string& word);
 
 private:
     struct BoneBox
@@ -469,6 +483,9 @@ private:
     float m_twistMost = 0.0f;
     float m_waitForFeet = 1.0f;
     float m_reachCap = -1.0e9f;
+    int m_stamping = -1; // the leg it stamps with
+    float m_rear = 0.0f;
+    float m_heldBack = 0.0f; // how long what it holds has been stopped by something
     float m_dip = 0.0f;
     float m_dipSpeed = 0.0f;
     float m_bob = 0.0f;
@@ -534,13 +551,12 @@ private:
     bool m_atWindow = false;
     bool m_windowSmashed = false;
     bool m_searches = false;
-    // Its searchlights, one to three: an organ behind flaps of its flesh, slime strung between them
+    // Its searchlights, one to three: an organ in the end of a limb, behind flaps of its flesh
     static constexpr size_t kLids = 5;
     static constexpr int kLidRings = 9;
-    static constexpr size_t kThreads = 6;
-    static constexpr int kThreadRings = 7;
-    // The frames past the end of its limb: the head of it, the organ, its flaps, the threads
-    static constexpr int kLampFrames = 2 + static_cast<int>(kLids) * kLidRings + static_cast<int>(kThreads) * kThreadRings;
+    static constexpr int kNeckRings = 25;
+    // The frames past the end of its limb: the head of it, the organ, its flaps, and the bend between the limb and the head
+    static constexpr int kLampFrames = 2 + static_cast<int>(kLids) * kLidRings + kNeckRings;
     static glm::mat4 LidRing(size_t lid, int ring, float open);
     struct Lamp
     {
@@ -555,7 +571,6 @@ private:
         float open = 0.0f;
         std::array<float, kLids> lid{};
         std::array<float, kLids> lidSpeed{};
-        std::array<bool, kThreads> snapped{};
     };
     std::vector<Lamp> m_lamps;
     static constexpr size_t kLampsMost = 3;

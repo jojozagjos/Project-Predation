@@ -18,7 +18,7 @@ CreatureTuning g_tuning;
 
 const std::array<const char*, 12>& QuirkKeys()
 {
-    static const std::array<const char*, 12> keys{"ceiling_dweller", "knocker", "shrieker", "watcher", "hit_and_run", "light_chaser", "light_shy", "faker", "pacer", "clicker", "silent", "baiter"};
+    static const std::array<const char*, 12> keys{"ceiling_dweller", "knocker", "shrieker", "watcher", "hit_and_run", "light_chaser", "light_shy", "faker", "vengeful", "opportunist", "silent", "baiter"};
     return keys;
 }
 

@@ -67,6 +67,13 @@ public:
     // Its parts whose names begin so, out of sight however it is shown after
     void SetPartsHidden(Scene& scene, const std::string& prefix, bool hidden);
 
+    // Its parts whose names begin so, this far down out of the rest when next shown (the feet of its legs)
+    void SetDrop(const std::string& prefix, float metres)
+    {
+        m_dropPrefix = prefix;
+        m_drop = metres;
+    }
+
     bool Built() const { return m_model != nullptr; }
     const CinePose& Home() const { return m_home; }
     const CinePose& Shown() const { return m_shown; }
@@ -111,6 +118,8 @@ private:
     std::vector<size_t> m_bodyParts;
     std::vector<Transform> m_bodyAt;           // and where it stands when solid
     std::vector<uint8_t> m_bodyOff;            // put out of the way (SetPartSolid)
+    std::string m_dropPrefix;
+    float m_drop = 0.0f;
     std::string m_restClip;
     float m_restTime = 0.0f;
     glm::vec3 m_lo{0.0f};

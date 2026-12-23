@@ -582,6 +582,14 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
         }
         solid.reset();
         // Floor too low to stand on, a crawlspace
+        const auto shut = [&](int x, int y)
+        {
+            const float wx = compact->bmin[0] + (static_cast<float>(x) + 0.5f) * compact->cs;
+            const float wz = compact->bmin[2] + (static_cast<float>(y) + 0.5f) * compact->cs;
+            return std::any_of(settings.noCrawl.begin(), settings.noCrawl.end(), [&](const glm::vec4& place) {
+                return (wx - place.x) * (wx - place.x) + (wz - place.z) * (wz - place.z) < place.w * place.w;
+            });
+        };
         if (crawlspaces || settings.roomyHeight > settings.agentHeight)
         {
             for (int y = 0; y < compact->height; ++y)
@@ -598,7 +606,7 @@ bool NavMesh::Build(const std::vector<glm::vec3>& triangles, const NavSettings& 
                         const int room = static_cast<int>(compact->spans[i].h);
                         if (crawlspaces && room < standingCells)
                         {
-                            compact->areas[i] = kCrawlArea;
+                            compact->areas[i] = shut(x, y) ? RC_NULL_AREA : kCrawlArea;
                         }
                         else if (room < roomyCells)
                         {

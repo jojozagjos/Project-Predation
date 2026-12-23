@@ -365,21 +365,6 @@ void CreatureBrain::StartPastime(const CreatureSenses& senses, float now)
                                       [&](const Track& track) { return track.lastSeen >= 0.0f && now - track.lastSeen < 90.0f; });
     const float rest = restless ? 0.0f : (0.1f + 0.4f * m_traits.patience) * (0.3f + dark);
     const float watch = somewhere ? (0.6f + 0.6f * m_traits.patience) * (m_traits.Has(Quirk::Watcher) ? 2.5f : 1.0f) : 0.0f;
-    if (m_traits.Has(Quirk::Pacer) && senses.nav != nullptr && m_random.Unit() < 0.6f)
-    {
-        // Back and forth, back and forth, between here and a few steps away
-        uint32_t seed = static_cast<uint32_t>(m_random.Next());
-        glm::vec3 other;
-        if (senses.nav->RandomPointNear(senses.position, 3.5f, seed, other, senses.tall) && Horizontal(other, senses.position) > 1.8f)
-        {
-            m_pastime = Pastime::Pace;
-            m_paceFrom = senses.position;
-            m_paceTo = other;
-            m_pauseUntil = now + m_random.Range(8.0f, 16.0f);
-            m_lookAroundUntil = m_pauseUntil;
-            return;
-        }
-    }
     const float look = 0.35f;
     float roll = m_random.Unit() * (listen + sniff + rest + watch + look);
     if ((roll -= watch) < 0.0f)
@@ -566,13 +551,16 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
         }
     }
     // Hit after hit from too far off to do anything about; one great blow is for its fear to answer
-    else if (byPlayer >= 0 && m_holding < 0 && m_behavior != Behavior::PlayDead && m_underFire > 0.16f + 0.1f * m_traits.aggression && m_underFire < 0.4f &&
-             time - m_brokeOffAt > 14.0f && glm::distance(from, m_lastPosition) > 7.0f)
+    else if (const float farOff = glm::distance(from, m_lastPosition);
+             byPlayer >= 0 && m_holding < 0 && m_behavior != Behavior::PlayDead &&
+             ((m_underFire > 0.16f + 0.1f * m_traits.aggression && m_underFire < 0.4f && time - m_brokeOffAt > 14.0f && farOff > 7.0f) ||
+              // From too far off to get to before the next one
+              (farOff > ((m_traits.aggression > 0.7f && m_traits.fear < 0.6f) || m_traits.large ? 42.0f : 20.0f) && time - m_brokeOffAt > 6.0f)))
     {
         m_brokeOffAt = time;
         m_underFire = 0.0f;
         const bool comesBack = m_traits.temperament != Temperament::Timid;
-        Switch(Behavior::Retreat, -1, std::string(BehaviorName(m_behavior)) + " -> Retreat: " + (comesBack ? "out of their fire, meaning to come back" : "runs from the shooting"), time);
+        Switch(Behavior::Retreat, -1, std::string(comesBack ? "out of their fire, meaning to come back" : "runs from the shooting"), time);
         m_comeBackFor = comesBack ? byPlayer : -1;
         m_committedUntil = time + 2.5f;
     }
@@ -603,6 +591,158 @@ void CreatureBrain::OnKinHurt(int byPlayer, float amount, float time, float maxH
         }
         track->harm += amount * scale / 100.0f * 0.3f;
         track->provokedAt = time;
+    }
+}
+
+void CreatureBrain::OnKinKilled(int byPlayer, const glm::vec3& from, const glm::vec3& body, bool seen, float time)
+{
+    if (m_dead)
+    {
+        return;
+    }
+    WakeUp(time, "one of its kind killed");
+    m_state.arousal = 1.0f;
+    if (!seen || byPlayer < 0)
+    {
+        // Heard: it goes to see
+        if (m_target < 0 || m_behavior == Behavior::Search)
+        {
+            m_interest = {body, 0.9f, time, "one of its own", false};
+            Log(time, "hears one of its kind die");
+        }
+        return;
+    }
+    Track* track = FindTrack(byPlayer);
+    if (track == nullptr)
+    {
+        Track fresh;
+        fresh.id = byPlayer;
+        fresh.name = "whoever killed it";
+        m_tracks.push_back(fresh);
+        track = &m_tracks.back();
+    }
+    track->harm += m_traits.Has(Quirk::Vengeful) ? 1.5f : 0.7f;
+    track->provokedAt = time;
+    track->hostile = m_traits.temperament != Temperament::Timid;
+    if (!track->visible)
+    {
+        track->lastKnown = from;
+        track->confidence = std::max(track->confidence, 0.85f);
+        track->lastSeen = std::max(track->lastSeen, time - 2.0f);
+    }
+    if (m_holding >= 0 || m_attack != AttackKind::None || m_behavior == Behavior::PlayDead)
+    {
+        return;
+    }
+    const std::string who = track->name;
+    m_dread = std::max(m_dread, 0.55f * m_traits.fear);
+    const float nerve = m_traits.aggression - 0.75f * m_traits.fear + (m_traits.Has(Quirk::Vengeful) ? 0.6f : 0.0f);
+    const float away = glm::distance(from, m_lastPosition);
+    if (m_traits.temperament == Temperament::Timid || nerve < 0.0f)
+    {
+        m_dread = std::max(m_dread, 0.5f);
+        m_threat = from;
+        Switch(Behavior::Retreat, -1, "saw " + who + " kill one of its kind; runs", time);
+        m_committedUntil = time + 3.0f;
+    }
+    else if (away < 12.0f || (nerve > 0.3f && away < 34.0f))
+    {
+        m_shriekPending = true;
+        m_angeredUntil = time + 18.0f;
+        m_angeredBy = byPlayer;
+        Switch(Behavior::Hunt, byPlayer, "saw " + who + " kill one of its kind; comes for them", time);
+        m_committedUntil = time + 2.5f;
+    }
+    else
+    {
+        m_threat = from;
+        Switch(Behavior::Retreat, -1, "saw " + who + " kill one of its kind; out of their sight, meaning to come back", time);
+        m_comeBackFor = byPlayer;
+        m_committedUntil = time + 2.5f;
+    }
+}
+
+void CreatureBrain::OnShotPast(int byPlayer, const glm::vec3& from, float time)
+{
+    if (m_dead || m_behavior == Behavior::PlayDead)
+    {
+        return;
+    }
+    WakeUp(time, "shot at");
+    m_state.arousal = std::min(m_state.arousal + 0.4f, 1.0f);
+    m_threat = from;
+    Track* track = FindTrack(byPlayer);
+    const bool knew = track != nullptr && track->confidence > 0.5f;
+    if (track == nullptr)
+    {
+        Track fresh;
+        fresh.id = byPlayer;
+        fresh.name = "whoever shot at it";
+        fresh.lastKnown = from;
+        m_tracks.push_back(fresh);
+        track = &m_tracks.back();
+    }
+    track->provokedAt = time;
+    track->harm = std::max(track->harm, 0.05f);
+    if (!track->visible)
+    {
+        // The way it came from, not quite where from
+        const float spread = 0.12f * glm::distance(from, m_lastPosition);
+        track->lastKnown = from + glm::vec3(m_random.Range(-spread, spread), 0.0f, m_random.Range(-spread, spread));
+        track->confidence = std::max(track->confidence, 0.7f);
+    }
+    m_decideTimer = 1.0f;
+    if (!knew)
+    {
+        Log(time, "a shot goes past it");
+        const bool idle = m_behavior == Behavior::Roam || m_behavior == Behavior::Investigate || m_behavior == Behavior::Feed || m_behavior == Behavior::Observe;
+        if (idle && time - m_brokeOffAt > 6.0f)
+        {
+            m_brokeOffAt = time;
+            Switch(Behavior::Retreat, -1, "shot at; out of the open", time);
+            m_comeBackFor = m_traits.temperament != Temperament::Timid ? byPlayer : -1;
+            m_committedUntil = time + 2.0f;
+        }
+    }
+}
+
+bool CreatureBrain::KeepsQuiet() const
+{
+    switch (m_behavior)
+    {
+    case Behavior::Stalk:
+    case Behavior::Ambush:
+    case Behavior::Lure:
+    case Behavior::Flank:
+    case Behavior::Search:
+    case Behavior::Observe:
+    case Behavior::Darken:
+    case Behavior::Bait:
+    case Behavior::PlayDead: return true;
+    case Behavior::Attack:
+    case Behavior::Drag:
+    case Behavior::Warn: return false;
+    // Hiding, it is not found by its breathing
+    case Behavior::Retreat: return !m_intent.move;
+    default: break;
+    }
+    // Somebody near who does not know it is there
+    return m_traits.stealth > 0.3f && std::any_of(m_tracks.begin(), m_tracks.end(), [&](const Track& track) {
+               return track.hostile && track.confidence > 0.2f && !track.watching && m_lastTime - track.provokedAt > 5.0f && Horizontal(track.lastKnown, m_lastPosition) < 45.0f;
+           });
+}
+
+bool CreatureBrain::IsBlocked(const glm::vec3& at, float now) const
+{
+    return std::any_of(m_blocked.begin(), m_blocked.end(), [&](const Blocked& place) { return place.until > now && Horizontal(place.at, at) < 4.0f; });
+}
+
+void CreatureBrain::Block(const glm::vec3& at, float now)
+{
+    std::erase_if(m_blocked, [&](const Blocked& place) { return place.until <= now; });
+    if (m_blocked.size() < 12)
+    {
+        m_blocked.push_back({at, now + 90.0f});
     }
 }
 
@@ -673,15 +813,45 @@ void CreatureBrain::OnStuck(float time)
     switch (m_behavior)
     {
     case Behavior::Roam:
+        Block(m_roamPoint, time);
         m_haveRoamPoint = false;
         m_pauseUntil = time + 1.0f;
         break;
     case Behavior::Investigate:
+        m_interest.resolved = true;
+        [[fallthrough]];
     case Behavior::Search:
     case Behavior::Observe:
     case Behavior::Stalk:
+    case Behavior::Ambush:
+    case Behavior::Lure:
+    case Behavior::Darken:
+    case Behavior::Bait:
+    case Behavior::Avoid:
+        Block(m_intent.destination, time);
+        m_ambush.valid = false;
         Switch(Behavior::Roam, -1, "could not get there", time);
         m_haveRoamPoint = false;
+        break;
+    case Behavior::Feed:
+        m_fedUntil = time + 60.0f;
+        Switch(Behavior::Roam, -1, "cannot get to the body", time);
+        break;
+    case Behavior::Retreat:
+        m_haveFleePoint = false;
+        break;
+    case Behavior::Hunt:
+    case Behavior::Attack:
+        // Not the same wall again and again: it waits for them, or comes another way
+        if (Track* track = FindTrack(m_target))
+        {
+            track->stuckUntil = time + 25.0f;
+            m_tookCoverAt = time;
+            if (!track->visible)
+            {
+                track->confidence = std::min(track->confidence, 0.45f);
+            }
+        }
         break;
     case Behavior::Flank:
         // No way to the place out to the side of it after all (shut off from here)
@@ -1486,7 +1656,8 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
     }
     const float woundFear = injury * m_traits.fear * (m_threatened ? 0.5f : 0.12f);
-    m_state.fear = std::clamp(m_state.pain * (0.4f + m_traits.fear) + woundFear, 0.0f, 1.0f);
+    m_dread = std::max(m_dread - 0.025f * dt, 0.0f);
+    m_state.fear = std::clamp(m_state.pain * (0.4f + m_traits.fear) + woundFear + m_dread, 0.0f, 1.0f);
 }
 
 void CreatureBrain::UpdateHostility(const CreatureSenses& senses, float dt)
@@ -1504,7 +1675,7 @@ void CreatureBrain::UpdateHostility(const CreatureSenses& senses, float dt)
         const glm::vec3 them = track.visible ? player->feet : track.lastKnown;
         const float distance = Horizontal(senses.position, them);
         // Hurt by them in the last minute
-        const bool provoked = now - track.provokedAt < 60.0f;
+        const bool provoked = now - track.provokedAt < (m_traits.Has(Quirk::Vengeful) ? 1.0e6f : 60.0f);
         bool hostile = true;
         switch (m_traits.temperament)
         {
@@ -1713,14 +1884,14 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
 
         const float closeness = distance < m_traits.strikeReach ? 0.5f : std::clamp(1.2f - distance / 30.0f, 0.4f, 1.0f);
         // Whoever hurt it most is who it wants most, and it does not let that go
-        const float grudge = std::min(1.0f + track.harm * 0.6f, 2.0f);
+        const float grudge = std::min(1.0f + track.harm * (m_traits.Has(Quirk::Vengeful) ? 1.2f : 0.6f), m_traits.Has(Quirk::Vengeful) ? 2.6f : 2.0f);
         // How much it cares that this is a good moment
         const float opening = Opening(track, distance);
         const float timing = 1.0f - m_traits.stealth * (1.0f - opening);
         // In a crawlspace too small for it
         const bool beyond = OutOfItsReach(senses, *player);
         // Out of its reach, and it has been shot at from there
-        const bool noWay = track.noWaySince >= 0.0f && now - m_tookCoverAt < 45.0f;
+        const bool noWay = (track.noWaySince >= 0.0f && now - m_tookCoverAt < 45.0f) || now < track.stuckUntil;
         const float follow = beyond || noWay ? 0.15f : 1.0f;
         // Through a door it has given up on, close by, with them on its far side
         bool barred = false;
@@ -1767,6 +1938,7 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                  {"learnt to be careful", m_wary ? 0.7f : 1.0f},
                  // Somebody shining a light in its face
                  {"into the light", m_litBy == track.id ? (m_lightShy ? 0.5f : (m_traits.aggression > 0.7f || m_traits.Has(Quirk::LightChaser) ? 1.3f : 1.0f)) : 1.0f},
+                 {"a weakness", m_traits.Has(Quirk::Opportunist) ? (player->gunBusy && distance < 20.0f ? 1.8f : track.isolation > 15.0f && !player->gunUp ? 1.15f : 0.75f) : 1.0f},
                  {"carries a light", m_traits.Has(Quirk::LightChaser) && player->torchOn ? 1.4f : 1.0f},
                  // Not while it is creeping up on them from behind
                  {"creeping instead", m_creeping && m_behavior == Behavior::Stalk && m_target == track.id && distance > 4.5f ? 0.35f : 1.0f},
@@ -2213,6 +2385,12 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
     {
         return;
     }
+    // Nor a new mind every moment, with nothing pressing
+    const bool pressing = best.behavior == Behavior::Attack || best.behavior == Behavior::Retreat || now - m_shotAt < 1.5f || m_behavior == Behavior::Roam || !m_screens.empty();
+    if (current != nullptr && !pressing && now - m_leftAt < 2.5f && best.score < current->score * 1.7f)
+    {
+        return;
+    }
     // From one person to another only after a while on the first
     constexpr float kHoldOnSomebody = 4.0f;
     constexpr float kMuchBetter = 0.35f;
@@ -2253,7 +2431,7 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     m_creeping = false;
     m_arrived = false;
     m_windupStarted = -1.0f;
-    m_haveRoamPoint = false;
+    m_haveRoamPoint = m_haveRoamPoint && time - m_roamSince < 30.0f;
     m_opening = -1;
     m_openStarted = -1.0f;
     m_searchPlan.clear();
@@ -2421,7 +2599,7 @@ bool CreatureBrain::PickFleePoint(const CreatureSenses& senses, glm::vec3& out)
     for (int i = 0; i < 28; ++i)
     {
         glm::vec3 candidate;
-        if (!senses.nav->RandomPointNear(senses.position, i < 18 ? 30.0f : 14.0f, seed, candidate, senses.tall))
+        if (!senses.nav->RandomPointNear(senses.position, i < 14 ? 30.0f : i < 22 ? 14.0f : 60.0f, seed, candidate, senses.tall) || IsBlocked(candidate, senses.time))
         {
             continue;
         }
@@ -3266,7 +3444,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             if (sheltering && senses.ceilingAt(senses.position) < 1.9f)
             {
                 uint32_t seed = static_cast<uint32_t>(m_random.Next());
-                for (int tries = 0; tries < 80 && !m_haveRoamPoint; ++tries)
+                for (int tries = 0; tries < 400 && !m_haveRoamPoint; ++tries)
                 {
                     glm::vec3 point;
                     if (senses.nav->RandomPointNear(senses.position, 60.0f, seed, point, senses.tall) && senses.ceilingAt(point) > 1.9f &&
@@ -3371,11 +3549,28 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             else
             {
                 uint32_t seed = static_cast<uint32_t>(m_random.Next());
-                m_haveRoamPoint = senses.nav->RandomPointNear(senses.position, 14.0f, seed, m_roamPoint, senses.tall);
+                // On the way it is already facing, rather than back on itself
+                float most = -1.0e9f;
+                for (int tries = 0; tries < 3; ++tries)
+                {
+                    glm::vec3 point;
+                    if (senses.nav->RandomPointNear(senses.position, 14.0f, seed, point, senses.tall))
+                    {
+                        const float score = glm::dot(Flat(point - senses.position), senses.forward) + (Horizontal(point, senses.position) < 2.5f ? -1.0f : 0.0f);
+                        if (score > most)
+                        {
+                            most = score;
+                            m_roamPoint = point;
+                            m_haveRoamPoint = true;
+                        }
+                    }
+                }
                 m_roamWhy = "somewhere";
                 m_goal = "wandering";
             }
             // A ceiling-dweller takes most legs of it overhead
+            m_roamSince = now;
+            m_roamGoal = m_goal;
             const auto roofed = [&](const glm::vec3& at)
             {
                 const float above = senses.ceilingAt ? senses.ceilingAt(at) : 0.0f;
@@ -3389,7 +3584,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             // Somewhere another of its kind already is, it leaves to that one
             for (int attempt = 0; m_haveRoamPoint && !m_goingHome && attempt < 4; ++attempt)
             {
-                const bool crowded = std::any_of(senses.kin.begin(), senses.kin.end(), [&](const CreatureSenses::Kin& other) {
+                const bool crowded = IsBlocked(m_roamPoint, now) || std::any_of(senses.kin.begin(), senses.kin.end(), [&](const CreatureSenses::Kin& other) {
                     return Horizontal(other.position, m_roamPoint) < 7.0f;
                 });
                 if (!crowded)
@@ -3432,6 +3627,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
             else
             {
+                m_goal = m_roamGoal;
                 m_intent.move = true;
                 m_intent.destination = m_roamPoint;
                 m_intent.speed = m_traits.walkSpeed * m_roamPace;
@@ -3480,19 +3676,6 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_goal = "pausing";
                 lookAround(m_pauseUntil);
                 break;
-            case Pastime::Pace:
-            {
-                m_goal = "pacing";
-                const glm::vec3 to = Horizontal(senses.position, m_paceTo) < 0.6f ? m_paceFrom : m_paceTo;
-                if (Horizontal(senses.position, m_paceTo) < 0.6f)
-                {
-                    std::swap(m_paceFrom, m_paceTo);
-                }
-                m_intent.move = true;
-                m_intent.destination = to;
-                m_intent.speed = m_traits.walkSpeed * 0.9f;
-                break;
-            }
             }
         }
         // Eyes on it: it stops, and looks back for them
@@ -3757,16 +3940,17 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 const bool knowsGuns = m_timesShot > 0;
                 const bool rushes = knowsGuns && player->gunBusy;
                 const bool dodges = knowsGuns && player->gunUp && !player->gunBusy;
-                m_intent.speed = m_traits.runSpeed * (charging || rushes ? 1.3f : dodges ? 1.15f : 1.0f);
+                const bool shotAt = now - m_shotAt < 6.0f;
+                m_intent.speed = m_traits.runSpeed * (charging || rushes || (shotAt && gap > 12.0f) ? 1.3f : dodges ? 1.15f : 1.0f);
                 // Coming in under their eyes it does not run straight down their sights
                 const glm::vec3 fromThem = Flat(senses.position - player->feet);
                 const bool watched = glm::dot(Flat(player->forward), fromThem) > 0.55f;
-                if (watched && !rushes && std::abs(senses.position.y - player->feet.y) < 2.0f && gap > (dodges ? 4.0f : 6.0f) && gap < 30.0f && !charging && senses.nav != nullptr)
+                if (watched && !rushes && std::abs(senses.position.y - player->feet.y) < 2.0f && gap > (dodges ? 4.0f : 6.0f) && gap < (shotAt ? 90.0f : 30.0f) && !charging && senses.nav != nullptr)
                 {
                     if (now >= m_weaveUntil)
                     {
                         m_weaveSide = m_random.Unit() < 0.8f ? -m_weaveSide : m_weaveSide;
-                        m_weaveUntil = now + (dodges ? m_random.Range(0.5f, 1.2f) : m_random.Range(2.0f, 3.5f));
+                        m_weaveUntil = now + (dodges ? m_random.Range(0.9f, 1.8f) : m_random.Range(2.0f, 3.5f));
                     }
                     const glm::vec3 slant = glm::angleAxis(glm::radians(dodges ? 58.0f : 40.0f) * m_weaveSide, glm::vec3(0.0f, 1.0f, 0.0f)) * fromThem;
                     glm::vec3 onMesh;
@@ -5298,7 +5482,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     if (m_intent.move && m_intent.echo.empty() && senses.crawl != 0 && senses.nav != nullptr && now >= m_nextVentNoiseAt)
     {
         m_nextVentNoiseAt = now + 0.8f;
-        if (!m_creeping && senses.nav->InCrawlspace(senses.position))
+        if (!m_creeping && !KeepsQuiet() && senses.nav->InCrawlspace(senses.position))
         {
             const bool careful = m_behavior == Behavior::Stalk || m_behavior == Behavior::Ambush;
             if (m_random.Unit() < (careful ? 0.35f * (1.0f - m_traits.stealth) : 0.55f))

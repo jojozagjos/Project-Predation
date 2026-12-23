@@ -480,9 +480,33 @@ void PlayerBody::Build(Scene& scene, MeshLibrary& meshes, const PlayerConfig& pl
                   m_parts.size());
 }
 
+void PlayerBody::SetSuitBind(float armDegrees, float legDegrees)
+{
+    // The pose it was modelled in
+    Pose bind = m_pose;
+    bind.ResetToBind(m_skeleton);
+    const float sideSign[2] = {-1.0f, 1.0f};
+    for (int side = 0; side < 2; ++side)
+    {
+        Transform& arm = bind.Local(m_rig.upperArm[side]);
+        arm.rotation = glm::angleAxis(sideSign[side] * glm::radians(armDegrees), glm::vec3(0.0f, 0.0f, 1.0f)) * arm.rotation;
+        Transform& leg = bind.Local(m_rig.upperLeg[side]);
+        leg.rotation = glm::angleAxis(sideSign[side] * glm::radians(legDegrees), glm::vec3(0.0f, 0.0f, 1.0f)) * leg.rotation;
+    }
+    bind.ComputeGlobals(m_skeleton, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, Ratio::kPelvisHeight * m_rig.height, 0.0f)));
+    m_suitBind.resize(static_cast<size_t>(m_skeleton.BoneCount()));
+    m_suitInverseBind.resize(m_suitBind.size());
+    for (int b = 0; b < m_skeleton.BoneCount(); ++b)
+    {
+        m_suitBind[static_cast<size_t>(b)] = bind.Global(static_cast<BoneIndex>(b));
+        m_suitInverseBind[static_cast<size_t>(b)] = glm::inverse(m_suitBind[static_cast<size_t>(b)]);
+    }
+}
+
 void PlayerBody::BuildForSimulation(const PlayerConfig& playerConfig)
 {
     BuildSkeleton(playerConfig);
+    SetSuitBind(SuitAsset{}.armDegrees, SuitAsset{}.legDegrees);
     m_parts.clear();
     for (FootState& foot : m_feet)
     {
@@ -2293,6 +2317,11 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
             }
         }
         m_crawlArmsOn = true;
+        if (holding && m_flatness <= 0.5f && m_supportRejoin >= 1.0f)
+        {
+            // Still on the weapon: it goes to the floor from there
+            m_crawlHandReturn = 0.0f;
+        }
         UpdateCrawlArms(state, view, physics, dt, holding);
     }
     else
@@ -2306,6 +2335,11 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
     else if (m_hasHeldItem)
     {
         UpdateHeldItem(state, view, physics, dt);
+    }
+
+    if (holding && m_flatness <= 0.5f && !m_reloadRunning)
+    {
+        m_crawlHandRelease = m_pose.GlobalPosition(m_rig.hand[kLeft]) - m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
     }
 
     // Last, and blended over whatever the arms were already doing
@@ -2868,9 +2902,16 @@ void PlayerBody::UpdateCrawlArms(const PlayerState& state, const PlayerView& vie
         }
 
         FootState& hand = m_hands[static_cast<size_t>(side)];
-        const std::array<glm::mat4, 3> upright{m_pose.Global(m_rig.upperArm[side]), m_pose.Global(m_rig.lowerArm[side]), m_pose.Global(m_rig.hand[side])};
-        const glm::vec3 restHand = m_pose.GlobalPosition(m_rig.hand[side]);
+        // Hanging straight down from the shoulder, however far over the body has gone
+        const glm::vec3 spine = glm::normalize(glm::vec3(m_pose.Global(m_rig.chest)[1]));
+        const float over = std::atan2(glm::dot(spine, facing), spine.y) * glm::smoothstep(0.0f, 0.3f, m_flatness);
+        const glm::mat4 undo = glm::translate(glm::mat4(1.0f), shoulder) * glm::mat4_cast(glm::angleAxis(over, right)) * glm::translate(glm::mat4(1.0f), -shoulder);
+        // Pointed down the limb, as SegmentFrame has them
+        const glm::mat4 downLimb = glm::mat4_cast(glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)));
+        const std::array<glm::mat4, 3> upright{undo * m_pose.Global(m_rig.upperArm[side]) * downLimb, undo * m_pose.Global(m_rig.lowerArm[side]) * downLimb, undo * m_pose.Global(m_rig.hand[side])};
+        const glm::vec3 restHand{upright[2][3]};
         glm::vec3 blended = glm::mix(restHand, target, m_flatness);
+        blended.y = std::max(blended.y, floor + 0.045f);
 
         // Kept inside what the arm can actually reach
         {
@@ -3472,6 +3513,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
         return;
     }
     m_carriedVelocity = state.velocity;
+    m_frameSeconds = dt;
     UpdateGrip(dt, state.swimming);
     // A dead body is not posed, it falls
     if (m_ragdoll.Active())
@@ -4005,25 +4047,7 @@ void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& s
     {
         m_suitBones[i] = m_skeleton.Find(suit.bones[i]);
     }
-    // The pose it was modelled in
-    Pose bind = m_pose;
-    bind.ResetToBind(m_skeleton);
-    const float sideSign[2] = {-1.0f, 1.0f};
-    for (int side = 0; side < 2; ++side)
-    {
-        Transform& arm = bind.Local(m_rig.upperArm[side]);
-        arm.rotation = glm::angleAxis(sideSign[side] * glm::radians(suit.armDegrees), glm::vec3(0.0f, 0.0f, 1.0f)) * arm.rotation;
-        Transform& leg = bind.Local(m_rig.upperLeg[side]);
-        leg.rotation = glm::angleAxis(sideSign[side] * glm::radians(suit.legDegrees), glm::vec3(0.0f, 0.0f, 1.0f)) * leg.rotation;
-    }
-    bind.ComputeGlobals(m_skeleton, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, Ratio::kPelvisHeight * m_rig.height, 0.0f)));
-    m_suitBind.resize(static_cast<size_t>(m_skeleton.BoneCount()));
-    m_suitInverseBind.resize(m_suitBind.size());
-    for (int b = 0; b < m_skeleton.BoneCount(); ++b)
-    {
-        m_suitBind[static_cast<size_t>(b)] = bind.Global(static_cast<BoneIndex>(b));
-        m_suitInverseBind[static_cast<size_t>(b)] = glm::inverse(m_suitBind[static_cast<size_t>(b)]);
-    }
+    SetSuitBind(suit.armDegrees, suit.legDegrees);
     WearSuitLook(m_suitLook);
     static int s_bodies = 0;
     const int self = s_bodies++;
@@ -4438,13 +4462,19 @@ void PlayerBody::SuitFrames()
             }
         }
     }
+    // An arm swings from how it hangs, not from along a body lying down
+    const glm::vec3 across{std::cos(m_bodyYaw), 0.0f, std::sin(m_bodyYaw)};
+    const glm::vec3 spine = glm::normalize(glm::vec3(m_pose.Global(m_rig.chest)[1]));
+    const float over = std::atan2(glm::dot(spine, glm::vec3(std::sin(m_bodyYaw), 0.0f, -std::cos(m_bodyYaw))), spine.y);
+    const glm::quat unbent = m_ragdoll.Active() ? glm::quat(1.0f, 0.0f, 0.0f, 0.0f) : glm::angleAxis(over * glm::smoothstep(0.0f, 0.3f, m_flatness), across);
     // A bone carried on from the one above
     const auto carry = [&](BoneIndex bone, BoneIndex parent, const glm::vec3& thenWay, const glm::vec3& nowWay)
     {
         const size_t b = static_cast<size_t>(bone);
         const size_t p = static_cast<size_t>(parent);
         // How the bone above has turned since the model
-        const glm::quat parentTurn = glm::normalize(glm::quat_cast(glm::mat3(m_suitFrames[p])) * glm::inverse(glm::quat_cast(glm::mat3(m_suitBind[p]))));
+        const bool shoulder = parent == m_rig.shoulder[0] || parent == m_rig.shoulder[1];
+        const glm::quat parentTurn = glm::normalize((shoulder ? unbent : glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) * glm::quat_cast(glm::mat3(m_suitFrames[p])) * glm::inverse(glm::quat_cast(glm::mat3(m_suitBind[p]))));
         const glm::vec3 then = parentTurn * glm::normalize(thenWay + glm::vec3(1e-6f));
         const glm::vec3 now = glm::normalize(nowWay + glm::vec3(1e-6f));
         // Swung the least way from the one to the other
@@ -4526,12 +4556,44 @@ void PlayerBody::SuitFrames()
             }
         }
     }
+    // Getting down and up, each part goes with the one above it and turns no faster than an arm can
+    m_armEase = m_flatness > 0.01f ? 0.5f : std::max(m_armEase - m_frameSeconds, 0.0f);
+    for (int side = 0; side < 2; ++side)
+    {
+        const std::array<BoneIndex, 3> parts{m_rig.upperArm[side], m_rig.lowerArm[side], m_rig.hand[side]};
+        std::array<glm::quat, 3>& shown = m_armShown[static_cast<size_t>(side)];
+        glm::quat above(1.0f, 0.0f, 0.0f, 0.0f);
+        for (size_t part = 0; part < 3; ++part)
+        {
+            glm::mat4& frame = m_suitFrames[static_cast<size_t>(parts[part])];
+            const glm::quat wanted = rotationOf(frame);
+            glm::quat now = wanted;
+            if (m_armShownSet && m_armEase > 0.0f && !m_placeLimbs && !m_ragdoll.Active())
+            {
+                const glm::vec3 y{0.0f, 1.0f, 0.0f};
+                const glm::quat along = part < 2 ? glm::normalize(glm::rotation(glm::normalize(shown[part] * y), glm::normalize(wanted * y)) * shown[part]) : glm::normalize(above * shown[part]);
+                const float apart = 2.0f * std::acos(std::min(std::abs(glm::dot(along, wanted)), 1.0f));
+                const float most = 8.0f * m_frameSeconds;
+                now = apart > most ? glm::normalize(glm::slerp(along, wanted, most / apart)) : wanted;
+                const glm::vec4 place = frame[3];
+                frame = glm::mat4_cast(now);
+                frame[3] = place;
+            }
+            above = glm::normalize(now * glm::inverse(shown[part]));
+            shown[part] = now;
+        }
+    }
+    m_armShownSet = true;
 }
 
 void PlayerBody::PushSuit(Scene& scene)
 {
     if (m_suit.empty() || m_meshes == nullptr)
     {
+        if (!m_suitBind.empty())
+        {
+            SuitFrames();
+        }
         return;
     }
     const SuitAsset* suit = SharedSuitAsset();

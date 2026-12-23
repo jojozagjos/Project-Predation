@@ -294,6 +294,12 @@ public:
     void OnDamaged(float amount, int byPlayer, const glm::vec3& from, float time, float maxHealth = 160.0f);
     // Another of its kind near it was hurt by somebody
     void OnKinHurt(int byPlayer, float amount, float time, float maxHealth = 160.0f);
+    // Another of its kind was killed: in front of it, or only heard
+    void OnKinKilled(int byPlayer, const glm::vec3& from, const glm::vec3& body, bool seen, float time);
+    // A round went by it or struck beside it
+    void OnShotPast(int byPlayer, const glm::vec3& from, float time);
+    // Whether it has a reason to make no sound
+    bool KeepsQuiet() const;
     // It is dead, really
     void OnDied(float time);
     bool Dead() const { return m_dead; }
@@ -404,6 +410,8 @@ public:
         // Since when there has been no way for it to get at them, or -1
         float noWaySince = -1.0f;
         float wayLookedAt = -1.0e9f;
+        // Its body could not get to them, until when it leaves off trying
+        float stuckUntil = -1.0f;
         // Seconds it has spent just watching them
         float observed = 0.0f;
         struct Step
@@ -482,6 +490,8 @@ public:
         float arousal = 0.0f;
     };
     const State& Feelings() const { return m_state; }
+    // How angry it still is, 0 to 1
+    float Anger(float time) const { return std::clamp((m_angeredUntil - time) / 18.0f, 0.0f, 1.0f); }
 
     struct TimelineEntry
     {
@@ -710,6 +720,18 @@ private:
     glm::vec3 m_roamPoint{0.0f};
     bool m_haveRoamPoint = false;
     float m_pauseUntil = 0.0f;
+    // When it set out for there, and what for
+    float m_roamSince = -1.0e9f;
+    std::string m_roamGoal;
+    // Places its body could not get to, until when it leaves them be
+    struct Blocked
+    {
+        glm::vec3 at{0.0f};
+        float until = 0.0f;
+    };
+    std::vector<Blocked> m_blocked;
+    bool IsBlocked(const glm::vec3& at, float now) const;
+    void Block(const glm::vec3& at, float now);
     // What it does when it stops somewhere, wandering
     enum class Pastime : uint8_t
     {
@@ -717,8 +739,7 @@ private:
         Listen,
         Sniff,
         Rest,
-        Watch,
-        Pace
+        Watch
     };
     Pastime m_pastime = Pastime::LookAround;
     glm::vec3 m_watchPoint{0.0f};
@@ -799,8 +820,8 @@ private:
     // Habits: when it last knocked
     float m_nextKnockAt = 0.0f;
     bool m_shriekPending = false;
-    glm::vec3 m_paceFrom{0.0f};
-    glm::vec3 m_paceTo{0.0f};
+    // Shaken by what it has seen done to its own, wearing off
+    float m_dread = 0.0f;
     bool m_roamOverhead = false;
     float m_backstageMoveAt = 0.0f;
     // Going up onto the ceiling out of the way

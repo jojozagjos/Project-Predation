@@ -964,6 +964,17 @@ void CreatureRig::Update(const RigInput& input)
         }
     }
 
+    // How far out its legs stand, for the hands to hang outside them
+    float thighs = 0.0f;
+    for (size_t i = 0; i < skin.limbs.size(); ++i)
+    {
+        const LegPair& pair = *m_rest.legs[i].pair;
+        if (!pair.arm && !pair.held && pair.along > 0.5f)
+        {
+            const SkinBone& upper = skin.bones[static_cast<size_t>(skin.limbs[i].upper)];
+            thighs = std::max(thighs, std::abs(Apply(rigid[static_cast<size_t>(upper.parent)], upper.head).x) + pair.thickness * 1.6f + 0.06f);
+        }
+    }
     for (size_t i = 0; i < skin.limbs.size(); ++i)
     {
         const CreatureSkin::Limb& limb = skin.limbs[i];
@@ -974,6 +985,8 @@ void CreatureRig::Update(const RigInput& input)
         const LegPair& pair = *leg.pair;
         const glm::vec3 hip = Apply(rigid[static_cast<size_t>(upper.parent)], upper.head);
         glm::vec3 foot = Apply(rootInverse, footWorld[i]);
+        // How far this hand hangs from its arm, rather than standing on the ground
+        float hanging = 0.0f;
         glm::vec3 toeForward{std::sin(footYaw[i] - input.yaw), 0.0f, -std::cos(footYaw[i] - input.yaw)};
 
         // An action takes a front limb off the floor
@@ -1137,9 +1150,10 @@ void CreatureRig::Update(const RigInput& input)
                 // Hanging at its sides, swung by its stride, and drawn up the lower it goes
                 const float sway = std::sin(m_stride * glm::pi<float>() / stepLength + (leg.side > 0.0f ? 0.0f : glm::pi<float>())) * 0.16f * span * pace;
                 glm::vec3 hang = hip + glm::vec3(leg.side * 0.07f * span, -span * 0.93f, -0.05f * span + sway - 0.22f * span * fidget);
+                hang.x = leg.side * std::max(leg.side * hang.x, thighs + 0.1f * span);
                 hang.y = std::max(hang.y, pair.foot + 0.05f);
-                foot = glm::mix(foot, hang, Smooth(std::clamp((m_upright - 0.45f) / 0.4f, 0.0f, 1.0f)));
-                toeForward = glm::normalize(glm::vec3(0.0f, -1.6f * m_upright, -0.5f));
+                hanging = Smooth(std::clamp((m_upright - 0.45f) / 0.4f, 0.0f, 1.0f));
+                foot = glm::mix(foot, hang, hanging);
             }
             reach = 1.0f;
         }
@@ -1150,6 +1164,7 @@ void CreatureRig::Update(const RigInput& input)
             const float span = pair.upper + pair.lower;
             const float sway = std::sin(m_stride * glm::pi<float>() / stepLength + (side > 0.0f ? 0.0f : glm::pi<float>())) * 0.14f * span * pace;
             glm::vec3 hang = hip + glm::vec3(side * 0.06f * span, -span * 0.9f, -0.1f * span + sway);
+            hang.x = side * std::max(side * hang.x, thighs + 0.06f * span);
             // Arms longer than it is tall to its shoulders
             const float lowest = pair.thickness + 0.08f;
             if (hang.y < lowest)
@@ -1158,7 +1173,8 @@ void CreatureRig::Update(const RigInput& input)
                 hang.y = lowest;
             }
             const float how = std::clamp(m_upright / 0.35f, 0.0f, 1.0f);
-            foot = glm::mix(foot, hang, Smooth(how));
+            hanging = Smooth(how);
+            foot = glm::mix(foot, hang, hanging);
             if (m_feet[i].reaching)
             {
                 m_feet[i].planted = Apply(m_root, foot);
@@ -1199,7 +1215,7 @@ void CreatureRig::Update(const RigInput& input)
         // Striking, grabbing, carrying, bashing
         if (forelimb && reach > 0.0f && input.action != RigAction::Feed)
         {
-            pole = glm::normalize(glm::vec3(leg.side * 0.7f, -0.25f, 0.7f));
+            pole = glm::normalize(glm::vec3(leg.side * glm::mix(0.7f, 0.3f, hanging), -0.25f, 0.7f));
         }
         Foot& twistState = m_feet[i];
         const glm::vec3 limbAxis = glm::length(ankleTarget - hip) > 1e-4f ? glm::normalize(ankleTarget - hip) : glm::vec3(0.0f, -1.0f, 0.0f);
@@ -1248,12 +1264,21 @@ void CreatureRig::Update(const RigInput& input)
         TwoBoneIKResult ik = SolveTwoBoneIK(hip, ankleTarget, swungPole(twistState.twist), pair.upper, pair.lower);
         const glm::vec3 knee = ik.jointPosition;
         const glm::vec3 ankle = ik.endPosition;
-        const glm::vec3 toe = ankle + glm::vec3(0.0f, reach > 0.0f ? 0.0f : -pair.thickness * 0.5f, 0.0f) + toeForward * pair.foot;
         glm::vec3 bend = glm::cross(knee - hip, ankle - knee);
         bend = glm::length(bend) > 1e-6f ? glm::normalize(bend) : limb.bend;
+        glm::vec3 across = bend;
+        if (hanging > 0.0f)
+        {
+            // Loose at the wrist, the palm in towards the thigh
+            const glm::vec3 down = glm::normalize(glm::normalize(ankle - knee) + glm::vec3(0.0f, 0.0f, -0.22f));
+            toeForward = glm::normalize(glm::mix(toeForward, down, hanging) + glm::vec3(0.0f, 0.0f, -1e-3f));
+            const glm::vec3 inward = glm::angleAxis(-leg.side * 0.95f, glm::vec3(0.0f, 1.0f, 0.0f)) * limb.bend;
+            across = glm::normalize(glm::mix(bend, inward, hanging) + glm::vec3(1e-4f));
+        }
+        const glm::vec3 toe = ankle + glm::vec3(0.0f, reach > 0.0f ? 0.0f : -pair.thickness * 0.5f, 0.0f) + toeForward * pair.foot;
         m_bones[static_cast<size_t>(limb.upper)] = BoneFrame(hip, knee, bend);
         m_bones[static_cast<size_t>(limb.lower)] = BoneFrame(knee, ankle, bend);
-        m_bones[static_cast<size_t>(limb.end)] = BoneFrame(ankle, toe, bend);
+        m_bones[static_cast<size_t>(limb.end)] = BoneFrame(ankle, toe, across);
         (void)lower;
         (void)end;
     }

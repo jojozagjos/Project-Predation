@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 80;
+inline constexpr uint16_t kProtocolVersion = 81;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -369,6 +369,7 @@ struct CreatureSnapshot
     float crouch = 0.0f;       // 0 to 1, how low it is creeping
     // What it has in mind, as the brain's Behavior
     uint8_t behavior = 0;
+    bool quiet = false;
     // What it is doing with its limbs and head
     uint8_t action = 0;
     float actionPhase = 0.0f;

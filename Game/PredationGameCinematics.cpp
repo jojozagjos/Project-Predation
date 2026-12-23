@@ -263,6 +263,7 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
         return;
     }
     // One taking over from another finds everything where it rests
+    ResetSprung();
     ParkVehicles();
     // Filmed, nothing is left open over it
     m_cineFilm = film;
@@ -350,19 +351,55 @@ void PredationGame::CloseOverlays()
     m_wantMouseCaptured = !m_cineEditor.IsOpen();
 }
 
+VehicleProp* PredationGame::Sprung(size_t which)
+{
+    VehicleProp& vehicle = which == 0 ? m_facility.Shuttle() : which == 1 ? m_ship.Shuttle() : m_ship.StageHull();
+    return vehicle.Built() ? &vehicle : nullptr;
+}
+
+void PredationGame::ResetSprung()
+{
+    m_sprung = {};
+    // The ship: longer legs, and more on them
+    m_sprung[2].travel = ShipMap::kGearTravel;
+    m_sprung[2].stiffness = 4.6f;
+    m_sprung[2].give = 0.9f;
+    m_sprungAt = {};
+}
+
+void PredationGame::ShowSprung(size_t which, const CinePose& pose, float dt)
+{
+    VehicleProp* vehicle = Sprung(which);
+    if (vehicle == nullptr)
+    {
+        return;
+    }
+    Suspension& legs = m_sprung[which];
+    const float sag = legs.Step(pose.position.y - vehicle->Home().position.y, dt);
+    if (which == 2)
+    {
+        m_ship.SetGearReach(legs.reach);
+    }
+    else
+    {
+        vehicle->SetDrop("gear_", legs.reach);
+    }
+    vehicle->Show(m_scene, {pose.position + glm::vec3(0.0f, sag, 0.0f), pose.rotation});
+}
+
 void PredationGame::ParkVehicles()
 {
     m_cineLift = 0.0f;
     if (m_facility.Shuttle().Built())
     {
-        m_facility.Shuttle().GoHome(m_scene);
+        ShowSprung(0, m_facility.Shuttle().Home(), 0.0f);
     }
     if (m_ship.Built())
     {
-        m_ship.Shuttle().GoHome(m_scene);
+        ShowSprung(1, m_ship.Shuttle().Home(), 0.0f);
         m_ship.BayDoors().GoHome(m_scene);
         m_ship.Hull().GoHome(m_scene);
-        m_ship.StageHull().GoHome(m_scene);
+        ShowSprung(2, m_ship.StageHull().Home(), 0.0f);
         m_ship.SetEngines(m_scene, 0.0f);
         m_ship.SetLift(m_scene, 0.0f);
     }
@@ -500,6 +537,14 @@ void PredationGame::UpdateCinematic(float dt)
     if (!m_cine.Active())
     {
         m_cineHolds = false;
+        // Still settling on its legs
+        for (size_t which = 0; which < m_sprung.size(); ++which)
+        {
+            if (m_sprung[which].Moving() && Sprung(which) != nullptr)
+            {
+                ShowSprung(which, Sprung(which)->Home(), dt);
+            }
+        }
         return;
     }
     m_cine.Update(dt, m_scene, *this);
@@ -669,12 +714,27 @@ void PredationGame::CineMoveBound(const std::string& bind, const CinePose& pose)
 {
     if (VehicleProp* vehicle = Bound(bind, m_facility, m_missionProps, m_ship))
     {
+        const int which = bind == "site_shuttle" ? 0 : bind == "ship_shuttle" ? 1 : bind == "ship_stage" ? 2 : -1;
+        float dt = 0.0f;
+        if (which >= 0)
+        {
+            // Wound on or back, it is not bounced about by it
+            float& last = m_sprungAt[static_cast<size_t>(which)];
+            dt = m_cine.Time() - last;
+            dt = dt > 0.0f && dt < 0.5f ? dt : 0.0f;
+            last = m_cine.Time();
+        }
         // Coming in to a site, on the heading it dived on (DiveApproach)
         if (bind == "site_shuttle" && m_cine.Active() && m_cine.Playing().name == "surface_insertion" && m_diveApproach != 0.0f && m_facility.Built())
         {
             const glm::vec3 pad = m_facility.Plan().ShuttleBase();
             const glm::quat turn = DiveApproach(m_cine.Time());
-            vehicle->Show(m_scene, {pad + turn * (pose.position - pad), glm::normalize(turn * pose.rotation)});
+            ShowSprung(0, {pad + turn * (pose.position - pad), glm::normalize(turn * pose.rotation)}, dt);
+            return;
+        }
+        if (which >= 0)
+        {
+            ShowSprung(static_cast<size_t>(which), pose, dt);
             return;
         }
         vehicle->Show(m_scene, pose);
