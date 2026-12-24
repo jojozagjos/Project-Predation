@@ -115,7 +115,10 @@ public:
             Print,
             Display,
             Glass,
-            LitLetters
+            LitLetters,
+            // Laid over a room's floor
+            Carpet,
+            Tile
         };
         Kind kind = Kind::Wall;
         glm::vec3 centre{0.0f};

@@ -217,6 +217,32 @@ class Prop:
             bm.faces.new(list(reversed(rings[-1])))
         self.add(kind, bm, tint, 50.0)
 
+    def strap(self, kind, points, w, faces, t=0.005, tint=WHITE):
+        """Webbing `w` wide laid along points, the side of it that shows towards `faces`: one way for all of it, or one for each point."""
+        pts = [Vector(q) for q in points]
+        n = len(pts)
+        ways = [Vector(faces)] * n if isinstance(faces[0], (int, float)) else [Vector(f) for f in faces]
+        line, up = [], []
+        for i in range(n - 1):
+            a, b, c, d = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, n - 1)]
+            for k in range(6 if i < n - 2 else 7):
+                u = k / 6.0
+                line.append(0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u ** 3))
+                up.append(ways[i].lerp(ways[i + 1], u))
+        bm = bmesh.new()
+        rings = []
+        for i, q in enumerate(line):
+            along = (line[min(i + 1, len(line) - 1)] - line[max(i - 1, 0)]).normalized()
+            side = along.cross(up[i]).normalized() * (w / 2)
+            out = side.cross(along).normalized() * (t / 2)
+            rings.append([bm.verts.new(q + side * s + out * o) for s, o in ((-1, 1), (1, 1), (1, -1), (-1, -1))])
+        for a, b in zip(rings, rings[1:]):
+            for k in range(4):
+                bm.faces.new((a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]))
+        bm.faces.new(rings[0])
+        bm.faces.new(list(reversed(rings[-1])))
+        self.add(kind, bm, tint)
+
     def prism(self, kind, outline, axis, a, b, bevel=0.004, seg=1, tint=WHITE):
         """An outline drawn out from a to b along an axis: in (z, y) for x, (x, z) for y, (x, y) for z."""
         def put(p, along):
@@ -235,9 +261,9 @@ class Prop:
             bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=seg, profile=0.5, affect="EDGES", clamp_overlap=True)
         self.add(kind, bm, tint)
 
-    def cushion(self, kind, centre, size, k=7.0, cuts=5, tint=WHITE, pinch=0.0, sag=0.0, wrinkle=0.0, pitch=0.0, yaw=0.0, roll=0.0, seed=0.0):
+    def cushion(self, kind, centre, size, k=7.0, cuts=5, tint=WHITE, pinch=0.0, sag=0.0, wrinkle=0.0, pitch=0.0, yaw=0.0, roll=0.0, seed=0.0, curl=0.0):
         """Something soft: a box swollen round (the higher k the squarer), thinner towards its corners by `pinch` (a pillow), sunk in
-        its middle by `sag`, rumpled by `wrinkle`."""
+        its middle by `sag`, rumpled by `wrinkle`, its sides brought forward by `curl`."""
         bm = bmesh.new()
         bmesh.ops.create_cube(bm, size=2.0)
         bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=cuts, use_grid_fill=True)
@@ -257,6 +283,7 @@ class Prop:
                 s = Vector((out.x * 5.0 + seed, out.y * 5.0, out.z * 5.0 - seed))
                 out.y += wrinkle * noise.noise(s)
                 out.x += wrinkle * 0.5 * noise.noise(s + Vector((9.1, 3.3, 1.7)))
+            out.z += curl * out.x * out.x
             v.co = out
         bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(centre)) @ turn(pitch, yaw, roll), verts=bm.verts)
         self.add(kind, bm, tint, 80.0)

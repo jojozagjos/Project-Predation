@@ -17,8 +17,8 @@
   },
   "goods": [
     {"key": "medkit", "group": "supplies", "price": 60, "always": true},
-    {"key": "battery", "group": "supplies", "price": 30, "pack": 2, "always": true},
-    {"key": "flare", "group": "supplies", "price": 40, "pack": 2},
+    {"key": "battery", "group": "supplies", "price": 15, "always": true},
+    {"key": "flare", "group": "supplies", "price": 20},
     {"key": "radio", "group": "supplies", "price": 140},
     {"key": "ammo:sidearm", "group": "ammunition", "name": "Sidearm Rounds", "price": 45, "pack": 24, "always": true},
     {"key": "ammo:carbine", "group": "ammunition", "name": "Carbine Rounds", "price": 70, "pack": 60},

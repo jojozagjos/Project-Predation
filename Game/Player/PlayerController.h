@@ -81,6 +81,8 @@ public:
     const PlayerView& View() const { return m_view; }
     // What the suit on it does to how it moves (SuitFit)
     void SetFit(const SuitFit& fit) { m_fit = fit; }
+    // Going over ticks already seen: the eye is not moved for them again
+    void SetReplaying(bool replaying) { m_replaying = replaying; }
     PlayerConfig& Config() { return m_config; }
     const PlayerConfig& Config() const { return m_config; }
 
@@ -103,6 +105,7 @@ public:
 
 private:
     void UpdateStance(const PlayerInput& input, float dt);
+    void EaseStepOffset(float dt);
     // Looks for a ledge in front worth climbing
     bool FindMantle(const PlayerInput& input, glm::vec3& outTarget, glm::vec3& outEdge) const;
     void StepMantle(float dt);
@@ -142,8 +145,12 @@ private:
 
     // Position at the start of the current tick, for render interpolation
     glm::vec3 m_prevPosition{0.0f};
+    // How far the eye is behind the stair steps the feet have taken, as of the last tick and this one
+    float m_stepOffsetBefore = 0.0f;
+    float m_stepOffset = 0.0f;
+    float m_stepOffsetSpeed = 0.0f;
+    bool m_replaying = false;
     // Written by Step, consumed by UpdateView
-    float m_pendingStepOffset = 0.0f;
     float m_pendingLandingImpact = 0.0f;
     // Whether this controller decides the player's health
     bool m_decidesDamage = true;

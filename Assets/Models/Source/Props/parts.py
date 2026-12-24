@@ -29,13 +29,9 @@ def chair(p, at, facing):
         p.cushion("DarkPlastic", (0, 0.445, 0.0), (0.46, 0.05, 0.46), k=5, cuts=3)
         p.cushion("Fabric", (0, 0.49, 0.01), (0.49, 0.1, 0.48), k=4.5, cuts=5, sag=0.015)
 
-        def back(u, v, front):
-            x = (u - 0.5) * (0.46 - 0.16 * abs(v - 0.4) ** 2)
-            edge = min(min(u, 1 - u, v, 1 - v) * 8, 1.0) ** 0.5
-            z = -0.25 - 0.1 * v + 0.03 * math.sin(v * math.pi) + 0.56 * x * x
-            return (x, 0.6 + v * 0.52, z + (0.035 if front else -0.015) * edge)
-        p.sheet("Fabric", 10, 10, lambda u, v: back(u, 1 - v, True))
-        p.sheet("DarkPlastic", 8, 8, lambda u, v: back(u, v, False))
+        # Its back: a pad in a shell, curled round whoever sits in it
+        p.cushion("DarkPlastic", (0, 0.86, -0.3), (0.46, 0.54, 0.035), k=5.5, cuts=6, pitch=-9.0, curl=0.55)
+        p.cushion("Fabric", (0, 0.862, -0.272), (0.43, 0.51, 0.055), k=5.0, cuts=6, pitch=-9.0, curl=0.55)
         p.tube("DarkPlastic", [(0, 0.43, -0.12), (0, 0.44, -0.27), (0, 0.62, -0.292), (0, 0.85, -0.303)], 0.024, 8, bend=0.07)
         for s in (-1, 1):
             p.tube("DarkPlastic", [(s * 0.17, 0.43, 0.02), (s * 0.285, 0.43, 0.02), (s * 0.285, 0.67, 0.0)], 0.013, 6, bend=0.05)

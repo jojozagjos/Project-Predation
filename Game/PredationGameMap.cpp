@@ -1018,13 +1018,16 @@ void PredationGame::BuildOutpostGround(const FieldLook& field)
     plan.openEdge = true;
     // Its world's own ground, weather and all
     SiteMap::Look look = SiteLookHere();
-    look.water = SiteTerrain::Water::None;
+    // The sea on one side of it at most
+    look.water = look.water == SiteTerrain::Water::Island || look.water == SiteTerrain::Water::Seabed ? SiteTerrain::Water::Coast : look.water;
     look.signs = 0.0f;
+    m_fumesFound = false;
+    m_fumeCells.clear();
     m_outpostGround.SetLook(look);
     m_outpostGround.BuildFrom(plan, static_cast<uint16_t>(plan.seed & 0xFFFFu), true, m_scene, m_app->GetMeshes(), m_app->GetPhysics(), nullptr);
     m_outpostGroundLook = field;
     m_outpostLife.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), layout, field.seed, field.style.abandoned, origin,
-                        [this](float x, float z) { return m_outpostGround.Terrain().GroundHeight(x, z); });
+                        [this](float x, float z) { return m_outpostGround.Terrain().GroundHeight(x, z); }, [this](float x, float z) { return m_outpostGround.Terrain().Dry(x, z); });
     // Its smoke and steam, by where they rise
     m_outpostSmoke.clear();
     m_outpostSteam.clear();
@@ -1046,10 +1049,10 @@ void PredationGame::UpdateWater()
     // A site's water when it is water, its surface where the site has it
     const auto siteWater = [this]
     {
-        const SiteMap::Look::Liquid liquid = m_facility.GetLook().liquid;
-        return (liquid == SiteMap::Look::Liquid::Water || (liquid == SiteMap::Look::Liquid::Ice && m_facility.IceOpen())) && (m_facility.Terrain().HasWater() || m_facility.Terrain().HasStreams());
+        const SiteMap::Look::Liquid liquid = WaterLand().GetLook().liquid;
+        return (liquid == SiteMap::Look::Liquid::Water || (liquid == SiteMap::Look::Liquid::Ice && WaterLand().IceOpen())) && (WaterLand().Terrain().HasWater() || WaterLand().Terrain().HasStreams());
     };
-    const bool swimmable = m_facility.Built() && m_map == MapChoice::Facility && (siteWater() || m_facility.Flooded());
+    const bool swimmable = WaterLand().Built() && (m_map == MapChoice::Facility || &WaterLand() == &m_outpostGround) && (siteWater() || WaterLand().Flooded());
     if (swimmable != m_swimWaterSet)
     {
         m_swimWaterSet = swimmable;
@@ -1060,21 +1063,21 @@ void PredationGame::UpdateWater()
             {
                 float surface = 0.0f;
                 bool standing = false;
-                const float depth = m_facility.WaterAt(at, surface, &standing);
+                const float depth = WaterLand().WaterAt(at, surface, &standing);
                 return standing || siteWater() ? depth : -1.0f;
             };
             // A stream's surface where one runs
             m_swimWater.surface = [this](const glm::vec3& at)
             {
-                float surface = m_facility.Terrain().WaterLevel();
-                m_facility.WaterAt(at, surface);
+                float surface = WaterLand().Terrain().WaterLevel();
+                WaterLand().WaterAt(at, surface);
                 return surface;
             };
             m_swimWater.current = [this, siteWater](const glm::vec3& at, float tall)
             {
-                const SiteTerrain& terrain = m_facility.Terrain();
+                const SiteTerrain& terrain = WaterLand().Terrain();
                 glm::vec3 carried{0.0f};
-                if (!terrain.HasStreams() || !siteWater() || m_facility.GetLook().liquid != SiteMap::Look::Liquid::Water)
+                if (!terrain.HasStreams() || !siteWater() || WaterLand().GetLook().liquid != SiteMap::Look::Liquid::Water)
                 {
                     return carried;
                 }
@@ -1098,11 +1101,11 @@ void PredationGame::UpdateWater()
             // The waves only on the sea or a lake
             m_swimWater.rise = [this](float x, float z)
             {
-                const SiteTerrain& terrain = m_facility.Terrain();
+                const SiteTerrain& terrain = WaterLand().Terrain();
                 float flooded = 0.0f;
                 // Nor in a moon pool, under a building on the sea's floor
-                if (!terrain.HasWater() || terrain.WaterSurface(x, z) > terrain.WaterLevel() + 0.01f || m_facility.Flood(x, z, flooded) > 0.0f ||
-                    m_facility.UnderBuilding(x, z))
+                if (!terrain.HasWater() || terrain.WaterSurface(x, z) > terrain.WaterLevel() + 0.01f || WaterLand().Flood(x, z, flooded) > 0.0f ||
+                    WaterLand().UnderBuilding(x, z))
                 {
                     return 0.0f;
                 }
@@ -1112,20 +1115,20 @@ void PredationGame::UpdateWater()
     }
     if (swimmable)
     {
-        m_swimWater.level = m_facility.Terrain().WaterLevel();
-        if (m_facility.GetLook().liquid == SiteMap::Look::Liquid::Ice)
+        m_swimWater.level = WaterLand().Terrain().WaterLevel();
+        if (WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Ice)
         {
             m_seaWaves = Waves{};
             m_waveClock = 0.0f;
             return;
         }
         // The waves its wind raises
-        const SiteMap::Look& look = m_facility.GetLook();
+        const SiteMap::Look& look = WaterLand().GetLook();
         const Weather::Kind kind = Weather::KindOf(look.weather);
         const float storm = kind == Weather::Kind::Rain || kind == Weather::Kind::Snow ? glm::smoothstep(0.55f, 1.0f, look.weatherAmount) : 0.0f;
         const bool openSea = look.water == SiteTerrain::Water::Coast || look.water == SiteTerrain::Water::Island || look.water == SiteTerrain::Water::Seabed;
-        m_seaWaves = Waves::Raised(static_cast<float>(PlaceConditions(m_facility.Plan().sky.fogEnd).wind), SiteMap::WindAngle(m_facility.Seed()),
-                                   storm, openSea, m_facility.Seed(), look.water == SiteTerrain::Water::Seabed);
+        m_seaWaves = Waves::Raised(static_cast<float>(PlaceConditions(WaterLand().Plan().sky.fogEnd).wind), SiteMap::WindAngle(WaterLand().Seed()),
+                                   storm, openSea, WaterLand().Seed(), look.water == SiteTerrain::Water::Seabed);
         m_waveClock = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
     }
     else
@@ -1325,17 +1328,17 @@ void PredationGame::MarineSnow(std::vector<Sprite>& out) const
 float PredationGame::SiteLightReach() const
 {
     // The open sea, clear, lets the day down tens of metres
-    const SiteTerrain::Water water = m_facility.GetLook().water;
+    const SiteTerrain::Water water = WaterLand().GetLook().water;
     const bool sea = water == SiteTerrain::Water::Coast || water == SiteTerrain::Water::Island || water == SiteTerrain::Water::Seabed;
     glm::vec3 tint;
     float clarity = 1.0f;
     SiteWaterLook(tint, clarity);
-    return sea && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water ? clarity * 3.0f : 2.0f;
+    return sea && WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Water ? clarity * 3.0f : 2.0f;
 }
 
 void PredationGame::SiteWaterLook(glm::vec3& tint, float& clarity) const
 {
-    const SiteMap::Look& look = m_facility.GetLook();
+    const SiteMap::Look& look = WaterLand().GetLook();
     if (look.liquid == SiteMap::Look::Liquid::Acid)
     {
         tint = {0.16f, 0.21f, 0.02f};
@@ -1366,6 +1369,7 @@ FieldLook PredationGame::FieldAt(const StarSystem* system, int body, int region,
     field.ground = biome != nullptr ? biome->siteGround : glm::vec3(0.4f);
     field.rock = biome != nullptr ? biome->siteRock : glm::vec3(0.3f);
     field.berth = m_campaign.pad;
+    field.land = m_outpostTest.seed != 0 ? m_siteTerrainPreview + " " + m_siteWaterPreview : std::string();
     if (biome != nullptr)
     {
         using Trees = Outpost::Trees;

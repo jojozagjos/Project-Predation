@@ -179,14 +179,17 @@ void Mezzanine(Works& w, const glm::vec4& rect, float high, float side, const st
     w.Wall(Finish::Panel, Finish::White, {open, v0 + 0.38f}, {open, v1}, 0.0f, high - 0.12f, t, {}, side);
     const float back = v1 - 0.45f;
     const float middle = (u0 + u1) * 0.5f;
-    w.Prop("workbench", {middle + side * 0.9f, 0.0f, back}, 180.0f);
-    w.Prop("shelving", {middle - side * 1.5f, 0.0f, back}, 180.0f);
-    w.Prop(random.Chance(0.5f) ? "locker" : "cabinet_a", {side > 0.0f ? u1 - 0.6f : u0 + 0.6f, 0.0f, v0 + 1.6f}, side > 0.0f ? -90.0f : 90.0f);
+    w.Prop("workbench", {middle + side * 0.9f, 0.0f, back}, 0.0f);
+    if (u1 - u0 > 5.3f)
+    {
+        w.Prop("shelving", {middle - side * 1.36f, 0.0f, back + 0.12f}, 0.0f);
+    }
+    w.Prop(random.Chance(0.5f) ? "locker" : "cabinet_a", {side > 0.0f ? u1 - 0.6f : u0 + 0.6f, 0.0f, v0 + 1.6f}, side > 0.0f ? 90.0f : -90.0f);
     w.Lamp({middle, high - 0.35f, (v0 + v1) * 0.5f}, {0.0f, -1.0f, 0.0f}, kWarm, 9.0f, 7.0f, 110.0f, 165.0f, true, 0.14f);
     // On it, somewhere to work and look down from
     w.Prop("desk_a", {middle, high, v0 + 1.7f}, 180.0f);
-    w.Prop("cabinet_b", {middle - side * 1.8f, high, v1 - 0.5f}, 180.0f);
-    w.Prop("water_cooler", {middle - side * 0.7f, high, v1 - 0.4f}, 180.0f);
+    w.Prop("cabinet_b", {middle - side * 1.8f, high, v1 - 0.4f}, 0.0f);
+    w.Prop("water_cooler", {middle - side * 0.7f, high, v1 - 0.06f}, 0.0f);
     // The stairs up to it, along the hall's open side
     const float run = std::ceil(high / 0.18f) * 0.28f;
     const float at = side > 0.0f ? u0 - 0.62f : u1 + 0.62f;
@@ -258,7 +261,7 @@ void Freight(Works& w, float wide, float deep, float front)
 void Bench(Works& w, float side, float from, float to)
 {
     Random& random = w.kit.random;
-    static constexpr const char* kThings[] = {"workbench", "pad_tool_chest", "cabinet_a", "workbench", "shelving", "gas_bottles", "pad_gas_rack", "tank", "supply_chest"};
+    static constexpr const char* kThings[] = {"workbench", "pad_tool_chest", "cabinet_a", "workbench", "shelving", "gas_bottles", "pad_gas_rack", "cabinet_b", "supply_chest"};
     for (float v = from; v < to; v += 2.6f)
     {
         const std::string thing = kThings[random.Int(0, 8)];
@@ -322,7 +325,7 @@ void TurbineSet(Works& w, float front, float back, float pipe)
     // Fed from over it, and what it lets go down through the floor
     w.Rod(Finish::Steel, {0.0f, y + 0.6f, at + 0.6f}, {0.0f, 3.5f, at + 0.6f}, 0.36f);
     w.Rod(Finish::Steel, {-s * 0.18f, 3.5f, at + 0.6f}, {pipe, 3.5f, at + 0.6f}, 0.36f);
-    w.Rod(Finish::Steel, {pipe, 3.68f, at + 0.6f}, {pipe, 0.55f, at + 0.6f}, 0.36f);
+    w.Rod(Finish::Steel, {pipe, 3.68f, at + 0.6f}, {pipe, 0.55f, at + 0.6f}, 0.36f, true);
     w.Rod(Finish::Rust, {s * 0.5f, 2.95f, at + 0.6f}, {s * 0.5f, 3.5f, at + 0.6f}, 0.08f);
     w.Rod(Finish::Rust, {s * 0.5f, 2.95f, at + 0.35f}, {s * 0.5f, 2.95f, at + 0.85f}, 0.05f);
     w.Rod(Finish::Steel, {0.0f, y - 0.6f, at + 3.1f}, {0.0f, 0.3f, at + 3.1f}, 1.3f);
@@ -547,11 +550,13 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
             w.Box(Finish::DarkSteel, {side * line - 0.13f, railAt + 0.01f, at - 0.7f}, {side * line + 0.13f, railAt + 0.24f, at + 0.7f}, false);
         }
         const float hoist = random.Range(-0.5f, 0.5f) * half;
-        w.Box(Finish::DarkSteel, {hoist - 0.55f, railAt + 0.68f, at - 0.42f}, {hoist + 0.55f, railAt + 1.05f, at + 0.42f}, false);
-        w.Rod(Finish::DarkSteel, {hoist, railAt - 1.4f, at}, {hoist, railAt + 0.7f, at}, 0.035f);
-        w.Box(Finish::Warning, {hoist - 0.16f, railAt - 1.75f, at - 0.12f}, {hoist + 0.16f, railAt - 1.38f, at + 0.12f}, false);
-        w.Beam(Finish::DarkSteel, {hoist, railAt - 1.72f, at}, {hoist, railAt - 2.02f, at}, 0.07f, 0.07f);
-        w.Box(Finish::DarkSteel, {hoist - 0.02f, railAt - 2.1f, at - 0.035f}, {hoist + 0.18f, railAt - 2.0f, at + 0.035f}, false);
+        w.Prop("hoist_trolley", {hoist, railAt + 0.66f, at}, 0.0f, false);
+        const float hook = railAt - 1.5f;
+        for (const float rope : {-0.1f, 0.1f})
+        {
+            w.Rod(Finish::DarkSteel, {hoist + rope, hook, at}, {hoist + rope, railAt + 0.98f, at}, 0.018f);
+        }
+        w.Prop("hoist_block", {hoist, hook, at}, 0.0f, false);
     }
     SlidDoors(w, wide, doorWide, doorHigh);
     // Lamps down its middle, and one over its door
@@ -573,12 +578,6 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
     // Vents on its back slope
     w.Roof(-half, 0.0f, half, deep, eave + rise * 0.5f);
 
-    // Paint on its floor
-    const float walk = doorWide * 0.5f - 0.3f;
-    for (const float side : {-1.0f, 1.0f})
-    {
-        w.Floor(Ground::Warning, std::min(side * walk, side * (walk - 0.12f)), 1.0f, std::max(side * walk, side * (walk - 0.12f)), deep - 3.0f);
-    }
     // What is done in it
     const float side = random.Chance(0.5f) ? 1.0f : -1.0f;
     const bool deck = eave > 6.4f && deep > 17.0f && wide > 17.0f;
@@ -595,6 +594,13 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
         Mezzanine(w, side > 0.0f ? glm::vec4(in - deckWide, deckAt, in, deep - kThick) : glm::vec4(-in, deckAt, -in + deckWide, deep - kThick), 3.24f, side, {});
     }
     const float clear = deck ? deckAt - 6.6f : deep - 1.0f;
+    // Paint on its floor, as far as the rooms at the back
+    const float walk = doorWide * 0.5f - 0.3f;
+    const float lines = deck ? deckAt - 0.4f : deep - 3.0f;
+    for (const float s : {-1.0f, 1.0f})
+    {
+        w.Floor(Ground::Warning, std::min(s * walk, s * (walk - 0.12f)), 1.0f, std::max(s * walk, s * (walk - 0.12f)), lines);
+    }
     switch (inside)
     {
     case Inside::Ship:
@@ -604,7 +610,6 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
         Bench(w, side * in, 2.2f, clear - 1.0f);
         Bench(w, -side * in, 2.2f, deep - 2.0f);
         w.Prop("pad_power_cart", {-side * 4.6f, 0.0f, 3.2f}, 30.0f);
-        w.Prop("step_ladder", {side * 3.6f, 0.0f, 6.0f}, 70.0f, false);
         break;
     }
     case Inside::Freight: Freight(w, wide - 2.0f * kThick, clear, 0.0f); break;
@@ -629,13 +634,16 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
         for (float v = 5.0f; v < clear - 1.5f; v += 4.2f)
         {
             w.Prop("generator", {-side * (in - 3.0f), 0.0f, v}, 90.0f);
-            w.Prop(random.Chance(0.5f) ? "pump" : "tank", {side * (in - 1.3f), 0.0f, v}, 90.0f);
-            w.Rod(Finish::Steel, {-side * (in - 0.4f), 0.55f, v}, {-side * (in - 2.4f), 0.55f, v}, 0.16f);
+            w.Prop("pump", {side * (in - 1.3f), 0.0f, v}, side > 0.0f ? 90.0f : -90.0f);
+            // Off the main along the wall, into its side
+            w.Rod(Finish::Steel, {-side * (in - 0.4f), 0.55f, v}, {-side * (in - 2.72f), 0.55f, v}, 0.16f, true);
+            w.Rod(Finish::DarkSteel, {-side * (in - 2.46f), 0.55f, v}, {-side * (in - 2.5f), 0.55f, v}, 0.26f);
+            w.Rod(Finish::DarkSteel, {-side * (in - 0.54f), 0.55f, v}, {-side * (in - 0.58f), 0.55f, v}, 0.26f);
         }
         const float pipe = -side * (in - 0.4f);
         w.Rod(Finish::Steel, {pipe, 0.55f, 4.0f}, {pipe, 0.55f, clear - 1.0f}, 0.24f, true);
-        w.Rod(Finish::Steel, {pipe, 0.0f, clear - 1.02f}, {pipe, 0.67f, clear - 1.02f}, 0.24f);
-        w.Prop("console", {side * (in - 0.6f), 0.0f, 2.2f}, side > 0.0f ? 90.0f : -90.0f);
+        w.Rod(Finish::Steel, {pipe, 0.0f, clear - 1.02f}, {pipe, 0.67f, clear - 1.02f}, 0.24f, true);
+        w.Prop("console", {side * (in - 0.75f), 0.0f, 2.2f}, side > 0.0f ? 90.0f : -90.0f);
         TurbineSet(w, 5.4f, clear - 1.6f, pipe);
         break;
     }
@@ -696,7 +704,7 @@ void Dome(Works& w, float radius, const std::string& name)
             const glm::vec3 out = (p + q + r + s) * 0.25f - heart;
             const glm::vec3 normal = glm::normalize(glm::cross(q - p, s - p)) * (glm::dot(glm::cross(q - p, s - p), out) > 0.0f ? 1.0f : -1.0f);
             Face(glass, p, q, r, s, normal);
-            Face(glass, p - normal * 0.03f, q - normal * 0.03f, r - normal * 0.03f, s - normal * 0.03f, -normal);
+            Face(glass, p - normal * 0.018f, q - normal * 0.018f, r - normal * 0.018f, s - normal * 0.018f, -normal);
             w.Rod(Finish::White, p, s, 0.11f);
             if (ring > 0)
             {
@@ -724,7 +732,7 @@ void Dome(Works& w, float radius, const std::string& name)
     }
     // Beds round it, a way between them, and a big one in the middle
     const bool dead = w.kit.style.abandoned;
-    const auto bed = [&](float r0, float r1, float from, float to, int plants, bool trees)
+    const auto bed = [&](float r0, float r1, float from, float to, bool trees)
     {
         // A kerb round it in short lengths
         const int pieces = std::max(2, static_cast<int>(std::ceil((to - from) * r1 / 2.2f)));
@@ -762,19 +770,23 @@ void Dome(Works& w, float radius, const std::string& name)
         }
         w.Mesh(Finish::Concrete, std::move(kerb), true);
         w.Mesh(Finish::Soil, std::move(soil), true);
-        for (int i = 0; i < plants; ++i)
+        int stood = 0;
+        for (float r = r0 + 0.55f; r < r1 - 0.45f; r += 0.85f)
         {
-            const float a = glm::mix(from, to, (static_cast<float>(i) + random.Range(0.25f, 0.75f)) / static_cast<float>(plants));
-            const float r = random.Range(r0 + 0.5f, std::max(r0 + 0.5f, r1 - 0.6f));
-            const glm::vec3 p = at(a, r, 0.36f);
-            const float roll = random.Unit();
-            if (trees && i % 3 == 0)
+            const int round = std::max(3, static_cast<int>((to - from) * r / 0.95f));
+            for (int i = 0; i < round; ++i, ++stood)
             {
-                w.Grow(dead ? "dead tree" : "tree", p, random.Range(2.6f, std::min(4.6f, high)));
-            }
-            else if (!dead || roll < 0.25f)
-            {
-                w.Grow(roll < 0.6f ? "shrub" : "grass", p, roll < 0.6f ? random.Range(0.7f, 1.3f) : random.Range(0.45f, 0.8f));
+                const float a = glm::mix(from, to, (static_cast<float>(i) + random.Range(0.3f, 0.7f)) / static_cast<float>(round));
+                const glm::vec3 p = at(a, r + random.Range(-0.12f, 0.12f), 0.36f);
+                const float roll = random.Unit();
+                if (trees && stood % 11 == 4)
+                {
+                    w.Grow(dead ? "dead tree" : "tree", p, random.Range(2.6f, std::min(4.6f, high)));
+                }
+                else if (!dead || roll < 0.25f)
+                {
+                    w.Grow(roll < 0.5f ? "shrub" : "grass", p, roll < 0.5f ? random.Range(0.7f, 1.2f) : random.Range(0.45f, 0.8f));
+                }
             }
         }
     };
@@ -785,9 +797,9 @@ void Dome(Works& w, float radius, const std::string& name)
         const float gap = 1.35f / (r * 0.75f);
         const float from = kTau * 0.25f * static_cast<float>(i) + (i == 0 ? gap * 1.2f : gap * 0.5f);
         const float to = kTau * 0.25f * static_cast<float>(i + 1) - (i == 3 ? gap * 1.2f : gap * 0.5f);
-        bed(r * 0.66f, r - 0.45f, from, to, static_cast<int>(r * 0.9f), true);
+        bed(r * 0.66f, r - 0.45f, from, to, true);
     }
-    bed(0.6f, r * 0.3f, 0.0f, kTau, 7, false);
+    bed(0.6f, r * 0.3f, 0.0f, kTau, false);
     w.Grow(dead ? "dead tree" : "tree", {0.0f, 0.3f, middle}, high * 0.95f);
     w.Round(Finish::Soil, {0.0f, 0.0f, middle}, 1.3f, 0.377f, false);
     for (int i = 0; i < 4; ++i)
@@ -800,16 +812,9 @@ void Dome(Works& w, float radius, const std::string& name)
     for (int i = 0; i < 3; ++i)
     {
         const float a = kTau * (static_cast<float>(i) + 0.17f) / 3.0f;
-        w.Lamp({r * 0.45f * std::sin(a), kDrum + 0.1f, middle - r * 0.45f * std::cos(a)}, {0.0f, -1.0f, 0.0f}, kWarm, 14.0f, 10.0f, 110.0f, 165.0f, false);
-    }
-    // Rails under the glass the lamps hang on
-    for (int i = 0; i < 3; ++i)
-    {
-        const float a = kTau * (static_cast<float>(i) + 0.17f) / 3.0f;
         const glm::vec3 p{r * 0.45f * std::sin(a), kDrum + 0.1f, middle - r * 0.45f * std::cos(a)};
-        w.Round(Finish::Lit, p, 0.36f, 0.12f, false);
-        w.Round(Finish::DarkSteel, p + glm::vec3(0.0f, 0.12f, 0.0f), 0.4f, 0.08f, false);
-        w.Rod(Finish::DarkSteel, p + glm::vec3(0.0f, 0.2f, 0.0f), {p.x, kDrum + 0.18f + high * 0.82f, p.z}, 0.025f);
+        w.Lamp(p, {0.0f, -1.0f, 0.0f}, kWarm, 14.0f, 14.0f, 110.0f, 165.0f);
+        w.Rod(Finish::DarkSteel, p + glm::vec3(0.0f, 0.09f, 0.0f), {p.x, kDrum + 0.18f + high * 0.82f, p.z}, 0.025f);
     }
     w.Roof(-radius * 0.72f, middle - radius * 0.72f, radius * 0.72f, middle + radius * 0.72f, kDrum + high * 0.5f);
 }
@@ -971,7 +976,7 @@ void Tower(Works& w, int laps, const std::string& name)
     w.Box(Finish::Trim, {-half + 0.25f, head + 0.05f, v1 - 0.31f}, {half - 0.25f, head + 0.2f, v1 - 0.25f}, false);
     // What is worked at up there
     w.Prop("console", {0.9f, deck, v1 - kWalk - 1.15f}, 0.0f);
-    w.Prop("desk_b", {-r + 1.0f, deck, mid + 0.7f}, 90.0f);
+    w.Prop("desk_b", {-r + 0.95f, deck, mid + 0.7f}, -90.0f);
     w.Prop("cabinet_a", {r - 0.5f, deck, mid + 0.5f}, 90.0f);
     w.Lamp({0.0f, head - 0.25f, mid + 0.6f}, {0.0f, -1.0f, 0.0f}, kWarm, 11.0f, 8.0f, 120.0f, 170.0f, true, 0.16f);
     // On its roof
@@ -1047,7 +1052,7 @@ void Cabin(Works& w, float wide, float deep, Room room, const std::string& name)
     {
     case Room::Gate:
     {
-        w.Prop("desk_a", {far * (in - 1.0f), f, 1.0f}, 0.0f);
+        w.Prop("desk_a", {far * (in - 1.0f), f, 1.0f}, 180.0f);
         w.Prop("cabinet_a", {-far * (in - 0.55f), f, back - 0.32f}, 0.0f);
         w.Prop("extinguisher", {far * (in - 0.4f), f, back - 0.02f}, 0.0f, false);
         // The barrier across the way beside it
@@ -1055,8 +1060,8 @@ void Cabin(Works& w, float wide, float deep, Room room, const std::string& name)
     }
     case Room::Comms:
     {
-        w.Prop("rack_a", {far * (in - 0.65f), f, back - 0.4f}, 0.0f);
-        w.Prop("rack_b", {far * (in - 1.95f), f, back - 0.4f}, 0.0f);
+        w.Prop("rack_a", {far * (in - 0.65f), f, back - 0.6f}, 0.0f);
+        w.Prop("rack_b", {far * (in - 1.95f), f, back - 0.6f}, 0.0f);
         w.Prop("console", {far * (in - 1.05f), f, 1.1f}, 180.0f);
         w.Round(Finish::DarkSteel, {-far * (half - 0.5f), kHigh + 0.1f, deep - 0.6f}, 0.1f, 5.5f, false);
         w.Prop("roof_dish", {far * 0.6f, kHigh + 0.1f, deep * 0.55f}, random.Range(0.0f, 360.0f), false);
@@ -1077,7 +1082,7 @@ void Cabin(Works& w, float wide, float deep, Room room, const std::string& name)
     {
         w.Prop("seat", {far * (in - 1.0f), f, back - 0.4f}, 0.0f);
         w.Prop("vending", {-far * (in - 0.6f), f, back - 0.02f}, 0.0f);
-        w.Prop("noticeboard", {far * (in - 1.0f), f + 0.1f, back - 0.02f}, 0.0f, false);
+        w.Prop("noticeboard", {far * (in - 1.0f), f + 0.1f, back - 0.045f}, 0.0f, false);
         break;
     }
     }
@@ -1180,7 +1185,7 @@ void Hut(Works& w, float radius, float deep, bool bunks, const std::string& name
     }
     // Along its sides
     const float side = radius - 1.0f;
-    static constexpr const char* kStores[] = {"shelving", "cabinet_a", "supply_chest", "tank", "workbench", "pallet_b"};
+    static constexpr const char* kStores[] = {"shelving", "cabinet_a", "supply_chest", "cabinet_b", "workbench", "pallet_b"};
     for (float v = 1.8f; v < deep - 1.6f; v += 2.5f)
     {
         for (const float s : {-1.0f, 1.0f})
@@ -1212,7 +1217,7 @@ void Modules(Works& w, int long_, int rows, const std::string& name)
     constexpr float kNeck = 1.3f;
     constexpr float kApart = 6.0f;
     constexpr float kIn = kRadius - 0.14f;
-    constexpr float kFloor = kLift + 0.42f; // walked on
+    constexpr float kFloor = kLift + 0.72f; // walked on
     const float centre = kLift + kRadius;
     const float porch = 2.6f;
     // A tube along v, open at both ends

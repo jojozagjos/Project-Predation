@@ -143,9 +143,14 @@ void PredationGame::RegisterCommands()
                             [this](const std::vector<std::string>& args)
                             {
                                 int skip = args.size() >= 3 ? std::atoi(args[2].c_str()) : 0;
+                                const auto lower = [](std::string text)
+                                {
+                                    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                                    return text;
+                                };
                                 for (const ModelYard::Place& place : ModelYard::Places())
                                 {
-                                    if (args.size() >= 2 && place.name.find(args[1]) != std::string::npos && skip-- == 0)
+                                    if (args.size() >= 2 && lower(place.name).find(lower(args[1])) != std::string::npos && skip-- == 0)
                                     {
                                         const float back = place.size.z * 0.5f + std::clamp(std::max(place.size.x, place.size.y) * 1.1f, 1.3f, 60.0f);
                                         const glm::vec3 at{place.at.x, 0.05f, place.at.z + back};
@@ -1964,6 +1969,7 @@ void PredationGame::RegisterNetCommands()
                 out.Print(m_client.Connected() ? "Connected as player " + std::to_string(m_client.PlayerId())
                                                : "Still trying to join");
                 out.Print("Corrections: " + std::to_string(m_client.CorrectionCount()));
+                out.Print("Ping: " + std::to_string(m_client.PingMs()) + " ms");
             }
         });
 }

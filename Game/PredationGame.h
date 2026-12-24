@@ -410,10 +410,14 @@ private:
     void MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, int player);
     // After the authority has worked out what a round hit
     bool OnShotResolved(ShotResult& result, const glm::vec3& origin, int shooter);
+    // What a client saw its shot strike, had it moved on since
+    void AsClientSaw(const ShotMessage& sent, const FireEvent& shot, ShotResult& result);
     float LightAt(const glm::vec3& feet, bool torchOn) const;
     // How far along a ray (from, unit way) the nearest other player stands
     float NearestAvatarAlong(const glm::vec3& from, const glm::vec3& way, float within) const;
     Creature* CreatureForBody(BodyHandle body);
+    // A creature's, or the giant's
+    bool Living(BodyHandle body);
     Creature* CreatureById(uint8_t id);
 
     // Creatures with hold of players
@@ -2069,6 +2073,8 @@ private:
     int SurfaceIndexAt(const glm::vec3& position) const;
     // The world's own ground a place is on
     const SiteMap* GroundHere(const glm::vec3& at) const;
+    // The land whose water is the one about: the outpost's by the ship, else the site's
+    const SiteMap& WaterLand() const { return m_map == MapChoice::Ship && m_outpostGround.Built() ? m_outpostGround : m_facility; }
     // Which ground everybody is on, a site's or an outpost's
     uint32_t GroundSeed() const { return m_map == MapChoice::Ship && m_outpostGround.Built() ? 0x10000u | m_outpostGround.Seed() : m_facility.Built() ? m_facility.Seed() : 0u; }
     // The sound panel

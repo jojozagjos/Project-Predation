@@ -614,12 +614,34 @@ void PlayerController::StepClimb(const PlayerInput& input, float dt)
     m_state.timeSinceGrounded = 0.0f;
 }
 
+void PlayerController::EaseStepOffset(float dt)
+{
+    if (m_replaying)
+    {
+        return;
+    }
+    // Springing back to nothing without going past it, worked out exactly
+    m_stepOffsetBefore = m_stepOffset;
+    const float omega = std::max(m_config.stepSmoothSpeed, 0.01f);
+    const float fade = std::exp(-omega * dt);
+    const float c = m_stepOffsetSpeed + omega * m_stepOffset;
+    const float x = m_stepOffset;
+    m_stepOffset = (x + c * dt) * fade;
+    m_stepOffsetSpeed = (m_stepOffsetSpeed - omega * c * dt) * fade;
+    if (std::abs(m_stepOffset) < 1e-4f && std::abs(m_stepOffsetSpeed) < 1e-3f)
+    {
+        m_stepOffset = 0.0f;
+        m_stepOffsetSpeed = 0.0f;
+    }
+}
+
 void PlayerController::Step(const PlayerInput& input, float dt)
 {
     if (!m_initialized || dt <= 0.0f)
     {
         return;
     }
+    EaseStepOffset(dt);
 
     m_state.yaw = input.yaw;
     m_state.pitch = input.pitch;
@@ -1012,10 +1034,10 @@ void PlayerController::Step(const PlayerInput& input, float dt)
     }
     const float stepDelta = actualDeltaY - expectedDeltaY - slopeRise;
     m_debug.lastStepUp = stepDelta;
-    if (m_character.IsGrounded() && std::abs(stepDelta) > 0.004f &&
-        std::abs(stepDelta) < m_config.stepHeight * 2.5f)
+    // On a step's edge its slope is not one walked down
+    if (!m_replaying && m_character.IsGrounded() && std::abs(actualDeltaY) > 0.004f && std::abs(stepDelta) > 0.004f && std::abs(stepDelta) < m_config.stepHeight * 2.5f)
     {
-        m_pendingStepOffset -= stepDelta;
+        m_stepOffset = std::clamp(m_stepOffset - stepDelta, -m_config.stepSmoothMax, m_config.stepSmoothMax);
     }
 
     if (m_state.grounded)
@@ -1065,15 +1087,8 @@ void PlayerController::UpdateView(float dt, float alpha)
         m_view.eyeHeight += std::clamp(eased - m_view.eyeHeight, -most, most);
     }
 
-    // Absorb any stair step recorded by the simulation
-    m_view.stepOffset = std::clamp(m_view.stepOffset + m_pendingStepOffset, -m_config.stepSmoothMax,
-                                   m_config.stepSmoothMax);
-    m_pendingStepOffset = 0.0f;
-    m_view.stepOffset *= std::exp(-m_config.stepSmoothSpeed * dt);
-    if (std::abs(m_view.stepOffset) < 1e-4f)
-    {
-        m_view.stepOffset = 0.0f;
-    }
+    // Behind the stair steps the feet have taken
+    m_view.stepOffset = glm::mix(m_stepOffsetBefore, m_stepOffset, std::clamp(alpha, 0.0f, 1.0f));
 
     if (m_pendingLandingImpact > 0.0f)
     {
@@ -1176,7 +1191,9 @@ void PlayerController::Teleport(const glm::vec3& footPosition)
     m_state.velocity = glm::vec3(0.0f);
     m_state.fallPeakSpeed = 0.0f;
     m_view.stepOffset = 0.0f;
-    m_pendingStepOffset = 0.0f;
+    m_stepOffset = 0.0f;
+    m_stepOffsetBefore = 0.0f;
+    m_stepOffsetSpeed = 0.0f;
     m_pendingLandingImpact = 0.0f;
 }
 

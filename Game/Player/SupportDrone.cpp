@@ -902,7 +902,7 @@ void SupportDrone::Swim(PhysicsWorld& physics, const Controls& controls, glm::ve
             wish = glm::normalize(wish);
         }
         wish *= controls.fast ? controls.swimFast : controls.swimSpeed;
-        wish.y += ((controls.jump ? 1.0f : 0.0f) - (controls.sink ? 1.0f : 0.0f)) * controls.swimSpeed * 0.8f;
+        wish.y += ((controls.rise ? 1.0f : 0.0f) - (controls.sink ? 1.0f : 0.0f)) * controls.swimSpeed * 0.8f;
     }
     else
     {

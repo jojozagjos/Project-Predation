@@ -14,19 +14,18 @@ namespace pred
 // roof, its shop fronts' boards and its way in
 namespace FacilityMall
 {
-// How the glass over the concourse is shaped
-enum class Vault
+// The glass over the concourse: ridges side by side over all of it, one to a cell, a gutter between each and the next
+struct Ridges
 {
-    Barrel,
-    Pitched,
-    Low
+    bool alongX = true;
+    float rise = 0.8f;
+
+    // How high it is over a point of the plan, in cells, over the top floor's roof
+    float Over(const glm::vec2& at) const;
 };
-Vault VaultOf(const FacilityLayout& layout);
+Ridges RidgesOf(const FacilityLayout& layout);
 
 void Draw(const FacilityLayout& layout, FacilityMap::Blueprint& out);
-
-// How high the glazed roof is over a point of the plan, in cells, over the top floor's roof
-float VaultHigh(const FacilityLayout& layout, const glm::vec2& at);
 
 // The board over the main way in, for the outpost's name: the middle of its face, how wide and high it is, and the way it faces
 struct Board

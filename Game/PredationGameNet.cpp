@@ -152,9 +152,10 @@ void PredationGame::ServeClientRequests()
         ShotResult result = flame ? ResolveShot(m_app->GetPhysics(), shot) : ShotThroughGlass(shot, request.player);
         // Rewound to the moment this client says it was looking at
         ResolvePlayerHits(shot, request.player, result, m_host.PosesAt(request.shot.renderTick));
+        AsClientSaw(request.shot, shot, result);
         if (flame)
         {
-            result.surface = result.surface && CreatureForBody(result.body) == nullptr;
+            result.surface = result.surface && !Living(result.body);
         }
         else
         {

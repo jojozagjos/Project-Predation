@@ -7,6 +7,10 @@
 #include "Game/Player/PlayerController.h"
 #include "Game/World/FacilityLayout.h"
 #include "Game/World/FacilityMap.h"
+#include "Engine/Core/Paths.h"
+#include "Game/Interaction/InteractionSystem.h"
+#include "Game/Items/ItemDatabase.h"
+#include "Game/World/WorldObjects.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -71,6 +75,66 @@ CreatureTraits Hunter(uint32_t seed)
 }
 
 } // namespace
+
+TEST_CASE("Every door of a facility is offered from either side, looking at any part of it", "[facility][interaction][door]")
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "items.json"));
+    int locked = 0;
+    int looks = 0;
+    int missed = 0;
+    std::ostringstream where;
+    for (const uint16_t seed : {uint16_t{3}, uint16_t{11}, uint16_t{42}, uint16_t{77}, uint16_t{120}})
+    {
+        Built built(seed);
+        InteractionSystem interactions;
+        WorldObjects world;
+        world.AddFacility(built.scene, built.meshes, built.physics, interactions, items, built.map.Placements());
+        const std::vector<WorldObjects::Door>& doors = world.Doors();
+        for (size_t d = 0; d < doors.size(); ++d)
+        {
+            const WorldObjects::Door& door = doors[d];
+            // Not a cupboard's, which its hiding place works
+            if (door.rollUp || door.flat || door.panelOffset.y < 0.8f || interactions.FindByPayload(InteractionKind::Door, static_cast<int>(d)) == nullptr)
+            {
+                continue;
+            }
+            locked += door.locked ? 1 : 0;
+            const Transform* panel = built.scene.GetTransform(door.entity);
+            REQUIRE(panel != nullptr);
+            const glm::vec3 across = panel->rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 out = panel->rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            for (const float side : {-1.0f, 1.0f})
+            {
+                const glm::vec3 eye{glm::vec3(panel->position.x, door.hinge.y + 1.62f, panel->position.z) + out * (side * 1.25f)};
+                if (built.physics.RayCastStatic(eye + glm::vec3(0.0f, 0.1f, 0.0f), {0.0f, -1.0f, 0.0f}, 1.2f).hit ||
+                    built.physics.RayCastStatic(panel->position + out * (side * 0.12f), glm::normalize(eye - panel->position), 1.4f).hit)
+                {
+                    continue; // something stands there, or a wall
+                }
+                for (const float u : {-0.85f, 0.0f, 0.85f})
+                {
+                    for (const float v : {-0.8f, 0.0f, 0.9f})
+                    {
+                        const glm::vec3 at = panel->position + across * (u * door.panelOffset.x) + glm::vec3(0.0f, v * door.panelOffset.y, 0.0f);
+                        const InteractionSystem::Focus focus = interactions.UpdateFocus(built.scene, built.physics, eye, glm::normalize(at - eye));
+                        ++looks;
+                        if (!focus.valid || focus.kind != InteractionKind::Door || focus.payload != static_cast<int>(d))
+                        {
+                            ++missed;
+                            where << "\nseed " << seed << " door " << d << (door.locked ? " locked" : "") << " side " << side << " at " << u << " " << v << " gives " << (focus.valid ? focus.prompt : "nothing");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    INFO(where.str());
+    CHECK(missed == 0);
+    CHECK(locked >= 5);
+    CHECK(looks > 500);
+}
 
 TEST_CASE("A creature goes up and down a facility's stairs after a noise without getting stuck", "[creature][facility][stairs]")
 {
@@ -536,6 +600,51 @@ TEST_CASE("A facility's ladder goes up through a hatch: climbed, stepped off at 
         CHECK(player.State().position.y < ladder.foot.y + 0.2f);
         player.Shutdown();
     }
+}
+
+TEST_CASE("Up the ladder of a hall's walkway, somebody walks on along it", "[player][ladder][facility]")
+{
+    int walked = 0;
+    for (uint16_t seed = 1; seed < 200 && walked < 3; ++seed)
+    {
+        const FacilityLayout layout = FacilityLayout::Generate(seed);
+        const auto wells = static_cast<size_t>(std::count_if(layout.stairwells.begin(), layout.stairwells.end(), [](const FacilityLayout::Stairwell& well)
+                                                             { return well.way == FacilityLayout::Stairwell::Way::Ladder; }));
+        if (wells > 0 || layout.HasMoonPool() || std::none_of(layout.rooms.begin(), layout.rooms.end(), [](const FacilityLayout::Room& room) { return room.tall; }))
+        {
+            continue;
+        }
+        Built built(seed);
+        for (const Ladder& ladder : built.map.Ladders())
+        {
+            INFO("seed " << seed);
+            const glm::vec3 top = ladder.foot + glm::vec3(0.0f, ladder.height, 0.0f);
+            const auto decked = [&](const glm::vec3& at) { return static_cast<bool>(built.physics.RayCastStatic(at + glm::vec3(0.0f, 0.5f, 0.0f), {0.0f, -1.0f, 0.0f}, 0.6f)); };
+            glm::vec3 along{ladder.out.z, 0.0f, -ladder.out.x};
+            along = built.physics.RayCastStatic(top + ladder.out * 0.6f + glm::vec3(0.0f, 1.5f, 0.0f), along, 2.0f) ? -along : along;
+            REQUIRE(decked(top + ladder.out * 0.6f + along * 5.0f));
+            PlayerController player;
+            built.physics.OptimizeBroadPhase();
+            REQUIRE(player.Init(built.physics, PlayerConfig{}, top + ladder.out * ladder.topOut + glm::vec3(0.0f, 0.05f, 0.0f)));
+            constexpr float dt = 1.0f / 60.0f;
+            for (const glm::vec3& to : {top + ladder.out * 1.62f + along * 1.2f, top + ladder.out * 0.6f + along * 1.35f, top + ladder.out * 0.6f + along * 5.0f})
+            {
+                for (int i = 0; i < 240 && glm::distance(glm::vec2(to.x, to.z), glm::vec2(player.State().position.x, player.State().position.z)) > 0.12f; ++i)
+                {
+                    const glm::vec3 way = to - player.State().position;
+                    PlayerInput input;
+                    input.move = {0.0f, 1.0f};
+                    input.yaw = std::atan2(way.x, -way.z);
+                    player.Step(input, dt);
+                    built.physics.Step(dt);
+                }
+                CHECK(glm::distance(to, player.State().position) < 0.3f);
+            }
+            ++walked;
+            player.Shutdown();
+        }
+    }
+    CHECK(walked > 0);
 }
 
 TEST_CASE("A creature that climbs goes up and down a facility's ladder after a noise", "[creature][facility][ladder]")

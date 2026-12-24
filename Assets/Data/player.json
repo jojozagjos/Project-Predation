@@ -17,8 +17,8 @@
     "max_pitch_degrees": 89.0,
     "prone_eye_height": 0.36,
     "stand_eye_height": 1.66,
-    "step_smooth_max": 0.5,
-    "step_smooth_speed": 11.0
+    "step_smooth_max": 0.6,
+    "step_smooth_speed": 16.0
   },
   "capsule": {
     "crouch_height": 1.44,

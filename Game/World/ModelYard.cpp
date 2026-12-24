@@ -11,6 +11,11 @@
 #include "Game/World/Landmark.h"
 #include "Game/World/Lettering.h"
 #include "Game/World/MapBuilder.h"
+#include "Game/World/Outpost.h"
+#include "Game/World/OutpostAreas.h"
+#include "Game/World/OutpostHalls.h"
+#include "Game/World/OutpostKit.h"
+#include "Game/World/OutpostProps.h"
 #include "Game/Player/DroneRig.h"
 #include "Game/World/PropKit.h"
 #include "Game/World/SeaFloor.h"
@@ -170,6 +175,28 @@ Parts PropParts(const std::string& name)
                 parts.emplace_back(FacilityMap::PartMaterial(part.kind), std::move(mesh));
             }
         }
+    }
+    return parts;
+}
+
+// Something the outposts are built of, on its own piece of ground
+Parts OutpostParts(const std::function<void(Outpost::Works&)>& build)
+{
+    Outpost::Layout made;
+    OutpostGround ground;
+    const OutpostStyle style;
+    Outpost::Random random(7u);
+    Outpost::Kit kit{made, ground, style, random};
+    kit.top = 0.12f;
+    Outpost::Works works{kit};
+    build(works);
+    ground.Draw(kit.top, 0.0f, made.solid);
+    Parts parts = Cargo::Drawn(made.solid);
+    const auto add = [&](Parts more) { parts.insert(parts.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end())); };
+    add(Cargo::Drawn(made.dressing));
+    for (const Outpost::Standing& thing : made.props)
+    {
+        add(Outpost::PartsOf(thing, {0.36f, 0.56f, 0.26f}));
     }
     return parts;
 }
@@ -424,6 +451,35 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
             placed.seed = 11u;
             yard.Show(each.name, {{*each.material, Landmark::Shape(placed)}});
         }
+    }
+
+    yard.Section("at an outpost");
+    {
+        using Works = Outpost::Works;
+        const auto show = [&](const std::string& name, const std::function<void(Works&)>& build) { yard.Show(name, OutpostParts(build), true); };
+        for (int k = 0; k < static_cast<int>(OutpostAreas::Kind::All); ++k)
+        {
+            const auto kind = static_cast<OutpostAreas::Kind>(k);
+            if (kind != OutpostAreas::Kind::Count)
+            {
+                show(OutpostAreas::NameOf(kind), [&](Works& w) { OutpostAreas::Build(w, kind); });
+            }
+        }
+        show("footbridge", [](Works& w) { OutpostAreas::Bridge(w, 14.0f); });
+        for (int k = 0; k < static_cast<int>(OutpostHalls::Inside::Count); ++k)
+        {
+            static constexpr const char* kNames[] = {"hangar, a ship", "hangar, freight", "hangar, garage", "hangar, plant"};
+            show(kNames[k], [&](Works& w) { OutpostHalls::Hangar(w, 24.0f, 28.0f, 8.0f, static_cast<OutpostHalls::Roof>(k % 4), static_cast<OutpostHalls::Inside>(k), {}); });
+        }
+        show("dome", [](Works& w) { OutpostHalls::Dome(w, 11.0f, {}); });
+        show("tower", [](Works& w) { OutpostHalls::Tower(w, 3, {}); });
+        for (int k = 0; k < static_cast<int>(OutpostHalls::Room::Count); ++k)
+        {
+            static constexpr const char* kNames[] = {"cabin, gate", "cabin, comms", "cabin, canteen", "cabin, watch"};
+            show(kNames[k], [&](Works& w) { OutpostHalls::Cabin(w, 8.0f, 5.4f, static_cast<OutpostHalls::Room>(k), {}); });
+        }
+        show("hut", [](Works& w) { OutpostHalls::Hut(w, 3.4f, 9.0f, true, {}); });
+        show("modules", [](Works& w) { OutpostHalls::Modules(w, 2, 2, {}); });
     }
 
     family("vehicles", vehicles);

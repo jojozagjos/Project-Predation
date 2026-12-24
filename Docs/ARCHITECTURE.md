@@ -104,7 +104,7 @@ KTX2, audio banks, data files for creatures, weapons, items, and missions, hot r
 
 ### Physics, Audio, Animation, Navigation, Network, Scene **(planned)**
 
-See [DESIGN_PLAN.md](DESIGN_PLAN.md) sections 7 through 11 and the system documents
+See the system documents
 [NETWORKING.md](NETWORKING.md), [AI.md](AI.md), [ANIMATION.md](ANIMATION.md).
 
 ## Entity model (planned)

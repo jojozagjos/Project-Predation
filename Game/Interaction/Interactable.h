@@ -74,6 +74,8 @@ struct Interactable
     glm::vec3 boxMax{0.0f};
     // Only by pointing right at that box, not from somewhere near it
     bool exact = false;
+    // As big as a door: something small in front of it, looked at, comes first
+    bool broad = false;
 
     // Its own parts, which the line from the eye to it may cross without its being out of reach
     std::vector<BodyHandle> own;

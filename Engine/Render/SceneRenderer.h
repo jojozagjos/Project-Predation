@@ -135,7 +135,8 @@ public:
     // The marks laid on what Draw drew (Material::decal), which it leaves
     void DrawDecals(bgfx::ViewId view);
     // The glass gathered by the last Draw (Material::glass), over everything drawn before it
-    void DrawGlass(bgfx::ViewId view);
+    // The farthest of it first. `before`: only what has water at `water` between it and the eye, to be drawn before that water
+    void DrawGlass(bgfx::ViewId view, const glm::vec3& eye, float water = -1.0e9f, bool before = false);
 
     // Draws one mesh on its own, with an environment supplied by the caller
     void DrawOne(bgfx::ViewId view, const Mesh& mesh, const Material& material, const glm::mat4& model,
@@ -192,6 +193,7 @@ private:
         const Mesh* mesh = nullptr;
         glm::mat4 model{1.0f};
         Material material;
+        glm::vec3 centre{0.0f};
     };
     std::vector<GlassDraw> m_glassDraws;
     bgfx::UniformHandle m_sCutout = BGFX_INVALID_HANDLE;

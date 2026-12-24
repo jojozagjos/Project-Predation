@@ -33,12 +33,13 @@ float CloudDensity(vec3 w, float detail)
 	return DeckDensity(w, detail, u_cloud, u_cloudLight.w);
 }
 
-vec3 InAir(vec2 uv, vec3 color, vec4 pixel)
+// `over`: how much of the pixel is something seen through, over what is shut in
+vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 {
 	// Darker where it is shut in
 	if (u_aoParams.x > 0.0)
 	{
-		float open = texture2D(s_ao, uv).r;
+		float open = mix(texture2D(s_ao, uv).r, 1.0, over);
 		float setFor = u_postAdapt.y > 0.0 ? exp(texture2D(s_adapt, vec2_splat(0.5)).r) : u_postAdapt.x;
 		float lit = dot(color, vec3(0.2126, 0.7152, 0.0722)) / max(setFor, 1.0e-4);
 		color *= mix(1.0, open, u_aoParams.x * (1.0 - 0.75 * smoothstep(1.5, 6.0, lit)));

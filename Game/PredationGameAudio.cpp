@@ -371,6 +371,16 @@ float PredationGame::VoiceOcclusionAt(const glm::vec3& mouth) const
         {
             occlusion = std::max(occlusion, 1.9f);
         }
+        // Round the edges of a deck standing in open water
+        else if (occlusion > 0.6f)
+        {
+            const auto wet = [&](const glm::vec3& p) { return ground.WaterDepth(p.x, p.z) > 0.0f && p.y < ground.WaterSurface(p.x, p.z) + 0.6f; };
+            const auto open = [&](const glm::vec3& p) { return wet(p) || !physics.RayCastStatic(p, {0.0f, 1.0f, 0.0f}, 40.0f); };
+            if ((wet(source) && open(m_renderEye)) || (wet(m_renderEye) && open(source)))
+            {
+                occlusion = 0.6f;
+            }
+        }
     }
     return std::min(occlusion, 2.0f);
 }
@@ -441,12 +451,12 @@ void PredationGame::UpdateSounds(float dt)
             const SoundId clip = PickFootstep(loudness, surface);
             const float wobble = 0.96f + 0.08f * std::fmod(std::abs(phase) * 7.13f, 1.0f);
             // How deep in water (or acid) the foot comes down, where there is any
-            const SiteMap::Look::Liquid liquid = m_facility.GetLook().liquid;
-            const bool wet = m_facility.Built() && m_facility.Contains(where) && (liquid == SiteMap::Look::Liquid::Water || liquid == SiteMap::Look::Liquid::Acid);
+            const SiteMap::Look::Liquid liquid = WaterLand().GetLook().liquid;
+            const bool wet = WaterLand().Built() && WaterLand().Contains(where) && (liquid == SiteMap::Look::Liquid::Water || liquid == SiteMap::Look::Liquid::Acid);
             // Over the foot, not over the ground under it
             float floodSurface = 0.0f;
             bool flooded = false;
-            const float water = m_facility.Built() ? m_facility.WaterAt(where, floodSurface, &flooded) : -1.0f;
+            const float water = WaterLand().Built() ? WaterLand().WaterAt(where, floodSurface, &flooded) : -1.0f;
             const float depth = flooded ? std::max(floodSurface - where.y, 0.0f)
                                 : wet   ? std::min(water, floodSurface - where.y)
                                         : 0.0f;

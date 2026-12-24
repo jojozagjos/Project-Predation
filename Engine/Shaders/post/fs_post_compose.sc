@@ -20,5 +20,6 @@ void main()
 	vec3 apart = abs(color - solid);
 	vec3 most = max(max(color, solid), vec3_splat(1.0e-5));
 	float over = max(max(apart.r / most.r, apart.g / most.g), apart.b / most.b);
-	gl_FragColor = vec4(min(InAir(uv, color, gl_FragCoord), vec3_splat(6.0e4)), smoothstep(0.08, 0.5, over));
+	over = smoothstep(0.08, 0.5, over);
+	gl_FragColor = vec4(min(InAir(uv, color, gl_FragCoord, over), vec3_splat(6.0e4)), over);
 }

@@ -5,6 +5,7 @@
 #include <glm/gtc/packing.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <climits>
 
@@ -655,10 +656,12 @@ void GroundMarks::Update(const glm::vec3& eye, double now, const Give& give)
     std::sort(due.begin(), due.end(), [](const Due& a, const Due& b) { return a.order < b.order; });
     int drawn = 0;
     int again = 0;
+    // The rest wait for the next frame once it has taken this long
+    const auto began = std::chrono::steady_clock::now();
     for (const Due& each : due)
     {
         const bool old = each.order >= 1000.0f;
-        if (drawn >= kAtOnce || (old && again >= 2))
+        if (drawn >= kAtOnce || (old && again >= 2) || (drawn > 0 && std::chrono::steady_clock::now() - began > std::chrono::microseconds(1200)))
         {
             break;
         }

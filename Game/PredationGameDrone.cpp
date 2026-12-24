@@ -211,7 +211,8 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
     controls.lookPitch = input.pitch;
     controls.rightItself = input.jump;
     controls.jump = input.jump;
-    controls.sink = input.crouchHeld || input.proneHeld;
+    controls.rise = input.jumpHeld;
+    controls.sink = input.crouchDown || input.crouchHeld || input.proneHeld;
     controls.fast = input.sprint;
     controls.swimSpeed = m_player.Config().swimSpeed;
     controls.swimFast = m_player.Config().swimSprintSpeed;

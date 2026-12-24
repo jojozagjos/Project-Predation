@@ -52,7 +52,7 @@ const char* NameOf(Kind kind);
 void Build(Works& w, Kind kind);
 
 // A bed with a kerb round it, and what grows in it
-void Bed(Works& w, const glm::vec4& rect, int plants, bool trees, float high = 0.45f);
+void Bed(Works& w, const glm::vec4& rect, bool trees, float high = 0.45f);
 
 // A bridge over a road on foot: `span` clear between its stairs, along u, the road running along v under it at u = 0
 constexpr float kBridgeHigh = 5.4f;

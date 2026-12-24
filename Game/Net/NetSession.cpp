@@ -144,6 +144,9 @@ struct NetHost::Client
     // Their round trip, smoothed
     float pingMs = 0.0f;
     bool pingSeen = false;
+    uint16_t pingEcho = 0;       // the last tick echoed
+    uint16_t pingFrom = 0;       // since when the quickest is kept
+    float pingLeast = 1.0e6f;
 };
 
 NetHost::NetHost() = default;
@@ -358,7 +361,7 @@ void NetHost::HandlePacket(const NetPacket& packet)
         heard.sequence = message.sequence;
         heard.frame = std::move(message.frame);
         heard.radio = message.radio;
-        heard.audible = m_voiceEverywhere || message.radio != 0 || glm::distance(m_localPosition, from) <= kVoiceRange;
+        heard.audible = m_voiceEverywhere || message.radio != 0 || glm::distance(m_localPosition, VoiceFrom(m_localPosition, from)) <= kVoiceRange;
         m_voiceHeard.push_back(std::move(heard));
         return;
     }
@@ -402,12 +405,21 @@ void NetHost::HandlePacket(const NetPacket& packet)
             const uint16_t now = static_cast<uint16_t>(m_tick & 0xFFFFu);
             const uint16_t elapsed = static_cast<uint16_t>(now - message.ackTick);
             constexpr uint16_t kMaxTicksBehind = 600; // ten seconds at sixty
-            if (elapsed <= kMaxTicksBehind)
+            // Only the first echo of a tick: the rest only say how long ago it was
+            if (elapsed <= kMaxTicksBehind && message.ackTick != client->pingEcho)
             {
-                const float sample = std::max(static_cast<float>(elapsed), 1.0f) * 1000.0f / std::max<float>(m_config.tickHz, 1.0f);
-                // Quick to come down, as the first ones carry the time spent loading
-                client->pingMs = client->pingSeen ? glm::mix(client->pingMs, sample, sample < client->pingMs ? 0.4f : 0.15f) : sample;
-                client->pingSeen = true;
+                client->pingEcho = message.ackTick;
+                const float hz = std::max<float>(m_config.tickHz, 1.0f);
+                const float sample = std::max(static_cast<float>(elapsed), 1.0f) * 1000.0f / hz;
+                client->pingLeast = std::min(client->pingLeast, sample);
+                // The quickest of each second is the line; the others waited for a slow frame at one end
+                if (!client->pingSeen || static_cast<float>(static_cast<uint16_t>(now - client->pingFrom)) >= hz)
+                {
+                    client->pingMs = client->pingSeen ? glm::mix(client->pingMs, client->pingLeast, 0.6f) : client->pingLeast;
+                    client->pingSeen = true;
+                    client->pingFrom = now;
+                    client->pingLeast = 1.0e6f;
+                }
             }
         }
 
@@ -745,7 +757,7 @@ void NetHost::ForwardVoice(uint8_t speaker, bool creature, uint8_t radio, uint16
         }
         // Only to people who could actually hear it
         const glm::vec3 to = client->drone.active ? client->drone.position : client->controller.State().position;
-        if (!m_voiceEverywhere && radio == 0 && glm::distance(to, from) > kVoiceRange)
+        if (!m_voiceEverywhere && radio == 0 && glm::distance(to, VoiceFrom(to, from)) > kVoiceRange)
         {
             continue;
         }
@@ -1954,11 +1966,13 @@ void NetClient::Reconcile(const SnapshotMessage& snapshot, PlayerController& loc
 
         // Replay everything the host had not seen when it sent this
         const std::vector<PredictedTick> replay = m_history.After(snapshot.lastProcessedInput);
+        local.SetReplaying(true);
         for (const PredictedTick& tick : replay)
         {
             local.Step(tick.input, dt);
             m_history.UpdateState(tick.sequence, local.State());
         }
+        local.SetReplaying(false);
 
         m_lastReconciliation.corrected = true;
         m_lastReconciliation.replayedTicks = static_cast<uint32_t>(replay.size());

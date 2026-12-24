@@ -1651,6 +1651,20 @@ void PredationGame::TryInteract()
         EnterDevice(static_cast<MissionProps::Device>(focus.payload));
         return;
     }
+    // A locked door, the card already in the hand
+    if (focus.kind == InteractionKind::Door)
+    {
+        const WorldObjects::Door* door = m_world.GetDoor(focus.payload);
+        const ItemDefinition* held = m_items.Get(m_heldItem);
+        if (door != nullptr && door->locked && held != nullptr && held->use.kind == ItemUseKind::Unlock)
+        {
+            if (!m_itemUse.active)
+            {
+                StartItemUse(*held);
+            }
+            return;
+        }
+    }
     // A survey point's flag, with no marker to plant there
     const size_t markerAt = static_cast<size_t>(focus.payload / MissionRules::kMarkerControls);
     const bool planted = markerAt < m_mission.survey.size() && (m_mission.survey[markerAt].setup & MissionState::kPlanted) != 0u;
@@ -2183,13 +2197,13 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     UpdateAirlocks(static_cast<float>(fixedDt));
     // Wading: slower the deeper the water (or acid)
     using Liquid = SiteMap::Look::Liquid;
-    const Liquid liquid = m_facility.GetLook().liquid;
-    if (m_facility.Built() && m_facility.Contains(m_player.State().position))
+    const Liquid liquid = WaterLand().GetLook().liquid;
+    if (WaterLand().Built() && WaterLand().Contains(m_player.State().position))
     {
         const glm::vec3 at = m_player.State().position;
         float surface = 0.0f;
         bool flooded = false;
-        const float water = m_facility.WaterAt(at, surface, &flooded);
+        const float water = WaterLand().WaterAt(at, surface, &flooded);
         const float depth = flooded                                              ? surface - at.y
                             : liquid == Liquid::Water || liquid == Liquid::Acid ? std::min(water, surface - at.y)
                                                                                  : 0.0f;
@@ -3019,14 +3033,14 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // Or the sand or the ash that has blown in
             m_coverSnowy = kind == Weather::Kind::Snow || look.biome == "frozen";
             surface.cover = m_coverSnowy ? glm::vec4(0.78f, 0.8f, 0.84f, 1.0f) : kind == Weather::Kind::Ash ? glm::vec4(0.17f, 0.165f, 0.16f, 0.0f) : glm::vec4(look.ground, 0.0f);
-            const bool overSite = atSite || (m_map == MapChoice::Facility && m_facility.Built() && m_facility.Overhead(m_renderEye));
-            surface.waterLevel = overSite && m_facility.Terrain().HasWater() ? m_facility.Terrain().WaterLevel() : -1.0e9f;
+            const bool overSite = (m_map == MapChoice::Ship && m_outpostGround.Built()) || atSite || (m_map == MapChoice::Facility && m_facility.Built() && m_facility.Overhead(m_renderEye));
+            surface.waterLevel = overSite && WaterLand().Terrain().HasWater() ? WaterLand().Terrain().WaterLevel() : -1.0e9f;
             surface.waterReach = SiteLightReach();
             surface.waterClock = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
             // Wetting its shore (not lava), and washing up it only where it is the sea
-            const bool sea = m_facility.GetLook().water == SiteTerrain::Water::Coast || m_facility.GetLook().water == SiteTerrain::Water::Island;
+            const bool sea = WaterLand().GetLook().water == SiteTerrain::Water::Coast || WaterLand().GetLook().water == SiteTerrain::Water::Island;
             // 3: the site on the sea's floor
-            surface.waterWets = m_facility.GetLook().liquid == SiteMap::Look::Liquid::Lava ? 0.0f : m_facility.Terrain().Submerged() ? 3.0f : sea ? 2.0f : 1.0f;
+            surface.waterWets = WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Lava ? 0.0f : WaterLand().Terrain().Submerged() ? 3.0f : sea ? 2.0f : 1.0f;
             // Mist lying in the low ground (Environment::mistTop)
             {
                 const SiteMap::Look& misty = m_facility.GetLook();
@@ -3900,7 +3914,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     m_viewUnder = 0.0f;
     m_waterline = glm::vec4(0.0f);
     environment.eyeInMedium = 0.0f;
-    if (m_screen == Screen::Playing && m_map == MapChoice::Facility && m_swimWaterSet && m_swimWater.depth(m_renderEye) > 0.0f)
+    if (m_screen == Screen::Playing && m_swimWaterSet && m_swimWater.depth(m_renderEye) > 0.0f)
     {
         // Counted under from a little over the surface worked out here
         m_underwater = std::clamp((m_swimWater.SurfaceAt(m_renderEye) + 0.12f - m_renderEye.y) / 0.06f, 0.0f, 1.0f);
@@ -3944,22 +3958,22 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // Or in a building's flood
         float floodSurface = 0.0f;
         bool standing = false;
-        if (m_facility.Built())
+        if (WaterLand().Built())
         {
-            m_facility.WaterAt(m_renderEye, floodSurface, &standing);
+            WaterLand().WaterAt(m_renderEye, floodSurface, &standing);
         }
-        const bool flood = m_viewUnder > 0.0f && standing && !inLockout && (sealed || !m_facility.Terrain().Submerged());
-        const bool openSea = !flood && m_facility.Terrain().HasWater() &&
-                             (m_facility.GetLook().water == SiteTerrain::Water::Coast || m_facility.GetLook().water == SiteTerrain::Water::Island ||
-                              m_facility.GetLook().water == SiteTerrain::Water::Seabed);
+        const bool flood = m_viewUnder > 0.0f && standing && !inLockout && (sealed || !WaterLand().Terrain().Submerged());
+        const bool openSea = !flood && WaterLand().Terrain().HasWater() &&
+                             (WaterLand().GetLook().water == SiteTerrain::Water::Coast || WaterLand().GetLook().water == SiteTerrain::Water::Island ||
+                              WaterLand().GetLook().water == SiteTerrain::Water::Seabed);
         // On the sea's floor, how far under the sea itself
-        const float below = m_facility.Terrain().Submerged() ? std::max(m_facility.Terrain().WaterLevel() - m_renderEye.y, 0.0f)
+        const float below = WaterLand().Terrain().Submerged() ? std::max(WaterLand().Terrain().WaterLevel() - m_renderEye.y, 0.0f)
                                                              : std::max(m_swimWater.SurfaceAt(m_renderEye) - m_renderEye.y, 0.0f);
         const float reach = SiteLightReach();
         const float down = openSea ? std::exp(-below / (reach * 1.3f)) : 1.0f;
         // Under a frozen lake, what the ice lets down, and more of it by a hole through it
         float iced = 1.0f;
-        if (!flood && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Ice)
+        if (!flood && WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Ice)
         {
             float nearest = 1.0e9f;
             for (const SiteMap::IcePlace& place : m_facility.Ice())
@@ -4025,9 +4039,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // Water on the visor
             {
                 m_wetLens = m_underwater > 0.5f ? 1.0f : std::max(m_wetLens - deltaSeconds / 5.0f, 0.0f);
-                if (m_facility.Built() && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water)
+                if (WaterLand().Built() && WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Water)
                 {
-                    for (const Fall& fall : m_facility.Terrain().Falls())
+                    for (const Fall& fall : WaterLand().Terrain().Falls())
                     {
                         m_wetLens = std::max(m_wetLens, fall.On(m_renderEye - glm::vec3(0.0f, 0.2f, 0.0f), 0.4f));
                     }
@@ -4904,17 +4918,17 @@ void PredationGame::OnRender()
     app.GetSceneRenderer().Draw(Renderer::kViewMain, m_scene, app.GetMeshes(), viewPosition);
     // The marks on its surfaces
     app.GetSceneRenderer().DrawDecals(Renderer::kViewDecals);
-    app.GetSceneRenderer().DrawGlass(Renderer::kViewTranslucent);
+    app.GetSceneRenderer().DrawGlass(Renderer::kViewTranslucent, viewPosition, WaterLand().Built() && WaterLand().Terrain().HasWater() ? WaterLand().Terrain().WaterLevel() : -1.0e9f, true);
     // The weather over the land, over all of that
     const bgfx::TextureHandle storm = DrawWeatherField();
     // The site's water, if it has any and the eye is over its land
-    if (const Mesh* water = m_facility.WaterMesh().IsValid() ? app.GetMeshes().Get(m_facility.WaterMesh()) : nullptr)
+    if (const Mesh* water = WaterLand().WaterMesh().IsValid() ? app.GetMeshes().Get(WaterLand().WaterMesh()) : nullptr)
     {
-        const SitePlan& plan = m_facility.Plan();
+        const SitePlan& plan = WaterLand().Plan();
         const glm::vec2 middle{plan.origin.x + plan.size * 0.5f, plan.origin.z + plan.size * 0.5f};
-        if (m_screen != Screen::Title && glm::distance(glm::vec2(viewPosition.x, viewPosition.z), middle) < (m_map == MapChoice::Facility ? 60000.0f : 2500.0f))
+        if (m_screen != Screen::Title && glm::distance(glm::vec2(viewPosition.x, viewPosition.z), middle) < (m_map == MapChoice::Facility || &WaterLand() == &m_outpostGround ? 60000.0f : 2500.0f))
         {
-            const SiteMap::Look& look = m_facility.GetLook();
+            const SiteMap::Look& look = WaterLand().GetLook();
             WaterRenderer::Look waterLook;
             SiteWaterLook(waterLook.tint, waterLook.clarity);
             waterLook.below = m_viewUnder > 0.5f;
@@ -4935,23 +4949,23 @@ void PredationGame::OnRender()
             waterLook.seconds = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
             // The same waves the swimmers ride
             waterLook.waves = m_seaWaves;
-            waterLook.posts = m_facility.SeaPosts();
-            waterLook.fineMiddle = m_facility.Terrain().WaterMiddle();
-            waterLook.fineReach = m_facility.Terrain().WaterFineReach();
+            waterLook.posts = WaterLand().SeaPosts();
+            waterLook.fineMiddle = WaterLand().Terrain().WaterMiddle();
+            waterLook.fineReach = WaterLand().Terrain().WaterFineReach();
             waterLook.skyBrightness = cv_skyBrightness.Get();
             waterLook.linear = app.GetPostProcess().Active();
             waterLook.storm = storm;
             {
                 // The low cloud over the far sea is what it meets, and is lost into (fs_post_final's deck)
                 const Environment& seen = m_scene.GetEnvironment();
-                const float cover = app.GetPostProcess().Active() && m_facility.Built() && cv_clouds.Get() ? seen.deckCover : 0.0f;
+                const float cover = app.GetPostProcess().Active() && WaterLand().Built() && cv_clouds.Get() ? seen.deckCover : 0.0f;
                 waterLook.overcast = (seen.ambientSky * glm::mix(1.6f, 0.7f, seen.cloudDark) + seen.fogColor * 0.25f) * 0.6f +
                                      seen.sunColor * seen.sunIntensity * (0.2f + 0.25f * std::max(-seen.sunDirection.y, 0.0f));
                 waterLook.overcastShare = cover * glm::smoothstep(0.45f, 0.85f, cover);
             }
             waterLook.pixel = {1.0f / static_cast<float>(std::max(app.GetRenderer().Width(), 1)), 1.0f / static_cast<float>(std::max(app.GetRenderer().Height(), 1))};
             // The water in the ice's holes under what stands out over it
-            if (const Mesh* holes = m_facility.IceHoles().IsValid() ? app.GetMeshes().Get(m_facility.IceHoles()) : nullptr)
+            if (const Mesh* holes = WaterLand().IceHoles().IsValid() ? app.GetMeshes().Get(WaterLand().IceHoles()) : nullptr)
             {
                 WaterRenderer::Look holeLook = waterLook;
                 holeLook.kind = 0;
@@ -4961,7 +4975,7 @@ void PredationGame::OnRender()
             }
             m_water.Draw(Renderer::kViewTranslucent, Depth::Test(), *water, m_scene.GetEnvironment(), viewPosition, waterLook);
             // The tops of the ice afloat in them
-            for (const SiteMap::IcePlace& place : m_facility.Ice())
+            for (const SiteMap::IcePlace& place : WaterLand().Ice())
             {
                 const Mesh* tops = place.topMesh.IsValid() && glm::distance(place.ice.at, glm::vec2(viewPosition.x, viewPosition.z)) < 150.0f ? app.GetMeshes().Get(place.topMesh) : nullptr;
                 if (tops != nullptr)
@@ -5008,6 +5022,8 @@ void PredationGame::OnRender()
         look.lift = lockout.level * (lockout.max.y - lockout.min.y) - 0.02f;
         m_water.Draw(Renderer::kViewTranslucent, Depth::Test(), *sheet, m_scene.GetEnvironment(), viewPosition, look);
     }
+    // The panes with water past them, what runs down them over it
+    app.GetSceneRenderer().DrawGlass(Renderer::kViewTranslucent, viewPosition);
     if (m_screen == Screen::Title)
     {
         DrawDebugOverlays();
@@ -5026,14 +5042,20 @@ void PredationGame::OnRender()
                       glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
                       m_scene.GetEnvironment(), viewPosition, m_airSprites);
         AcidFumes(m_airSprites, viewPosition);
-        if (m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water)
+    }
+    if (WaterLand().Built())
+    {
+        if (WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Water)
         {
-            for (const Fall& fall : m_facility.Terrain().Falls())
+            for (const Fall& fall : WaterLand().Terrain().Falls())
             {
                 fall.Spray(std::fmod(m_campaign.clock, 86400.0), glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
                            m_scene.GetEnvironment(), viewPosition, m_airSprites);
             }
         }
+    }
+    if (m_facility.Built())
+    {
         Vents::Jets(m_facility.GetVents(), m_campaign.clock, glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
                     m_scene.GetEnvironment(), viewPosition, m_airSprites);
     }

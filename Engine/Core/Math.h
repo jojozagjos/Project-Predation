@@ -59,4 +59,12 @@ struct Transform
     static Transform At(const glm::vec3& position) { return Transform{position}; }
 };
 
+// A damped spring that stays steady however long the frame was
+template <typename T>
+void SpringTo(T& value, T& speed, const T& goal, float stiffness, float damping, float dt)
+{
+    speed = (speed + (goal - value) * (stiffness * dt)) / (1.0f + damping * dt + stiffness * dt * dt);
+    value += speed * dt;
+}
+
 } // namespace pred

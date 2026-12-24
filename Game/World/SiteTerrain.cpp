@@ -984,6 +984,12 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
                 const glm::vec2 to = valley.end - middle;
                 most = std::max(most, glm::length(to) > 1.0e-3f ? glm::dot(out, to / glm::length(to)) : -1.0f);
             }
+            // Nor where an outpost's road goes out
+            for (const SitePlan::Road& road : plan.openEdge ? plan.roads : std::vector<SitePlan::Road>{})
+            {
+                const glm::vec2 to = road.line.empty() ? glm::vec2(0.0f) : road.line.back() - middle;
+                most = std::max(most, glm::length(to) > 1.0e-3f ? glm::dot(out, to / glm::length(to)) : -1.0f);
+            }
             return most;
         };
         if (worst(side) > 0.3f)
@@ -1455,7 +1461,7 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         PlanLake(plan, levelRects, (static_cast<uint64_t>(m_seed) << 16) ^ 0x1A4Eull);
     }
     m_ravine = {};
-    if (m_water == Water::None && !stream && !m_openEdge && !m_cavern.There())
+    if (m_water == Water::None && !stream && !m_cavern.There())
     {
         PlanRavine(plan, levelRects, (static_cast<uint64_t>(m_seed) << 18) ^ 0x4A71ull);
     }
@@ -1558,6 +1564,10 @@ float SiteTerrain::Clearance(const SitePlan& plan, const std::vector<std::pair<g
         {
             nearest = std::min(nearest, glm::distance(p, glm::vec2(block.centre.x, block.centre.z)) - std::max(block.size.x, block.size.z) * 0.5f);
         }
+    }
+    for (const SitePlan::Outlying& piece : plan.outlying)
+    {
+        nearest = std::min(nearest, glm::distance(p, piece.at) - piece.reach);
     }
     for (const SitePlan::Tunnel& tunnel : plan.tunnels)
     {
@@ -2060,7 +2070,8 @@ void SiteTerrain::PlanStream(const SitePlan& plan, uint64_t seed)
     // Over the world's own ground, banks and all, clear of the pad
     const auto open = [&](const glm::vec2& p)
     {
-        if (!OnField(p.x, p.y) || glm::distance(p, landing) < 35.0f + half)
+        if (!OnField(p.x, p.y) || glm::distance(p, landing) < 35.0f + half ||
+            std::any_of(plan.outlying.begin(), plan.outlying.end(), [&](const SitePlan::Outlying& piece) { return glm::distance(p, piece.at) < 2.0f * half + piece.reach + 2.0f; }))
         {
             return false;
         }

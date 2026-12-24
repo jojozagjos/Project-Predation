@@ -253,6 +253,13 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
     {
         a.plan = CreatureSeed::Plan(seed);
     }
+    // Whether it is built as a person is, if it stands on two legs, and some of those go on all fours instead
+    SeededRandom built(AnatomyStream(seed & ~CreatureSeed::kVariantBits) ^ 0x9E6C63D0876A9A47ull);
+    const bool manlike = built.Unit() < 0.4f;
+    if (a.plan == BodyPlan::Biped && CreatureSeed::Plan(seed) >= BodyPlan::Count && manlike && built.Unit() < 0.35f)
+    {
+        a.plan = BodyPlan::Crawler;
+    }
     const bool crawler = a.plan == BodyPlan::Crawler;
     SeededRandom look(AnatomyStream(seed) ^ 0x5bd1e9955bd1e995ull);
     {
@@ -287,9 +294,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         {
             a.headShape = h < 0.28f ? HeadShape::Ordinary : h < 0.4f ? HeadShape::Snout : h < 0.52f ? HeadShape::Pitted : h < 0.65f ? HeadShape::Beak
                         : h < 0.8f ? HeadShape::Maw : HeadShape::Skull;
-            // Some of those on two legs are built as a person is
-            SeededRandom built(AnatomyStream(seed & ~CreatureSeed::kVariantBits) ^ 0x9E6C63D0876A9A47ull);
-            a.person = a.plan == BodyPlan::Biped && built.Unit() < 0.4f;
+            a.person = a.plan == BodyPlan::Biped && manlike;
             if (a.person && (a.build == BodyBuild::Shelled || a.build == BodyBuild::Hunched))
             {
                 a.build = BodyBuild::Gaunt;
@@ -1017,7 +1022,8 @@ CreatureCapabilities CreatureCapabilities::From(const CreatureAnatomy& a)
         c.size = SizeClass::Medium;
     }
     c.fitsVents = c.size == SizeClass::Small || (c.size == SizeClass::Medium && height < 1.35f);
-    c.climbs = c.mass < (a.plan == BodyPlan::Hexapod ? 260.0f : 100.0f);
+    // Up walls on four legs or more, never on two
+    c.climbs = a.plan != BodyPlan::Biped && c.mass < (a.plan == BodyPlan::Hexapod ? 260.0f : 100.0f);
     // Some take to water, some will not go into it
     {
         const uint32_t h = (a.seed & ~CreatureSeed::kVariantBits) * 2246822519u + 0x27D4EB2Fu;

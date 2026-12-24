@@ -287,6 +287,26 @@ def pod(p, x, z, side, w=0.42, long=0.72, high=0.98):
     p.cyl("DarkSteel", (o + side * 0.04, high - 0.02, z), 0.11, 0.06, "x", 18, 0.012)
     p.cyl("Steel", (x - side * w * 0.5, high, z), 0.09, w * 0.7, "x", 18)
 
+WEBBING = (0.2, 0.2, 0.21)
+
+def harness(p, low, top, down, buckle, side):
+    """Five straps to one buckle: over the shoulders from the top of the back, across the lap from the shell, and up from between."""
+    for s in (-1, 1):
+        p.strap("Fabric", [(s * 0.1, *q) for q in top] + [(s * k, *q) for k, q in down], 0.046, (0, 0.25, -1), tint=WEBBING)
+        p.strap("Fabric", [(s * side, low + 0.05, 0.1), (s * (side - 0.035), low + 0.11, 0.1), (s * 0.13, low + 0.116, buckle[1] - 0.045), (s * 0.035, buckle[0] - 0.006, buckle[1] - 0.004)], 0.046,
+                [(-s, 0.2, 0), (-s * 0.6, 1, 0), (0, 1, -0.2), (0, 1, -0.7)], tint=WEBBING)
+        # What each is drawn tight by
+        k, q = down[0]
+        p.box("Steel", (s * k - 0.03, q[0] - 0.016, q[1] - 0.012), (s * k + 0.03, q[0] + 0.016, q[1] + 0.002), 0.003, pitch=10.0)
+        p.box("DarkSteel", (s * side - 0.012, low + 0.02, 0.07), (s * side + 0.012, low + 0.075, 0.13), 0.004)
+    p.strap("Fabric", [(0, low + 0.1, -0.05), (0, low + 0.103, 0.03), (0, buckle[0] - 0.012, buckle[1] - 0.008)], 0.044, (0, 1, -0.5), tint=WEBBING)
+    with p.at((0, *buckle), pitch=-58.0):
+        p.cyl("DarkSteel", (0, 0.004, 0), 0.036, 0.018, seg=24, bevel=0.004)
+        p.cyl("Plastic", (0, 0.016, 0), 0.023, 0.01, seg=20, bevel=0.003, tint=RED)
+        for k in range(5):
+            a = math.pi * (0.5 + 2 * k / 5)
+            p.box("Steel", (0.043 * math.cos(a) - 0.012, 0.0, 0.043 * math.sin(a) - 0.012), (0.043 * math.cos(a) + 0.012, 0.006, 0.043 * math.sin(a) + 0.012), 0.002, yaw=-math.degrees(a))
+
 def seat(p, x, y, z, yaw=0.0, low=0.36, short=False):
     """A bucket on a damped post, a harness over it, facing the front; or a plain one against a side, `short`."""
     if short:
@@ -295,8 +315,7 @@ def seat(p, x, y, z, yaw=0.0, low=0.36, short=False):
             p.prism("DarkPlastic", [(-0.24, low - 0.05), (0.24, low - 0.05), (0.33, low + 0.62), (0.28, low + 0.64), (0.19, low + 0.03), (-0.23, low + 0.01)], "x", -0.25, 0.25, 0.01)
             p.cushion("Fabric", (0, low + 0.05, -0.02), (0.44, 0.09, 0.42), 9.0, 2, tint=SEAT, sag=0.01)
             p.cushion("Fabric", (0, low + 0.36, 0.205), (0.42, 0.46, 0.07), 9.0, 2, tint=SEAT, pitch=8.0)
-            for s in (-1, 1):
-                p.tube("Fabric", [(s * 0.11, low + 0.6, 0.245), (s * 0.12, low + 0.34, 0.158), (s * 0.1, low + 0.115, 0.11)], 0.02, 6, 0.05, tint=OCHRE, flat=0.3)
+            harness(p, low, [(low + 0.63, 0.27), (low + 0.607, 0.222), (low + 0.55, 0.19)], [(0.092, (low + 0.38, 0.163)), (0.06, (low + 0.22, 0.142)), (0.026, (low + 0.158, 0.126))], (low + 0.142, 0.122), 0.228)
         return
     with p.at((x, y, z), yaw=yaw):
         p.cyl("DarkSteel", (0, low * 0.42, 0.02), 0.06, low * 0.84, seg=14)
@@ -307,9 +326,7 @@ def seat(p, x, y, z, yaw=0.0, low=0.36, short=False):
         p.cushion("Fabric", (0, low + 0.045, -0.01), (0.44, 0.1, 0.44), 9.0, 2, tint=SEAT, sag=0.01)
         p.cushion("Fabric", (0, low + 0.42, 0.28), (0.42, 0.58, 0.09), 9.0, 2, tint=SEAT, pitch=10.5)
         p.cushion("Fabric", (0, low + 0.82, 0.37), (0.27, 0.17, 0.08), 8.0, 1, tint=SEAT, pitch=10.5)
-        for s in (-1, 1):
-            p.tube("Fabric", [(s * 0.1, low + 0.72, 0.31), (s * 0.11, low + 0.4, 0.215), (s * 0.09, low + 0.12, 0.13)], 0.022, 6, 0.06, tint=OCHRE, flat=0.3)
-        p.box("Steel", (-0.035, low + 0.09, 0.09), (0.035, low + 0.13, 0.13), 0.006)
+        harness(p, low, [(low + 0.74, 0.385), (low + 0.722, 0.33), (low + 0.67, 0.274)], [(0.094, (low + 0.44, 0.229)), (0.062, (low + 0.24, 0.192)), (0.026, (low + 0.164, 0.17))], (low + 0.148, 0.164), 0.224)
 
 def stick(p, x, y, z):
     """A column to steer by, held in one hand, on its console."""
@@ -399,7 +416,7 @@ def rail(p, pts, r=0.02):
 
 # How the cabs of the larger ones are shaped
 NOSE = (0.55, 1.0, 0.95, 1.3, 0.9, 1.5, 0.74, 1.62)
-BROW = (0.7, 0.95, 1.18, 1.42, 1.12, 2.15, 0.78, 2.78)
+BROW = (0.7, 0.95, 1.18, 1.42, 1.12, 2.5, 0.78, 3.28)
 
 def cab(p, z0, z1, way=None, door=None):
     """A cab with its glass all round its front, its floor at 1.15: closed behind or with a way through, or a hatch up in one side."""
@@ -411,8 +428,8 @@ def cab(p, z0, z1, way=None, door=None):
     hull = Hull(p, [(z0, NOSE), (mid, BROW), (z1 - 0.18, BROW), (z1, BROW)], faces, [z1 - 0.09])
     ring = ring_of(BROW)
     # The brow over the glass, and a bar down the middle of it
-    p.box("DarkSteel", (-0.8, 2.76, mid - 0.06), (0.8, 2.84, mid + 0.05), 0.012)
-    a, b = Vector((0, 1.62, z0)), Vector((0, 2.78, mid))
+    p.box("DarkSteel", (-0.8, 3.26, mid - 0.06), (0.8, 3.34, mid + 0.05), 0.012)
+    a, b = Vector((0, 1.62, z0)), Vector((0, 3.28, mid))
     n = Vector((0, b.z - a.z, a.y - b.y)).normalized()
     p.prism("DarkSteel", [(q.z, q.y) for q in (a + n * 0.03, b + n * 0.03, b - n * 0.08, a - n * 0.08)], "x", -0.035, 0.035, 0.0)
     bulkhead(p, NOSE, z0 + 0.03, thick=0.06)
@@ -426,14 +443,14 @@ def cab(p, z0, z1, way=None, door=None):
         seat(p, s * 0.4, 1.15, z0 + 1.42)
         stick(p, s * 0.72, 1.62, z0 + 1.3)
         p.box("DarkSteel", (s * 0.72 - 0.04, 1.15, z0 + 1.14), (s * 0.72 + 0.04, 1.5, z0 + 1.38), 0.0)
-    light(p, mid + 0.25, z1 - 0.4, 2.71)
-    beacon(p, 0.45, 2.78, z1 - 0.4)
-    lamps(p, 0.0, 2.9, mid - 0.02, 5, 0.15, 0.05)
+    light(p, mid + 0.25, z1 - 0.4, 3.21)
+    beacon(p, 0.45, 3.28, z1 - 0.4)
+    lamps(p, 0.0, 3.4, mid - 0.02, 5, 0.15, 0.05)
     if door:
         # The hatch, up on its arms, its frame and a ladder to it
         s = door
         za, zb = mid + 0.02, z1 - 0.2
-        with p.at((s * 0.79, 2.8, 0), roll=s * 100.0):
+        with p.at((s * 0.79, 3.3, 0), roll=s * 100.0):
             q = [(0.0, 0.0), (s * 0.36, -0.63), (s * 0.42, -1.34)]
             for (xa, ya), (xb, yb) in zip(q, q[1:]):
                 c = [(xa, ya, za + 0.02), (xb, yb, za + 0.02), (xb, yb, zb - 0.02), (xa, ya, zb - 0.02)]
@@ -442,7 +459,7 @@ def cab(p, z0, z1, way=None, door=None):
                 else:
                     slab(p, "Enamel", c, 0.06, (-s * 2.0, -1.0, (za + zb) / 2))
         for z in (za + 0.1, zb - 0.1):
-            p.tube("Steel", [(s * 1.1, 2.17, z), (s * 1.34, 3.2, z)], 0.016, 8)
+            p.tube("Steel", [(s * 1.1, 2.67, z), (s * 1.34, 3.7, z)], 0.016, 8)
         for z in (za - 0.012, zb + 0.012):
             pts = [(s * x, y, z) for x, y in ring[1:4]]
             p.tube("Plastic", pts, 0.028, 8, tint=OCHRE)
@@ -478,21 +495,21 @@ def packs(p, s, x, y, z, n=3):
 def hauler():
     """A cab and a hold joined by a collar, walked through from the ramp to the seats."""
     p = Prop("vehicle_hauler", 21)
-    cab(p, -4.1, -1.8, (0.42, 1.17, 2.5))
+    cab(p, -4.1, -1.8, (0.42, 1.11, 3.12))
     # The collar between them
-    small = (0.62, 1.03, 0.98, 1.5, 0.92, 2.1, 0.62, 2.62)
+    small = (0.62, 1.03, 0.98, 1.5, 0.92, 2.5, 0.62, 3.26)
     for k in range(4):
         hoop(p, "DarkPlastic", ring_of(small), -1.8 + k * 0.1, -1.72 + k * 0.1, -0.05, 0.05 if k % 2 else 0.1)
     hoop(p, "DarkPlastic", ring_of(small), -1.84, -1.36, -0.09, -0.02)
     p.box("DarkSteel", (-0.6, 1.1, -1.95), (0.6, 1.15, -1.3), 0.0)
-    hold = (0.72, 0.97, 1.28, 1.5, 1.28, 2.3, 0.86, 2.98)
+    hold = (0.72, 0.97, 1.28, 1.5, 1.28, 2.5, 0.86, 3.32)
     z0, z1 = -1.4, 3.4
     stops = [z0, z0 + 1.2, z0 + 2.4, z0 + 3.6, z1]
     hull = Hull(p, [(z, hold) for z in stops], {(1, UP_L): "pane", (1, UP_R): "pane"}, [stops[0] + 0.06, *stops[1:4], z1 - 0.06])
-    bulkhead(p, hold, z0 + 0.05, (0.42, 1.17, 2.5))
-    bulkhead(p, hold, z1 - 0.06, (0.78, 1.17, 2.72))
+    bulkhead(p, hold, z0 + 0.05, (0.42, 1.11, 3.12))
+    bulkhead(p, hold, z1 - 0.06, (0.78, 1.11, 3.14))
     hull.floor(z0 + 0.02, z1 - 0.02, 1.15, half=0.94)
-    light(p, z0 + 0.5, z1 - 0.7, 2.9)
+    light(p, z0 + 0.5, z1 - 0.7, 3.24)
     ramp(p, 0.76, z1 + 0.03, 1.13, 2.1)
     spine(p, -3.4, 3.2, 0.78)
     for z in (-2.75, 0.75, 2.2):
@@ -606,9 +623,9 @@ def sled():
     # What it carries: two cells for a ship on chocks, and a crate, all of it strapped
     for z in (-0.9, 0.55):
         body = [(0.0, -1.05), (0.3, -1.05), (0.42, -0.95), (0.5, -0.78), (0.5, 0.78), (0.42, 0.95), (0.3, 1.05), (0.0, 1.05)]
-        p.lathe("Plastic", body, (0.0, y + 0.58, z), "x", 8, tint=(0.55, 0.62, 0.68), sharp=20.0, pitch=22.5)
+        p.lathe("Plastic", body, (0.0, y + 0.58, z), "x", 32, tint=(0.55, 0.62, 0.68))
         for x in (-0.6, 0.0, 0.6):
-            p.lathe("DarkSteel", [(0.47, -0.05), (0.535, -0.05), (0.535, 0.05), (0.47, 0.05), (0.47, -0.05)], (x, y + 0.58, z), "x", 8, sharp=20.0, pitch=22.5)
+            p.lathe("DarkSteel", [(0.47, -0.05), (0.535, -0.05), (0.535, 0.05), (0.47, 0.05), (0.47, -0.05)], (x, y + 0.58, z), "x", 32)
         for x in (-0.75, 0.75):
             p.prism("DarkPlastic", [(z - 0.5, y), (z + 0.5, y), (z + 0.36, y + 0.2), (z + 0.2, y + 0.1), (z - 0.2, y + 0.1), (z - 0.36, y + 0.2)], "x", x - 0.07, x + 0.07, 0.006)
         for x in (-1.06, 1.06):
@@ -763,11 +780,11 @@ def carrier():
     """What fetches a crew: in by its side, seats facing over the way down its middle."""
     p = Prop("vehicle_carrier", 26)
     floor = 0.86
-    body = (0.86, 0.66, 1.36, 1.12, 1.34, 1.95, 0.96, 2.74)
+    body = (0.86, 0.66, 1.36, 1.12, 1.34, 2.15, 0.96, 3.04)
     nose = (0.7, 0.78, 1.08, 1.02, 1.04, 1.2, 0.86, 1.32)
     z0, z1 = -4.4, 4.2
     stops = [z0, z0 + 1.15, -2.35, -1.1, 0.35, 1.8, 3.2, z1]
-    tail = (0.8, 0.8, 1.24, 1.16, 1.2, 1.85, 0.86, 2.5)
+    tail = (0.8, 0.8, 1.24, 1.16, 1.2, 2.05, 0.86, 2.8)
     stations = [(z, nose if k == 0 else tail if k == 7 else body) for k, z in enumerate(stops)]
     faces = {(0, ROOF): "pane", (0, UP_L): "pane", (0, UP_R): "pane", (1, UP_L): "pane", (1, UP_R): "pane"}
     for k in (3, 4, 5):
@@ -788,16 +805,17 @@ def carrier():
             pane(p, q, (0, 1.7, zb + 0.7))
         else:
             slab(p, "Enamel", q, 0.05, (0, 1.7, zb + 0.7))
-    for y, x in ((2.66, 1.05), (0.98, 1.27)):
+    for y, x in ((2.95, 1.05), (0.767, 1.043)):
         p.tube("Steel", [(x, y, za - 0.02), (x, y, zb + 1.34)], 0.022, 8)
     r8 = ring_of(body)
     for z in (za, zb):
         p.tube("Plastic", [(*grown(r8, 0.03)[k], z) for k in range(4)], 0.03, 8, tint=OCHRE)
-    p.box("DarkSteel", (0.8, 0.4, za + 0.08), (1.5, 0.44, zb - 0.08), 0.006)
-    p.box("Plastic", (1.44, 0.436, za + 0.1), (1.5, 0.446, zb - 0.1), 0.0, tint=OCHRE)
-    for z in (za + 0.14, zb - 0.14):
-        p.prism("DarkSteel", [(0.72, 0.66), (0.86, 0.66), (1.42, 0.41), (0.9, 0.41)], "z", z - 0.02, z + 0.02, 0.0)
-    rail(p, [(1.2, 0.95, za), (1.2, 0.95, za + 0.09), (1.2, 2.2, za + 0.09), (1.04, 2.6, za + 0.09), (1.04, 2.6, za)], 0.018)
+    for x, y in ((0.98, 0.58), (1.3, 0.3)):
+        p.box("DarkSteel", (x, y - 0.04, za + 0.08), (x + 0.36, y, zb - 0.08), 0.006)
+        p.box("Plastic", (x + 0.3, y - 0.004, za + 0.1), (x + 0.36, y + 0.006, zb - 0.1), 0.0, tint=OCHRE)
+    for z in (za + 0.12, zb - 0.12):
+        p.prism("DarkSteel", [(0.72, 0.66), (0.86, 0.66), (1.32, 0.545), (1.64, 0.27), (1.34, 0.27), (0.94, 0.5)], "z", z - 0.02, z + 0.02, 0.0)
+    rail(p, [(1.2, 0.95, za), (1.2, 0.95, za + 0.09), (1.2, 2.2, za + 0.09), (1.04, 2.9, za + 0.09), (1.04, 2.9, za)], 0.018)
     # Two at the front
     console(p, 0.86, 1.36, z0 + 0.5)
     for s in (-1, 1):
@@ -808,20 +826,20 @@ def carrier():
     for s in (-1, 1):
         for z in ((-1.95, -1.45) if s < 0 else ()) + (-0.72, -0.12, 0.72, 1.36, 2.16, 2.8):
             seat(p, s * 0.86, floor, z, yaw=90.0 * s, low=0.36, short=True)
-        rail(p, [(s * 0.32, 2.56, za), (s * 0.32, 2.56, 3.3)], 0.017)
+        rail(p, [(s * 0.32, 2.86, za), (s * 0.32, 2.86, 3.3)], 0.017)
         for z in (za + 0.2, 0.35, 1.8, 3.1):
-            p.cyl("Steel", (s * 0.32, 2.62, z), 0.012, 0.13, seg=8)
+            p.cyl("Steel", (s * 0.32, 2.92, z), 0.012, 0.13, seg=8)
         lamps(p, s * 0.7, 1.12, z0 - 0.01, 2, 0.16, 0.055)
         tails(p, s * 0.98, 1.5, z1 - 0.0)
-    light(p, za + 0.1, 3.1, 2.665)
-    lamps(p, 0.0, 2.84, stops[1] + 0.02, 5, 0.16, 0.05)
-    beacon(p, 0.5, 2.74, stops[1] + 0.5)
+    light(p, za + 0.1, 3.1, 2.965)
+    lamps(p, 0.0, 3.14, stops[1] + 0.02, 5, 0.16, 0.05)
+    beacon(p, 0.5, 3.04, stops[1] + 0.5)
     # On its roof what keeps the air in it fit to breathe
-    p.box("Enamel", (-0.6, 2.73, 1.95), (0.6, 2.98, 3.05), 0.04, 2)
+    p.box("Enamel", (-0.6, 3.03, 1.95), (0.6, 3.28, 3.05), 0.04, 2)
     for x in (-0.28, 0.28):
-        p.cyl("DarkSteel", (x, 2.985, 2.5), 0.22, 0.03, seg=24)
+        p.cyl("DarkSteel", (x, 3.285, 2.5), 0.22, 0.03, seg=24)
         for k in range(3):
-            p.box("Steel", (x - 0.2, 2.998, 2.4 + k * 0.1 - 0.01), (x + 0.2, 3.008, 2.4 + k * 0.1 + 0.01), 0.0)
+            p.box("Steel", (x - 0.2, 3.298, 2.4 + k * 0.1 - 0.01), (x + 0.2, 3.308, 2.4 + k * 0.1 + 0.01), 0.0)
     # A hatch in its tail
     c = 0.16
     line = [(0.42, 1.0 + c), (0.42, 2.2 - c), (0.42 - c, 2.2), (-0.42 + c, 2.2), (-0.42, 2.2 - c), (-0.42, 1.0 + c), (-0.42 + c, 1.0), (0.42 - c, 1.0)]
@@ -841,30 +859,30 @@ def carrier():
 def crawler():
     """For bad ground: two hulls hitched together on four track pods, a ramp behind."""
     p = Prop("vehicle_crawler", 27)
-    cab(p, -4.2, -1.9, (0.42, 1.17, 2.5))
-    small = (0.62, 1.03, 0.98, 1.5, 0.92, 2.1, 0.62, 2.62)
+    cab(p, -4.2, -1.9, (0.42, 1.11, 3.12))
+    small = (0.62, 1.03, 0.98, 1.5, 0.92, 2.5, 0.62, 3.26)
     for k in range(6):
         hoop(p, "DarkPlastic", ring_of(small), -1.9 + k * 0.1, -1.82 + k * 0.1, -0.05, 0.05 if k % 2 else 0.1)
     hoop(p, "DarkPlastic", ring_of(small), -1.94, -1.28, -0.09, -0.02)
     p.box("DarkSteel", (-0.6, 1.1, -2.05), (0.6, 1.15, -1.2), 0.0)
-    body = (0.86, 0.97, 1.3, 1.38, 1.24, 2.1, 0.84, 2.78)
+    body = (0.86, 0.97, 1.3, 1.38, 1.24, 2.5, 0.84, 3.28)
     z0, z1 = -1.32, 2.7
     stops = [z0, z0 + 1.35, z0 + 2.7, z1]
     hull = Hull(p, [(z, body) for z in stops], {(0, UP_L): "pane", (0, UP_R): "pane", (1, UP_L): "pane", (1, UP_R): "pane"}, [z0 + 0.06, stops[1], stops[2], z1 - 0.06])
-    bulkhead(p, body, z0 + 0.05, (0.42, 1.17, 2.5))
-    bulkhead(p, body, z1 - 0.06, (0.7, 1.17, 2.55))
+    bulkhead(p, body, z0 + 0.05, (0.42, 1.11, 3.12))
+    bulkhead(p, body, z1 - 0.06, (0.7, 1.11, 3.12))
     hull.floor(z0 + 0.02, z1 - 0.02, 1.15, half=0.98)
-    light(p, z0 + 0.5, z1 - 0.7, 2.7)
+    light(p, z0 + 0.5, z1 - 0.7, 3.2)
     ramp(p, 0.68, z1 + 0.03, 1.13, 2.0)
     spine(p, -3.5, 2.5, 0.8)
     for s in (-1, 1):
         for z in (-0.7, 0.0, 0.7, 1.4):
             seat(p, s * 0.78, 1.15, z, yaw=90.0 * s, low=0.34, short=True)
-        rail(p, [(s * 0.3, 2.58, z0 + 0.3), (s * 0.3, 2.58, z1 - 0.4)], 0.017)
+        rail(p, [(s * 0.3, 3., z0 + 0.3), (s * 0.3, 3., z1 - 0.4)], 0.017)
         for z in (z0 + 0.4, 0.7, z1 - 0.5):
-            p.cyl("Steel", (s * 0.3, 2.65, z), 0.012, 0.14, seg=8)
+            p.cyl("Steel", (s * 0.3, 3.115, z), 0.012, 0.21, seg=8)
         # Lockers by the ramp
-        p.box("Plastic", (min(s * 0.78, s * 1.2), 1.4, 1.9), (max(s * 0.78, s * 1.2), 2.0, 2.45), 0.012, tint=GREY)
+        p.box("Plastic", (min(s * 0.78, s * 1.215), 1.4, 1.9), (max(s * 0.78, s * 1.215), 2.0, 2.45), 0.012, tint=GREY)
         p.box("Steel", (min(s * 0.765, s * 0.782), 1.66, 2.12), (max(s * 0.765, s * 0.782), 1.72, 2.24), 0.004)
         tails(p, s * 1.0, 1.85, z1)
         for z in (-3.1, 1.15):
@@ -872,17 +890,17 @@ def crawler():
             p.box("DarkSteel", (min(s * 0.3, s * 1.1), 0.88, z - 0.11), (max(s * 0.3, s * 1.1), 1.08, z + 0.11), 0.012)
         packs(p, s, 0.42, 0.44, -1.55, 3)
         # Rails along its roof
-        p.tube("DarkSteel", [(s * 0.72, 2.78, z0 + 0.3), (s * 0.72, 2.95, z0 + 0.3), (s * 0.72, 2.95, z1 - 0.3), (s * 0.72, 2.78, z1 - 0.3)], 0.02, 8, 0.06)
+        p.tube("DarkSteel", [(s * 0.72, 3.280, z0 + 0.3), (s * 0.72, 3.450, z0 + 0.3), (s * 0.72, 3.450, z1 - 0.3), (s * 0.72, 3.280, z1 - 0.3)], 0.02, 8, 0.06)
     for k in range(4):
-        p.cyl("DarkSteel", (0, 2.95, z0 + 0.4 + k * 1.07), 0.015, 1.44, "x", 8)
-    p.box("Plastic", (-0.55, 2.965, 0.6), (0.55, 3.28, 1.6), 0.04, 2, tint=GREY)
+        p.cyl("DarkSteel", (0, 3.450, z0 + 0.4 + k * 1.07), 0.015, 1.44, "x", 8)
+    p.box("Plastic", (-0.55, 3.465, 0.6), (0.55, 3.780, 1.6), 0.04, 2, tint=GREY)
     for z in (0.8, 1.4):
-        p.box("DarkSteel", (-0.56, 2.97, z - 0.03), (0.56, 3.29, z + 0.03), 0.005)
+        p.box("DarkSteel", (-0.56, 3.470, z - 0.03), (0.56, 3.790, z + 0.03), 0.005)
     # What it looks about with
-    p.cyl("DarkSteel", (0.0, 2.84, -0.55), 0.16, 0.14, seg=20)
-    p.lathe("Enamel", [(0.0, -0.05), (0.26, -0.05), (0.3, 0.0), (0.28, 0.14), (0.2, 0.25), (0.08, 0.3), (0.0, 0.31)], (0.0, 2.95, -0.55), seg=24)
-    p.tube("Steel", [(-0.62, 2.76, -0.95), (-0.62, 4.1, -0.95)], 0.009, 6)
-    p.cyl("DarkSteel", (-0.62, 2.82, -0.95), 0.03, 0.1, seg=10)
+    p.cyl("DarkSteel", (0.0, 3.340, -0.55), 0.16, 0.14, seg=20)
+    p.lathe("Enamel", [(0.0, -0.05), (0.26, -0.05), (0.3, 0.0), (0.28, 0.14), (0.2, 0.25), (0.08, 0.3), (0.0, 0.31)], (0.0, 3.450, -0.55), seg=24)
+    p.tube("Steel", [(-0.62, 3.260, -0.95), (-0.62, 4.600, -0.95)], 0.009, 6)
+    p.cyl("DarkSteel", (-0.62, 3.320, -0.95), 0.03, 0.1, seg=10)
     # A blade before it, up off the ground
     blade = [(-4.62, 0.3), (-4.58, 0.46), (-4.6, 0.68), (-4.72, 0.86), (-4.78, 0.84), (-4.67, 0.66), (-4.65, 0.46), (-4.7, 0.28)]
     p.prism("Enamel", blade, "x", -1.3, 1.3, 0.0)

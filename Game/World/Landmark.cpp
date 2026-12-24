@@ -388,6 +388,11 @@ std::vector<Placed> Scatter(uint32_t seed, const std::string& biome, SiteTerrain
                     fits = terrain.WaterDepth(round.x, round.y) < -0.5f;
                     lowest = std::min(lowest, terrain.GroundHeight(round.x, round.y));
                 }
+                // Nor where ships come in
+                for (const glm::vec4& low : plan.keepLow)
+                {
+                    fits = fits && !(at.x > low.x - one.radius && at.x < low.z + one.radius && at.y > low.y && at.y < low.w);
+                }
                 for (const Placed& other : placed)
                 {
                     fits = fits && glm::distance(glm::vec2(other.at.x, other.at.z), at) > (other.radius + one.radius) * 0.8f;

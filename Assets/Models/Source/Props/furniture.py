@@ -813,12 +813,12 @@ def workbench():
     # The board over it
     z = back - 0.012
     p.box("Enamel", (-w / 2 + 0.08, 1.15, z), (w / 2 - 0.08, 1.95, back), 0.004, tint=(0.6, 0.66, 0.72))
-    # Held up by two uprights off the bench's back legs
+    # On two uprights off the bench's back rail, behind it
     for sx in (-1, 1):
         x = sx * (w / 2 - 0.2)
-        p.box("DarkSteel", (x - 0.022, 0.18, back), (x + 0.022, 1.97, back + 0.03), 0.003)
-        for y in (0.8, 1.25, 1.85):
-            p.box("Steel", (x - 0.035, y, back - 0.002), (x + 0.035, y + 0.03, back + 0.034), 0.002)
+        p.box("DarkSteel", (x - 0.022, 0.8, back + 0.0005), (x + 0.022, 1.93, back + 0.026), 0.002)
+        for y in (1.19, 1.91):
+            p.bolt("Steel", (x, y, z - 0.002), "z", 0.009, 0.007)
     for r in range(7):
         for k in range(17):
             x, y = -w / 2 + 0.155 + k * 0.105, 1.215 + r * 0.11

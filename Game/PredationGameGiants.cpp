@@ -840,7 +840,7 @@ void PredationGame::ApplyGiantState(const GiantSnapshot& state)
     const GiantKind kind = state.kind == 1 ? GiantKind::Swimmer : GiantKind::Walker;
     if (!m_giant || m_giant->Seed() != state.seed || m_giant->Kind() != kind)
     {
-        if (!SpawnGiant(kind, state.seed, state.position, state.yaw))
+        if (!Giant::Ready(kind, state.seed) || !SpawnGiant(kind, state.seed, state.position, state.yaw))
         {
             return;
         }

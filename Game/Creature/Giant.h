@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -116,6 +117,9 @@ public:
 
     Giant(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, GiantKind kind, uint32_t seed, const glm::vec3& at, float yaw);
     ~Giant();
+    // Its body worked out on another thread, ahead of it being made, and whether that is done
+    static std::future<void> MakeAhead(GiantKind kind, uint32_t seed);
+    static bool Ready(GiantKind kind, uint32_t seed);
     Giant(const Giant&) = delete;
     Giant& operator=(const Giant&) = delete;
 
@@ -145,6 +149,9 @@ public:
 
     // Its parts, for rounds
     bool Owns(BodyHandle body) const;
+    // Which part of it a body is, the same on every machine (-1 none), and back
+    int PartOf(BodyHandle body) const;
+    BodyHandle Part(int part) const;
     void TakeDamage(float amount, int byPlayer, float time, BodyHandle hit = BodyHandle{});
     float Health() const { return m_health; }
     float MaxHealth() const { return m_maxHealth; }
@@ -490,12 +497,27 @@ private:
         glm::vec3 side{1.0f, 0.0f, 0.0f};
     };
     static constexpr int kStrandFine = 6; // frames drawn to a link
+    static constexpr float kFeelPast = 1.0f; // how far straight in it goes at a door or a window
     static constexpr float kStrikeWindup = 1.9f;
     static constexpr float kStrikeAll = 3.6f;
     static constexpr float kFeelFor = 15.0f;
     static constexpr float kFeelDeep = 6.5f; // no further in than this
     static constexpr float kHeldUp = 1.0f;   // where it has hold of somebody, up from their feet
     void MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin);
+    // Its own body, neck, head and legs, as its searchlights keep clear of them
+    struct Bulk
+    {
+        glm::vec3 body{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 radii{1.0f};
+        std::vector<glm::vec4> from; // each a rod, its radius in w
+        std::vector<glm::vec3> to;
+        glm::vec3 Off(glm::vec3 p, float apart) const;
+        bool Crossed(const glm::vec3& at, const glm::vec3& way, float reach) const;
+        // The nearest way to that one that nothing of it stands in
+        glm::vec3 Past(const glm::vec3& at, const glm::vec3& way, float reach) const;
+    };
+    Bulk BulkNow(const glm::vec3& body, const glm::quat& bodyTurn) const;
     // From its root, setting off `outward`, by way of each of `through` to the last of them
     void LayStrand(const Strand& strand, const glm::vec3& outward, const std::vector<glm::vec3>& through, const StrandLay& lay, std::vector<glm::vec3>& out) const;
     float StrandReach(size_t strand) const;
@@ -635,6 +657,7 @@ private:
         glm::vec3 at{0.0f};
         glm::vec3 way{0.0f, -0.5f, -0.86f};
         glm::vec3 aim{0.0f};
+        glm::vec3 out{0.0f}; // the way its limb is held out
         bool aimed = false;
         float on = 0.0f;
         float flicker = 1.0f;

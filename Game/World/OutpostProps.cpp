@@ -11,10 +11,107 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <map>
+#include <optional>
+#include <string>
 #include <utility>
 
 namespace pred
 {
+namespace
+{
+// Bumped into as it is shaped, but for what is small or see-through: a box does for those
+const PhysicsWorld::PreparedMesh* ShapeOf(const std::string& name, float biggest)
+{
+    if (biggest < 0.5f || name.rfind("fence_", 0) == 0)
+    {
+        return nullptr;
+    }
+    static std::map<std::string, PhysicsWorld::PreparedMesh> shapes;
+    const auto found = shapes.find(name);
+    if (found != shapes.end())
+    {
+        return &found->second;
+    }
+    MeshData whole;
+    for (const PropKit::Part& part : PropKit::Find(name))
+    {
+        whole.Append(part.mesh, glm::mat4(1.0f));
+    }
+    return &shapes.emplace(name, PhysicsWorld::PrepareMesh(whole)).first->second;
+}
+
+bool TakesPaint(FacilityMap::Piece::Kind kind) { return kind == FacilityMap::Piece::Kind::Paint || kind == FacilityMap::Piece::Kind::Enamel; }
+
+MeshData Tinted(MeshData mesh, const glm::vec3& tint)
+{
+    for (MeshVertex& vertex : mesh.vertices)
+    {
+        uint32_t colour = vertex.color & 0xff000000u;
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            const float was = static_cast<float>((vertex.color >> (channel * 8)) & 0xffu);
+            colour |= static_cast<uint32_t>(std::clamp(was * tint[channel], 0.0f, 255.0f)) << (channel * 8);
+        }
+        vertex.color = colour;
+    }
+    return mesh;
+}
+
+Material WoodOf() { return Surfaces::Apply(Material::Diffuse({0.75f, 0.7f, 0.65f}, 0.9f), "soil_cliff", 1.2f, 0.25f); }
+
+Material LeavesOf()
+{
+    Material leaves = Material::Diffuse(glm::vec3(1.0f), 0.7f);
+    leaves.baseColorTexture = Surfaces::FoliageAtlas();
+    leaves.cutout = true;
+    return leaves;
+}
+
+Transform WhereOf(const Outpost::Standing& thing)
+{
+    Transform where;
+    where.position = thing.at;
+    where.rotation = glm::angleAxis(glm::radians(thing.yaw), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(glm::radians(thing.tip), glm::vec3(1.0f, 0.0f, 0.0f));
+    where.scale = glm::vec3(thing.size * thing.along, thing.size, thing.size);
+    return where;
+}
+
+std::optional<SiteScatter::Kind> GrownOf(const std::string& name)
+{
+    using Kind = SiteScatter::Kind;
+    static const std::pair<const char*, Kind> kGrown[] = {{"tree", Kind::Tree}, {"dead tree", Kind::DeadTree}, {"shrub", Kind::Shrub}, {"grass", Kind::Grass}};
+    const auto found = std::find_if(std::begin(kGrown), std::end(kGrown), [&](const auto& each) { return name == each.first; });
+    return found != std::end(kGrown) ? std::optional<Kind>(found->second) : std::nullopt;
+}
+} // namespace
+
+std::vector<std::pair<Material, MeshData>> Outpost::PartsOf(const Standing& thing, const glm::vec3& growth)
+{
+    std::vector<std::pair<Material, MeshData>> parts;
+    const glm::mat4 where = WhereOf(thing).Matrix();
+    const auto put = [&](const Material& material, const MeshData& mesh)
+    {
+        if (!mesh.vertices.empty())
+        {
+            parts.emplace_back(material, MeshData{});
+            parts.back().second.Append(mesh, where);
+        }
+    };
+    if (const std::optional<SiteScatter::Kind> grown = GrownOf(thing.name))
+    {
+        const int variant = thing.variant % SiteScatter::kVariants;
+        put(WoodOf(), SiteScatter::Shape(*grown, variant, 7u));
+        put(LeavesOf(), SiteScatter::Leaves(*grown, variant, 7u, growth));
+        return parts;
+    }
+    for (const PropKit::Part& part : PropKit::Find(thing.name))
+    {
+        put(FacilityMap::PartMaterial(part.kind), thing.tint != glm::vec3(1.0f) && TakesPaint(part.kind) ? Tinted(part.mesh, thing.tint) : part.mesh);
+    }
+    return parts;
+}
+
 void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, const std::vector<Outpost::Standing>& things, const glm::vec3& growth, Outpost::Trees trees, const glm::vec3& origin, uint32_t structure)
 {
     Clear(scene, physics);
@@ -25,23 +122,17 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
         builder.Track(&m_entities, &m_bodies, &m_meshHandles);
         builder.SetStructure(structure);
         builder.BeginBatching(48.0f, true);
-        const Material wood = Surfaces::Apply(Material::Diffuse({0.75f, 0.7f, 0.65f}, 0.9f), "soil_cliff", 1.2f, 0.25f);
-        Material leaves = Material::Diffuse(glm::vec3(1.0f), 0.7f);
-        leaves.baseColorTexture = Surfaces::FoliageAtlas();
-        leaves.cutout = true;
+        const Material wood = WoodOf();
+        const Material leaves = LeavesOf();
         size_t made = 0;
         for (const Outpost::Standing& thing : things)
         {
-            Transform where;
-            where.position = origin + thing.at;
-            where.rotation = glm::angleAxis(glm::radians(thing.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
-            where.scale = glm::vec3(thing.size * thing.along, thing.size, thing.size);
+            Transform where = WhereOf(thing);
+            where.position += origin;
             using Kind = SiteScatter::Kind;
-            static const std::pair<const char*, Kind> kGrown[] = {{"tree", Kind::Tree}, {"dead tree", Kind::DeadTree}, {"shrub", Kind::Shrub}, {"grass", Kind::Grass}};
-            const auto grown = std::find_if(std::begin(kGrown), std::end(kGrown), [&](const auto& each) { return thing.name == each.first; });
-            if (grown != std::end(kGrown))
+            if (const std::optional<Kind> grown = GrownOf(thing.name))
             {
-                Kind kind = grown->second;
+                Kind kind = *grown;
                 int variant = thing.variant % SiteScatter::kVariants;
                 if (kind == Kind::Tree && trees == Outpost::Trees::None)
                 {
@@ -89,26 +180,13 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
             }
             const glm::vec3 size = (high - low) * where.scale;
             const float biggest = std::max({size.x, size.y, size.z});
-            builder.SetDrawDistance(biggest > 4.0f ? 0.0f : biggest > 0.8f ? 130.0f : 45.0f);
+            builder.SetDrawDistance(biggest > 4.0f ? 0.0f : biggest > 0.8f || thing.name.rfind("lamp_", 0) == 0 ? 130.0f : 45.0f);
             for (const PropKit::Part& part : PropKit::Find(thing.name))
             {
                 builder.SetShadows(part.kind != FacilityMap::Piece::Kind::Glass && biggest > 0.3f);
-                using Piece = FacilityMap::Piece::Kind;
-                const bool painted = part.kind == Piece::Paint || part.kind == Piece::Enamel;
-                if (thing.tint != glm::vec3(1.0f) && painted)
+                if (thing.tint != glm::vec3(1.0f) && TakesPaint(part.kind))
                 {
-                    MeshData coloured = part.mesh;
-                    for (MeshVertex& vertex : coloured.vertices)
-                    {
-                        uint32_t colour = vertex.color & 0xff000000u;
-                        for (int channel = 0; channel < 3; ++channel)
-                        {
-                            const float was = static_cast<float>((vertex.color >> (channel * 8)) & 0xffu);
-                            colour |= static_cast<uint32_t>(std::clamp(was * thing.tint[channel], 0.0f, 255.0f)) << (channel * 8);
-                        }
-                        vertex.color = colour;
-                    }
-                    builder.AddMesh("outpost_prop", where, coloured, FacilityMap::PartMaterial(part.kind), false);
+                    builder.AddMesh("outpost_prop", where, Tinted(part.mesh, thing.tint), FacilityMap::PartMaterial(part.kind), false);
                 }
                 else
                 {
@@ -121,10 +199,11 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
             }
             if (thing.solid && !thing.shaped && physics != nullptr)
             {
+                const PhysicsWorld::PreparedMesh* shape = where.scale == glm::vec3(1.0f) ? ShapeOf(thing.name, biggest) : nullptr;
                 Transform box = where;
                 box.scale = glm::vec3(1.0f);
                 box.position += where.rotation * ((low + high) * 0.5f * where.scale);
-                const BodyHandle body = physics->CreateBox(glm::max(size * 0.5f, glm::vec3(0.01f)), box, BodyMotion::Static);
+                const BodyHandle body = shape != nullptr ? physics->CreateMeshBody(*shape, where) : physics->CreateBox(glm::max(size * 0.5f, glm::vec3(0.01f)), box, BodyMotion::Static);
                 physics->SetTag(body, Surfaces::StepOfSet("", true));
                 physics->SetOverlapGroup(body, structure);
                 m_bodies.push_back(body);

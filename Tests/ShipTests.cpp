@@ -17,6 +17,7 @@
 #include "Game/World/WorldObjects.h"
 
 #include "Tests/FloatingParts.h"
+#include "Tests/OverlapFinder.h"
 #include "Tests/SharedFaces.h"
 
 #include <catch2/catch_approx.hpp>
@@ -365,6 +366,70 @@ std::shared_ptr<const Outpost::Layout> OutpostAt(int i)
 
 } // namespace
 
+TEST_CASE("No ship, inside or out, nor the shuttle, has two of its materials in one plane, which would flicker", "[ship][flicker]")
+{
+    UseAssets();
+    const auto check = [](const std::string& name, const std::vector<std::shared_ptr<ModelAsset>>& models)
+    {
+        OverlapFinder finder;
+        std::vector<TurnedBox> solids;
+        for (const std::shared_ptr<ModelAsset>& model : models)
+        {
+            REQUIRE(model != nullptr);
+            for (const ModelPart& part : model->parts)
+            {
+                // A room's walls and deck are the game's own
+                if (part.name.rfind("room_", 0) == 0)
+                {
+                    AABB room = model->BuildPartMesh(part).ComputeBounds();
+                    const glm::vec3 at(model->PartMatrixAt(part, nullptr, 0.0f)[3]);
+                    room.min += at;
+                    room.max += at;
+                    const auto wall = [&](const glm::vec3& lo, const glm::vec3& hi) { solids.push_back(TurnedBox::Of(part.name, glm::mat4(1.0f), lo, hi)); };
+                    wall({room.min.x - 0.3f, room.min.y - 0.1f, room.min.z - 0.3f}, {room.max.x + 0.3f, room.min.y, room.max.z + 0.3f});
+                    wall({room.min.x - 0.06f, room.min.y, room.min.z}, {room.min.x, room.max.y, room.max.z});
+                    wall({room.max.x, room.min.y, room.min.z}, {room.max.x + 0.06f, room.max.y, room.max.z});
+                    wall({room.min.x, room.min.y, room.min.z - 0.06f}, {room.max.x, room.max.y, room.min.z});
+                    wall({room.min.x, room.min.y, room.max.z}, {room.max.x, room.max.y, room.max.z + 0.06f});
+                }
+                // Not what is only bumped into or measured by
+                const auto starts = [&](const char* with) { return part.name.rfind(with, 0) == 0; };
+                if (part.name.find("solid_") != std::string::npos || starts("stage_") || starts("room_") || starts("stairs_") || starts("furniture") || !part.visible)
+                {
+                    continue;
+                }
+                const glm::mat4 place = model->PartMatrixAt(part, nullptr, 0.0f);
+                finder.Add(part.name + (model == models.front() ? "" : " (inside)"), model->BuildPartMesh(part), place);
+                if (part.shape == PartShape::Box && part.glass <= 0.0f)
+                {
+                    solids.push_back(TurnedBox::Of(part.name, place, part.size * -0.5f, part.size * 0.5f));
+                }
+            }
+        }
+        // What is fitted in a slot is there one at a time
+        const auto module = [](const std::string& part) { return part.rfind("slot", 0) == 0 ? part.substr(0, part.find('_', part.find('_') + 1)) : std::string(); };
+        const auto found = finder.Find(solids, -1.0e9f, [&](const std::string& a, const std::string& b)
+                                       { return a.substr(0, a.find(' ')) == b.substr(0, b.find(' ')) || a == "ramp_" + b || b == "ramp_" + a || (!module(a).empty() && !module(b).empty() && module(a) != module(b) && module(a).substr(0, module(a).find('_')) == module(b).substr(0, module(b).find('_'))); });
+        std::string text;
+        for (size_t i = 0; i < found.size() && i < 40; ++i)
+        {
+            text += OverlapFinder::Text(found[i]) + "\n";
+        }
+        INFO(name << ": " << found.size() << "\n" << text);
+        CHECK(found.empty());
+    };
+    for (const ShipKind& kind : kShipKinds)
+    {
+        check(kind.id, {Vehicles::Load(kind.hullModel), Vehicles::Load(kind.interiorModel)});
+    }
+    const std::shared_ptr<ModelAsset> shuttle = Vehicles::Load("shuttle");
+    check("shuttle", {shuttle});
+    for (const float time : {0.0f, Shuttle::kRampShut})
+    {
+        check("shuttle, her doors at " + std::to_string(time), {std::make_shared<ModelAsset>(Vehicles::Posed(*shuttle, Shuttle::kDoorsClip, time))});
+    }
+}
+
 TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, with nothing tall standing in its way", "[ship][outpost]")
 {
     const glm::vec4 ship = ShipSpec::kLargestShip;
@@ -535,6 +600,7 @@ TEST_CASE("Every outpost is its own, planned the same from the same seed", "[shi
             {
                 apart += shape[k] != other[k] ? 1 : 0;
             }
+            INFO("outposts " << i << " and " << &other - shapes.data());
             CHECK(apart > 12);
         }
         shapes.push_back(std::move(shape));

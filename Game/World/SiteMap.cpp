@@ -1722,7 +1722,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     // A stream across it, where the world's water runs over the ground
     const bool wet = m_look.liquid == Look::Liquid::Water || m_look.liquid == Look::Liquid::Ice;
     // Never without air
-    const bool stream = !groundOnly && wet && !m_look.airless && (m_look.water == SiteTerrain::Water::Lakes || m_look.biome == "temperate" || m_look.biome == "jungle" ||
+    const bool stream = wet && !m_look.airless && (m_look.water == SiteTerrain::Water::Lakes || m_look.biome == "temperate" || m_look.biome == "jungle" ||
                                                     m_look.biome == "oceanic" || m_look.biome == "frozen");
     m_plan.tubes.clear();
     const bool closedWays = submerged || (!m_look.airless && (m_look.biome == "frozen" || m_look.weather == "snow"));
@@ -3288,7 +3288,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     // What lies about on the ground, by the world it is on
     {
         // The landmarks first, and the organism's signs
-        m_landmarks = groundOnly ? std::vector<Landmark::Placed>{} : Landmark::Scatter(seed, m_look.biome, m_look.terrain, m_plan, m_terrain);
+        m_landmarks = Landmark::Scatter(seed, m_look.biome, m_look.terrain, m_plan, m_terrain);
         // Without air nothing is carved by the weather
         if (m_look.airless)
         {
@@ -3707,7 +3707,6 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         // The landmarks
         builder.FlushBatches();
         const size_t beforeLandmarks = m_entities.size();
-        if (!groundOnly)
         {
             const glm::vec2 middle{m_plan.origin.x + m_plan.size * 0.5f, m_plan.origin.z + m_plan.size * 0.5f};
             for (const Landmark::Placed& landmark : m_landmarks)
@@ -4601,6 +4600,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         dressing.name = "site_outlying_dressing";
         for (const SitePlan::Outlying& piece : m_plan.outlying)
         {
+            // Not out in the sea
+            if (!m_terrain.Dry(piece.at.x, piece.at.y))
+            {
+                continue;
+            }
             const glm::vec3 foot{piece.at.x, m_plan.origin.y + lift(piece.at, piece.reach), piece.at.y};
             for (ModelPart part : piece.solid)
             {
@@ -4658,13 +4662,13 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         PRED_LOG_INFO(Gameplay, "Site spoor: {} vertices of marks, {} of things", marks.stains.vertices.size(), marks.solid.vertices.size());
     }
-    // Its birds and fish (Wildlife); an outpost has the birds
+    // Its birds and fish (Wildlife)
     {
         Wildlife::Setup animals;
         animals.seed = seed;
         animals.biome = m_look.biome;
         animals.air = !m_look.airless && !caverned;
-        animals.water = !groundOnly && m_terrain.HasWater() && m_look.liquid == Look::Liquid::Water;
+        animals.water = m_terrain.HasWater() && m_look.liquid == Look::Liquid::Water;
         animals.middle = glm::vec2(m_plan.origin.x, m_plan.origin.z) + glm::vec2(m_plan.size * 0.5f);
         animals.size = m_plan.size;
         animals.ground = [this](float x, float z) { return m_terrain.GroundHeight(x, z); };

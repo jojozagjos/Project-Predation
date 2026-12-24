@@ -2276,6 +2276,35 @@ TEST_CASE("Each of our own guns: no hand snaps anywhere in a reload, or as it en
     }
 }
 
+TEST_CASE("Each of our own guns: the suit's shoulders stay near where they join the chest", "[body][pose][weapons][suit]")
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ForgetWeaponModels();
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(Paths::AssetsRoot() / "Data" / "weapons.json"));
+    for (const char* key : {"sidearm", "carbine", "rifle", "shotgun", "flamethrower"})
+    {
+        const WeaponDefinition* weapon = weapons.Get(weapons.IdOf(key));
+        REQUIRE(weapon != nullptr);
+        for (const float pitch : {-60.0f, -25.0f, 0.0f, 25.0f, 60.0f})
+        {
+            BodyHarness harness;
+            harness.body.SetWeaponForSimulation(weapon);
+            harness.input.pitch = glm::radians(pitch);
+            harness.Settle(200);
+            for (int side = 0; side < 2; ++side)
+            {
+                const BoneIndex chest = harness.Rig().chest;
+                const BoneIndex shoulder = harness.Rig().shoulder[side];
+                const glm::vec3 drawn = glm::vec3(glm::inverse(harness.body.SuitFrame(chest)) * harness.body.SuitFrame(shoulder)[3]);
+                const float apart = glm::length(drawn - harness.body.GetSkeleton().GetBone(shoulder).bindLocal.position);
+                INFO(key << ", looking " << pitch << ", " << (side == 0 ? "left" : "right") << " shoulder " << apart << " m from its place");
+                CHECK(apart < 0.11f);
+            }
+        }
+    }
+}
+
 TEST_CASE("Each of our own guns: sighted, its sights are on the middle of the screen, whichever way it is looked", "[body][pose][weapons][ads]")
 {
     Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");

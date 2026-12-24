@@ -167,7 +167,7 @@ void main()
 	}
 	if (u_postFlip.z < 0.5)
 	{
-		color = InAir(uv, color, gl_FragCoord);
+		color = InAir(uv, color, gl_FragCoord, 0.0);
 	}
 	color += texture2D(s_bloom, uv).rgb * u_postTone.z;
 	// A drop's rim catching a little light, its middle clear

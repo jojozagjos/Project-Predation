@@ -914,7 +914,7 @@ void PredationGame::RegisterCampaignCommands()
     // Straight to any outpost, the ship down at it
     console.RegisterCommand(
         "test_outpost",
-        "Go straight to an outpost on any kind of world, no world needed: test_outpost <biome|any> [owner|any|abandoned] [seed] [pad], or test_outpost off for the one that is there",
+        "Go straight to an outpost on any kind of world, no world needed: test_outpost <biome|any> [owner|any|abandoned] [seed] [pad] [ground|any] [water|any], or test_outpost off for the one that is there",
         [this](const std::vector<std::string>& args)
         {
             const auto refuse = [this](const std::string& why) { m_app->GetConsole().PrintError(why); };
@@ -949,6 +949,8 @@ void PredationGame::RegisterCampaignCommands()
             const auto draw = static_cast<uint32_t>(ClockDraw());
             OutpostTest test;
             std::string world;
+            std::string land;
+            std::string water;
             if (!off)
             {
                 const uint32_t seed = args.size() >= 4 ? static_cast<uint32_t>(std::strtoul(args[3].c_str(), nullptr, 10)) : 0u;
@@ -971,6 +973,23 @@ void PredationGame::RegisterCampaignCommands()
                     return;
                 }
                 test.owner = owners[(test.seed * 2246822519u >> 7) % owners.size()];
+                // The land its world might have
+                land = args.size() >= 6 && args[5] != "any" ? args[5] : std::string();
+                water = args.size() >= 7 && args[6] != "any" ? args[6] : std::string();
+                if (const BiomeDef* kind = m_universeData.Biome(world); kind != nullptr && land.empty())
+                {
+                    float total = 0.0f;
+                    for (const auto& [id, weight] : kind->terrains)
+                    {
+                        total += weight;
+                    }
+                    float at = total * static_cast<float>((test.seed * 3266489917u >> 8) & 1023u) / 1024.0f;
+                    for (const auto& [id, weight] : kind->terrains)
+                    {
+                        land = at >= 0.0f ? id : land;
+                        at -= weight;
+                    }
+                }
                 test.pad = args.size() >= 5 ? std::clamp(std::atoi(args[4].c_str()) - 1, 0, 63) : static_cast<int>(draw >> 9 & 31u);
             }
             if (m_screen == Screen::Title)
@@ -989,8 +1008,8 @@ void PredationGame::RegisterCampaignCommands()
             }
             m_outpostTest = test;
             m_siteBiomePreview = world;
-            m_siteTerrainPreview.clear();
-            m_siteWaterPreview.clear();
+            m_siteTerrainPreview = land;
+            m_siteWaterPreview = water;
             SendSiteChoices();
             CampaignChanged();
             GoToMap(MapChoice::Ship);
@@ -1006,7 +1025,7 @@ void PredationGame::RegisterCampaignCommands()
             const StarSystem* system = CurrentSystem();
             const FieldLook field = FieldAt(system, m_campaign.body, m_campaign.travel.region);
             const auto layout = Outpost::Generate(field.seed, field.ground, field.rock, field.style, field.berth);
-            const std::string line = "test_outpost " + world + " " + test.owner + " " + std::to_string(test.seed) + " " + std::to_string(layout->berths.front().index + 1);
+            const std::string line = "test_outpost " + world + " " + test.owner + " " + std::to_string(test.seed) + " " + std::to_string(layout->berths.front().index + 1) + " " + (land.empty() ? std::string("any") : land) + (water.empty() ? std::string() : " " + water);
             m_app->GetConsole().Print("Outpost " + std::to_string(test.seed) + ": " + world + ", owner " + test.owner + ", " + std::to_string(layout->buildings.size()) + " buildings, on pad " +
                                       std::to_string(layout->berths.front().index + 1) + " of " + std::to_string(layout->berths.size()) + ". Made again by: " + line);
             PRED_LOG_INFO(Gameplay, "test_outpost: {}", line);
@@ -1075,7 +1094,7 @@ void PredationGame::RegisterCampaignCommands()
                                                         : std::vector<std::string>{};
                              });
         console.SetCompleter("test_outpost",
-                             [this, biomes](size_t argument)
+                             [this, biomes, grounds, with](size_t argument)
                              {
                                  std::vector<std::string> words;
                                  if (argument == 1)
@@ -1095,6 +1114,14 @@ void PredationGame::RegisterCampaignCommands()
                                  else if (argument == 4)
                                  {
                                      words = {"1", "2", "3", "4"};
+                                 }
+                                 else if (argument == 5)
+                                 {
+                                     words = with(grounds, "any");
+                                 }
+                                 else if (argument == 6)
+                                 {
+                                     words = {"any", "none", "lakes", "coast"};
                                  }
                                  return words;
                              });

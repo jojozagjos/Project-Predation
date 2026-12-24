@@ -342,11 +342,12 @@ struct Fitter
             const float a0 = static_cast<float>(edge.from) * kCell;
             const float a1 = static_cast<float>(edge.to) * kCell;
             const float drop = edge.alongX ? 0.0f : 0.005f;
-            const float b0 = edge.roundFrom ? (edge.alongX ? a0 : a0 + kKerbWide) : (edge.alongX ? a0 - kKerbWide : a0);
-            const float b1 = edge.roundTo ? (edge.alongX ? a1 : a1 - kKerbWide) : (edge.alongX ? a1 + kKerbWide : a1);
+            const float b0 = edge.roundFrom ? (edge.alongX ? a0 - 0.01f : a0 + kKerbWide) : (edge.alongX ? a0 - kKerbWide : a0);
+            const float b1 = edge.roundTo ? (edge.alongX ? a1 + 0.01f : a1 - kKerbWide) : (edge.alongX ? a1 + kKerbWide : a1);
             FacilityMap::Piece kerb;
             kerb.kind = Kind::Cladding;
-            const glm::vec3 a = By(edge, b0, roof - kSlab + 0.01f + drop, 0.0f);
+            // Out past the edge of what it stands on
+            const glm::vec3 a = By(edge, b0, roof - kSlab - 0.012f + drop, -0.015f - drop);
             const glm::vec3 b = By(edge, b1, roof + kKerbHigh - drop, kKerbWide);
             kerb.centre = (a + b) * 0.5f;
             kerb.size = glm::abs(b - a);
@@ -356,13 +357,13 @@ struct Fitter
         const int d = layout.depth * 2;
         MeshData& glass = m_glass;
         MeshData bars;
+        const Ridges ridges = RidgesOf(layout);
         const auto point = [&](int i, int j)
         {
-            return glm::vec3(layout.origin.x + static_cast<float>(i) * kPane, roof + VaultHigh(layout, {static_cast<float>(i) * 0.5f, static_cast<float>(j) * 0.5f}),
-                             layout.origin.z + static_cast<float>(j) * kPane);
+            return glm::vec3(layout.origin.x + static_cast<float>(i) * kPane, roof + ridges.Over({static_cast<float>(i) * 0.5f, static_cast<float>(j) * 0.5f}), layout.origin.z + static_cast<float>(j) * kPane);
         };
         const auto pane = [&](int i, int j) { return i >= 0 && j >= 0 && i < w && j < d && lit(i / 2, j / 2); };
-        const auto bar = [&](const glm::vec3& a, const glm::vec3& b, bool main)
+        const auto bar = [&](const glm::vec3& a, const glm::vec3& b, float wide, float deep)
         {
             const glm::vec3 way = b - a;
             const float length = glm::length(way);
@@ -374,9 +375,8 @@ struct Fitter
             turn[1] = glm::vec4(y, 0.0f);
             turn[2] = glm::vec4(z, 0.0f);
             // Under the glass, a little of it over
-            const float deep = main ? 0.2f : 0.08f;
             turn[3] = glm::vec4((a + b) * 0.5f - glm::vec3(0.0f, deep * 0.5f - 0.025f, 0.0f), 1.0f);
-            bars.Append(Primitives::Box({main ? 0.1f : 0.05f, length + 0.02f, deep}), turn);
+            bars.Append(Primitives::Box({wide, length + 0.02f, deep}), turn);
         };
         for (int j = 0; j <= d; ++j)
         {
@@ -392,23 +392,38 @@ struct Fitter
                     Quad(glass, p00, p01, p11, p10, along);
                     const glm::vec3 under{0.0f, 0.012f, 0.0f};
                     Quad(glass, p00 - under, p10 - under, p11 - under, p01 - under, along);
-                    // The hips and the valleys, along a pane from corner to corner
-                    if (std::abs(p00.y - p11.y) > 0.05f && std::abs((p10.y + p01.y) - (p00.y + p11.y)) > 0.05f)
-                    {
-                        bar(p00, p11, true);
-                    }
-                    else if (std::abs(p10.y - p01.y) > 0.05f && std::abs((p10.y + p01.y) - (p00.y + p11.y)) > 0.05f)
-                    {
-                        bar(p10, p01, true);
-                    }
                 }
-                if (pane(i, j) && pane(i, j - 1))
+                // Along the gutters and the ridges, and down the slopes between them
+                const auto gutter = [](int line) { return line % 2 == 0; };
+                if (pane(i, j) && (ridges.alongX ? pane(i, j - 1) : pane(i - 1, j)))
                 {
-                    bar(point(i, j), point(i + 1, j), j % 4 == 0);
+                    const bool low = gutter(ridges.alongX ? j : i);
+                    bar(point(i, j), ridges.alongX ? point(i + 1, j) : point(i, j + 1), low ? 0.12f : 0.07f, low ? 0.2f : 0.1f);
                 }
-                if (pane(i, j) && pane(i - 1, j))
+                const glm::ivec2 before = ridges.alongX ? glm::ivec2(i - 1, j) : glm::ivec2(i, j - 1);
+                const bool here = pane(i, j);
+                const bool there = pane(before.x, before.y);
+                if (here || there)
                 {
-                    bar(point(i, j), point(i, j + 1), i % 4 == 0);
+                    const glm::vec3 a = point(i, j);
+                    const glm::vec3 b = ridges.alongX ? point(i, j + 1) : point(i + 1, j);
+                    bar(a, b, here && there ? 0.05f : 0.07f, 0.08f);
+                    if (here != there)
+                    {
+                        // Its end closed with an upright pane
+                        const glm::vec3 foot = a.y < b.y ? glm::vec3(b.x, a.y, b.z) : glm::vec3(a.x, b.y, a.z);
+                        for (const float side : {-0.006f, 0.006f})
+                        {
+                            const glm::vec3 off = (ridges.alongX ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f)) * side;
+                            const bool turn = glm::dot(glm::cross(b - a, foot - a), off) < 0.0f;
+                            const auto first = static_cast<uint32_t>(glass.vertices.size());
+                            for (const glm::vec3& v : {a + off, turn ? foot + off : b + off, turn ? b + off : foot + off})
+                            {
+                                glass.vertices.push_back(MeshVertex{v, off / 0.006f, {v.x + v.z, v.y}});
+                            }
+                            glass.indices.insert(glass.indices.end(), {first, first + 1, first + 2});
+                        }
+                    }
                 }
             }
         }
@@ -462,6 +477,7 @@ struct Fitter
     // What holds the lamps up under the glass
     void Pendants()
     {
+        const Ridges ridges = RidgesOf(layout);
         for (const FacilityLayout::Lamp& lamp : layout.lamps)
         {
             const glm::ivec2 cell(glm::floor(lamp.at));
@@ -470,7 +486,7 @@ struct Fitter
                 continue;
             }
             const float low = Base(lamp.floor) + kClear - 0.05f;
-            const float high = Base(layout.floors) + VaultHigh(layout, lamp.at) - 0.06f;
+            const float high = Base(layout.floors) + ridges.Over(lamp.at) - 0.06f;
             for (const float side : {-0.4f, 0.4f})
             {
                 Rod(Kind::DarkSteel, {X(lamp.at.x) + side, low, Z(lamp.at.y)}, {X(lamp.at.x) + side * 0.02f, high, Z(lamp.at.y)}, 0.016f);
@@ -570,38 +586,30 @@ Canopy FrontCanopy(const FacilityLayout& layout)
     return canopy;
 }
 
-Vault VaultOf(const FacilityLayout& layout)
+float Ridges::Over(const glm::vec2& at) const
 {
-    return static_cast<Vault>(Mix(layout.seed, 0x7A41u) % 3u);
+    const float across = alongX ? at.y : at.x;
+    return kKerbHigh + rise * (1.0f - std::abs(2.0f * (across - std::floor(across)) - 1.0f));
 }
 
-float VaultHigh(const FacilityLayout& layout, const glm::vec2& at)
+Ridges RidgesOf(const FacilityLayout& layout)
 {
-    // How far in from the nearest edge, squarely
-    constexpr int kFar = 2;
-    float in = static_cast<float>(kFar);
-    const glm::ivec2 cell(glm::floor(at - glm::vec2(1.0e-4f)));
-    for (int z = cell.y - kFar; z <= cell.y + kFar + 1; ++z)
+    glm::ivec2 lo{layout.width, layout.depth};
+    glm::ivec2 hi{-1};
+    for (int z = 0; z < layout.depth; ++z)
     {
-        for (int x = cell.x - kFar; x <= cell.x + kFar + 1; ++x)
+        for (int x = 0; x < layout.width; ++x)
         {
             if (layout.Skylit(x, z))
             {
-                continue;
+                lo = glm::min(lo, glm::ivec2(x, z));
+                hi = glm::max(hi, glm::ivec2(x, z));
             }
-            const float dx = std::max({static_cast<float>(x) - at.x, at.x - static_cast<float>(x + 1), 0.0f});
-            const float dz = std::max({static_cast<float>(z) - at.y, at.y - static_cast<float>(z + 1), 0.0f});
-            in = std::min(in, std::max(dx, dz));
         }
     }
-    const float t = std::clamp(in / 1.5f, 0.0f, 1.0f);
-    switch (VaultOf(layout))
-    {
-    case Vault::Barrel: return kKerbHigh + 2.3f * std::sin(t * glm::half_pi<float>());
-    case Vault::Pitched: return kKerbHigh + 1.9f * t;
-    case Vault::Low: break;
-    }
-    return kKerbHigh + 0.5f * t;
+    static constexpr float kRises[] = {0.55f, 0.85f, 1.2f};
+    // Across the shorter way of it
+    return {hi.x - lo.x < hi.y - lo.y, kRises[Mix(layout.seed, 0x7A41u) % 3u]};
 }
 
 Board NameBoard(const FacilityLayout& layout)

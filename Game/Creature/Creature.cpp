@@ -764,6 +764,21 @@ std::future<void> Creature::MakeSkinAhead(uint32_t seed)
     return std::async(std::launch::async, [seed] { SkinFor(CreatureAnatomy::FromSeed(seed)); });
 }
 
+bool Creature::SkinReady(uint32_t seed)
+{
+    static std::map<uint32_t, std::future<void>> making;
+    if (making.size() > 24)
+    {
+        std::erase_if(making, [&](const auto& one) { return one.first != seed && one.second.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+    }
+    auto found = making.find(seed);
+    if (found == making.end())
+    {
+        found = making.emplace(seed, MakeSkinAhead(seed)).first;
+    }
+    return found->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
 void Creature::BuildVisual(MeshLibrary& meshes)
 {
     m_skin = SkinFor(m_anatomy);
@@ -1030,6 +1045,17 @@ bool Creature::Owns(BodyHandle body) const
         return false;
     }
     return body == m_body || BoneOf(body) >= 0;
+}
+
+int Creature::PartOf(BodyHandle body) const
+{
+    const auto found = std::find_if(m_hitboxes.begin(), m_hitboxes.end(), [&](const Hitbox& box) { return box.body == body; });
+    return !body.IsValid() ? -1 : found != m_hitboxes.end() ? static_cast<int>(found - m_hitboxes.begin()) + 1 : body == m_body ? 0 : -1;
+}
+
+BodyHandle Creature::Part(int part) const
+{
+    return part == 0 ? m_body : part > 0 && part <= static_cast<int>(m_hitboxes.size()) ? m_hitboxes[static_cast<size_t>(part) - 1].body : BodyHandle{};
 }
 
 int Creature::BoneOf(BodyHandle body) const
@@ -2331,6 +2357,25 @@ void Creature::Duck(float dt)
                 {
                     m_overhead.push_back({from, over.position.y});
                 }
+            }
+            // And round the next corner of its way, as far off as it is to walk
+            glm::vec3 last = m_position;
+            float walked = 0.0f;
+            for (size_t k = 0; k < m_route.size() && walked < front + ahead; ++k)
+            {
+                const glm::vec3 leg = m_route[k] - last;
+                const float length = glm::length(glm::vec2(leg.x, leg.z));
+                for (float along = 0.07f; k > 0 && along < length && walked + along < front + ahead; along += 0.14f)
+                {
+                    const glm::vec3 from = last + leg * (along / length) + glm::vec3(0.0f, kFrom, 0.0f);
+                    const RayHit over = m_physics.RayCastStatic(from, glm::vec3(0.0f, 1.0f, 0.0f), tallest);
+                    if (over && over.distance > 0.3f)
+                    {
+                        m_overhead.push_back({waist + going * (walked + along), over.position.y});
+                    }
+                }
+                walked += length;
+                last = m_route[k];
             }
         }
     }

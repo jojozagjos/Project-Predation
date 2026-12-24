@@ -19,6 +19,7 @@ struct Standing
     std::string name;
     glm::vec3 at{0.0f}; // in the ship's frame
     float yaw = 0.0f;   // degrees about up
+    float tip = 0.0f;   // then its +z down by that many
     bool solid = true;
     bool shaped = false; // solid as it is shaped, to be got into, not a box round it
     glm::vec3 tint{1.0f}; // its paint's colour, or as it is made
@@ -35,6 +36,9 @@ enum class Trees : uint8_t
     Broadleaf, // where it is hot
     None       // where nothing grows of itself: bushes in the beds
 };
+
+// One of them as it is drawn, where it stands
+std::vector<std::pair<Material, MeshData>> PartsOf(const Standing& thing, const glm::vec3& growth);
 } // namespace Outpost
 
 // Those of an outpost, drawn in batches

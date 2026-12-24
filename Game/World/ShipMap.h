@@ -128,6 +128,7 @@ struct FieldLook
     OutpostStyle style;
     int berth = 0; // on which of its pads
     Outpost::Trees trees = Outpost::Trees::Any;
+    std::string land; // a test's own shape of land and its water
     bool operator==(const FieldLook& other) const = default;
 };
 

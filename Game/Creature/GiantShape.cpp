@@ -37,8 +37,6 @@ const char* GiantTrunk::Name(Kind kind)
         return "heavy";
     case Kind::Torso:
         return "starved";
-    case Kind::Husk:
-        return "ribbed";
     case Kind::Sacs:
         return "swollen";
     case Kind::Column:
@@ -55,20 +53,15 @@ GiantTrunk::GiantTrunk(uint32_t seed, float height) : m_seed(seed * 31u + 7u), m
 {
     SeededRandom random(static_cast<uint64_t>(seed) * 0x9E3779B97F4A7C15ull + 0x632BE59BD9B4E019ull);
     const float pick = random.Unit();
-    m_kind = pick < 0.24f ? Kind::Hull : pick < 0.42f ? Kind::Torso : pick < 0.58f ? Kind::Husk : pick < 0.72f ? Kind::Sacs : pick < 0.86f ? Kind::Column : Kind::Long;
+    m_kind = pick < 0.28f ? Kind::Hull : pick < 0.48f ? Kind::Torso : pick < 0.65f ? Kind::Sacs : pick < 0.83f ? Kind::Column : Kind::Long;
     const float h = height;
     m_cell = std::max(h * 0.0125f, 0.18f);
     m_bend = random.Range(-1.0f, 1.0f);
     m_pinch = random.Range(0.24f, 0.38f);
-    m_ribs = 5 + static_cast<int>(random.Unit() * 2.99f);
     switch (m_kind)
     {
     case Kind::Torso:
         m_radii = h * glm::vec3(random.Range(0.1f, 0.14f), random.Range(0.08f, 0.115f), random.Range(0.21f, 0.31f));
-        break;
-    case Kind::Husk:
-        m_radii = h * glm::vec3(random.Range(0.11f, 0.15f), random.Range(0.11f, 0.15f), random.Range(0.2f, 0.28f));
-        m_cell = std::max(h * 0.0085f, 0.14f);
         break;
     case Kind::Sacs:
     {
@@ -106,8 +99,6 @@ glm::vec3 GiantTrunk::Core(float z) const
     {
     case Kind::Torso:
         return {0.0f, r.y * 0.28f, t * r.z};
-    case Kind::Husk:
-        return {0.0f, r.y * (0.82f - 0.3f * t * t), t * r.z};
     case Kind::Column:
         return {0.0f, -r.y * 0.45f, 0.0f};
     case Kind::Sacs:
@@ -138,8 +129,6 @@ glm::vec3 GiantTrunk::NeckRoot() const
     {
     case Kind::Torso:
         return {0.0f, r.y * 0.35f, -r.z * 0.72f};
-    case Kind::Husk:
-        return {0.0f, r.y * 0.6f, -r.z * 0.8f};
     case Kind::Column:
         return {0.0f, r.y * 0.72f, -r.z * 0.35f};
     default:
@@ -173,58 +162,8 @@ float GiantTrunk::Torso(const glm::vec3& p) const
         const float size = r.y * (0.09f + 0.03f * std::sin(t * 9.0f + 1.0f));
         d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, {0.0f, r.y * (high - 0.08f), z * r.z}, {0.0f, r.y * (high + 0.1f), z * r.z + r.z * 0.03f}, size, size * 0.65f), r.y * 0.07f);
     }
-    // Ribs, the skin fallen in between them
-    const float on = glm::smoothstep(-0.98f, -0.8f, p.z / r.z) * (1.0f - glm::smoothstep(-0.02f, 0.12f, p.z / r.z)) * glm::smoothstep(0.25f, 0.6f, m.x / r.x) *
-                     (1.0f - glm::smoothstep(0.45f, 0.85f, p.y / r.y));
-    const float bone = std::cos((p.z / r.z + 0.22f * p.y / r.y) / 0.13f * glm::two_pi<float>());
-    d -= on * bone * r.y * 0.055f;
     // The breastbone's keel
     d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, {0.0f, -r.y * 0.82f, -r.z * 0.68f}, {0.0f, -r.y * 0.72f, -r.z * 0.1f}, r.y * 0.1f, r.y * 0.07f), r.y * 0.12f);
-    return d;
-}
-
-float GiantTrunk::Husk(const glm::vec3& p) const
-{
-    const glm::vec3& r = m_radii;
-    const glm::vec3 m{std::abs(p.x), p.y, p.z};
-    // Its back, with a knob for every bone in it
-    const float t = std::clamp(p.z / r.z, -0.95f, 1.0f);
-    const float rib = 1.0f / static_cast<float>(m_ribs);
-    float d = 1.0e9f;
-    constexpr int kBack = 6;
-    for (int k = 0; k < kBack; ++k)
-    {
-        const float a = glm::mix(-0.9f, 1.0f, static_cast<float>(k) / kBack);
-        const float b = glm::mix(-0.9f, 1.0f, static_cast<float>(k + 1) / kBack);
-        const auto at = [&](float z) { return glm::vec3(0.0f, r.y * (0.82f - 0.3f * z * z), z * r.z); };
-        d = std::min(d, Sdf::RoundCone(p, at(a), at(b), r.y * (0.2f - 0.05f * std::max(a, 0.0f)), r.y * (0.2f - 0.05f * std::max(b, 0.0f))));
-    }
-    d -= glm::smoothstep(0.75f, 0.95f, p.y / (r.y * (1.0f - 0.3f * t * t))) * (0.5f + 0.5f * std::cos(t / (0.75f * rib) * glm::pi<float>())) * r.y * 0.09f;
-    // Ribs, each its own length, out from it and round and under, the front ones meeting
-    for (int k = 0; k < m_ribs; ++k)
-    {
-        const float u = (static_cast<float>(k) + 0.5f) * rib;
-        const float z = glm::mix(-0.74f, 0.62f, u);
-        const float size = std::sin(glm::mix(0.75f, 2.5f, u));
-        const float thick = std::max(r.y * 0.085f, m_cell * 1.7f);
-        const float lean = r.z * 0.2f;
-        const float close = u < 0.62f ? 0.1f : glm::mix(0.35f, 0.75f, (u - 0.62f) / 0.38f);
-        const float low = u < 0.62f ? -0.88f : glm::mix(-0.75f, -0.35f, (u - 0.62f) / 0.38f);
-        const glm::vec3 at[] = {{0.0f, r.y * (0.8f - 0.3f * z * z), z * r.z},
-                                {r.x * 0.62f * size, r.y * 0.72f, z * r.z + lean * 0.1f},
-                                {r.x * 1.02f * size, r.y * 0.2f, z * r.z + lean * 0.4f},
-                                {r.x * 0.88f * size, -r.y * 0.45f * size, z * r.z + lean * 0.75f},
-                                {r.x * close * size, r.y * low * size, z * r.z + lean}};
-        const float radius[] = {thick * 1.3f, thick * 1.05f, thick, thick * 0.95f, thick * (u < 0.62f ? 0.9f : 0.62f)};
-        d = Sdf::SmoothUnion(d, Chain(m, at, radius, thick * 0.4f), thick * 0.5f);
-    }
-    // The breastbone they meet at
-    d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, {0.0f, -r.y * 0.62f, -r.z * 0.62f}, {0.0f, -r.y * 0.9f, r.z * 0.12f}, r.y * 0.13f, r.y * 0.1f), r.y * 0.08f);
-    // Its hips
-    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, r.y * 0.42f, r.z * 0.88f), {r.x * 0.55f, r.y * 0.34f, r.z * 0.17f}), r.y * 0.12f);
-    // The skin drawn tight between them, fallen in behind the last
-    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, -r.y * 0.02f, -r.z * 0.16f), {r.x * 0.93f, r.y * 0.84f, r.z * 0.74f}), r.y * 0.06f);
-    d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, r.y * 0.26f, r.z * 0.5f), {r.x * 0.58f, r.y * 0.42f, r.z * 0.5f}), r.y * 0.14f);
     return d;
 }
 
@@ -270,9 +209,6 @@ float GiantTrunk::Column(const glm::vec3& p) const
         const float out = glm::mix(0.85f, 0.55f, std::exp(-std::pow((y + 0.05f) * 3.2f, 2.0f))) * r.x + (y > 0.3f ? (y - 0.3f) * -0.35f * r.z : r.z * 0.15f);
         d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, {0.0f, y * r.y, out}, {0.0f, y * r.y - r.x * 0.05f, out + r.x * 0.22f}, r.x * 0.16f, r.x * 0.08f), r.x * 0.1f);
     }
-    // Ribs down the front and sides of the chest
-    const float on = glm::smoothstep(0.12f, 0.3f, p.y / r.y) * (1.0f - glm::smoothstep(0.62f, 0.8f, p.y / r.y)) * glm::smoothstep(0.1f, 0.35f, m.x / r.x);
-    d -= on * std::cos((p.y - 0.35f * m.x) / (r.y * 0.085f) * glm::two_pi<float>()) * r.x * 0.05f;
     // Skin hanging in folds from the hips
     const float angle = std::atan2(p.x, p.z);
     d -= (1.0f - glm::smoothstep(-0.8f, -0.45f, p.y / r.y)) * std::cos(angle * 11.0f + 2.0f * std::sin(angle * 3.0f)) * r.x * 0.05f;
@@ -311,8 +247,6 @@ float GiantTrunk::Distance(const glm::vec3& p) const
     {
     case Kind::Torso:
         return Torso(p);
-    case Kind::Husk:
-        return Husk(p);
     case Kind::Sacs:
         return Sacs(p);
     case Kind::Column:

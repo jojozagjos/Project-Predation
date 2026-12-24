@@ -204,6 +204,9 @@ int WorldObjects::AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physi
         interactable.name = "";
         interactable.payload = index;
         interactable.range = 2.6f;
+        interactable.boxMin = panelSize * -0.5f - glm::vec3(0.02f);
+        interactable.boxMax = panelSize * 0.5f + glm::vec3(0.02f);
+        interactable.broad = true;
         interactions.Register(interactable);
     }
     return index;

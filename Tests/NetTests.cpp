@@ -2,6 +2,7 @@
 #include "Engine/Net/Transport.h"
 #include "Game/Creature/CreatureRig.h"
 #include "Game/Interaction/Interactable.h"
+#include "Game/Creature/Giant.h"
 #include "Game/Net/Protocol.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -908,6 +909,8 @@ TEST_CASE("A shot request round-trips its aim", "[net][protocol]")
     sent.shotNumber = 41;
     sent.origin = {2.0f, 1.6f, -3.0f};
     sent.direction = glm::normalize(glm::vec3(0.3f, -0.1f, -0.95f));
+    sent.beast = ShotMessage::kGiant;
+    sent.part = 17;
 
     BitWriter writer;
     WriteShot(writer, sent);
@@ -917,6 +920,8 @@ TEST_CASE("A shot request round-trips its aim", "[net][protocol]")
     ShotMessage received;
     REQUIRE(ReadShot(reader, received));
     CHECK(received.shotNumber == 41);
+    CHECK(received.beast == ShotMessage::kGiant);
+    CHECK(received.part == 17);
     CHECK(received.origin.y == Catch::Approx(1.6f).margin(0.002));
     // A tenth of a degree at sixty metres is six centimetres
     CHECK(glm::distance(received.direction, sent.direction) < 0.005f);
@@ -1575,6 +1580,7 @@ TEST_CASE("A giant's pose is sent whole: how far it bends down, standing still, 
     sent.giant.reachInside = {14.0f, 1.0f, -18.0f};
     sent.giant.thrown = 1.25f;
     sent.giant.pullOut = 0.8f;
+    sent.giant.mode = static_cast<uint8_t>(Giant::Mode::Dead);
     BitWriter writer;
     WriteCreatureState(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
@@ -1583,6 +1589,7 @@ TEST_CASE("A giant's pose is sent whole: how far it bends down, standing still, 
     REQUIRE(ReadCreatureState(reader, received));
     const GiantSnapshot& got = received.giant;
     CHECK(got.present);
+    CHECK(got.mode == static_cast<uint8_t>(Giant::Mode::Dead));
     CHECK(std::abs(got.peek - 0.75f) < 0.02f);
     CHECK(got.flags == (1u | 2u | 8u));
     CHECK(got.holding == 2);
@@ -1605,4 +1612,16 @@ TEST_CASE("A giant's pose is sent whole: how far it bends down, standing still, 
     CHECK(plain.giant.holding == -1);
     CHECK(plain.giant.thrown < 0.0f);
     CHECK(plain.giant.pullOut < 0.07f);
+}
+
+TEST_CASE("A voice below carries further than one along the ground", "[net][voice]")
+{
+    const glm::vec3 ears{3.0f, 10.0f, -4.0f};
+    const auto heard = [&](const glm::vec3& mouth) { return glm::distance(ears, VoiceFrom(ears, mouth)); };
+    // On the level, and a floor or so up, just as far off as it is
+    CHECK(std::abs(heard({23.0f, 10.0f, -4.0f}) - 20.0f) < 0.01f);
+    CHECK(std::abs(heard({3.0f, 14.0f, -4.0f}) - 4.0f) < 0.01f);
+    // Deep under a platform
+    CHECK(heard({3.0f, -35.0f, -4.0f}) < kVoiceRange);
+    CHECK(heard({3.0f, -35.0f, 26.0f}) > kVoiceRange);
 }

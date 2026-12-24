@@ -33,6 +33,8 @@ public:
     ~Creature();
     // Its skin made on another thread, ahead of it being made
     static std::future<void> MakeSkinAhead(uint32_t seed);
+    // Whether that is done, setting it going if nobody has
+    static bool SkinReady(uint32_t seed);
     Creature(const Creature&) = delete;
     Creature& operator=(const Creature&) = delete;
 
@@ -47,6 +49,9 @@ public:
     int BoneOf(BodyHandle body) const;
     // Whether a physics body is part of this creature
     bool Owns(BodyHandle body) const;
+    // Which part of it a body is, the same on every machine (-1 none), and back
+    int PartOf(BodyHandle body) const;
+    BodyHandle Part(int part) const;
 
     // For the game, which applies strikes and runs the inspector
     const CreatureBrain& Brain() const { return m_brain; }

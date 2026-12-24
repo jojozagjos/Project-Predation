@@ -124,7 +124,7 @@ inline void AddProps(const std::vector<Outpost::Standing>& props, std::vector<Tu
             continue;
         }
         glm::mat4 local = glm::rotate(glm::translate(glm::mat4(1.0f), thing.at), glm::radians(thing.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
-        local = glm::scale(local, {thing.along, 1.0f, 1.0f});
+        local = glm::scale(glm::rotate(local, glm::radians(thing.tip), glm::vec3(1.0f, 0.0f, 0.0f)), glm::vec3(thing.along, 1.0f, 1.0f) * thing.size);
         boxes.push_back(TurnedBox::Of(thing.name, local, low, high));
     }
 }

@@ -93,7 +93,16 @@ for z in (-15.0 + 3.6, -9.3, -3.6, -0.4):
         continue
     ring("frame_ring", BODY, z, 0.18, 0.045, frame)
 for z in (5.2, 7.6, 15.4, 17.8):
-    ring("frame_ring", BAY, z, 0.22, 0.05, frame)
+    band = ring("frame_ring", BAY, z, 0.22, 0.05, frame)
+    # Open under the bay, whose doors swing and whose shuttle drops through there
+    gap = s.box("cutter_ring", (-4.96, -2.5, z - 1.0), (4.96, -0.45, z + 1.0), None)
+    opened = band.modifiers.new("open", "BOOLEAN")
+    opened.operation = "DIFFERENCE"
+    opened.solver = "EXACT"
+    opened.object = gap
+    bpy.context.view_layer.objects.active = band
+    bpy.ops.object.modifier_apply(modifier="open")
+    bpy.data.objects.remove(gap, do_unlink=True)
 ring("frame_ring", BODY, 23.0, 0.18, 0.045, frame)
 
 # Plating: panels a little proud of the skin, painted
@@ -163,15 +172,15 @@ s.cyl("blister", (0.0, -0.45, -19.5), 0.3, 0.25, "y", frame, segments=16, radius
 s.box("bumper", (-1.5, -0.13, NOSE_TIP - 0.08), (1.5, -0.01, NOSE_TIP + 0.04), frame, bevel=0.02)
 # The side windows' frames
 for sgn in (-1.0, 1.0):
-    for (y0, y1, z0, z1) in ((0.86, 1.0, -16.45, -12.85), (2.1, 2.24, -16.45, -12.85), (1.0, 2.1, -16.45, -16.3), (1.0, 2.1, -13.0, -12.85),
+    for (y0, y1, z0, z1) in ((0.86, 1.012, -16.45, -12.85), (2.088, 2.24, -16.45, -12.85), (1.012, 2.088, -16.45, -16.288), (1.012, 2.088, -13.012, -12.85),
                              (1.0, 2.1, -14.7, -14.6)):
         s.box("window_frame", (sgn * 3.88, y0, z0), (sgn * 4.0, y1, z1), frame, bevel=0.01)
     # The portholes' rims
 for zc in (1.8, -2.5):
-    s.box("porthole_rim", (-4.0, 1.25, zc - 0.35), (-3.88, 1.35, zc + 0.35), frame, bevel=0.01)
-    s.box("porthole_rim", (-4.0, 1.85, zc - 0.35), (-3.88, 1.95, zc + 0.35), frame, bevel=0.01)
-    s.box("porthole_rim", (-4.0, 1.35, zc - 0.35), (-3.88, 1.85, zc - 0.25), frame, bevel=0.01)
-    s.box("porthole_rim", (-4.0, 1.35, zc + 0.25), (-3.88, 1.85, zc + 0.35), frame, bevel=0.01)
+    s.box("porthole_rim", (-4.0, 1.25, zc - 0.35), (-3.88, 1.36, zc + 0.35), frame, bevel=0.01)
+    s.box("porthole_rim", (-4.0, 1.84, zc - 0.35), (-3.88, 1.95, zc + 0.35), frame, bevel=0.01)
+    s.box("porthole_rim", (-4.0, 1.36, zc - 0.35), (-3.88, 1.84, zc - 0.24), frame, bevel=0.01)
+    s.box("porthole_rim", (-4.0, 1.36, zc + 0.24), (-3.88, 1.84, zc + 0.35), frame, bevel=0.01)
 
 # Round the bay's floor doors, underneath
 def hazard_strip(x0, x1, z0, z1, along_x):
@@ -179,7 +188,7 @@ def hazard_strip(x0, x1, z0, z1, along_x):
     for i in range(max(n, 1)):
         a = i / n
         c = (i + 1) / n
-        lo = (x0 + (x1 - x0) * a, -1.0, z0) if along_x else (x0, -1.0, z0 + (z1 - z0) * a)
+        lo = (x0 + (x1 - x0) * a, -1.012, z0) if along_x else (x0, -1.012, z0 + (z1 - z0) * a)
         hi = (x0 + (x1 - x0) * c, -0.965, z1) if along_x else (x1, -0.965, z0 + (z1 - z0) * c)
         s.box("hazard", lo, hi, hazard_y if i % 2 == 0 else hazard_k)
 
@@ -198,7 +207,7 @@ s.box("spine_manifold", (-0.75, 3.36, -11.5), (0.75, 4.08, -10.6), secondary, be
 for sgn in (-1.0, 1.0):
     for z0 in (5.6, 10.0, 14.4):
         # A radiator
-        x0, x1 = sorted((sgn * 3.8, sgn * 5.3))
+        x0, x1 = sorted((sgn * 3.8, sgn * 5.285))
         for xa, xb in ((x0, x0 + 0.08), (x1 - 0.08, x1)):
             s.box("radiator_housing", (xa, 6.19, z0), (xb, 6.5, z0 + 3.4), secondary, bevel=0.01)
         for za, zb in ((z0, z0 + 0.08), (z0 + 3.32, z0 + 3.4)):

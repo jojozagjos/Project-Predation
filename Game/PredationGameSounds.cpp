@@ -683,8 +683,8 @@ void PredationGame::UpdateAmbience(float dt)
         m_zoneIndoor = roof && !(m_zoneCave > 0.0f && roof.distance > 6.0f) ? 1.0f : 0.0f;
         m_zoneTight = headroom < 2.2f ? 1.0f : 0.0f;
         float shore = 0.0f;
-        const SiteMap::Look::Liquid liquid = m_facility.GetLook().liquid;
-        if (m_facility.Built() && m_facility.Contains(ear) && m_facility.Terrain().HasWater() &&
+        const SiteMap::Look::Liquid liquid = WaterLand().GetLook().liquid;
+        if (WaterLand().Built() && WaterLand().Contains(ear) && WaterLand().Terrain().HasWater() &&
             (liquid == SiteMap::Look::Liquid::Water || liquid == SiteMap::Look::Liquid::Acid))
         {
             for (int ring = 0; ring < 3; ++ring)
@@ -693,25 +693,25 @@ void PredationGame::UpdateAmbience(float dt)
                 for (int i = 0; i < 8; ++i)
                 {
                     const float angle = static_cast<float>(i) * (glm::two_pi<float>() / 8.0f);
-                    if (m_facility.Terrain().WaterDepth(ear.x + std::cos(angle) * out, ear.z + std::sin(angle) * out) > 0.05f)
+                    if (WaterLand().Terrain().WaterDepth(ear.x + std::cos(angle) * out, ear.z + std::sin(angle) * out) > 0.05f)
                     {
                         shore = std::max(shore, 1.0f - out / 34.0f);
                     }
                 }
             }
-            if (m_facility.Terrain().WaterDepth(ear.x, ear.z) > 0.05f)
+            if (WaterLand().Terrain().WaterDepth(ear.x, ear.z) > 0.05f)
             {
                 shore = 1.0f;
             }
         }
         float floodSurface = 0.0f;
         m_zoneFlood = 0.0f;
-        if (m_facility.Built() && m_facility.Flood(ear.x, ear.z, floodSurface) > 0.0f && ear.y > floodSurface - 3.0f)
+        if (WaterLand().Built() && WaterLand().Flood(ear.x, ear.z, floodSurface) > 0.0f && ear.y > floodSurface - 3.0f)
         {
             m_zoneFlood = std::clamp(1.0f - (ear.y - floodSurface - 0.5f) / 1.7f, 0.0f, 1.0f);
         }
         // Quietly at a lake
-        const SiteTerrain::Water water = m_facility.GetLook().water;
+        const SiteTerrain::Water water = WaterLand().GetLook().water;
         // No shore at all over the sea's floor
         m_zoneShore = water == SiteTerrain::Water::Seabed ? 0.0f : shore * (water == SiteTerrain::Water::Coast || water == SiteTerrain::Water::Island ? 1.0f : 0.3f);
 
@@ -908,7 +908,7 @@ void PredationGame::UpdateAmbience(float dt)
         m_dripIn -= dt;
         const SiteMap* place = GroundHere(m_renderEye);
         const std::string& biome = place != nullptr ? place->GetLook().biome : m_facility.GetLook().biome;
-        const bool damp = m_screen == Screen::Playing && place != nullptr && !ShipMap::Aboard(m_renderEye) && (m_zoneIndoor > 0.5f || m_zoneCave > 0.5f) &&
+        const bool damp = m_screen == Screen::Playing && place != nullptr && place != &m_outpostGround && !ShipMap::Aboard(m_renderEye) && (m_zoneIndoor > 0.5f || m_zoneCave > 0.5f) &&
                           m_zoneTight < 0.5f && m_underwater < 0.1f && !m_facility.Shuttle().Aboard(m_renderEye) &&
                           (m_surfaceWet > 0.15f || biome == "jungle" || biome == "oceanic" || biome == "temperate");
         if (damp && m_dripIn <= 0.0f)
@@ -1113,9 +1113,9 @@ void PredationGame::UpdateEngineSounds(float dt)
     keep(m_visitorEngine, m_visitorEngineLevel, 0.75f * visiting, m_visitorEngineAt, true, 0.5f, engine, 26.0f, 1500.0f);
     // The nearest waterfall
     const Fall* nearest = nullptr;
-    if (m_screen == Screen::Playing && m_map == MapChoice::Facility && m_facility.Built() && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water)
+    if (m_screen == Screen::Playing && WaterLand().Built() && WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Water)
     {
-        for (const Fall& fall : m_facility.Terrain().Falls())
+        for (const Fall& fall : WaterLand().Terrain().Falls())
         {
             if (nearest == nullptr || glm::distance(fall.foot, m_renderEye) < glm::distance(nearest->foot, m_renderEye))
             {

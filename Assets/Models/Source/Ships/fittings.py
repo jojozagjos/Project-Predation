@@ -623,7 +623,7 @@ def module_lab(pal, w):
     with at(w / 2 - 0.7, 0.0):  # the analyser
         s.box("analyser_body", (-0.6, 0.0, -0.8), (0.6, 1.0, 0.0), pal["casing"], bevel=0.02)
         s.box("analyser_head", (-0.6, 1.42, -0.8), (0.6, 1.98, 0.0), pal["casing"], bevel=0.02)
-        s.box("analyser_back", (-0.58, 0.98, -0.2), (0.58, 1.44, 0.0), pal["dark"])
+        s.box("analyser_back", (-0.58, 0.985, -0.2), (0.58, 1.435, 0.0), pal["dark"])
         for sx in (-0.6, 0.5):
             s.box("analyser_side", (sx, 0.98, -0.8), (sx + 0.1, 1.44, 0.0), pal["casing"])
         s.cyl("analyser_stage", (0.0, 1.02, -0.48), 0.2, 0.05, "y", pal["bare"], segments=28)

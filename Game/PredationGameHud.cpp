@@ -431,17 +431,10 @@ void PredationGame::DrawHud()
     // Dead, there is nothing in anybody's hands to aim
     if (cv_crosshair.Get() && Hands() && m_cameraMode != CameraMode::Fly && !DeviceOpen() && ScopeView() <= 0.0f && sighted < 1.0f)
     {
-        if (m_weapon.HasWeapon() && m_player.State().alive)
-        {
-            draw->AddLine({centre.x - gap - tick, centre.y}, {centre.x - gap, centre.y}, reticleColor, 1.5f);
-            draw->AddLine({centre.x + gap, centre.y}, {centre.x + gap + tick, centre.y}, reticleColor, 1.5f);
-            draw->AddLine({centre.x, centre.y - gap - tick}, {centre.x, centre.y - gap}, reticleColor, 1.5f);
-            draw->AddLine({centre.x, centre.y + gap}, {centre.x, centre.y + gap + tick}, reticleColor, 1.5f);
-        }
-        else
-        {
-            draw->AddCircleFilled(centre, 1.8f, reticleColor, 12);
-        }
+        draw->AddLine({centre.x - gap - tick, centre.y}, {centre.x - gap, centre.y}, reticleColor, 1.5f);
+        draw->AddLine({centre.x + gap, centre.y}, {centre.x + gap + tick, centre.y}, reticleColor, 1.5f);
+        draw->AddLine({centre.x, centre.y - gap - tick}, {centre.x, centre.y - gap}, reticleColor, 1.5f);
+        draw->AddLine({centre.x, centre.y + gap}, {centre.x, centre.y + gap + tick}, reticleColor, 1.5f);
     }
     if (cv_showFps.Get())
     {
@@ -470,7 +463,7 @@ void PredationGame::DrawHud()
             const Transform* where = m_scene.GetTransform(focus.entity);
             if (target != nullptr && where != nullptr)
             {
-                const glm::vec4 clip = m_viewProjection * glm::vec4(where->position + target->focusOffset, 1.0f);
+                const glm::vec4 clip = m_viewProjection * glm::vec4(m_interactions.FocusPoint(m_scene, *target), 1.0f);
                 if (clip.w > 0.05f)
                 {
                     const glm::vec2 ndc = glm::vec2(clip) / clip.w;
@@ -731,8 +724,8 @@ void PredationGame::DrawPlayerList()
     }
 
     const Drifting drifting(ImGui::GetWindowDrawList(), VisorDrift());
-    // One plate per player: name, whether they are talking and how good their line is
-    const auto row = [](const std::string& name, bool alive, int pingMs, bool self, bool spectated, bool talking)
+    // One plate per player: name, whether they are talking and how good their line is. Never who is dead
+    const auto row = [](const std::string& name, int pingMs, bool self, bool spectated, bool talking)
     {
         constexpr float kWide = 214.0f;
         constexpr float kTall = 27.0f;
@@ -746,7 +739,7 @@ void PredationGame::DrawPlayerList()
         list->AddRectFilled(at, {at.x + 2.0f, end.y}, spectated ? IM_COL32(236, 214, 140, 230) : self ? IM_COL32(255, 176, 64, 230) : IM_COL32(130, 140, 154, 150));
 
         const float text = at.y + (kTall - size) * 0.5f;
-        const ImU32 ink = !alive ? IM_COL32(170, 112, 106, 255) : self ? IM_COL32(236, 238, 242, 255) : IM_COL32(200, 206, 216, 255);
+        const ImU32 ink = self ? IM_COL32(236, 238, 242, 255) : IM_COL32(200, 206, 216, 255);
         const float right = end.x - 9.0f;
         list->PushClipRect(at, {right - 86.0f, end.y}, true);
         list->AddText(font, size, {at.x + 11.0f, text}, ink, name.c_str());
@@ -786,20 +779,15 @@ void PredationGame::DrawPlayerList()
                 list->AddRectFilled({x, middle - tall}, {x + 2.5f, middle + tall}, IM_COL32(120, 210, 130, 230));
             }
         }
-
-        if (!alive)
-        {
-            list->AddLine({at.x + 11.0f, text + size * 0.55f}, {std::min(at.x + 11.0f + font->CalcTextSizeA(size, 1.0e6f, 0.0f, name.c_str()).x, right - 86.0f), text + size * 0.55f}, ink, 1.0f);
-        }
     };
 
     // The host on top, then this machine, then everybody else
     const bool hosting = m_sessionMode == SessionMode::Host;
-    const auto mine = [&] { row(PlayerName(), m_player.State().alive, hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, m_voiceSending); };
+    const auto mine = [&] { row(PlayerName(), hosting ? -1 : static_cast<int>(m_client.PingMs()), true, false, m_voiceSending); };
     const auto theirs = [&](const RemotePlayerView& other)
     {
         const bool talking = std::any_of(m_speakers.begin(), m_speakers.end(), [&](const std::unique_ptr<Speaker>& speaker) { return speaker->id == other.id && speaker->silentFor < 0.25f; });
-        row(other.name, other.alive, other.id == 0 ? -1 : static_cast<int>(other.pingMs), false, m_spectating >= 0 && static_cast<int>(other.id) == m_spectating, talking);
+        row(other.name, other.id == 0 ? -1 : static_cast<int>(other.pingMs), false, m_spectating >= 0 && static_cast<int>(other.id) == m_spectating, talking);
     };
     for (const RemotePlayerView& other : others)
     {

@@ -8,8 +8,8 @@ while the creatures out there, each generated from a seed, hunt them. The ship g
 campaign is saved by whoever hosts it.
 
 The game is being reworked from a mission-by-mission structure into that open campaign: the design is
-[Docs/REWORK_DESIGN.md](Docs/REWORK_DESIGN.md), and [Docs/ROADMAP.md](Docs/ROADMAP.md) says how far it has got. The
-original plan is [Docs/DESIGN_PLAN.md](Docs/DESIGN_PLAN.md). The world, the organisation and the organisms are described in
+[Docs/REWORK_DESIGN.md](Docs/REWORK_DESIGN.md), and [Docs/MASTER_PLAN.md](Docs/MASTER_PLAN.md) says what is built and what
+is next. The world, the organisation and the organisms are described in
 [Docs/Project_Predation_Lore_Reference.md](Docs/Project_Predation_Lore_Reference.md), which is the source of truth for
 anything the game says about them.
 
@@ -55,8 +55,8 @@ developer build. Type `help` in the console. All the keys are in Settings.
 ## Documentation
 
 - [Docs/REWORK_DESIGN.md](Docs/REWORK_DESIGN.md): the open exploration rework, the game's design now
-- [Docs/ROADMAP.md](Docs/ROADMAP.md): what is built and what is left
-- [Docs/DESIGN_PLAN.md](Docs/DESIGN_PLAN.md): the original plan and tech stack
+- [Docs/MASTER_PLAN.md](Docs/MASTER_PLAN.md): what is built and what is left, in order
+- [Docs/FIX_LIST.md](Docs/FIX_LIST.md): every fix and addition, numbered
 - [Docs/RECORDING_AND_TEXTURES.md](Docs/RECORDING_AND_TEXTURES.md): the voice lines and textures to make
 - [Docs/TUTORIAL_CHECKLIST.md](Docs/TUTORIAL_CHECKLIST.md): what a tutorial has to teach
 - [Docs/BUILDING.md](Docs/BUILDING.md): toolchain setup and build instructions

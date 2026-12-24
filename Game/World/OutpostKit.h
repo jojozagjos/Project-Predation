@@ -139,6 +139,8 @@ struct Works
 
     // One of the props that furnish the buildings (PropKit)
     void Prop(const std::string& name, const glm::vec3& at, float turn = 0.0f, bool solid = true);
+    // What is kept on one of its shelves or benches
+    void Stock(const std::string& name, const glm::vec3& at, float turn);
     void Grow(const std::string& name, const glm::vec3& at, float size);
     void Container(const glm::vec3& at, float turn, const glm::vec3& colour, float length = 6.06f);
     // The same with its doors open and nothing in it, to walk into
@@ -153,7 +155,16 @@ struct Works
     void Pallets(const glm::vec3& at, int high);
 
     // A lamp that lights: where, which way, and how bright
-    void Lamp(const glm::vec3& at, const glm::vec3& way, const glm::vec3& colour, float intensity, float range, float inner, float outer, bool head = true, float hang = 0.0f);
+    bool Lamp(const glm::vec3& at, const glm::vec3& way, const glm::vec3& colour, float intensity, float range, float inner, float outer, bool head = true, float hang = 0.0f);
+    // The lamp itself, one of fixtures.glb, its glass glowing if it is lit
+    enum class Fitting : uint8_t
+    {
+        Street,
+        Flood,
+        Bay,
+        Panel
+    };
+    void Fit(Fitting fitting, const glm::vec3& at, float turn, float tip, float size, const glm::vec3& colour, bool lit);
     // One on a post, its arm out over `reach`
     void Post(const glm::vec3& foot, const glm::vec3& reach, float high, const glm::vec3& colour, float intensity, float range);
     void Sign(const std::string& text, const glm::vec3& at, float turn, float high, KestrelStation::Sign::Style style = KestrelStation::Sign::Style::Painted, float most = 12.0f);
@@ -165,6 +176,8 @@ struct Works
     void Floor(OutpostGround::Kind kind, float u0, float v0, float u1, float v1);
 };
 
+// A round bar along a line in one upright plane, `across` square to it
+MeshData Sweep(const std::vector<glm::vec3>& line, const glm::vec3& across, float radius, int sides = 12);
 // Something turned: its outline from its foot up as (radius, height), about `middle`, `thick` inward from it or solid to its middle
 MeshData Lathe(const std::vector<glm::vec2>& outline, const glm::vec3& middle, float thick = 0.0f, int sides = 24, float from = 0.0f, float to = 360.0f);
 

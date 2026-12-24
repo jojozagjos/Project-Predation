@@ -256,7 +256,7 @@ OutpostLife::Flight OutpostLife::FlightOf(const Visit& visit)
 }
 
 void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const Outpost::Layout& layout, uint32_t seed, bool abandoned, const glm::vec3& origin,
-                        const std::function<float(float, float)>& ground)
+                        const std::function<float(float, float)>& ground, const std::function<bool(float, float)>& dry)
 {
     Clear(scene, physics);
     m_built = true;
@@ -267,6 +267,10 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
         turning.what = what;
         const float x = origin.x + what.at.x;
         const float z = origin.z + what.at.y;
+        if (!dry(x, z))
+        {
+            continue;
+        }
         const bool turbine = what.kind == Outpost::Layout::Spinner::Kind::Turbine;
         // A turbine's hub is out in front of its housing
         turning.at = {x, SitePlan::Foot(ground, {x, z}, what.reach) + what.high, z - (turbine ? 3.4f : 0.0f)};

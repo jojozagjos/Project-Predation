@@ -445,6 +445,10 @@ void PredationGame::SpawnCreatures()
         {
             m_skinsAhead.push_back(Creature::MakeSkinAhead(fauna.SeedOf(k)));
         }
+        if (fauna.giant)
+        {
+            m_skinsAhead.push_back(Giant::MakeAhead(fauna.giantSwims ? GiantKind::Swimmer : GiantKind::Walker, fauna.giantSeed));
+        }
     }
     m_arrivalsPending = m_map == MapChoice::Lab ? std::clamp(cv_aiCreatures.Get(), 0, static_cast<int>(kMaxCreatures)) : 0;
     // A fixed seed when one is set
@@ -778,6 +782,55 @@ Creature* PredationGame::CreatureForBody(BodyHandle body)
         }
     }
     return nullptr;
+}
+
+bool PredationGame::Living(BodyHandle body)
+{
+    return CreatureForBody(body) != nullptr || (m_giant && body.IsValid() && m_giant->Owns(body));
+}
+
+void PredationGame::AsClientSaw(const ShotMessage& sent, const FireEvent& shot, ShotResult& result)
+{
+    if (sent.beast == 0 || Living(result.body))
+    {
+        return;
+    }
+    BodyHandle body;
+    float lag = 0.0f;
+    if (sent.beast == ShotMessage::kGiant)
+    {
+        body = m_giant ? m_giant->Part(sent.part) : BodyHandle{};
+        lag = m_giant ? 4.0f + m_giant->Size() * 0.15f : 0.0f;
+    }
+    else
+    {
+        for (const std::unique_ptr<Creature>& creature : m_creatures)
+        {
+            if (creature->NetId() + 1 == sent.beast)
+            {
+                body = creature->Part(sent.part);
+                lag = 2.2f;
+            }
+        }
+    }
+    if (!body.IsValid())
+    {
+        return;
+    }
+    // Only as far off as it can have gone since, and with nothing before it
+    const glm::vec3 at = m_app->GetPhysics().GetTransform(body).position;
+    const float along = glm::dot(at - shot.origin, shot.direction);
+    if (along < 0.0f || along > shot.range + lag || glm::distance(shot.origin + shot.direction * along, at) > lag || (result && result.distance < along - lag))
+    {
+        return;
+    }
+    result.hit = true;
+    result.distance = along;
+    result.position = at;
+    result.normal = -shot.direction;
+    result.body = body;
+    result.damage = shot.damage;
+    result.surface = false;
 }
 
 void PredationGame::MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, int player)
@@ -2157,7 +2210,11 @@ void PredationGame::ApplyCreatureState(const CreatureStateMessage& state)
         }
         if (creature == nullptr)
         {
-            // Built from the same seed
+            // Built from the same seed, once its skin is made
+            if (!Creature::SkinReady(shown.seed))
+            {
+                continue;
+            }
             m_creatures.push_back(std::make_unique<Creature>(m_scene, m_app->GetMeshes(), m_app->GetPhysics(),
                                                              &m_nav, CreatureTraits::FromSeed(shown.seed),
                                                              shown.position, cv_aiHealthScale.Get()));

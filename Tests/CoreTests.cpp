@@ -774,3 +774,21 @@ TEST_CASE("A key let go of in another window does not stay down", "[input]")
     CHECK(input.WasKeyReleasedRaw(SDL_SCANCODE_RALT));
 }
 #endif
+
+TEST_CASE("A spring settles where it should however long the frames are", "[math]")
+{
+    for (const float dt : {1.0f / 240.0f, 1.0f / 60.0f, 0.1f, 0.25f, 1.0f})
+    {
+        float value = 0.0f;
+        float speed = 40.0f;
+        float furthest = 0.0f;
+        for (float time = 0.0f; time < 20.0f; time += dt)
+        {
+            pred::SpringTo(value, speed, 2.0f, 30.0f, 7.0f, dt);
+            furthest = std::max(furthest, std::abs(value));
+        }
+        INFO("frames of " << dt << " s, furthest " << furthest);
+        CHECK(furthest < 12.0f);
+        CHECK(std::abs(value - 2.0f) < 0.01f);
+    }
+}

@@ -334,7 +334,7 @@ void DeskTop(Maker& m, float chair, float front, float back, const Round& round,
 // What is pinned to a noticeboard, the plan of the building among it
 void Pinned(Maker& m, const Round& round, Draws& draw)
 {
-    constexpr float kFace = 0.0085f;
+    constexpr float kFace = 0.004f;
     const auto pin = [&](const char* name, float x, float y, float askew, uint32_t page)
     {
         m.Loose(name, {x, y, kFace}, 0.0f, kPins[draw.Of(5)], page);
@@ -497,7 +497,18 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
         }
         break;
     }
-    case Fitting::Cabinet: m.Model(round.purpose == Purpose::Office || round.purpose == Purpose::Control ? (draw.Chance(0.75f) ? "cabinet_a" : "cabinet_b") : "cabinet_b"); break;
+    case Fitting::Cabinet:
+        if ((round.purpose == Purpose::Office || round.purpose == Purpose::Control) && draw.Chance(0.75f))
+        {
+            m.Model("cabinet_a");
+            *solid = {{-w * 0.5f, 0.0f, -back}, {w * 0.5f, 1.36f, back}};
+            *felt = true;
+        }
+        else
+        {
+            m.Model("cabinet_b");
+        }
+        break;
     case Fitting::Console:
         m.Model("console");
         if (!round.afloat)
@@ -922,13 +933,26 @@ std::vector<std::pair<glm::vec3, glm::vec3>> Solids(Fitting kind)
     case Fitting::Desk:
         return {{{-w * 0.5f, 0.0f, back - 0.75f}, {w * 0.5f, 0.78f, back}}, {{-0.37f, 0.0f, -back + 0.02f}, {0.17f, 1.0f, back - 0.8f}}};
     case Fitting::Console:
-        return {{{-w * 0.5f, 0.0f, back - 0.85f}, {w * 0.5f, 1.15f, back}}, {{-0.27f, 0.0f, -back}, {0.27f, 1.0f, back - 0.9f}}};
+        return {{{-w * 0.5f, 0.0f, back - 0.85f}, {w * 0.5f, 0.86f, back}},
+                {{-w * 0.5f, 0.86f, back - 0.3f}, {w * 0.5f, 1.15f, back}},
+                {{-0.27f, 0.0f, -back}, {0.27f, 0.5f, back - 0.9f}},
+                {{-0.25f, 0.5f, -back}, {0.25f, 1.05f, -back + 0.14f}}};
     case Fitting::Table:
         return {{{-w * 0.5f, 0.0f, -0.4f}, {w * 0.5f, 0.78f, 0.4f}},
                 {{-w * 0.5f + 0.05f, 0.0f, -1.01f}, {w * 0.5f - 0.05f, 0.47f, -0.69f}},
                 {{-w * 0.5f + 0.05f, 0.0f, 0.69f}, {w * 0.5f - 0.05f, 0.47f, 1.01f}}};
     case Fitting::Reception:
         return {{{-w * 0.5f - 0.03f, 0.0f, -back - 0.05f}, {w * 0.5f + 0.03f, 1.08f, -back + 0.85f}}, {{0.08f, 0.0f, -back + 0.97f}, {0.62f, 1.0f, -back + 1.53f}}};
+    case Fitting::Seat:
+        return {{{-w * 0.5f, 0.0f, -back}, {w * 0.5f, 0.47f, back}}, {{-w * 0.5f, 0.47f, back - 0.14f}, {w * 0.5f, 0.9f, back}}};
+    case Fitting::Bed:
+        return {{{-w * 0.5f, 0.0f, -back}, {w * 0.5f, 0.6f, back}}};
+    case Fitting::Workbench:
+        return {{{-w * 0.5f, 0.0f, -back}, {w * 0.5f, 0.9f, back}}, {{-w * 0.5f, 0.9f, back - 0.05f}, {w * 0.5f, 1.95f, back}}};
+    case Fitting::FumeHood:
+        return {{{-w * 0.5f, 0.0f, -back}, {w * 0.5f, 0.9f, back}}, {{-w * 0.5f, 0.9f, back - 0.05f}, {w * 0.5f, 1.45f, back}}, {{-w * 0.5f, 1.45f, -back + 0.1f}, {w * 0.5f, size.z, back}}};
+    case Fitting::PlantPot:
+        return {{{-0.26f, 0.0f, -0.26f}, {0.26f, 0.44f, 0.26f}}};
     default:
         return {{{-w * 0.5f, 0.0f, -back}, {w * 0.5f, size.z, back}}};
     }

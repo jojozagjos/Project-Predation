@@ -40,7 +40,6 @@ public:
         float keep;
         glm::vec3 colour;
         float roughness;
-        float squares; // shaded in squares this far across, or not at all
         float keepsFall; // how much snow or sand is left lying on it
     };
 
@@ -73,6 +72,8 @@ public:
     void Disc(Kind kind, const glm::vec2& at, float radius, int sides = 40);
     // A ring `wide`, out to `radius`
     void Ring(Kind kind, const glm::vec2& at, float radius, float wide, int sides = 40);
+    // Whatever is bare in a gap no wider than `gap` between made pieces, filled
+    void Fill(Kind kind, float gap);
     // Where the roads themselves come in the order, and the pavements beside them
     void Carriageways();
     void Pavements();

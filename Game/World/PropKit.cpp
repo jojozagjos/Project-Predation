@@ -56,7 +56,7 @@ const Models& All()
     static const Models models = []
     {
         Models made;
-        for (const char* file : {"furniture.glb", "mission.glb", "items.glb", "rocks.glb", "outside.glb", "scenes.glb", "doors.glb", "caves.glb", "structures.glb", "roof.glb", "vehicles.glb", "drone.glb", "stands.glb"})
+        for (const char* file : {"furniture.glb", "mission.glb", "items.glb", "rocks.glb", "outside.glb", "scenes.glb", "doors.glb", "caves.glb", "structures.glb", "roof.glb", "vehicles.glb", "drone.glb", "stands.glb", "fixtures.glb"})
         {
             ModelAsset asset;
             if (!asset.LoadFromFile(Paths::AssetsRoot() / "Models" / "Props" / file))

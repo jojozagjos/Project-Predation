@@ -881,3 +881,28 @@ TEST_CASE("A leviathan that lies in wait goes under the silt, and comes up out o
     CHECK(giant.CurrentMode() == Giant::Mode::Strike);
     CHECK_FALSE(giant.TakeSilt().empty());
 }
+
+TEST_CASE("A giant's body worked out ahead is the one it would have had", "[giant][ahead]")
+{
+    GiantLab lab(false);
+    for (const GiantKind kind : {GiantKind::Walker, GiantKind::Swimmer})
+    {
+        for (const uint32_t seed : {7u, 21u, 1234567u})
+        {
+            const Giant before(lab.scene, lab.meshes, lab.physics, kind, seed, glm::vec3(0.0f), 0.0f);
+            Giant::MakeAhead(kind, seed).get();
+            const Giant after(lab.scene, lab.meshes, lab.physics, kind, seed, glm::vec3(0.0f), 0.0f);
+            const MeshData& a = before.RestSkin();
+            const MeshData& b = after.RestSkin();
+            INFO("seed " << seed << ", " << before.Describe());
+            REQUIRE(a.vertices.size() == b.vertices.size());
+            REQUIRE(a.indices == b.indices);
+            float furthest = 0.0f;
+            for (size_t v = 0; v < a.vertices.size(); ++v)
+            {
+                furthest = std::max(furthest, glm::distance(a.vertices[v].position, b.vertices[v].position));
+            }
+            CHECK(furthest < 1.0e-4f);
+        }
+    }
+}

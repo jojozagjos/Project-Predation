@@ -30,6 +30,8 @@ public:
         // Off the ground, or off a wall it holds on to
         bool jump = false;
         bool fast = false;
+        // Up under water, for as long as it is held
+        bool rise = false;
         // Down under water, or letting go of a wall
         bool sink = false;
         // As fast as a person swims

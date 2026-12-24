@@ -1694,3 +1694,52 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1635 | Dark ends of corridors | A short passage off a corridor in an outpost's building could be without a lamp. All of them have one near now, but for abandoned outposts and mission sites. |
 | 1636 | `outpost_find` | A console command for testing: stand before anything at an outpost (a hangar, the market, a lift, the radar), or list what there is. |
 | 1637 | (Your note) No cargo drones or moving crane at outposts | The flying cargo drones, their landing mats on the roofs and the crane that rolled over the freight yard are gone, and their sounds with them: they were very loud. |
+| 1638 | (Your note) Seat belts | The belts on every seat in the vehicles, the ships and the shuttle are made again: straps with width that lie on the seat and the back, with a buckle and a tongue. |
+| 1639 | (Your note) The mine rig's legs | The headframe's back legs stand clear of the building beside it. |
+| 1640 | (Your note) A client froze when a giant came | A giant's body took over a second to work out, all in one frame, on the host and again on every client. It is now worked out on another thread while the site loads (or as soon as it is heard of), so what was a freeze of 1.2 s is under 0.07 s. Ordinary creatures a client had not met yet the same. |
+| 1641 | (Your note) Crosshair | The gun-shaped crosshair with four lines is back. |
+| 1642 | (Your note) Flares and batteries sold singly | The stores sell flares and torch cells one at a time. |
+| 1643 | (Your note) Ladders to the walkways | The top of every ladder at an outpost opens onto its walkway, with nothing across it. A test goes up each. |
+| 1644 | (Your note) Camera on stairs | Going down a step the camera was dropped the whole step at once. It now follows down smoothly, as it did going up. |
+| 1645 | (Your note) Doors used from anywhere on them | Looking at any part of a door is enough to use it, not only its middle. |
+| 1646 | (Your note) Railings on the footbridges and ramps | The ramps over the roads have railings all along, and every railing is solid. |
+| 1647 | (Your note) Flicker at the outposts | Every pair of faces lying in the same place at an outpost was found and moved apart. A test builds outposts and looks for any. |
+| 1648 | (Your note) Bars in the ceilings | The stray bars under the outposts' ceilings and skylights are gone. |
+| 1649 | (Your note) Viewing scope | The scope at the lookouts is a proper model in place of the plain shape. |
+| 1650 | (Your note) Grass at outposts | Walking leaves no prints in the outposts' grass. Snow and sand still take them. |
+| 1651 | (Your note) Planters | Planters stand on the ground and are full of plants. |
+| 1652 | (Your note) Things that made no sense at an outpost | The rock collection tank, the dripping, the fuel box by the ship, the leaning ladder and the loose tool holders are gone. |
+| 1653 | (Your note) Getting into vehicles | The backs of the vehicles are the size of a person and solid as they are shaped, so you can walk into any that is open. A test walks into each. |
+| 1654 | (Your note) Roads and paths | Roads, kerbs and paths meet each other properly, with their texture all the way to the edge. |
+| 1655 | (Your note) House shadows | The cabins' shadows no longer change or vanish with distance. |
+| 1656 | (Your note) Workbenches and shelves | The board over a workbench has fewer rails, set into its frame, with tools on them, and shelves have things on them. |
+| 1657 | (Your note) Chair backs | The chairs' backs are rounded and lean the right way. |
+| 1658 | (Your note) Things in the walls | Nothing at an outpost is put into a wall, faces into one or stands in a walkway. A test looks at every one. |
+| 1659 | (Your note) Hitboxes | What is stood about at an outpost is solid as it is shaped. Indoors a bench, console, bed, seat, fume hood and short cabinet no longer stop you or a shot over their tops. |
+| 1660 | (Your note) Crane hook | A new hook, with its block and sheaves. |
+| 1661 | (Your note) Yellow floor line | The painted line stays in its own room. |
+| 1662 | (Your note) Generators and pipes | The generators' pipes join up at both ends and are solid. |
+| 1663 | (Your note) Buildings that looked the same | Seven kinds of front for the outposts' buildings, and their insides laid out in bays by what is done there instead of filled with things. |
+| 1664 | (Your note) Ping | Exploring made the ping read far too high: a message that waited for a slow frame at either end counted as a slow line. The quickest of each second is what is shown now, and net_status prints it. |
+| 1665 | (Your note) Bars under the ship | Nothing crosses the bay under the starter ship, where the shuttle drops out. |
+| 1666 | (Your note) Concrete | The concrete no longer has a pattern of darker squares. |
+| 1667 | (Your note) Silo lamp | The lamp on the silo no longer goes through it. |
+| 1668 | (Your note) Landing pads | The pads are round-cornered, their numbers are whole, and they are lined up in front of the outpost with a shorter walk in. |
+| 1669 | (Your note) Lamps | New lamp posts and wall lamps. |
+| 1670 | (Your note) Rain on windows | Rain on a window still shows with water behind it. |
+| 1671 | (Your note) Snow and what lies under it | The sides of a footprint in snow showed bare ground. They are snow now, whatever the snow lies on. |
+| 1672 | (Your note) Arms with a gun | Held still, a gun pulled the drawn shoulder up to 27 cm out of the suit's chest. The chest now turns and leans with the shoulders. A test holds each gun. |
+| 1673 | (Your note) The drone under water | Space held goes up and crouch held goes down, for as long as it is held. |
+| 1674 | (Your note) Not heard from under the platform | Height counted as much as distance, so somebody swimming down under the platform went silent. A voice below or above now carries further, and is less muffled between the water and the open. |
+| 1675 | (Your note) Creatures that climb walls | One that can go on walls goes on all fours. |
+| 1676 | (Your note) A giant killed | Everybody sees a giant die, and its body no longer slows the host: something that size marks the ground only where it comes to lie, and the marks are drawn a few at a time. |
+| 1677 | (Your note) Giants' bodies | The ribcage body is gone, and a giant's searchlights stay outside its body. |
+| 1678 | (Your note) Tentacles at windows and doors | They come in over the sill or round the frame, thin where they go through and lie on what is inside. |
+| 1679 | (Your note) Top of the visor | The helmet's brow was broken pieces with stretched texture. It is one smooth piece now. (Made in suit.psuit. Exporting the suit from Blender again brings the old one back.) |
+| 1680 | (Your note) Flicker in the ship | The black parts at the bottom of the ship's walls no longer flicker. |
+| 1681 | (Your note) Keycards | A keycard opens every locked door, for the host and the others. |
+| 1682 | (Your note) Player list | The list no longer says who is dead. |
+| 1683 | (Your note) Shadows seen through glass | Shadows on what is behind glass are drawn as they are without it. |
+| 1684 | (Your note) Outposts on the same land as the sites | Outposts stand on the land the sites have: hills, canyons, craters, dunes, with their own ground levelled into it. |
+| 1685 | (Your note) Old docs and the folder | Eleven old plans and reviews are gone, with what was still open in them moved to the end of the master plan. Blender's backups, caches and old screenshots are gone from the folder too. |
+| 1686 | (Your note) New models in the test map | The lamps, hook and scope stand in the test map, and there is a new part of it with everything the outposts are built of: each kind of yard, the footbridge, the halls, the dome, the tower, the cabins, the hut and the modules. `yard` finds them by any part of their name. |

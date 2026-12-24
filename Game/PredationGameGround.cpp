@@ -42,7 +42,7 @@ PredationGame::Soft PredationGame::SoftAt(const glm::vec3& at) const
         return soft;
     }
     float level = 0.0f;
-    if (ground == &m_facility && m_facility.WaterAt(at, level) > 0.03f)
+    if (ground->WaterAt(at, level) > 0.03f)
     {
         return soft;
     }
@@ -86,7 +86,8 @@ PredationGame::Soft PredationGame::SoftAt(const glm::vec3& at) const
     }
     else if (under == "grass")
     {
-        soft.depth = glm::mix(kInGrass, kInMud * 0.6f, wet);
+        // An outpost's is kept, short and firm
+        soft.depth = ground == &m_outpostGround ? 0.0f : glm::mix(kInGrass, kInMud * 0.6f, wet);
         soft.moves = glm::mix(0.15f, 0.5f, wet);
     }
     else if (under == "gravel")
@@ -262,13 +263,15 @@ void PredationGame::PressBodies()
         const float speed = glm::length(each.velocity);
         const float gone = last.known ? glm::distance(at, last.at) : 1.0e9f;
         const float turned = last.known ? 1.0f - std::abs(glm::dot(glm::normalize(glm::vec2(way.x, way.z) + glm::vec2(1.0e-5f)), last.way)) : 1.0f;
-        const float step = std::clamp(each.half[across] * 0.7f, 0.05f, 0.5f);
-        if (gone < step && turned < 0.04f)
+        const float step = std::max(each.half[across] * 0.7f, 0.05f);
+        // Something great only where it comes to lie
+        const bool great = each.half[across] > 0.45f;
+        if ((gone < step && turned < 0.04f) || (great && speed > 0.7f))
         {
             continue;
         }
         const Soft soft = SoftAt({middle.x, each.low.y, middle.z});
-        const bool sliding = last.known && gone < 1.2f && speed > 0.25f;
+        const bool sliding = !great && last.known && gone < 1.2f && speed > 0.25f;
         const glm::vec2 from = last.at;
         last.known = true;
         last.at = at;
@@ -393,7 +396,7 @@ void PredationGame::UpdateSettling(float dt)
         const SiteMap* ground = GroundHere(at);
         float level = 0.0f;
         const bool in = ground == nullptr || ground->Plan().Indoors(at) ||
-                        (ground == &m_facility && (m_facility.Shuttle().Aboard(at) || m_facility.WaterAt(at, level) > 0.3f)) ||
+                        (ground == &m_facility && m_facility.Shuttle().Aboard(at)) || ground->WaterAt(at, level) > 0.3f ||
                         (ground == &m_outpostGround && UnderOutpostRoof(at, 0.0f));
         if (added)
         {

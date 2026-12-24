@@ -4739,6 +4739,31 @@ void PlayerBody::SuitFrames()
             }
         }
     }
+    else if (m_flatness < 0.99f)
+    {
+        // Reaching with one shoulder turns the chest that way and leans it in
+        constexpr float kChestTurn = 0.62f;
+        constexpr float kChestLean = 0.07f;
+        const auto chest = static_cast<size_t>(m_rig.chest);
+        const glm::mat4 was = m_suitFrames[chest];
+        const glm::mat4 into = glm::inverse(was);
+        const auto placed = [&](int side) { return glm::vec3(into * glm::vec4(at(m_pose.Global(m_rig.shoulder[side])), 1.0f)); };
+        const auto rest = [&](int side) { return m_skeleton.GetBone(m_rig.shoulder[side]).bindLocal.position; };
+        const float upright = 1.0f - m_flatness;
+        const glm::vec3 across = placed(kRight) - placed(kLeft);
+        glm::quat turn = glm::rotation(glm::normalize(rest(kRight) - rest(kLeft)), glm::normalize(across + glm::vec3(1e-6f, 0.0f, 0.0f)));
+        const float angle = glm::angle(turn);
+        turn = glm::angle(turn) > 1e-4f ? glm::angleAxis(std::min(angle, kChestTurn) * upright, glm::axis(turn)) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        glm::vec3 lean = (placed(kLeft) + placed(kRight)) * 0.5f - turn * ((rest(kLeft) + rest(kRight)) * 0.5f);
+        lean *= upright * std::min(1.0f, kChestLean / std::max(glm::length(lean), 1e-4f));
+        m_suitFrames[chest] = was * glm::translate(glm::mat4(1.0f), lean) * glm::mat4_cast(turn);
+        const glm::quat carried = turnOf(m_rig.chest);
+        setTurned(m_rig.shoulder[kLeft], carried);
+        setTurned(m_rig.shoulder[kRight], carried);
+        // The waist goes half way with it
+        glm::mat4& waist = m_suitFrames[static_cast<size_t>(m_rig.spine)];
+        waist = waist * glm::translate(glm::mat4(1.0f), lean * 0.4f) * glm::mat4_cast(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), turn, 0.5f));
+    }
     // An arm swings from how it hangs, not from along a body lying down
     const glm::vec3 across{std::cos(m_bodyYaw), 0.0f, std::sin(m_bodyYaw)};
     const glm::vec3 spine = glm::normalize(glm::vec3(m_pose.Global(m_rig.chest)[1]));

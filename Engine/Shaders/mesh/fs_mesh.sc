@@ -950,6 +950,7 @@ void main()
 	}
 	// Pressed into the ground: looked down into, not only shaded
 	float printed = 0.0;
+	float level0 = -1.0; // how level the ground is under what is pressed into it
 	float printShade = 1.0;
 	float printOpen = 1.0;
 	if (u_groundParams.x > 0.5 && u_materialParams.z < -0.5 && !cutout && N.y > 0.4)
@@ -1021,6 +1022,7 @@ void main()
 			vec2 slope = vec2(MarkAt(at + vec2(apart, 0.0), close).x - MarkAt(at - vec2(apart, 0.0), close).x,
 			                  MarkAt(at + vec2(0.0, apart), close).x - MarkAt(at - vec2(0.0, apart), close).x) / (2.0 * apart);
 			slope = clamp(slope, vec2_splat(-2.5), vec2_splat(2.5)) * seen;
+			level0 = N.y;
 			N = normalize(N - vec3(slope.x, 0.0, slope.y));
 			printed = here.y * seen;
 			// Less of the sky down in it
@@ -1077,6 +1079,14 @@ void main()
 	float skySlack = shadowSlack(u_skyShadowParams.y, abs(N.y), 1.0, u_shadowTexelWorld.y, 1.0);
 	skySlack = mix(min(skySlack, 0.2), skySlack, smoothstep(0.3, 0.7, abs(N.y)));
 	float skyReaches = skyReaching(v_worldPos, N, skySlack);
+	// A pane mirrors all that lies in front of it, not what stands over one spot of it
+	bool pane = u_materialParams.w < -0.5;
+	if (pane)
+	{
+		vec3 out_ = normalize(vec3(N.x, max(N.y, 0.0), N.z) + vec3(0.0, 1.0e-3, 0.0));
+		skyReaches = (skyReaches + skyReaching(v_worldPos + out_ * 1.2, N, skySlack) + skyReaching(v_worldPos + out_ * 2.6, N, skySlack)) / 3.0;
+		skyReaches = smoothstep(0.0, 1.0, skyReaches);
+	}
 	// Rained on (u_surfaceWeather.x)
 	float puddle = 0.0;
 	// The foam of a wave washing up a shore, laid over after the wet
@@ -1148,7 +1158,7 @@ void main()
 		roughness = mix(roughness, mix(roughness * 0.45, 0.05, puddle), wet * film);
 		albedo = mix(albedo, vec3(0.8, 0.83, 0.85), foam * 0.85);
 		roughness = mix(roughness, 0.6, foam);
-		float facing = cutout ? 0.45 : smoothstep(0.4, 0.75, N.y);
+		float facing = cutout ? 0.45 : smoothstep(0.4, 0.75, max(N.y, level0));
 		float lies = max(u_surfaceWeather.y * exposed * open, u_surfaceWeather.w * under) * facing;
 		// Its patches where they lie on the thing itself, and drifts only on what is kept clear
 		float patches = 1.0 - u_surfaceWeather.y * smoothstep(0.2, 0.7, exposed);
@@ -1162,11 +1172,12 @@ void main()
 		metallic = mix(metallic, 0.0, snow);
 	}
 	// Glass out in the weather (not the panes indoors): beads and runs of rain on it, frost in the cold
+	float paneFrost = 0.0;
 	if (u_materialParams.w < -0.5 && (u_surfaceWeather.x > 0.001 || u_surfaceWeather.y > 0.001))
 	{
 		float outside = step(0.001, u_baseColor.w);
 		vec3 n = abs(normalize(v_normal));
-		vec2 pane = n.y > 0.7 ? v_worldPos.xz : (n.x > n.z ? v_worldPos.zy : v_worldPos.xy);
+		vec2 across = n.y > 0.7 ? v_worldPos.xz : (n.x > n.z ? v_worldPos.zy : v_worldPos.xy);
 		float rain = u_surfaceWeather.x * outside;
 		if (rain > 0.001)
 		{
@@ -1179,8 +1190,9 @@ void main()
 			glassAlpha = mix(glassAlpha, 0.85, glassWater.z);
 		}
 		// Frost, thickest where the pane's patches catch it
-		float frost = u_surfaceWeather.y * u_marks[2].w * outside * smoothstep(0.25, 0.75, SurfaceClouds(pane * 3.0) + u_surfaceWeather.y * 0.35);
+		float frost = u_surfaceWeather.y * u_marks[2].w * outside * smoothstep(0.25, 0.75, SurfaceClouds(across * 3.0) + u_surfaceWeather.y * 0.35);
 		glassAlpha = mix(glassAlpha, 0.7, frost);
+		paneFrost = frost;
 		albedo = mix(albedo, vec3(0.86, 0.9, 0.94), frost);
 		roughness = mix(roughness, 0.7, frost);
 	}
@@ -1194,6 +1206,8 @@ void main()
 	roughness = mix(roughness, roughness * u_marks[1].w, printed);
 
 	vec3 diffuseColor = albedo * (1.0 - metallic);
+	// Clear glass takes no light on itself, so no shadow falls on it: only what it mirrors, and what frost is on it
+	diffuseColor *= pane ? max(paneFrost, smoothstep(0.25, 0.6, dot(albedo, vec3(0.2126, 0.7152, 0.0722)))) : 1.0;
 	vec3 f0 = mix(vec3_splat(0.04), albedo, metallic);
 
 	// Direct lighting from the sun

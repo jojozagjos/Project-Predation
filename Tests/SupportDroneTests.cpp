@@ -264,13 +264,13 @@ TEST_CASE("A support drone climbs out of the water onto a deck, by a ladder and 
         go.ladders = &ladders;
         go.surface = kSea;
         go.inWater = true;
-        go.jump = true;
+        go.rise = true;
         for (int i = 0; i < 40 && drone.Position().y < 2.0f; ++i)
         {
             go.underBy = kSea - drone.Position().y;
             floor.Run(drone, go, 0.1f);
         }
-        go.jump = false;
+        go.rise = false;
         go.move = {0.0f, 1.0f};
         bool held = false;
         for (int i = 0; i < 160 && !(drone.Position().y > kDeck && drone.Form() == DroneForm::Drive); ++i)
@@ -349,14 +349,14 @@ TEST_CASE("A support drone comes up and floats with its camera out of the water,
     Awake(floor, drone, {0.0f, 0.0f, 0.0f});
     SupportDrone::Controls swim;
     swim.inWater = true;
-    swim.jump = true;
+    swim.rise = true;
     float lowest = 1.0f;
     for (int i = 0; i < 200; ++i)
     {
         // Under waves
         swim.surface = 4.0f + 0.2f * std::sin(static_cast<float>(i) * 0.15f);
         swim.underBy = swim.surface - drone.Position().y;
-        swim.jump = i < 60;
+        swim.rise = i < 60;
         swim.move = {0.0f, i > 100 ? 1.0f : 0.0f};
         floor.Run(drone, swim, 0.1f);
         CHECK(drone.Form() == DroneForm::Swim);

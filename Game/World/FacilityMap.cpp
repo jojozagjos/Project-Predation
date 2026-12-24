@@ -344,7 +344,7 @@ namespace CatwalkSize
 {
 constexpr float kDeck = 1.2f;    // out from the wall, along it
 constexpr float kLanding = 2.2f; // out from the wall, at the ladder's end
-constexpr float kLandingLong = 2.1f;
+constexpr float kLandingLong = 2.95f;
 constexpr float kHoleFrom = 0.45f;
 constexpr float kHoleTo = 1.65f;
 constexpr float kHoleOut = 1.11f;
@@ -2310,6 +2310,18 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         made = Material::Diffuse({0.04f, 0.26f, 0.1f}, 0.5f);
         made.weathering = 0.0f;
         return made;
+    case Kind::Ceiling:
+        // Square tiles
+        made = Surfaces::Apply(Material::Diffuse({0.58f, 0.58f, 0.56f}, 0.9f), "bay_panel", 1.2f, 0.0f);
+        made.normalTexture = {};
+        break;
+    case Kind::Carpet:
+        made = Surfaces::Apply(Material::Diffuse(glm::mix(look.accent, glm::vec3(0.16f, 0.17f, 0.19f), 0.82f), 0.95f), "fabric_cushion", 0.8f, 0.0f);
+        break;
+    case Kind::Tile:
+        made = Surfaces::Apply(Material::Diffuse({0.6f, 0.61f, 0.6f}, 0.45f), "bay_panel", 0.8f, 0.0f);
+        made.normalTexture = {};
+        break;
     case Kind::Wall:
     case Kind::Fill:
     case Kind::Floor:
@@ -2358,6 +2370,9 @@ const char* NameOf(Kind kind)
         return "facility_rock_floor";
     case Kind::Earth:
         return "facility_earth";
+    case Kind::Carpet:
+    case Kind::Tile:
+        return "facility_floor";
     }
     return "facility";
 }
@@ -3013,6 +3028,85 @@ bool FacilityMap::OverWindow(const std::vector<WindowSpan>& spans, const glm::ve
                        });
 }
 
+// What an outpost's rooms are finished with: carpet or tiles, and a skirting along their walls
+void Finishes(const FacilityLayout& layout, Blueprint& out)
+{
+    using P = FacilityLayout::Purpose;
+    if (!layout.outside.outpost || layout.condition != FacilityLayout::Condition::Kept)
+    {
+        return;
+    }
+    const auto lay = [&](Kind kind, const glm::vec3& lo, const glm::vec3& hi)
+    {
+        FacilityMap::Dressing sheet;
+        sheet.kind = kind;
+        sheet.centre = (lo + hi) * 0.5f;
+        sheet.size = hi - lo;
+        out.furnishing.push_back(sheet);
+    };
+    for (const FacilityLayout::Room& room : layout.rooms)
+    {
+        Kind finish = Kind::Floor;
+        switch (room.purpose)
+        {
+        case P::Lobby:
+        case P::Office:
+        case P::Control:
+        case P::Quarters: finish = Kind::Carpet; break;
+        case P::Washroom:
+        case P::Kitchen:
+        case P::Medbay:
+        case P::Lab:
+        case P::Mess: finish = Kind::Tile; break;
+        default: continue;
+        }
+        const int f = room.floor;
+        const auto bare = [&](int x, int z)
+        {
+            return x > room.max.x || layout.At(f, x, z) != Cell::Room ||
+                   std::any_of(layout.drops.begin(), layout.drops.end(), [&](const FacilityLayout::Drop& drop) { return drop.floor == f && drop.cell == glm::ivec2(x, z); });
+        };
+        for (int z = room.min.y; z <= room.max.y; ++z)
+        {
+            for (int x = room.min.x; x <= room.max.x; ++x)
+            {
+                if (bare(x, z))
+                {
+                    continue;
+                }
+                const int from = x;
+                while (!bare(x + 1, z))
+                {
+                    ++x;
+                }
+                // To the middle of the walls round it
+                lay(finish, {WorldX(from), Base(f), WorldZ(z)}, {WorldX(x + 1), Base(f) + 0.006f, WorldZ(z + 1)});
+            }
+        }
+    }
+    const size_t walls = out.pieces.size();
+    for (size_t i = 0; i < walls; ++i)
+    {
+        const FacilityMap::Piece piece = out.pieces[i];
+        const float foot = piece.centre.y - piece.size.y * 0.5f;
+        bool stands = false;
+        for (int f = 0; f < layout.floors; ++f)
+        {
+            stands = stands || std::abs(foot - Base(f)) < 0.02f;
+        }
+        const bool alongX = piece.size.x > piece.size.z;
+        if (piece.kind != Kind::Wall || piece.yaw != 0.0f || !stands || piece.size.y < 0.5f || std::max(piece.size.x, piece.size.z) < 0.06f)
+        {
+            continue;
+        }
+        const glm::vec3 lo = piece.centre - piece.size * 0.5f;
+        const glm::vec3 hi = piece.centre + piece.size * 0.5f;
+        const float top = foot + (alongX ? 0.13f : 0.122f);
+        constexpr float kProud = 0.016f;
+        alongX ? lay(Kind::Trim, {lo.x, foot, lo.z - kProud}, {hi.x, top, hi.z + kProud}) : lay(Kind::Trim, {lo.x - kProud, foot, lo.z}, {hi.x + kProud, top, hi.z});
+    }
+}
+
 FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
 {
     const OriginScope scope(layout.origin);
@@ -3077,6 +3171,7 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
             }
         }
     }
+    Finishes(layout, out);
     Things(layout, out);
     std::vector<WorldObjects::PlacedDoor> fittedDoors;
     FacilityFurniture::Furnish(layout, out, fittedDoors);

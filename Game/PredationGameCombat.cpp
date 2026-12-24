@@ -530,16 +530,25 @@ void PredationGame::ResolveShots()
             message.direction = shot.direction;
             // The moment this client was drawing everyone else at
             message.renderTick = m_client.RenderTick();
-            m_client.SendShot(message);
-
             ShotResult predicted = flame ? ResolveShot(physics, shot) : ShotThroughGlass(shot, LocalPlayerId());
+            if (const Creature* struck = CreatureForBody(predicted.body))
+            {
+                message.beast = static_cast<uint8_t>(struck->NetId() + 1);
+                message.part = static_cast<uint8_t>(std::clamp(struck->PartOf(predicted.body), 0, 255));
+            }
+            else if (Living(predicted.body))
+            {
+                message.beast = ShotMessage::kGiant;
+                message.part = static_cast<uint8_t>(std::clamp(m_giant->PartOf(predicted.body), 0, 255));
+            }
+            m_client.SendShot(message);
             if (flame)
             {
                 FlamePuff(LocalPlayerId(), *held, DrawnMuzzle(), shot.origin, predicted ? predicted.position : shot.origin + shot.direction * shot.range,
-                          predicted.surface && CreatureForBody(predicted.body) == nullptr, predicted.normal, predicted.body);
+                          predicted.surface && !Living(predicted.body), predicted.normal, predicted.body);
                 continue;
             }
-            if (CreatureForBody(predicted.body) != nullptr)
+            if (Living(predicted.body))
             {
                 predicted.surface = false;
             }
@@ -571,7 +580,7 @@ void PredationGame::ResolveShots()
         tracer.normal = result.normal;
         if (flame)
         {
-            tracer.surface = result.surface && CreatureForBody(result.body) == nullptr;
+            tracer.surface = result.surface && !Living(result.body);
             FlamePuff(LocalPlayerId(), *held, tracer.from, shot.origin, tracer.to, tracer.surface, result.normal, result.body);
         }
         else

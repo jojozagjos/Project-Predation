@@ -16,7 +16,6 @@ public:
     {
         Hull,   // one great lump of it
         Torso,  // a chest and hips with next to nothing between
-        Husk,   // skin and ribs
         Sacs,   // swollen, in bags
         Column, // on end
         Long,   // many legs down both sides
@@ -41,7 +40,6 @@ public:
 
 private:
     float Torso(const glm::vec3& p) const;
-    float Husk(const glm::vec3& p) const;
     float Sacs(const glm::vec3& p) const;
     float Column(const glm::vec3& p) const;
     float Long(const glm::vec3& p) const;
@@ -58,7 +56,6 @@ private:
     float m_cell = 0.2f;
     float m_bend = 0.0f;
     float m_pinch = 0.3f;
-    int m_ribs = 6;
     std::vector<Bag> m_bags;
 };
 

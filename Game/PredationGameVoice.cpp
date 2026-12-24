@@ -192,7 +192,7 @@ void PredationGame::UpdateVoice(float dt)
             // In a filmed cinematic everybody is heard as if beside you
             const bool bothSeated = Seated(LocalPlayerId()) && Seated(speaker.id);
             const bool beside = CinematicFilmed() || bothSeated || m_screen != Screen::Playing;
-            audio.SetVoicePosition(speaker.voice, beside ? m_renderEye : SpeakerPosition(speaker));
+            audio.SetVoicePosition(speaker.voice, beside ? m_renderEye : VoiceFrom(m_renderEye, SpeakerPosition(speaker)));
             // Somebody on the other side of a wall is heard through it
             const glm::vec3 mouth = SpeakerPosition(speaker) + glm::vec3(0.0f, speaker.id >= kCreatureSpeaker ? 0.0f : 1.5f, 0.0f);
             const float occlusion = beside ? 0.0f : VoiceOcclusionAt(mouth);

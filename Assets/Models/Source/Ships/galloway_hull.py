@@ -85,7 +85,7 @@ for side, sg in enumerate((-1.0, 1.0)):
             box("container_foot", (x - 0.15, 3.45, z0 + 0.4), (x + 0.15, 3.74, z0 + 3.0), dark)
 for face in (hk.PORT_SHOULDER, hk.STAR_SHOULDER):
     hk.radiator(hk.on_face(h, face, 4.0, 19.0, 0.1, 0.9), hm, ribs=18)
-box("roof_keel", (-0.5, 6.98, 3.4), (0.5, 7.22, 19.6), secondary, bevel=0.05)
+box("roof_keel", (-0.5, 7.0, 3.4), (0.5, 7.22, 19.6), secondary, bevel=0.05)
 hk.dome((0.0, 7.2, 17.8), 0.8, bare, dark)
 for sg in (-1.0, 1.0):
     hk.rcs((sg * 4.4, 3.5, -11.4), hm)

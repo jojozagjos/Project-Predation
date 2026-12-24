@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <numeric>
 #include <string>
 #include <utility>
 
@@ -104,6 +105,74 @@ template <typename Value> void Cut(const Poly& poly, Value value, Poly& below, P
     }
 }
 
+// How far each square is from the nearest one that is `what`, in squares (Felzenszwalb and Huttenlocher's)
+std::vector<float> Nearest(const std::vector<uint8_t>& on, int wide, int deep, uint8_t what)
+{
+    constexpr float kFar = 1.0e8f;
+    std::vector<float> squared(on.size());
+    for (size_t i = 0; i < on.size(); ++i)
+    {
+        squared[i] = on[i] == what ? 0.0f : kFar;
+    }
+    const size_t most = static_cast<size_t>(std::max(wide, deep));
+    std::vector<float> line(most);
+    std::vector<int> root(most);
+    std::vector<float> edge(most + 1);
+    const auto sweep = [&](size_t first, size_t step, int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            line[static_cast<size_t>(i)] = squared[first + step * static_cast<size_t>(i)];
+        }
+        int last = 0;
+        root[0] = 0;
+        edge[0] = -kFar;
+        edge[1] = kFar;
+        for (int i = 1; i < count; ++i)
+        {
+            const auto meets = [&](int with)
+            {
+                const auto a = static_cast<float>(i);
+                const auto b = static_cast<float>(with);
+                return ((line[static_cast<size_t>(i)] + a * a) - (line[static_cast<size_t>(with)] + b * b)) / (2.0f * (a - b));
+            };
+            float at = meets(root[static_cast<size_t>(last)]);
+            while (last > 0 && at <= edge[static_cast<size_t>(last)])
+            {
+                --last;
+                at = meets(root[static_cast<size_t>(last)]);
+            }
+            ++last;
+            root[static_cast<size_t>(last)] = i;
+            edge[static_cast<size_t>(last)] = at;
+            edge[static_cast<size_t>(last) + 1] = kFar;
+        }
+        int k = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            while (edge[static_cast<size_t>(k) + 1] < static_cast<float>(i))
+            {
+                ++k;
+            }
+            const auto away = static_cast<float>(i - root[static_cast<size_t>(k)]);
+            squared[first + step * static_cast<size_t>(i)] = away * away + line[static_cast<size_t>(root[static_cast<size_t>(k)])];
+        }
+    };
+    for (int x = 0; x < wide; ++x)
+    {
+        sweep(static_cast<size_t>(x), static_cast<size_t>(wide), deep);
+    }
+    for (int z = 0; z < deep; ++z)
+    {
+        sweep(static_cast<size_t>(z) * static_cast<size_t>(wide), 1, wide);
+    }
+    for (float& each : squared)
+    {
+        each = std::sqrt(each);
+    }
+    return squared;
+}
+
 } // namespace
 
 OutpostGround::Look OutpostGround::LookOf(Kind kind) const
@@ -111,18 +180,18 @@ OutpostGround::Look OutpostGround::LookOf(Kind kind) const
     const float paint = 0.35f + 0.65f * worn;
     switch (kind)
     {
-    case Kind::White: return {"ground_white", "concrete_slab", 6.0f, 0.12f, glm::vec3(0.74f, 0.74f, 0.70f) * paint, 0.75f, 0.0f, 0.13f};
-    case Kind::Warning: return {"ground_warning", "concrete_slab", 6.0f, 0.12f, warning * paint, 0.75f, 0.0f, 0.13f};
-    case Kind::Dark: return {"ground_dark", "concrete_slab", 6.0f, 0.2f, glm::vec3(0.10f), 0.85f, 0.0f, 0.13f};
-    case Kind::Road: return {"ground_road", "asphalt", 6.0f, 0.3f, {0.12f, 0.12f, 0.13f}, 0.95f, 0.0f, 0.24f};
-    case Kind::Kerb: return {"ground_kerb", "concrete_slab", 6.0f, 0.3f, concrete * 1.08f, 0.9f, 0.0f, 0.34f};
-    case Kind::Pavement: return {"ground_pavement", "pavement", 3.0f, 0.3f, concrete * 0.86f, 0.9f, 0.0f, 0.32f};
-    case Kind::Plaza: return {"ground_plaza", "concrete_slab", 6.0f, 0.3f, concrete * 1.02f, 0.88f, 3.0f, 0.3f};
-    case Kind::Path: return {"ground_path", "pavement", 3.0f, 0.3f, concrete * 0.9f, 0.9f, 0.0f, 0.4f};
-    case Kind::Pad: return {"ground_pad", "concrete_slab", 6.0f, 0.3f, {0.23f, 0.23f, 0.23f}, 0.85f, 12.0f, 0.13f};
-    case Kind::Apron: return {"ground_apron", "concrete_slab", 6.0f, 0.3f, concrete, 0.9f, 8.0f, 0.24f};
-    case Kind::Yard: return {"ground_yard", "concrete_slab", 6.0f, 0.3f, concrete * 0.9f, 0.9f, 6.0f, 0.42f};
-    default: return {"ground_gravel", "regolith", 4.0f, 0.5f, {0.34f, 0.32f, 0.29f}, 0.95f, 0.0f, 0.8f};
+    case Kind::White: return {"ground_white", "concrete_slab", 6.0f, 0.12f, glm::vec3(0.74f, 0.74f, 0.70f) * paint, 0.75f, 0.13f};
+    case Kind::Warning: return {"ground_warning", "concrete_slab", 6.0f, 0.12f, warning * paint, 0.75f, 0.13f};
+    case Kind::Dark: return {"ground_dark", "concrete_slab", 6.0f, 0.2f, glm::vec3(0.10f), 0.85f, 0.13f};
+    case Kind::Road: return {"ground_road", "asphalt", 6.0f, 0.3f, {0.12f, 0.12f, 0.13f}, 0.95f, 0.24f};
+    case Kind::Kerb: return {"ground_kerb", "concrete_slab", 6.0f, 0.3f, concrete * 1.08f, 0.9f, 0.34f};
+    case Kind::Pavement: return {"ground_pavement", "pavement", 3.0f, 0.3f, concrete * 0.86f, 0.9f, 0.32f};
+    case Kind::Plaza: return {"ground_plaza", "concrete_slab", 6.0f, 0.3f, concrete * 1.02f, 0.88f, 0.3f};
+    case Kind::Path: return {"ground_path", "pavement", 3.0f, 0.3f, concrete * 0.9f, 0.9f, 0.4f};
+    case Kind::Pad: return {"ground_pad", "concrete_slab", 6.0f, 0.3f, {0.23f, 0.23f, 0.23f}, 0.85f, 0.13f};
+    case Kind::Apron: return {"ground_apron", "concrete_slab", 6.0f, 0.3f, concrete, 0.9f, 0.24f};
+    case Kind::Yard: return {"ground_yard", "concrete_slab", 6.0f, 0.3f, concrete * 0.9f, 0.9f, 0.42f};
+    default: return {"ground_gravel", "regolith", 4.0f, 0.5f, {0.34f, 0.32f, 0.29f}, 0.95f, 0.8f};
     }
 }
 
@@ -400,6 +469,107 @@ bool OutpostGround::Made(const glm::vec2& at, float margin) const
     return false;
 }
 
+void OutpostGround::Fill(Kind kind, float gap)
+{
+    constexpr float kStep = 0.25f;
+    const glm::vec4 all = Bounds() + glm::vec4(-gap, -gap, gap, gap);
+    const glm::vec2 lo = glm::floor(glm::vec2(all.x, all.y) / kStep) * kStep;
+    const int wide = static_cast<int>(std::ceil((all.z - lo.x) / kStep));
+    const int deep = static_cast<int>(std::ceil((all.w - lo.y) / kStep));
+    const auto at = [&](int x, int z) { return lo + (glm::vec2(static_cast<float>(x), static_cast<float>(z)) + 0.5f) * kStep; };
+    std::vector<uint8_t> made(static_cast<size_t>(std::max(wide * deep, 0)), 0);
+    for (int z = 0; z < deep; ++z)
+    {
+        for (int x = 0; x < wide; ++x)
+        {
+            made[static_cast<size_t>(z * wide + x)] = At(at(x, z)) != kBare ? 1 : 0;
+        }
+    }
+    // Grown by half the gap and shrunk by it again: narrow gaps are shut, and corners between pieces are left round
+    const float half = gap * 0.5f / kStep;
+    std::vector<float> field = Nearest(made, wide, deep, 1);
+    std::vector<uint8_t> grown(field.size());
+    for (size_t i = 0; i < field.size(); ++i)
+    {
+        grown[i] = field[i] < half ? 1 : 0;
+    }
+    field = Nearest(grown, wide, deep, 0);
+    // Smooth, as it is only known to the nearest square
+    std::vector<float> smooth = field;
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        const int across = pass % 2 == 0 ? 1 : wide;
+        for (size_t i = static_cast<size_t>(wide); i + static_cast<size_t>(wide) < field.size(); ++i)
+        {
+            smooth[i] = (field[i - static_cast<size_t>(across)] + field[i] * 2.0f + field[i + static_cast<size_t>(across)]) * 0.25f;
+        }
+        field = smooth;
+    }
+    // Inside by a little, or every straight edge would have a sliver along it
+    const auto left = [&](int x, int z) { return half + 0.55f - field[static_cast<size_t>(z * wide + x)]; };
+    std::vector<Poly> pieces;
+    Poly below;
+    Poly above;
+    for (int z = 0; z + 1 < deep; ++z)
+    {
+        int from = -1;
+        const auto shut = [&](int x)
+        {
+            if (from >= 0)
+            {
+                const glm::vec2 a = at(from, z);
+                const glm::vec2 b = at(x, z + 1);
+                pieces.push_back({a, {b.x, a.y}, b, {a.x, b.y}});
+                from = -1;
+            }
+        };
+        for (int x = 0; x + 1 < wide; ++x)
+        {
+            const size_t i = static_cast<size_t>(z * wide + x);
+            const float v[4] = {left(x, z), left(x + 1, z), left(x + 1, z + 1), left(x, z + 1)};
+            const bool bare = made[i] == 0 || made[i + 1] == 0 || made[i + static_cast<size_t>(wide)] == 0 || made[i + static_cast<size_t>(wide) + 1] == 0;
+            const int in = (v[0] < 0.0f) + (v[1] < 0.0f) + (v[2] < 0.0f) + (v[3] < 0.0f);
+            if (bare && in == 4)
+            {
+                from = from < 0 ? x : from;
+                continue;
+            }
+            shut(x);
+            if (!bare || in == 0)
+            {
+                continue;
+            }
+            const glm::vec2 a = at(x, z);
+            const glm::vec2 b = at(x + 1, z + 1);
+            for (const std::array<int, 3>& corner : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 3}})
+            {
+                const glm::vec2 corners[4] = {a, {b.x, a.y}, b, {a.x, b.y}};
+                const Poly triangle{corners[corner[0]], corners[corner[1]], corners[corner[2]]};
+                Cut(triangle, [&](const glm::vec2& p)
+                    {
+                        for (int k = 0; k < 4; ++k)
+                        {
+                            if (p == corners[k])
+                            {
+                                return v[k];
+                            }
+                        }
+                        return 0.0f;
+                    }, below, above);
+                if (!below.empty())
+                {
+                    pieces.push_back(below);
+                }
+            }
+        }
+        shut(wide - 1);
+    }
+    for (Poly& piece : pieces)
+    {
+        Put(kind, std::move(piece));
+    }
+}
+
 float OutpostGround::Height(Kind kind, const glm::vec2& at) const
 {
     if (kind == Kind::Kerb)
@@ -476,28 +646,15 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
         MeshData mesh;
     };
     std::map<std::array<int, 3>, Chunk> chunks;
-    const auto hash = [](float x, float z)
-    {
-        uint32_t h = static_cast<uint32_t>(static_cast<int32_t>(std::floor(x)) * 73856093) ^ static_cast<uint32_t>(static_cast<int32_t>(std::floor(z)) * 19349663);
-        h ^= h >> 13;
-        h *= 0x5bd1e995u;
-        h ^= h >> 15;
-        return static_cast<float>(h & 0xFFFFu) / 65535.0f;
-    };
     const auto emit = [&](const Poly& poly, Kind kind, const glm::vec2& cell)
     {
         Chunk& chunk = chunks[{static_cast<int>(kind), static_cast<int>(std::floor(cell.x / kChunk)), static_cast<int>(std::floor(cell.y / kChunk))}];
         chunk.kind = kind;
         MeshData& mesh = chunk.mesh;
-        const float squares = LookOf(kind).squares;
-        const float shade = squares > 0.0f ? glm::mix(0.86f, 1.0f, hash(cell.x / squares, cell.y / squares)) : 1.0f;
-        const auto level = static_cast<uint32_t>(shade * 255.0f + 0.5f);
-        const uint32_t colour = 0xFF000000u | (level << 16) | (level << 8) | level;
         const auto first = static_cast<uint32_t>(mesh.vertices.size());
         for (const glm::vec2& p : poly)
         {
             MeshVertex vertex{{p.x, top + Height(kind, p), p.y}, {0.0f, 1.0f, 0.0f}, {p.x, p.y}};
-            vertex.color = colour;
             mesh.vertices.push_back(vertex);
         }
         // Counter-clockwise seen from over it
@@ -517,6 +674,12 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
                 continue;
             }
             const glm::vec2 outward = glm::vec2(along.y, -along.x) / length;
+            // None to a sliver, whose neighbour has its own right behind
+            const float deep = std::accumulate(poly.begin(), poly.end(), 0.0f, [&](float most, const glm::vec2& p) { return std::max(most, glm::dot(a - p, outward)); });
+            if (deep < 0.03f)
+            {
+                continue;
+            }
             const glm::vec2 past = (a + b) * 0.5f + outward * 0.02f;
             const Kind other = At(past);
             const float here = Height(kind, (a + b) * 0.5f);
@@ -531,7 +694,6 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
             for (const glm::vec3& p : {glm::vec3(a.x, top + Height(kind, a), a.y), glm::vec3(b.x, top + Height(kind, b), b.y), glm::vec3(b.x, low, b.y), glm::vec3(a.x, low, a.y)})
             {
                 MeshVertex vertex{p, normal, {p.x + p.z, p.y}};
-                vertex.color = colour;
                 mesh.vertices.push_back(vertex);
             }
             mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});

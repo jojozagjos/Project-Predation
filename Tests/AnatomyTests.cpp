@@ -59,6 +59,7 @@ TEST_CASE("Across many seeds, every kind of body turns up", "[anatomy]")
         const CreatureAnatomy a = CreatureAnatomy::FromSeed(seed);
         const CreatureCapabilities c = CreatureCapabilities::From(a);
         ++plans[static_cast<size_t>(a.plan)];
+        CHECK_FALSE((a.plan == BodyPlan::Biped && c.climbs));
         ++sizes[static_cast<size_t>(c.size)];
         ++eyes[static_cast<size_t>(a.eyes)];
         plated += a.plates > 0 ? 1 : 0;

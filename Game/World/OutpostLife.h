@@ -54,7 +54,7 @@ public:
     static Flight FlightOf(const Visit& visit);
 
     void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const Outpost::Layout& layout, uint32_t seed, bool abandoned, const glm::vec3& origin,
-               const std::function<float(float, float)>& ground);
+               const std::function<float(float, float)>& ground, const std::function<bool(float, float)>& dry);
     void Clear(Scene& scene, PhysicsWorld& physics);
     bool Built() const { return m_built; }
     // `eye` is never shut in under one as it comes down

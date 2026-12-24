@@ -2,6 +2,7 @@
 #include "Game/Creature/GiantShape.h"
 #include "Game/Creature/CreatureEyes.h"
 
+#include "Engine/Core/Math.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/MeshSimplify.h"
 #include "Engine/Render/Primitives.h"
@@ -21,6 +22,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <future>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <utility>
 
 namespace pred
@@ -28,7 +33,31 @@ namespace pred
 namespace
 {
 constexpr float kTau = glm::two_pi<float>();
-// A squid's arm
+
+// The pieces of a giant's body as sculpted, in the order they are, kept by its kind and seed
+using Pieces = std::vector<MeshData>;
+using GiantKey = std::pair<GiantKind, uint32_t>;
+std::mutex g_piecesLock;
+std::map<GiantKey, std::shared_ptr<const Pieces>> g_pieces;
+// What the giant being made on this thread takes them from, or puts them in
+thread_local Pieces* t_into = nullptr;
+thread_local const Pieces* t_from = nullptr;
+thread_local size_t t_next = 0;
+
+template <typename Make>
+MeshData Sculpted(const Make& make)
+{
+    if (t_from != nullptr && t_next < t_from->size())
+    {
+        return (*t_from)[t_next++];
+    }
+    MeshData made = make();
+    if (t_into != nullptr)
+    {
+        t_into->push_back(made);
+    }
+    return made;
+}
 
 glm::quat Yawed(float yaw)
 {
@@ -310,6 +339,17 @@ Giant::Giant(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, GiantKind
       m_position(at), m_yaw(yaw)
 {
     const auto started = std::chrono::steady_clock::now();
+    std::shared_ptr<const Pieces> ready;
+    if (t_into == nullptr)
+    {
+        const std::lock_guard<std::mutex> guard(g_piecesLock);
+        if (const auto found = g_pieces.find({kind, seed}); found != g_pieces.end())
+        {
+            ready = found->second;
+        }
+    }
+    t_from = ready.get();
+    t_next = 0;
     m_searches = kind == GiantKind::Walker && ((seed * 3266489917u) >> 24) % 100u < 45u;
     if (kind == GiantKind::Walker)
     {
@@ -319,6 +359,11 @@ Giant::Giant(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, GiantKind
     {
         BuildSwimmer(meshes);
     }
+    t_from = nullptr;
+    if (t_into != nullptr)
+    {
+        return;
+    }
     m_lookAt = at + Yawed(yaw) * glm::vec3(0.0f, 0.0f, -50.0f);
     m_roamTo = at;
     m_holdPoint = at;
@@ -326,6 +371,54 @@ Giant::Giant(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, GiantKind
     m_nextSurfaceAt = 300.0f + static_cast<float>(seed % 240u);
     const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
     PRED_LOG_INFO(AI, "Giant made in {:.0f} ms: {}", ms, Describe());
+}
+
+std::future<void> Giant::MakeAhead(GiantKind kind, uint32_t seed)
+{
+    return std::async(std::launch::async,
+                      [kind, seed]
+                      {
+                          {
+                              const std::lock_guard<std::mutex> guard(g_piecesLock);
+                              if (g_pieces.contains({kind, seed}))
+                              {
+                                  return;
+                              }
+                          }
+                          // Made as far as its shape, in a world of its own that nothing is put in
+                          Scene scene;
+                          MeshLibrary meshes;
+                          PhysicsWorld physics;
+                          auto pieces = std::make_shared<Pieces>();
+                          t_into = pieces.get();
+                          {
+                              const Giant shape(scene, meshes, physics, kind, seed, glm::vec3(0.0f), 0.0f);
+                          }
+                          t_into = nullptr;
+                          const std::lock_guard<std::mutex> guard(g_piecesLock);
+                          while (g_pieces.size() > 2)
+                          {
+                              g_pieces.erase(g_pieces.begin());
+                          }
+                          g_pieces[{kind, seed}] = pieces;
+                      });
+}
+
+bool Giant::Ready(GiantKind kind, uint32_t seed)
+{
+    static GiantKey asked{};
+    static std::future<void> making;
+    const auto done = [&] { return making.valid() && making.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
+    if (making.valid() && asked == GiantKey{kind, seed})
+    {
+        return done();
+    }
+    if (!making.valid() || done())
+    {
+        asked = {kind, seed};
+        making = MakeAhead(kind, seed);
+    }
+    return false;
 }
 
 Giant::~Giant()
@@ -914,40 +1007,44 @@ MeshData Sculpt(const glm::vec3& lo, const glm::vec3& hi, float cell, const std:
                 const CreatureAnatomy& look, float markScale, size_t target, const glm::vec3& top = {0.0f, 1.0f, 0.0f},
                 const std::function<void(const glm::vec3&, glm::vec3&, float&)>& paint = {})
 {
-    const DistanceGrid grid = SampleDistance(lo, hi, cell, field);
-    MeshData mesh = LargestPiece(SurfaceNets(grid));
-    if (mesh.indices.size() / 3 > target)
-    {
-        std::vector<uint32_t> kept;
-        mesh = LargestPiece(SimplifyMesh(mesh, target, cell * 0.05f, kept));
-    }
-    const auto normalAt = [&](const glm::vec3& p)
-    {
-        const float h = cell * 0.5f;
-        const glm::vec3 n{field(p + glm::vec3(h, 0, 0)) - field(p - glm::vec3(h, 0, 0)), field(p + glm::vec3(0, h, 0)) - field(p - glm::vec3(0, h, 0)),
-                          field(p + glm::vec3(0, 0, h)) - field(p - glm::vec3(0, 0, h))};
-        const float length = glm::length(n);
-        return length > 1e-6f ? n / length : glm::vec3(0.0f, 1.0f, 0.0f);
-    };
-    for (MeshVertex& vertex : mesh.vertices)
-    {
-        glm::vec3 p = vertex.position;
-        p -= normalAt(p) * field(p);
-        vertex.position = p;
-        vertex.normal = normalAt(p);
-        const float back = glm::smoothstep(-0.4f, 0.5f, glm::dot(vertex.normal, top));
-        const glm::vec3 shaded = glm::mix(look.underside, look.skin, back);
-        const float mark = SkinMarkingAt(look, p, vertex.normal, markScale);
-        glm::vec3 colour = glm::mix(shaded, look.markings, mark);
-        float covered = 1.0f;
-        if (paint)
+    return Sculpted(
+        [&]
         {
-            paint(p, colour, covered);
-        }
-        vertex.color = SkinColour(colour, glm::mix(0.4f, 0.9f, covered));
-        vertex.uv = {covered, 0.0f};
-    }
-    return mesh;
+            const DistanceGrid grid = SampleDistance(lo, hi, cell, field);
+            MeshData mesh = LargestPiece(SurfaceNets(grid));
+            if (mesh.indices.size() / 3 > target)
+            {
+                std::vector<uint32_t> kept;
+                mesh = LargestPiece(SimplifyMesh(mesh, target, cell * 0.05f, kept));
+            }
+            const auto normalAt = [&](const glm::vec3& p)
+            {
+                const float h = cell * 0.5f;
+                const glm::vec3 n{field(p + glm::vec3(h, 0, 0)) - field(p - glm::vec3(h, 0, 0)), field(p + glm::vec3(0, h, 0)) - field(p - glm::vec3(0, h, 0)),
+                                  field(p + glm::vec3(0, 0, h)) - field(p - glm::vec3(0, 0, h))};
+                const float length = glm::length(n);
+                return length > 1e-6f ? n / length : glm::vec3(0.0f, 1.0f, 0.0f);
+            };
+            for (MeshVertex& vertex : mesh.vertices)
+            {
+                glm::vec3 p = vertex.position;
+                p -= normalAt(p) * field(p);
+                vertex.position = p;
+                vertex.normal = normalAt(p);
+                const float back = glm::smoothstep(-0.4f, 0.5f, glm::dot(vertex.normal, top));
+                const glm::vec3 shaded = glm::mix(look.underside, look.skin, back);
+                const float mark = SkinMarkingAt(look, p, vertex.normal, markScale);
+                glm::vec3 colour = glm::mix(shaded, look.markings, mark);
+                float covered = 1.0f;
+                if (paint)
+                {
+                    paint(p, colour, covered);
+                }
+                vertex.color = SkinColour(colour, glm::mix(0.4f, 0.9f, covered));
+                vertex.uv = {covered, 0.0f};
+            }
+            return mesh;
+        });
 }
 
 glm::quat AlongY(const glm::vec3& along)
@@ -1069,7 +1166,6 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     const float pick = random.Unit();
     const float heavy = random.Unit();
     const float thick = h * (build == Trunk::Torso  ? glm::mix(0.013f, 0.019f, heavy)
-                             : build == Trunk::Husk   ? glm::mix(0.014f, 0.021f, heavy)
                              : build == Trunk::Sacs   ? glm::mix(0.02f, 0.033f, heavy)
                              : build == Trunk::Column ? glm::mix(0.014f, 0.024f, heavy)
                              : build == Trunk::Long   ? glm::mix(0.01f, 0.015f, heavy)
@@ -1122,9 +1218,6 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     case Trunk::Torso:
         pairs(pick < 0.6f ? std::vector<float>{-0.5f, 0.64f} : std::vector<float>{-0.66f, -0.3f, 0.64f}, {radii.x * 0.78f, radii.y * 0.42f, 0.0f}, h * random.Range(0.38f, 0.52f), h * 0.3f);
         break;
-    case Trunk::Husk:
-        pairs(pick < 0.55f ? std::vector<float>{-0.6f, 0.78f} : std::vector<float>{-0.68f, 0.1f, 0.82f}, {radii.x * 0.62f, radii.y * 0.72f, 0.0f}, h * random.Range(0.4f, 0.55f), h * 0.32f);
-        break;
     case Trunk::Sacs:
         ring(4 + static_cast<int>(pick * 4.99f), {radii.x * 0.72f, radii.y * 0.12f, radii.z * 0.66f}, h * 0.6f, 0.2f);
         break;
@@ -1156,7 +1249,6 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     switch (build)
     {
     case Trunk::Torso:
-    case Trunk::Husk:
         m_neck = {0.0f, neckRoot.y + neckRise * neckLong, -(radii.z + neckLong)};
         break;
     case Trunk::Column:
@@ -1186,7 +1278,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             const glm::vec3 outward = glm::normalize(glm::vec3(leg.stance.x - leg.hip.x, 0.0f, leg.stance.z - leg.hip.z) + glm::vec3(1e-4f));
             d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::mix(trunk.Core(leg.hip.z), leg.hip, 0.4f), leg.hip + outward * thick * 0.5f + glm::vec3(0.0f, thick * 0.3f, 0.0f), thick * 2.1f, thick * 1.9f), thick * 1.3f);
         }
-        return d + (Sdf::Fbm(p / (slight * 0.55f), grain, 3) - 0.5f) * slight * (build == Trunk::Husk ? 0.05f : 0.1f);
+        return d + (Sdf::Fbm(p / (slight * 0.55f), grain, 3) - 0.5f) * slight * 0.1f;
     };
     // The hull: long or round, a hump or none, a sagging belly
     {
@@ -1260,7 +1352,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             high = glm::max(high, m_neck + glm::vec3(hl * 0.6f));
         }
         AddPart(whole, m_weights,
-                Sculpt(low, high, cell * 1.2f, field, m_look, h * 0.05f, build == Trunk::Husk ? 22000 : 14000, {0.0f, 1.0f, 0.0f}),
+                Sculpt(low, high, cell * 1.2f, field, m_look, h * 0.05f, 14000, {0.0f, 1.0f, 0.0f}),
                 0);
         hullField = field;
         // Its lights along its flanks, on the few whose family has them
@@ -1291,10 +1383,10 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             m_glowWeights.assign(m_glowRest.vertices.size(), one);
         }
     // Withered arms, folded against it
-    if (build == Trunk::Torso || build == Trunk::Column || build == Trunk::Husk)
+    if (build == Trunk::Torso || build == Trunk::Column)
     {
         const float roll = random.Unit();
-        const int sets = roll < (build == Trunk::Husk ? 0.6f : 0.25f) ? 0 : roll < 0.8f ? 1 : 2;
+        const int sets = roll < 0.25f ? 0 : roll < 0.8f ? 1 : 2;
         const float armLong = h * random.Range(0.15f, 0.27f);
         const float armThick = h * random.Range(0.0075f, 0.0115f);
         for (int k = 0; k < sets * 2; ++k)
@@ -1751,6 +1843,10 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     {
         GrowLamps();
     }
+    if (t_into != nullptr)
+    {
+        return;
+    }
     MakeVisual(meshes, m_rest, m_glowRest.indices.empty() ? nullptr : &m_glowRest, &m_eyeRest, true, true);
     MakeStrands(meshes);
 
@@ -2128,8 +2224,7 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
     }
 
     // Its weight
-    m_dipSpeed += (-m_dip * 30.0f - m_dipSpeed * 7.0f) * dt;
-    m_dip += m_dipSpeed * dt;
+    SpringTo(m_dip, m_dipSpeed, 0.0f, 30.0f, 7.0f, dt);
     glm::vec2 leanWanted{0.0f};
     float feetY = 0.0f;
     for (const Leg& leg : m_legs)
@@ -2846,13 +2941,6 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     m_weights.clear();
     const auto part = [&](const std::function<float(const glm::vec3&)>& shape, const glm::vec3& lo, const glm::vec3& hi, float step, size_t budget, bool jaw)
     {
-        const DistanceGrid grid = SampleDistance(lo, hi, step, shape);
-        MeshData piece = LargestPiece(SurfaceNets(grid));
-        if (piece.indices.size() / 3 > budget)
-        {
-            std::vector<uint32_t> kept;
-            piece = LargestPiece(SimplifyMesh(piece, budget, step * 0.05f, kept));
-        }
         const auto normalAt = [&](const glm::vec3& p)
         {
             const float h = step * 0.5f;
@@ -2861,13 +2949,27 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
             const float length = glm::length(n);
             return length > 1e-6f ? n / length : glm::vec3(0.0f, 1.0f, 0.0f);
         };
+        const MeshData piece = Sculpted(
+            [&]
+            {
+                const DistanceGrid grid = SampleDistance(lo, hi, step, shape);
+                MeshData made = LargestPiece(SurfaceNets(grid));
+                if (made.indices.size() / 3 > budget)
+                {
+                    std::vector<uint32_t> kept;
+                    made = LargestPiece(SimplifyMesh(made, budget, step * 0.05f, kept));
+                }
+                for (MeshVertex& vertex : made.vertices)
+                {
+                    vertex.position -= normalAt(vertex.position) * shape(vertex.position);
+                    vertex.normal = normalAt(vertex.position);
+                }
+                return made;
+            });
         const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
         for (MeshVertex vertex : piece.vertices)
         {
-            glm::vec3 p = vertex.position;
-            p -= normalAt(p) * shape(p);
-            vertex.position = p;
-            vertex.normal = normalAt(p);
+            const glm::vec3 p = vertex.position;
             const float t = std::clamp(p.z / L, 0.0f, 1.0f);
             const float back = glm::smoothstep(-0.4f, 0.5f, vertex.normal.y);
             glm::vec3 colour = glm::mix(m_look.underside, m_look.skin, back);
@@ -3061,6 +3163,10 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
         {
             m_glowWeights.push_back(weigh(vertex.position));
         }
+    }
+    if (t_into != nullptr)
+    {
+        return;
     }
     MakeVisual(meshes, m_rest, m_glowRest.indices.empty() ? nullptr : &m_glowRest, &m_eyeRest, eyesGlow, true);
     m_skinning.assign(static_cast<size_t>(N + 1), glm::mat4(1.0f)); // Its spine's, and its jaw's
@@ -5308,6 +5414,17 @@ bool Giant::Owns(BodyHandle body) const
     return std::any_of(m_boxes.begin(), m_boxes.end(), [&](const BoneBox& box) { return box.body == body || (box.solid.IsValid() && box.solid == body); });
 }
 
+int Giant::PartOf(BodyHandle body) const
+{
+    const auto found = std::find_if(m_boxes.begin(), m_boxes.end(), [&](const BoneBox& box) { return box.body == body || (box.solid.IsValid() && box.solid == body); });
+    return body.IsValid() && found != m_boxes.end() ? static_cast<int>(found - m_boxes.begin()) : -1;
+}
+
+BodyHandle Giant::Part(int part) const
+{
+    return part >= 0 && part < static_cast<int>(m_boxes.size()) ? m_boxes[static_cast<size_t>(part)].body : BodyHandle{};
+}
+
 Giant::Beam Giant::Searchlight(size_t lamp) const
 {
     Beam beam;
@@ -5679,9 +5796,6 @@ void Giant::SetShown(const glm::vec3& at, float yaw, Mode mode, const glm::vec3&
     m_shownOnly = true;
     m_shownAt = at;
     m_shownYaw = yaw;
-    if (mode == Mode::Dead && m_mode != Mode::Dead)
-    {
-    }
     m_mode = mode;
     m_lookAt = lookAt;
     m_strike = strike;

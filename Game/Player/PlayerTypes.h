@@ -187,8 +187,8 @@ struct PlayerConfig
     float eyeSlopeCrouchMax = 0.12f;
     float eyeTransitionSpeed = 9.0f;
     // Stair steps teleport the capsule upwards
-    float stepSmoothSpeed = 11.0f;
-    float stepSmoothMax = 0.5f;
+    float stepSmoothSpeed = 16.0f;
+    float stepSmoothMax = 0.6f;
     float landingDipPerSpeed = 0.012f;
     float landingDipMax = 0.20f;
     float landingRecoverSpeed = 8.0f;

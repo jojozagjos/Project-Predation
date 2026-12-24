@@ -601,6 +601,13 @@ struct Planner
         }
     }
 
+    // Two rooms behind a flight, each reached from one end of it
+    void BesideStair(const Front& front, int f, int u, int v0, int v1, FacilityLayout::Purpose small, FacilityLayout::Purpose large)
+    {
+        HouseRoom(front, f, u, v0, u + 1, v1, small);
+        HouseRoom(front, f, u + 2, v0, u + 4, v1, large);
+    }
+
     // A hall two storeys high at the front, a passage and rooms on two floors behind it
     void LayHall(const Front& front, FacilityLayout::House house, int door, int cut)
     {
@@ -651,7 +658,7 @@ struct Planner
             {
                 CutAway(front, f, right ? 0 : along - less, right ? less - 1 : along - 1, hall + 1, deep - 1);
             }
-            HouseRoom(front, f, stair, hall + 2, stair + 4, deep - 1, f == 0 ? P::Store : P::Washroom);
+            BesideStair(front, f, stair, hall + 2, deep - 1, P::Washroom, f == 0 ? P::Store : P::Office);
             HouseRow(front, f, right ? less : 5, right ? along - 6 : along - 1 - less, hall + 1, deep - 1, 4, f == 0 ? ground : upper, more, next);
         }
     }
@@ -684,7 +691,7 @@ struct Planner
         const int deep = front.Deep();
         const int middle = deep / 2;
         const bool sleeps = house == H::Quarters;
-        const int wide = sleeps ? 3 : 4;
+        const int wide = sleeps ? 2 : 3;
         // How much of each corner is left off, and of the top floor
         const int most = std::max(4, along * 2 / 5);
         const int backRight = (cut & 1) != 0 ? random.Int(4, std::min(most, along - 9)) : 0;
@@ -772,7 +779,7 @@ struct Planner
                     (spot.right ? to : from) = spot.right ? along - 6 : 5;
                     if (ahead ? v1 - 1 >= v0 : v0 + 1 <= v1)
                     {
-                        HouseRoom(front, f, u, ahead ? v0 : v0 + 1, u + 4, ahead ? v1 - 1 : v1, washed ? P::Store : P::Washroom);
+                        BesideStair(front, f, u, ahead ? v0 : v0 + 1, ahead ? v1 - 1 : v1, washed ? P::Store : P::Washroom, f == 0 ? P::Store : sleeps ? P::Quarters : P::Office);
                         washed = true;
                     }
                 }
@@ -896,24 +903,6 @@ struct Planner
                 }
             }
             return service;
-        }
-        // Racks of stock along one side, what is being worked on out in the middle
-        for (const int way : {-1, 1})
-        {
-            const int reach = way < 0 ? door : along - 1 - door;
-            for (int k = 3; k < reach; k += 3)
-            {
-                const int u = door + way * k;
-                for (int v = 1; v < deep - 1; v += 2)
-                {
-                    if (clear(u, v))
-                    {
-                        const float roll = random.Unit();
-                        Stand(house == H::Yard ? (roll < 0.45f ? F::Racking : roll < 0.75f ? F::Pallet : F::Generator) : (roll < 0.3f ? F::Generator : roll < 0.55f ? F::Pump : F::Pallet),
-                              front.At(u, v), way < 0 ? right : -right);
-                    }
-                }
-            }
         }
         return service;
     }
@@ -1234,9 +1223,12 @@ struct Planner
                 CellAt(g, at.x, at.y) = end ? FacilityLayout::Cell::Corridor : FacilityLayout::Cell::Stair;
                 OwnerAt(g, at.x, at.y) = end ? -1 : kWellBase + index;
             }
-            const glm::ivec2 p = edge.At(a, here ? 1 : 0);
-            const glm::ivec2 q = edge.At(a + 4, back - 1);
-            HouseRoom(front, g, p.x, p.y, q.x, q.y, g == f ? P::Washroom : P::Store);
+            for (const auto& [first, last] : {std::pair{0, 1}, std::pair{2, 4}})
+            {
+                const glm::ivec2 p = edge.At(a + first, here ? 1 : 0);
+                const glm::ivec2 q = edge.At(a + last, back - 1);
+                HouseRoom(front, g, p.x, p.y, q.x, q.y, first == 0 && g == f ? P::Washroom : g == 0 ? P::Store : P::Office);
+            }
         }
         for (int b = 0; b < back; ++b)
         {
@@ -1421,7 +1413,7 @@ struct Planner
                          });
         for (const Edge& edge : edges)
         {
-            const int deepest = random.Int(4, 6);
+            const int deepest = random.Int(4, 5);
             int a = 0;
             while (a < edge.length)
             {
@@ -1437,18 +1429,26 @@ struct Planner
                     a += std::max(across, 1);
                     continue;
                 }
-                const glm::ivec2 p = edge.At(a, 0);
-                const glm::ivec2 q = edge.At(a + across - 1, back - 1);
                 const int high = random.Chance(0.7f) ? plan.floors : random.Int(1, plan.floors);
                 for (int f = 0; f < high; ++f)
                 {
-                    const P purpose = f == 0 ? (nextGround < ground.size() ? ground[nextGround] : moreGround[random.Chance(0.5f) ? 0 : 1])
-                                             : (nextUpper < upper.size() ? upper[nextUpper] : moreUpper[random.Chance(0.5f) ? 0 : 1]);
-                    ++(f == 0 ? nextGround : nextUpper);
-                    const int index = HouseRoom(front, f, p.x, p.y, q.x, q.y, purpose);
-                    if (purpose == P::Lobby && plan.entranceRoom < 0)
+                    // Two side by side, but for where everybody gathers
+                    for (int from = 0; from < across;)
                     {
-                        plan.entranceRoom = index;
+                        const P purpose = f == 0 ? (nextGround < ground.size() ? ground[nextGround] : moreGround[random.Chance(0.5f) ? 0 : 1])
+                                                 : (nextUpper < upper.size() ? upper[nextUpper] : moreUpper[random.Chance(0.5f) ? 0 : 1]);
+                        ++(f == 0 ? nextGround : nextUpper);
+                        const int left = across - from;
+                        const bool whole = purpose == P::Lobby || purpose == P::Mess || left < 4;
+                        const int cells = whole ? left : purpose == P::Washroom ? 2 : (left + 1) / 2;
+                        const glm::ivec2 p = edge.At(a + from, 0);
+                        const glm::ivec2 q = edge.At(a + from + cells - 1, back - 1);
+                        const int index = HouseRoom(front, f, p.x, p.y, q.x, q.y, purpose);
+                        if (purpose == P::Lobby && plan.entranceRoom < 0)
+                        {
+                            plan.entranceRoom = index;
+                        }
+                        from += cells;
                     }
                 }
                 for (int b = 0; b < back; ++b)
@@ -4149,7 +4149,7 @@ struct Planner
             case P::Quarters:
             {
                 const bool bunks = random.Chance(0.5f);
-                wall(bunks ? F::Bunk : F::Bed, std::min(4, edge / 4));
+                wall(bunks ? F::Bunk : F::Bed, std::min(5, edge / 3));
                 wall(F::Cabinet, 1);
                 wall(F::Desk, 1);
                 wall(F::Mirror, 1);

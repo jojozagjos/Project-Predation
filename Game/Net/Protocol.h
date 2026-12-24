@@ -5,6 +5,7 @@
 
 #include <array>
 #include <glm/gtc/quaternion.hpp>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -14,7 +15,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 85;
+inline constexpr uint16_t kProtocolVersion = 86;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -25,6 +26,15 @@ inline constexpr uint8_t kInputRedundancy = 3;
 
 // How far a voice carries, in metres
 inline constexpr float kVoiceRange = 28.0f;
+// Where a voice is heard from: one far above or below carries further than one as far along
+inline glm::vec3 VoiceFrom(const glm::vec3& ears, const glm::vec3& mouth)
+{
+    constexpr float kPlain = 5.0f;
+    constexpr float kBeyond = 0.4f;
+    const float up = mouth.y - ears.y;
+    const float shown = std::abs(up) <= kPlain ? up : std::copysign(kPlain + (std::abs(up) - kPlain) * kBeyond, up);
+    return {mouth.x, ears.y + shown, mouth.z};
+}
 
 enum class MessageType : uint8_t
 {
@@ -299,6 +309,10 @@ struct ShotMessage
     uint32_t renderTick = 0;
     glm::vec3 origin{0.0f};
     glm::vec3 direction{0.0f};
+    // What this client saw it strike, and which part of that
+    static constexpr uint8_t kGiant = 255;
+    uint8_t beast = 0; // 0 none, kGiant, or a creature's NetId and one
+    uint8_t part = 0;
 };
 
 // A client putting something down

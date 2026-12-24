@@ -200,7 +200,7 @@ def ring(name, z, width, proud, material):
     return band
 
 for z in (-4.5, -2.1, 1.0, 2.62):
-    ring("frame_ring", z, 0.16, 0.035, trim)
+    ring("frame_ring", z, 0.16, 0.055 if z < -4.0 else 0.035, trim)
 
 def side_strip(name, z0, z1, y0, y1, proud, material):
     """A strip painted along a side, following the skin from z0 to z1 (through every section between), `proud` of it."""
@@ -583,10 +583,10 @@ for i, (sx, z) in enumerate(DOCKS):
     box("fx_dock_lamp", (X(-0.155), c - 0.012, z - 0.22), (X(-0.125), c - 0.0005, z + 0.22), amber)
     # A frame round the hatch on the skin
     a0, a1, w = f - HATCH - 0.003, c + 0.013, HATCH_HALF + 0.003
-    box("drone_dock_frame", (X(-0.03), a0 - 0.035, z - w - 0.035), (X(0.012), a0, z + w + 0.035), trim, bevel=0.004)
-    box("drone_dock_frame", (X(-0.03), a1, z - w - 0.035), (X(0.012), a1 + 0.035, z + w + 0.035), trim, bevel=0.004)
+    box("drone_dock_frame", (X(-0.03), a0 - 0.035, z - w - 0.035), (X(0.03), a0, z + w + 0.035), trim, bevel=0.004)
+    box("drone_dock_frame", (X(-0.03), a1, z - w - 0.035), (X(0.03), a1 + 0.035, z + w + 0.035), trim, bevel=0.004)
     for za, zb in ((z - w - 0.035, z - w), (z + w, z + w + 0.035)):
-        box("drone_dock_frame", (X(-0.03), a0, za), (X(0.012), a1, zb), trim)
+        box("drone_dock_frame", (X(-0.03), a0, za), (X(0.03), a1, zb), trim)
     # In the cabin, a low locker along the wall
     n = "dock_locker"
     box(n, (X(-0.435), DECK, z - 0.36), (X(-0.41), c + 0.03, z + 0.36), casing)

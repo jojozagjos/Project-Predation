@@ -883,7 +883,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
             {
                 return;
             }
-            glm::vec3 centre;
+            glm::vec3 centre{0.0f};
             float radius = 0.0f;
             if (!mesh->IsDynamic() && WorldSphere(*mesh, transform.Matrix(), centre, radius) && !seen(centre, radius))
             {
@@ -900,7 +900,7 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
             }
             if (renderer.material.glass > 0.0f)
             {
-                clear.push_back({mesh, transform.Matrix(), renderer.material});
+                clear.push_back({mesh, transform.Matrix(), renderer.material, centre});
                 return;
             }
             SubmitMesh(worldView, *mesh, renderer.material, transform.Matrix(), state);
@@ -1204,7 +1204,7 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
             // Glass after the world, through it
             if (renderer.material.glass > 0.0f)
             {
-                m_glassDraws.push_back({mesh, model, renderer.material});
+                m_glassDraws.push_back({mesh, model, renderer.material, glm::vec3(model * glm::vec4((mesh->bounds.min + mesh->bounds.max) * 0.5f, 1.0f))});
                 return;
             }
             // A mark on a surface after the world, over it
@@ -1256,14 +1256,22 @@ void SceneRenderer::DrawDecals(bgfx::ViewId view)
     m_decals.clear();
 }
 
-void SceneRenderer::DrawGlass(bgfx::ViewId view)
+void SceneRenderer::DrawGlass(bgfx::ViewId view, const glm::vec3& eye, float water, bool before)
 {
+    std::stable_sort(m_glassDraws.begin(), m_glassDraws.end(), [&](const GlassDraw& a, const GlassDraw& b) { return glm::distance(a.centre, eye) > glm::distance(b.centre, eye); });
+    const auto past = [&](const GlassDraw& glass) { return glass.material.glassDepth || (glass.centre.y < water) != (eye.y < water); };
+    std::vector<GlassDraw> kept;
     const uint64_t state = BGFX_STATE_WRITE_RGB | Depth::Test() | BGFX_STATE_MSAA | BGFX_STATE_BLEND_ALPHA;
     for (const GlassDraw& glass : m_glassDraws)
     {
+        if (before && !past(glass))
+        {
+            kept.push_back(glass);
+            continue;
+        }
         SubmitMesh(view, *glass.mesh, glass.material, glass.model, glass.material.glassDepth ? state | BGFX_STATE_WRITE_Z : state);
     }
-    m_glassDraws.clear();
+    m_glassDraws = std::move(kept);
 }
 
 void SceneRenderer::SetClusterCamera(const glm::mat4& view, const glm::mat4& projection)

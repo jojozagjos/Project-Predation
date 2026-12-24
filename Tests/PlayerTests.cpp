@@ -1,6 +1,7 @@
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/Player/PlayerController.h"
+#include "Game/World/PropKit.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -343,6 +344,104 @@ TEST_CASE("Player walks up stairs without jumping", "[player]")
 
     // Ten steps of 0.18 m is 1.8 m of climb
     REQUIRE(highestGroundedY > startY + 1.0f);
+}
+
+TEST_CASE("A player walks in upright at the ways into the vehicles", "[player][vehicle]")
+{
+    struct Way
+    {
+        const char* name;
+        std::vector<glm::vec3> by;
+    };
+    const Way ways[] = {
+        {"vehicle_hauler", {{0.0f, 0.0f, 7.0f}, {0.0f, 1.15f, 3.0f}, {0.0f, 1.15f, 0.0f}, {0.0f, 1.15f, -2.1f}}},
+        {"vehicle_crawler", {{0.0f, 0.0f, 6.2f}, {0.0f, 1.15f, 2.2f}, {0.0f, 1.15f, 0.0f}, {0.0f, 1.15f, -2.2f}}},
+        {"vehicle_carrier", {{3.2f, 0.0f, -1.7f}, {0.0f, 0.86f, -1.7f}, {0.0f, 0.86f, 2.6f}}},
+    };
+    for (const Way& way : ways)
+    {
+        INFO(way.name);
+        PlayerHarness harness;
+        for (const PropKit::Part& part : PropKit::Find(way.name))
+        {
+            harness.physics.CreateMeshBody(part.mesh, Transform{});
+        }
+        harness.Spawn(way.by.front() + glm::vec3(0.0f, 0.05f, 0.0f));
+        harness.Settle();
+        for (size_t i = 1; i < way.by.size(); ++i)
+        {
+            const glm::vec3& to = way.by[i];
+            for (int tick = 0; tick < 300 && glm::distance(glm::vec2(to.x, to.z), glm::vec2(harness.State().position.x, harness.State().position.z)) > 0.15f; ++tick)
+            {
+                const glm::vec3 along = to - harness.State().position;
+                PlayerInput input = ForwardInput();
+                input.yaw = std::atan2(along.x, -along.z);
+                harness.Simulate(input, 1);
+            }
+            const glm::vec3 at = harness.State().position;
+            INFO("to " << to.x << " " << to.y << " " << to.z << ", at " << at.x << " " << at.y << " " << at.z);
+            CHECK(glm::distance(to, at) < 0.35f);
+            CHECK(harness.State().stance == PlayerStance::Standing);
+        }
+    }
+}
+
+TEST_CASE("The eye goes up and down stairs without a jump", "[player]")
+{
+    for (const bool down : {true, false})
+    {
+        for (const bool sprint : {false, true})
+        {
+            for (const float run : {0.26f, 0.30f})
+            {
+                CAPTURE(down, sprint, run);
+                PlayerHarness harness;
+                constexpr int kSteps = 22;
+                constexpr float kRise = 0.18f;
+                const MeshData stairs = Primitives::Stairs(kSteps, 4.0f, kRise, run);
+                Transform where;
+                where.position = {0.0f, 0.0f, -2.0f};
+                where.rotation = glm::angleAxis(glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+                harness.physics.CreateMeshBody(stairs, where);
+                const float top = kSteps * kRise;
+                const float far = -2.0f - kSteps * run;
+                harness.AddStaticBox({4.0f, 0.1f, 12.0f}, {0.0f, top - 0.1f, far - 12.0f});
+                harness.Spawn(down ? glm::vec3(0.0f, top + 0.05f, far - 3.0f) : glm::vec3(0.0f, 0.05f, 1.0f));
+                harness.Settle();
+                PlayerInput input = ForwardInput();
+                input.yaw = down ? glm::pi<float>() : 0.0f;
+                input.sprint = sprint;
+                constexpr int kFrames = 3; // drawn between two ticks
+                float before = 0.0f;
+                float fastest = 0.0f;
+                float jolt = 0.0f;
+                float speedBefore = 0.0f;
+                int seen = 0;
+                for (int tick = 0; tick < 200; ++tick)
+                {
+                    harness.Simulate(input, 1);
+                    for (int frame = 0; frame < kFrames; ++frame)
+                    {
+                        harness.player.UpdateView(kTick / kFrames, (static_cast<float>(frame) + 0.5f) / kFrames);
+                        const float eye = harness.player.View().eyePosition.y;
+                        const float speed = (eye - before) / (kTick / kFrames);
+                        if (seen > 1)
+                        {
+                            fastest = std::max(fastest, std::abs(speed));
+                            jolt = std::max(jolt, std::abs(speed - speedBefore));
+                        }
+                        before = eye;
+                        speedBefore = speed;
+                        ++seen;
+                    }
+                }
+                CHECK((down ? harness.State().position.y < 0.1f : harness.State().position.y > top - 0.1f));
+                CAPTURE(fastest, jolt);
+                CHECK(fastest < 6.5f);
+                CHECK(jolt < 2.5f);
+            }
+        }
+    }
 }
 
 TEST_CASE("Steep slopes are not walkable", "[player]")

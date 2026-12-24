@@ -56,6 +56,8 @@ public:
 
     // Its water: whether it has a sea or a lake, the level of that (world y)
     bool HasWater() const { return m_water != Water::None; }
+    // Whether something can stand at a place
+    bool Dry(float x, float z) const { return (m_water == Water::None && m_streams.empty()) || WaterDepth(x, z) < -0.4f; }
     // The lake's middle and about how far it reaches, nothing where there is no room for one
     float WaterLevel() const { return m_waterLevel; }
     float WaterDepth(float x, float z) const;

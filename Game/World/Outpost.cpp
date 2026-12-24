@@ -190,11 +190,19 @@ struct Pad
         };
         switch (form)
         {
-        case Form::Square: points = {{-h.x, -h.y}, {h.x, -h.y}, {h.x, h.y}, {-h.x, h.y}}; break;
+        case Form::Square:
         case Form::Cut:
         {
-            const float c = cut + grow * 0.5858f;
-            points = {{-h.x + c, -h.y}, {h.x - c, -h.y}, {h.x, -h.y + c}, {h.x, h.y - c}, {h.x - c, h.y}, {-h.x + c, h.y}, {-h.x, h.y - c}, {-h.x, -h.y + c}};
+            // Its corners round
+            const float r = cut + grow;
+            for (const glm::vec3& corner : {glm::vec3(1.0f, 1.0f, 0.0f), glm::vec3(-1.0f, 1.0f, 90.0f), glm::vec3(-1.0f, -1.0f, 180.0f), glm::vec3(1.0f, -1.0f, 270.0f)})
+            {
+                for (int i = 0; i <= 10; ++i)
+                {
+                    const float a = glm::radians(corner.z + 9.0f * static_cast<float>(i));
+                    points.push_back({corner.x * (h.x - r) + r * std::cos(a), corner.y * (h.y - r) + r * std::sin(a)});
+                }
+            }
             break;
         }
         case Form::Long:
@@ -284,6 +292,18 @@ struct Building
         Sawtooth,
         Lean
     };
+    // What its way in stands behind
+    enum class Front : uint8_t
+    {
+        Canopy,
+        Porch,
+        Frame,
+        Fins,
+        Lobby,
+        Awning,
+        Barrel,
+        Count
+    };
     House theme = House::Offices;
     bool mall = false;
     int trades = 0; // as FacilityLayout::Options::trades
@@ -294,6 +314,7 @@ struct Building
     int door = 8; // which cell of its front
     int cut = 0;  // as FacilityLayout::Options::cut
     Top top = Top::None;
+    Front front = Front::Canopy;
     int look = 0;
     Lot lot;
 
@@ -397,6 +418,7 @@ bool GoInto(Building& building, const Scheme& scheme, uint32_t seed, bool abando
     look.stripe = k % 3 != 1;
     look.ribEvery = hall ? 2 : k % 4 == 1 ? 3 : 0;
     look.canopies = true;
+    layout.exits.front().covered = building.front == Building::Front::Porch || building.front == Building::Front::Lobby || building.front == Building::Front::Awning || building.front == Building::Front::Barrel;
     static constexpr glm::vec3 kWalls[] = {{1.5f, 1.44f, 1.28f}, {1.02f, 1.2f, 1.04f}, {1.0f, 1.14f, 1.3f}, {1.6f, 1.56f, 1.55f}, {1.42f, 1.18f, 0.98f}, {1.0f, 1.0f, 1.02f}, {1.5f, 1.36f, 0.95f}};
     static constexpr glm::vec3 kFloors[] = {{0.85f, 1.08f, 0.94f}, {1.42f, 1.16f, 0.94f}, {0.8f, 0.94f, 1.18f}, {1.0f, 1.0f, 1.0f}, {1.55f, 1.5f, 1.4f}};
     look.walls = kWalls[(static_cast<size_t>(k) * 3u + static_cast<size_t>(scheme.panel.x * 97.0f)) % std::size(kWalls)];
@@ -683,6 +705,7 @@ public:
         Houses(kit);
         Stock(kit);
         Streets(kit);
+        made.Fill(Paint::Plaza, 2.6f);
         made.Draw(kS, kG, m_out.solid);
 
         const glm::vec4 bounds = made.Bounds();
@@ -834,66 +857,60 @@ private:
 
     // The pads
 
-    // In a row, each its own shape and big enough for any ship, the town beyond one end of them or behind
+    // In a row, each its own shape and big enough for any ship, their sterns in line along one road
     bool PlanPads(int tries)
     {
         // The first few tries as it was first thought of
         if (tries % 6 == 0)
         {
             m_pattern = m_random.Int(0, kPatterns - 1);
-            m_way = m_random.Int(0, m_style.standard ? 1 : 2);
         }
         m_strips.clear();
         const int many = m_size == 0 ? 2 : m_size == 1 ? m_random.Int(2, 3) : m_random.Int(3, 4);
-        const float side = m_way == 0 ? 1.0f : m_way == 1 ? -1.0f : m_random.Chance(0.5f) ? 1.0f : -1.0f;
+        const float apart = m_random.Range(5.0f, 11.0f);
         int form = m_random.Int(0, 4);
         for (int i = 0; i < many; ++i)
         {
             Pad pad;
             switch (form)
             {
-            case 0: pad = {Pad::Form::Square, kPadMiddle, {24.0f, 37.0f}, 0.0f}; break;
-            case 1: pad = {Pad::Form::Cut, kPadMiddle, {26.0f, 39.0f}, 10.0f}; break;
+            case 0: pad = {Pad::Form::Square, kPadMiddle, {24.0f, 37.0f}, 7.0f}; break;
+            case 1: pad = {Pad::Form::Cut, kPadMiddle, {26.0f, 39.0f}, 14.0f}; break;
             case 2: pad = {Pad::Form::Long, kPadMiddle, {27.0f, 46.0f}, 0.0f}; break;
             case 3: pad = {Pad::Form::Round, kPadMiddle, {40.0f, 40.0f}, 0.0f}; break;
-            default: pad = {Pad::Form::Cut, kPadMiddle, {29.0f, 42.0f}, 17.0f}; break;
+            default: pad = {Pad::Form::Cut, kPadMiddle, {29.0f, 42.0f}, 23.0f}; break;
             }
             form = (form + m_random.Int(1, 4)) % 5;
             if (i > 0)
             {
-                // By turns either side of the first with the town behind
-                const Pad next = m_pads[static_cast<size_t>(m_way == 2 ? (i == 1 ? 0 : i - 2) : i - 1)];
-                const float way = m_way == 2 && i % 2 == 0 ? -side : side;
-                pad.at = next.at + glm::vec2(way * (next.half.x + pad.half.x + 2.0f * kApron + m_random.Range(6.0f, 18.0f)), m_random.Range(-8.0f, 8.0f));
-                m_strips.emplace_back(next.at, pad.at);
+                const Pad& last = m_pads.back();
+                pad.at = {last.at.x + last.half.x + pad.half.x + 2.0f * kApron + apart, last.at.y + last.half.y - pad.half.y};
+                m_strips.emplace_back(glm::vec2(last.at.x, kPadMiddle.y), glm::vec2(pad.at.x, kPadMiddle.y));
             }
             m_pads.push_back(pad);
         }
         return true;
     }
 
+    // The road along behind the pads
+    static constexpr float kFrontHalf = 4.4f;
+    static constexpr float kFrontPavement = 3.0f;
+
     bool PlanTown()
     {
-        // Which way the town lies from the ship: to port, astern or to starboard
-        static const glm::vec2 kWays[] = {{-1.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}};
         const Town town = TownOf(m_pattern, m_random, m_size);
-        const glm::vec2 away = kWays[m_way];
-        const glm::vec2 across{-away.y, away.x};
-        const Pad& pad = m_pads.front();
-        // Along the pad's side, somewhere clear of the ship's own way in
-        const float along = m_way == 2 ? m_random.Range(-10.0f, 10.0f) : m_random.Range(2.0f, 14.0f);
-        const glm::vec2 from = m_way == 2 ? glm::vec2(pad.at.x + along, pad.at.y) : glm::vec2(pad.at.x, pad.at.y + along);
-        // Out to the edge of the apron
-        glm::vec2 anchor = from;
-        const Pad apron{pad.form, pad.at, pad.half + glm::vec2(kApron - 0.5f), pad.cut + (kApron - 0.5f) * 0.5858f};
-        while (apron.Off(anchor) < 0.0f)
-        {
-            anchor += away * 0.5f;
-        }
+        const Pad& first = m_pads.front();
+        const Pad& last = m_pads.back();
+        const float left = first.at.x - first.half.x * 0.4f;
+        const float right = last.at.x + last.half.x * 0.4f;
+        // Its turning places clear of the aprons
+        m_front = first.at.y + first.half.y + kApron + kFrontHalf + 5.5f + kFrontPavement + 0.6f;
+        const glm::vec2 anchor{(left + right) * 0.5f + m_random.Range(-0.32f, 0.32f) * (right - left), m_front};
         m_entry = anchor;
-        m_away = away;
-        const auto place = [&](const glm::vec2& p, float off) { return anchor + away * (p.y + off) + across * p.x; };
-        // Pushed out until no street but the way in is by the pad
+        // Drawn out or in each way, but for the one round a circle
+        const glm::vec2 drawn = m_pattern == 1 ? glm::vec2(1.0f) : glm::vec2(m_random.Range(0.9f, 1.3f), m_random.Range(0.92f, 1.22f));
+        const auto place = [&](const glm::vec2& p, float off) { return anchor + glm::vec2(-p.x * drawn.x, p.y * drawn.y + off); };
+        // Pushed out until none of the rest runs along beside it
         for (float off = 0.0f; off < 60.0f; off += 4.0f)
         {
             std::vector<Street> streets = town.streets;
@@ -904,10 +921,7 @@ private:
                 {
                     p = place(p, off);
                 }
-            }
-            // The one that starts at the pad reaches it however far out it is
-            for (Street& street : streets)
-            {
+                // The one that starts there reaches it however far out it is
                 if (glm::distance(street.line.front(), place({0.0f, 0.0f}, off)) < 0.1f && off > 0.0f)
                 {
                     street.line.insert(street.line.begin(), anchor);
@@ -918,12 +932,7 @@ private:
                     for (float t = 0.0f; t <= length; t += 4.0f)
                     {
                         const glm::vec2 p = glm::mix(street.line[k], street.line[k + 1], t / std::max(length, 0.01f));
-                        const float side = std::abs(glm::dot(p - anchor, across));
-                        const float room = kApron + 12.0f + street.half + street.pavement;
-                        if (std::any_of(m_pads.begin(), m_pads.end(), [&](const Pad& each) { return (side > 1.0f || &each != &pad) && each.Off(p) < room; }))
-                        {
-                            clear = false;
-                        }
+                        clear = clear && (std::abs(p.x - anchor.x) <= 2.0f || p.y > anchor.y + 44.0f);
                     }
                 }
             }
@@ -933,13 +942,15 @@ private:
             }
             // Every other street off its own frontage
             m_streets = std::move(streets);
+            m_streets.push_back({{anchor, {left, m_front}}, kFrontHalf, kFrontPavement, false, true});
+            m_streets.push_back({{anchor, {right, m_front}}, kFrontHalf, kFrontPavement, false, true});
             for (const glm::vec3& square : town.squares)
             {
                 const glm::vec2 at = place(glm::vec2(square), off);
                 m_squares.emplace_back(at.x, at.y, square.z);
             }
             m_roadOut = place(town.out, off);
-            m_roadWay = away * town.way.y + across * town.way.x;
+            m_roadWay = {-town.way.x, town.way.y};
             return true;
         }
         return false;
@@ -1053,6 +1064,12 @@ private:
         };
         shuffle(cuts);
         shuffle(tops);
+        std::vector<Building::Front> fronts;
+        for (int k = 0; k < static_cast<int>(Building::Front::Count); ++k)
+        {
+            fronts.push_back(static_cast<Building::Front>(k));
+        }
+        shuffle(fronts);
         size_t roofs = 0;
         size_t shapes = 0;
         const auto want = [&](House theme, int trades, const std::string& name)
@@ -1083,13 +1100,23 @@ private:
             else
             {
                 building.along = m_random.Int(13, 20);
-                building.deep = m_random.Int(8, 11);
+                building.deep = m_random.Int(7, 9);
                 building.storeys = theme == House::Operations ? (m_size == 0 ? 2 : 3) : theme == House::Quarters ? high : m_random.Int(2, 3);
                 building.door = building.along / 2 + m_random.Int(-1, 1);
                 building.cut = cuts[shapes++ % cuts.size()];
                 // Its front cut at both ends only where no stairs come down there
                 building.cut = building.storeys > 2 ? building.cut & ~4 : building.cut;
                 building.top = tops[roofs++ % tops.size()];
+            }
+            if (!building.mall && !fronts.empty())
+            {
+                // The frame goes up past the edge of a flat roof, and the fins shade windows upstairs
+                const auto fits = std::find_if(fronts.begin(), fronts.end(), [&](Building::Front each) { return (each != Building::Front::Frame || building.top == Building::Top::None) && (each != Building::Front::Fins || !hall); });
+                if (fits != fronts.end())
+                {
+                    building.front = *fits;
+                    fronts.erase(fits);
+                }
             }
             wanted.push_back(std::move(building));
         };
@@ -1374,22 +1401,13 @@ private:
         {
             const size_t n = line.size();
             const bool closed = glm::distance(line.front(), line.back()) < 1.0e-4f;
-            const auto side = [&](size_t i)
-            {
-                // Out from the line there, mitred where it turns
-                const glm::vec2 before = i > 0 ? line[i] - line[i - 1] : closed ? line[0] - line[n - 2] : line[1] - line[0];
-                const glm::vec2 after = i + 1 < n ? line[i + 1] - line[i] : closed ? line[1] - line[0] : line[n - 1] - line[n - 2];
-                const glm::vec2 a = glm::normalize(before);
-                const glm::vec2 b = glm::normalize(after);
-                const glm::vec2 na{-a.y, a.x};
-                const glm::vec2 out = glm::normalize(na + glm::vec2(-b.y, b.x));
-                return out * (t * 0.5f / std::max(glm::dot(out, na), 0.45f));
-            };
             for (size_t i = 0; i + 1 < n; ++i)
             {
-                const glm::vec2 p = side(i);
-                const glm::vec2 q = side(i + 1);
-                made.Put(Paint::White, {at(line[i] - p), at(line[i + 1] - q), at(line[i + 1] + q), at(line[i] + p)});
+                made.Bar(Paint::White, at(line[i]), at(line[i + 1]), t);
+                if (i > 0 || closed)
+                {
+                    made.Disc(Paint::White, at(line[i]), t * 0.5f, 24);
+                }
             }
         }
     }
@@ -1420,7 +1438,7 @@ private:
             {
                 for (const float sz : {-1.0f, 1.0f})
                 {
-                    made.Bar(Paint::White, c + glm::vec2(sx * kU, sz * kV), c + glm::vec2(sx * (kU - 4.0f), sz * kV), 0.4f);
+                    made.Bar(Paint::White, c + glm::vec2(sx * (kU + 0.2f), sz * kV), c + glm::vec2(sx * (kU - 4.0f), sz * kV), 0.4f);
                     made.Bar(Paint::White, c + glm::vec2(sx * kU, sz * (kV - 0.2f)), c + glm::vec2(sx * kU, sz * (kV - 4.0f)), 0.4f);
                 }
             }
@@ -1533,12 +1551,9 @@ private:
         }
         return out;
     }
-    // On foot from where each ship stands, round its pad to the next and so to the town
+    // On foot from where each ship stands, round its pad and across to the road behind it
     void Walks()
     {
-        const auto portOf = [](const Pad& pad) { return glm::vec2(pad.at.x - pad.Across(pad.Ship().y + kCross) - kWalkOut, pad.Ship().y + kCross); };
-        const glm::vec2 across{-m_away.y, m_away.x};
-        const float half = m_streets.empty() ? 4.8f : 4.8f + 1.7f;
         const auto walk = [&](const Shape& line)
         {
             Shape made = Straight(line);
@@ -1552,49 +1567,15 @@ private:
             }
             m_walks.push_back(std::move(made));
         };
-        const auto add = [](Shape& to, const Shape& more) { to.insert(to.end(), more.begin(), more.end()); };
-        for (size_t p = 0; p < m_pads.size(); ++p)
+        for (const Pad& pad : m_pads)
         {
-            const Pad& pad = m_pads[p];
-            const glm::vec2 port = portOf(pad);
+            const float z = pad.Ship().y + kCross;
+            const glm::vec2 port{pad.at.x - pad.Across(z) - kWalkOut, z};
+            // Down its port side, off the rim clear of the blast wall, and over the grass
             Shape way{port + glm::vec2(kWalkOut + 0.6f, 0.0f), port};
-            if (p == 0)
-            {
-                // To whichever side of the street it comes to first
-                Shape best;
-                for (const float side : {1.0f, -1.0f})
-                {
-                    const glm::vec2 end = m_entry + across * (half * side);
-                    Shape round = WalkRound(pad, port, end);
-                    round.push_back(end + m_away * 1.2f);
-                    if (best.empty() || round.size() < best.size())
-                    {
-                        best = std::move(round);
-                    }
-                }
-                add(way, best);
-                walk(way);
-                continue;
-            }
-            // Beside the strip to the pad before it
-            const auto& [from, to] = m_strips[p - 1];
-            const Pad& next = *std::find_if(m_pads.begin(), m_pads.end(), [&](const Pad& each) { return glm::distance(each.at, from) < 0.1f; });
-            const glm::vec2 along = glm::normalize(from - to);
-            const glm::vec2 ahead = glm::vec2(along.y, -along.x) * (along.x > 0.0f ? 1.0f : -1.0f) * 5.3f;
-            glm::vec2 a = to + ahead;
-            glm::vec2 b = from + ahead;
-            while (pad.Off(a) < kWalkOut)
-            {
-                a += along * 0.25f;
-            }
-            while (next.Off(b) < kWalkOut)
-            {
-                b -= along * 0.25f;
-            }
-            add(way, WalkRound(pad, port, a));
-            way.push_back(a);
-            way.push_back(b);
-            add(way, WalkRound(next, b, portOf(next)));
+            const Shape round = WalkRound(pad, port, {pad.at.x - 18.5f, pad.at.y + pad.half.y + kWalkOut});
+            way.insert(way.end(), round.begin(), round.end());
+            way.push_back({round.back().x, m_front - kFrontHalf - kFrontPavement + 1.2f});
             walk(way);
         }
     }
@@ -1813,7 +1794,7 @@ private:
                 }
                 else
                 {
-                    OutpostAreas::Bed(w, {-1.3f, -1.3f, 1.3f, 1.3f}, 4, true, 0.5f);
+                    OutpostAreas::Bed(w, {-1.3f, -1.3f, 1.3f, 1.3f}, true, 0.5f);
                 }
             }
         }
@@ -1883,15 +1864,6 @@ private:
             berth.half = pad.half;
             berth.index = m_out.berths.size();
             m_out.berths.push_back(berth);
-            // The ground supply a ship is plugged into, by where its stair comes down
-            Works supply{kit, pad.Ship() + glm::vec2(-11.7f, 3.8f), 0.0f};
-            supply.Box(Finish::ConcreteDark, {-1.1f, 0.0f, -1.0f}, {1.1f, 0.14f, 1.0f});
-            supply.Box(Finish::PanelDark, {-0.85f, 0.14f, -0.75f}, {0.85f, 1.3f, 0.75f});
-            supply.Box(Finish::Warning, {-0.87f, 0.95f, -0.77f}, {0.87f, 1.07f, 0.77f}, false);
-            supply.Box(Finish::Trim, {-0.92f, 1.3f, -0.82f}, {0.92f, 1.37f, 0.82f}, false);
-            supply.Box(Finish::LitBlue, {-0.5f, 0.6f, -0.775f}, {-0.2f, 0.72f, -0.74f}, false);
-            supply.Rod(Finish::DarkSteel, {0.1f, 0.62f, -0.92f}, {0.1f, 0.62f, -0.74f}, 0.5f);
-            supply.Rod(Finish::Rubber, {0.1f, 0.62f, -0.89f}, {0.1f, 0.62f, -0.78f}, 0.62f);
             BlastWall(world, pad);
         }
         for (const Pad& pad : m_pads)
@@ -1929,7 +1901,7 @@ private:
         constexpr float kDeep = 3.7f;
         const float z = pad.at.y + pad.half.y + 2.0f;
         // As wide as the apron is there
-        const Pad apron{pad.form, pad.at, pad.half + glm::vec2(kApron), pad.cut + kApron * 0.5858f};
+        const Pad apron{pad.form, pad.at, pad.half + glm::vec2(kApron), pad.cut + kApron};
         const float x = std::min(15.0f, std::floor((apron.Across(z + kDeep) - 0.8f) / 2.5f) * 2.5f);
         if (x < 5.0f)
         {
@@ -1981,7 +1953,7 @@ private:
             const float z = pad.at.y + pad.half.y * m_random.Range(-0.65f, 0.65f);
             at = {pad.at.x + side * (pad.Across(z) + 3.6f), z};
             return !NearCamera(at, clear + 3.0f) && OffWalk(at, 3.4f) && m_out.made.ToRoad(at) > clear && OffCrossings(at, clear) && OffStrips(at, room) &&
-                   std::abs(pad.Across(z + 3.0f) - pad.Across(z - 3.0f)) < 0.8f && std::all_of(m_stood.begin(), m_stood.end(), [&](const glm::vec2& other) { return glm::distance(other, at) > room + 3.0f; });
+                   std::abs(pad.Across(z + 3.0f) - pad.Across(z - 3.0f)) < 0.8f && std::all_of(m_stood.begin(), m_stood.end(), [&](const glm::vec2& other) { return glm::distance(other, at) > 12.5f; });
         };
         for (int tries = 0; tries < 24 && left > 0; ++tries)
         {
@@ -2078,7 +2050,7 @@ private:
                 {
                     const float v = s * (long_ - 0.02f);
                     w.Box(Finish::GlassDark, {middle - wide * 0.2f, 0.35f, std::min(v, v + s * 0.04f)}, {middle + wide * 0.2f, rise * 0.7f, std::max(v, v + s * 0.04f)}, false);
-                    w.Box(Finish::Trim, {middle - wide * 0.2f - 0.1f, 0.25f, std::min(v, v + s * 0.07f)}, {middle + wide * 0.2f + 0.1f, 0.35f, std::max(v, v + s * 0.07f)}, false);
+                    w.Box(Finish::Trim, {middle - wide * 0.2f - 0.1f, 0.25f, std::min(v - s * 0.02f, v + s * 0.07f)}, {middle + wide * 0.2f + 0.1f, 0.35f, std::max(v - s * 0.02f, v + s * 0.07f)}, false);
                     w.Box(Finish::Trim, {middle - wide * 0.2f - 0.1f, rise * 0.7f, std::min(v, v + s * 0.07f)}, {middle + wide * 0.2f + 0.1f, rise * 0.7f + 0.1f, std::max(v, v + s * 0.07f)}, false);
                 }
             }
@@ -2096,7 +2068,7 @@ private:
                 w.Mesh(Finish::Roofing, Shell({{u0, 0.08f}, {u1 + 0.12f, kHigh}}, -long_ - 0.1f, long_ + 0.1f, kSkin), true);
                 ends({{u0, 0.12f}, {u1, kHigh}});
                 // Glass down its upright side
-                w.Box(Finish::Trim, {u1 - 0.1f, -0.03f, -long_ + 0.02f}, {u1 + 0.08f, 0.42f, long_ - 0.02f});
+                w.Box(Finish::Trim, {u1 - 0.1f, -0.03f, -long_ + 0.005f}, {u1 + 0.08f, 0.42f, long_ - 0.005f});
                 w.Box(Finish::GlassDark, {u1 - 0.05f, 0.42f, -long_ + 0.17f}, {u1, kHigh - 0.06f, long_ - 0.17f});
                 const int panes = std::max(1, static_cast<int>(std::round(long_ * 2.0f / 2.4f)));
                 for (int k = 0; k <= panes; ++k)
@@ -2120,6 +2092,177 @@ private:
                 w.Box(Finish::GlassDark, {half - 0.03f, rise * 0.4f, v}, {half + 0.01f, rise - 0.12f, v + 2.0f}, false);
                 w.Box(Finish::Trim, {half - 0.03f, rise * 0.4f - 0.1f, v - 0.1f}, {half + 0.05f, rise * 0.4f, v + 2.1f}, false);
             }
+            break;
+        }
+        }
+    }
+
+    // What a building's way in stands behind. How far the wall goes on to either side of the door is `left` and `right`
+    void Entrance(Kit& kit, const FacilityLayout& plan, Building::Front front, const glm::vec4& box)
+    {
+        const FacilityLayout::Exit& exit = plan.exits.front();
+        const glm::vec2 out = Outward(exit.side);
+        const glm::vec2 door = DoorAt(plan, exit);
+        const float line = exit.side == 0 ? box.x : exit.side == 1 ? box.z : exit.side == 2 ? box.y : box.w;
+        const glm::vec2 origin = exit.side < 2 ? glm::vec2(line, door.y) : glm::vec2(door.x, line);
+        Works w{kit, origin, std::atan2(-out.x, -out.y) * kDegrees};
+        // The same place with u out from the wall and v along it
+        Works side{kit, origin, w.yaw + 90.0f};
+        const glm::ivec2 ahead{static_cast<int>(std::lround(out.x)), static_cast<int>(std::lround(out.y))};
+        const glm::ivec2 right{-ahead.y, ahead.x};
+        const int storeys = plan.Height(exit.cell.x, exit.cell.y);
+        const auto room = [&](int way, bool level)
+        {
+            int cells = 0;
+            for (int k = 1; k < 30; ++k)
+            {
+                const glm::ivec2 at = exit.cell + right * (way * k);
+                const int high = plan.Height(at.x, at.y);
+                const bool otherDoor = std::any_of(plan.exits.begin(), plan.exits.end(), [&](const FacilityLayout::Exit& each) { return each.side == exit.side && each.cell == at; });
+                if (high <= 0 || (level && high != storeys) || plan.Height(at.x + ahead.x, at.y + ahead.y) > 0 || otherDoor)
+                {
+                    break;
+                }
+                cells = k;
+            }
+            return (static_cast<float>(cells) + 0.5f) * FacilityLayout::kCell;
+        };
+        const auto posts = [&](float from, float to, float v, float high, float thick)
+        {
+            const int many = std::max(1, static_cast<int>(std::round((to - from) / 3.4f)));
+            for (int k = 0; k <= many; ++k)
+            {
+                float u = glm::mix(from, to, static_cast<float>(k) / static_cast<float>(many));
+                u = std::abs(u) < 1.35f ? (u < 0.0f ? -1.35f : 1.35f) : u;
+                w.Box(Finish::Trim, {u - thick, 0.0f, v - thick}, {u + thick, high, v + thick});
+                w.Box(Finish::DarkSteel, {u - thick - 0.07f, 0.0f, v - thick - 0.07f}, {u + thick + 0.07f, 0.06f, v + thick + 0.07f}, false);
+            }
+        };
+        const float eave = static_cast<float>(storeys) * FacilityLayout::kStorey;
+        switch (front)
+        {
+        case Building::Front::Canopy:
+        case Building::Front::Count: break;
+        case Building::Front::Porch:
+        {
+            const float a = -std::min(room(-1, false) - 0.35f, 7.2f);
+            const float b = std::min(room(1, false) - 0.35f, 7.2f);
+            w.Box(Finish::PanelDark, {a, 3.24f, -3.1f}, {b, 3.42f, 0.02f});
+            w.Box(Finish::Warning, {a - 0.05f, 3.16f, -3.18f}, {b + 0.05f, 3.5f, -3.08f}, false);
+            for (const float u : {a, b})
+            {
+                w.Box(Finish::Warning, {u - 0.03f, 3.18f, -3.09f}, {u + 0.03f, 3.48f, -0.02f}, false);
+            }
+            posts(a + 0.35f, b - 0.35f, -2.8f, 3.25f, 0.09f);
+            for (const float u : {a * 0.62f, 0.0f, b * 0.62f})
+            {
+                w.Lamp({u, 3.22f, -1.5f}, {0.0f, -1.0f, 0.0f}, kWarm, u == 0.0f ? 15.0f : 9.0f, 8.0f, 100.0f, 160.0f, true);
+            }
+            w.Roof(a, -3.1f, b, 0.0f, 3.24f, true);
+            break;
+        }
+        case Building::Front::Frame:
+        {
+            const float half = std::min({room(-1, true), room(1, true), 4.5f + 0.5f}) - 0.5f;
+            if (half < 2.5f)
+            {
+                break;
+            }
+            for (const float s : {-1.0f, 1.0f})
+            {
+                w.Box(Finish::White, {s * half - 0.42f, 0.0f, -2.4f}, {s * half + 0.42f, eave + 2.0f, -1.5f});
+                w.Box(Finish::DarkSteel, {s * half - 0.46f, 0.0f, -2.44f}, {s * half + 0.46f, 0.35f, -1.46f}, false);
+                w.Box(kit.Lit(0.9f) ? Finish::Lit : Finish::GlassDark, {s * (half - 0.43f) - 0.02f, 2.4f, -2.01f}, {s * (half - 0.43f) + 0.02f, eave - 0.6f, -1.89f}, false);
+                // Tied back to the roof
+                w.Box(Finish::DarkSteel, {s * (half - 0.9f) - 0.11f, eave + 0.93f, -1.6f}, {s * (half - 0.9f) + 0.11f, eave + 1.3f, 0.12f});
+            }
+            w.Box(Finish::White, {-half + 0.42f, eave + 1.24f, -2.38f}, {half - 0.42f, eave + 1.98f, -1.52f});
+            break;
+        }
+        case Building::Front::Fins:
+        {
+            const float a = -room(-1, true) + 0.75f;
+            const float b = room(1, true) - 0.75f;
+            const float low = 4.35f;
+            const float high = eave - 0.5f;
+            for (float u = a; u < b + 0.1f; u += 1.5f)
+            {
+                w.Box(Finish::Warning, {u - 0.05f, low, -0.62f}, {u + 0.05f, high, 0.02f}, false);
+            }
+            for (const float y : {low + 0.12f, high - 0.2f})
+            {
+                w.Box(Finish::DarkSteel, {a - 0.2f, y, -0.5f}, {b + 0.2f, y + 0.08f, -0.4f}, false);
+            }
+            break;
+        }
+        case Building::Front::Lobby:
+        {
+            constexpr float kHalf = 2.15f;
+            constexpr float kDeep = 3.0f;
+            const Works::Gap pane{-kDeep + 0.3f, -0.25f, 0.35f, 2.85f, true};
+            w.Wall(Finish::Trim, Finish::White, {-kHalf, -kDeep}, {kHalf, -kDeep}, 0.0f, 3.2f, 0.12f, {{-kHalf + 0.25f, -1.05f, 0.35f, 2.85f, true}, {-0.85f, 0.85f, 0.0f, 2.45f}, {1.05f, kHalf - 0.25f, 0.35f, 2.85f, true}}, 1.0f);
+            w.Wall(Finish::Trim, Finish::White, {-kHalf + 0.06f, -kDeep + 0.06f}, {-kHalf + 0.06f, 0.02f}, 0.0f, 3.2f, 0.12f, {pane}, 1.0f);
+            w.Wall(Finish::Trim, Finish::White, {kHalf - 0.06f, -kDeep + 0.06f}, {kHalf - 0.06f, 0.02f}, 0.0f, 3.2f, 0.12f, {pane}, -1.0f);
+            w.Box(Finish::PanelDark, {-kHalf - 0.3f, 3.2f, -kDeep - 0.45f}, {kHalf + 0.3f, 3.42f, 0.025f});
+            w.Box(Finish::Warning, {-kHalf - 0.34f, 3.24f, -kDeep - 0.5f}, {kHalf + 0.34f, 3.36f, -kDeep - 0.44f}, false);
+            w.Lamp({0.0f, 3.17f, -1.5f}, {0.0f, -1.0f, 0.0f}, kWarm, 15.0f, 7.0f, 110.0f, 165.0f, true);
+            w.Roof(-kHalf - 0.3f, -kDeep - 0.45f, kHalf + 0.3f, 0.0f, 3.2f);
+            break;
+        }
+        case Building::Front::Awning:
+        {
+            const float a = -std::min(room(-1, false) - 0.3f, 10.2f);
+            const float b = std::min(room(1, false) - 0.3f, 10.2f);
+            const auto under = [](float u) { return 3.62f - 0.24f * u; };
+            side.Mesh(Finish::Roofing, OutpostHalls::Shell({{-0.03f, under(-0.03f)}, {3.2f, under(3.2f)}}, a, b, 0.07f), true);
+            const float beam = under(2.85f);
+            w.Box(Finish::Trim, {a + 0.12f, beam - 0.2f, -2.94f}, {b - 0.12f, beam - 0.01f, -2.76f}, false);
+            posts(a + 0.3f, b - 0.3f, -2.85f, beam - 0.18f, 0.07f);
+            const int rafters = std::max(2, static_cast<int>(std::round((b - a) / 1.7f)));
+            for (int k = 0; k <= rafters; ++k)
+            {
+                const float u = glm::mix(a + 0.2f, b - 0.2f, static_cast<float>(k) / static_cast<float>(rafters));
+                w.Beam(Finish::Trim, {u, under(0.0f) - 0.07f, 0.02f}, {u, under(3.1f) - 0.07f, -3.1f}, 0.07f, 0.12f);
+            }
+            for (const float u : {a * 0.55f, 0.0f, b * 0.55f})
+            {
+                w.Lamp({u, 2.95f, -1.5f}, {0.0f, -1.0f, 0.0f}, kSodium, u == 0.0f ? 15.0f : 9.0f, 8.0f, 100.0f, 155.0f, true, 0.3f);
+            }
+            w.Roof(a, -3.2f, b, 0.0f, 2.9f, true);
+            break;
+        }
+        case Building::Front::Barrel:
+        {
+            constexpr float kHalf = 1.75f;
+            constexpr float kRise = 0.75f;
+            constexpr float kSpring = 2.55f;
+            constexpr float kOut = 3.9f;
+            const float radius = (kHalf * kHalf + kRise * kRise) / (2.0f * kRise);
+            const float most = std::asin(kHalf / radius);
+            std::vector<glm::vec2> arc;
+            for (int k = 0; k <= 16; ++k)
+            {
+                const float a = most * (2.0f * static_cast<float>(k) / 16.0f - 1.0f);
+                arc.push_back({radius * std::sin(a), kSpring + kRise - radius * (1.0f - std::cos(a))});
+            }
+            w.Mesh(Finish::Blue, OutpostHalls::Shell(arc, -kOut, 0.02f, 0.08f), true);
+            // A hoop under it at each pair of posts
+            for (const float v : {-kOut + 0.3f, -kOut * 0.5f, -0.4f})
+            {
+                std::vector<glm::vec2> hoop = arc;
+                for (glm::vec2& p : hoop)
+                {
+                    p = {p.x * 0.985f, p.y - 0.07f};
+                }
+                w.Mesh(Finish::Trim, OutpostHalls::Shell(hoop, v - 0.05f, v + 0.05f, 0.09f), false);
+                for (const float s : {-1.0f, 1.0f})
+                {
+                    w.Box(Finish::Trim, {s * (kHalf - 0.06f) - 0.06f, 0.0f, v - 0.06f}, {s * (kHalf - 0.06f) + 0.06f, kSpring - 0.02f, v + 0.06f});
+                    w.Box(Finish::DarkSteel, {s * (kHalf - 0.06f) - 0.13f, 0.0f, v - 0.13f}, {s * (kHalf - 0.06f) + 0.13f, 0.06f, v + 0.13f}, false);
+                }
+            }
+            w.Lamp({0.0f, 3.12f, -1.2f}, {0.0f, -1.0f, 0.0f}, kWarm, 14.0f, 7.0f, 100.0f, 160.0f, true);
+            w.Roof(-kHalf, -kOut, kHalf, 0.0f, kSpring, true);
             break;
         }
         }
@@ -2153,7 +2296,7 @@ private:
             }
             for (const FacilityLayout::Exit& exit : plan.exits)
             {
-                if (!plan.outside.canopies || exit.bay || (front.there && exit.side == plan.exits.front().side))
+                if (!plan.outside.canopies || exit.bay || exit.covered || (front.there && exit.side == plan.exits.front().side))
                 {
                     continue;
                 }
@@ -2165,6 +2308,12 @@ private:
                 m_out.roofs.push_back({exit.side < 2 ? glm::vec4(std::min(line, edge), door.y - wide, std::max(line, edge), door.y + wide)
                                                      : glm::vec4(door.x - wide, std::min(line, edge), door.x + wide, std::max(line, edge)),
                                        kS + FacilityOutside::kCanopyUnder, true});
+            }
+            if (!building.mall)
+            {
+                Entrance(kit, plan, building.front, m_out.buildings[i].box);
+                static constexpr const char* kFronts[] = {"front_canopy", "front_porch", "front_frame", "front_fins", "front_lobby", "front_awning", "front_barrel"};
+                m_out.places.push_back({kFronts[static_cast<size_t>(building.front) % std::size(kFronts)], DoorAt(plan, plan.exits.front()), Outward(plan.exits.front().side), 15.0f});
             }
             if (const FacilityMall::Part* highest = Highest(parts, plan.floors); building.top != Building::Top::None && highest != nullptr)
             {
@@ -2183,12 +2332,16 @@ private:
                 board.facing = {out.x, 0.0f, out.y};
                 board.at = exit.side < 2 ? glm::vec3(line + out.x * 0.32f, kS + high, door.y) : glm::vec3(door.x, kS + high, line + out.y * 0.32f);
                 board.size = {std::min(9.0f, 2.0f * std::min(building.DoorAt(), building.lot.length - building.DoorAt()) - 1.0f), 1.2f};
+                if (building.front == Building::Front::Frame)
+                {
+                    board.size.x = std::min(board.size.x, 7.4f);
+                }
                 if (building.theme == House::Operations || !building.label.empty())
                 {
                     const glm::vec3 across{board.facing.z, 0.0f, -board.facing.x};
                     const glm::vec3 middle = board.at - board.facing * 0.21f - glm::vec3(0.0f, kS, 0.0f);
                     const glm::vec3 reach = glm::abs(across) * (board.size.x * 0.5f) + glm::abs(board.facing) * 0.2f + glm::vec3(0.0f, board.size.y * 0.5f, 0.0f);
-                    world.Box(Finish::PanelDark, middle - reach, middle + reach, false);
+                    world.Box(building.theme == House::Operations ? Finish::White : Finish::PanelDark, middle - reach, middle + reach, false);
                 }
             }
             const glm::vec3 along{board.facing.z, 0.0f, -board.facing.x};
@@ -2219,7 +2372,7 @@ private:
             }
             for (const FacilityLayout::Exit& exit : plan.exits)
             {
-                if (plan.Concourse(exit.cell.x, exit.cell.y) && exit.side == plan.exits.front().side)
+                if (exit.covered || (plan.Concourse(exit.cell.x, exit.cell.y) && exit.side == plan.exits.front().side))
                 {
                     continue;
                 }
@@ -2235,32 +2388,50 @@ private:
     // What is being worked on, kept or built in the halls, out on the floor
     void Stock(Kit& kit)
     {
+        // A bay of the floor: what stands in it about its middle, its open side to -v
         struct Thing
         {
             const char* name;
-            glm::vec2 size;
+            glm::vec2 at{0.0f};
+            float turn = 0.0f;
             bool drives = false;
-            const char* beside = nullptr; // left standing next to it
         };
+        struct Bay
+        {
+            glm::vec2 size;
+            std::vector<Thing> things;
+            bool once = false;
+        };
+        const auto service = [](const char* vehicle)
+        { return Bay{{5.6f, 6.8f}, {{vehicle, {-0.3f, -0.9f}, 0.0f, true}, {"pad_tool_chest", {-1.7f, 2.75f}}, {"workbench", {0.6f, 2.7f}}, {"jerrycan", {2.2f, 2.8f}, 20.0f}}, true}; };
+        const auto parked = [](const char* vehicle) { return Bay{{3.6f, 5.4f}, {{vehicle, {0.0f, 0.0f}, 0.0f, true}}, true}; };
+        const auto pallets = [](std::array<const char*, 6> on)
+        { return Bay{{4.8f, 2.9f}, {{on[0], {-1.45f, 0.65f}}, {on[1], {0.0f, 0.65f}}, {on[2], {1.45f, 0.65f}}, {on[3], {-1.45f, -0.65f}}, {on[4], {0.0f, -0.65f}}, {on[5], {1.45f, -0.65f}}}}; };
+        static const Bay kEngines{{5.4f, 4.4f}, {{"generator", {-1.2f, -1.0f}}, {"generator", {1.4f, -1.0f}}, {"workbench", {-1.3f, 1.6f}}, {"shelving", {1.2f, 1.75f}}}};
+        static const Bay kPumps{{5.4f, 3.6f}, {{"pump", {-1.7f, -0.9f}}, {"pump", {0.0f, -0.9f}}, {"pump", {1.7f, -0.9f}}, {"workbench", {-1.2f, 1.2f}}, {"pad_tool_chest", {1.3f, 1.25f}}}};
+        static const Bay kGas{{4.4f, 1.3f}, {{"pad_gas_rack", {-1.4f, 0.0f}}, {"pad_gas_rack", {0.0f, 0.0f}}, {"pad_gas_rack", {1.4f, 0.0f}}}};
+        static const Bay kPower{{4.2f, 3.3f}, {{"pad_power_cart", {-1.0f, 0.0f}}, {"pad_power_cart", {1.0f, 0.0f}}}};
+        static const Bay kBowser{{2.8f, 4.2f}, {{"pad_bowser", {0.0f, 0.0f}}}, true};
+        static const Bay kUnit{{6.4f, 4.4f}, {{"roof_unit_b", {0.0f, -0.9f}}, {"workbench", {-1.6f, 1.65f}}, {"pad_tool_chest", {0.7f, 1.7f}}, {"cable_reel", {2.2f, 1.6f}}}};
+        static const Bay kDish{{4.6f, 5.2f}, {{"roof_dish", {0.0f, -0.8f}}, {"workbench", {-0.9f, 2.1f}}, {"cable_reel", {1.2f, 2.1f}}}, true};
+        static const Bay kCases{{4.8f, 2.7f}, {{"pad_case", {-1.5f, 0.6f}}, {"pad_case", {0.0f, 0.6f}}, {"pad_case", {1.5f, 0.6f}}, {"pad_case", {-1.5f, -0.6f}}, {"pad_trolley", {1.4f, -0.5f}, 90.0f}}};
+        const Bay cartons = pallets({"pad_pallet_cartons", "pad_pallet_cartons", "pallet_a", "pad_pallet_cartons", "pallet_a", "pallet_a"});
+        const Bay sacks = pallets({"pallet_b", "pallet_b", "pallet_b", "pallet_c", "pallet_c", "pallet_b"});
+        const Bay drums = pallets({"pad_pallet_drums", "pad_pallet_drums", "pad_pallet_drums", "pad_pallet_drums", "pallet_c", "pallet_c"});
+        const Bay sled{{4.4f, 9.2f}, {{"sled", {0.0f, 0.0f}, 0.0f, true}}, true};
         // The three trades', then those of the halls nobody trades in: machines seen to, plant put together, goods come in
-        static const std::vector<Thing> kTrades[6] = {
-            {{"mule", {2.4f, 3.8f}, true, "pad_tool_chest"}, {"loader", {2.2f, 4.0f}, true, "step_ladder"}, {"pad_power_cart", {1.3f, 2.5f}}, {"generator", {2.2f, 1.1f}, false, "pad_tool_chest"},
-             {"pump", {1.3f, 0.7f}}, {"pad_gas_rack", {1.2f, 0.7f}}, {"pad_pallet_drums", {1.2f, 1.0f}}, {"cable_reel", {0.4f, 0.6f}}},
-            {{"loader", {2.2f, 4.0f}, true}, {"pad_pallet_cartons", {1.2f, 1.0f}, false, "pad_pallet_cartons"}, {"pallet_c", {1.2f, 1.0f}, false, "pallet_a"}, {"pad_pallet_drums", {1.2f, 1.0f}},
-             {"pad_case", {1.3f, 0.9f}, false, "pad_case"}, {"pad_trolley", {0.8f, 1.3f}}, {"pallet_b", {1.2f, 1.0f}}},
-            {{"sled", {2.9f, 8.2f}, true, "pad_tool_chest"}, {"roof_unit_b", {5.0f, 1.8f}, false, "step_ladder"}, {"mule", {2.4f, 3.8f}, true}, {"pad_bowser", {1.4f, 3.3f}}, {"pad_power_cart", {1.3f, 2.5f}},
-             {"roof_dish", {3.3f, 2.6f}, false, "pad_tool_chest"}, {"generator", {2.2f, 1.1f}}, {"pallet_c", {1.2f, 1.0f}, false, "cable_reel"}, {"pad_gas_rack", {1.2f, 0.7f}}},
-            {{"loader", {2.2f, 4.0f}, true, "pad_tool_chest"}, {"mule", {2.4f, 3.8f}, true, "step_ladder"}, {"pad_bowser", {1.4f, 3.3f}, false, "pad_tool_chest"}, {"pad_power_cart", {1.3f, 2.5f}}, {"generator", {2.2f, 1.1f}, false, "pad_tool_chest"},
-             {"pump", {1.3f, 0.7f}}, {"pad_pallet_drums", {1.2f, 1.0f}}, {"pad_gas_rack", {1.2f, 0.7f}}},
-            {{"roof_unit_b", {5.0f, 1.8f}, false, "step_ladder"}, {"roof_dish", {3.3f, 2.6f}, false, "pad_tool_chest"}, {"mule", {2.4f, 3.8f}, true}, {"roof_unit_b", {5.0f, 1.8f}, false, "pad_tool_chest"}, {"generator", {2.2f, 1.1f}, false, "cable_reel"},
-             {"pallet_c", {1.2f, 1.0f}, false, "pallet_b"}, {"pad_power_cart", {1.3f, 2.5f}}, {"pad_case", {1.3f, 0.9f}, false, "pad_case"}},
-            {{"loader", {2.2f, 4.0f}, true}, {"sled", {2.9f, 8.2f}, true}, {"pallet_a", {1.2f, 1.0f}, false, "pallet_a"}, {"pad_pallet_cartons", {1.2f, 1.0f}, false, "pad_pallet_cartons"}, {"pallet_c", {1.2f, 1.0f}, false, "pallet_c"},
-             {"pad_pallet_drums", {1.2f, 1.0f}, false, "pad_pallet_drums"}, {"pad_trolley", {0.8f, 1.3f}}, {"pad_case", {1.3f, 0.9f}, false, "pad_case"}, {"pallet_b", {1.2f, 1.0f}}}};
+        const std::vector<Bay> bays[6] = {{service("mule"), kEngines, service("loader"), kPumps, kPower, drums, kGas},
+                                          {parked("loader"), cartons, kCases, sacks, drums},
+                                          {sled, kDish, kUnit, service("mule"), kPower, kBowser, cartons, kGas},
+                                          {service("loader"), service("mule"), kEngines, kPumps, kBowser, kPower, drums, kGas},
+                                          {kUnit, kDish, kEngines, parked("mule"), kCases, sacks, kPower},
+                                          {parked("loader"), cartons, sacks, sled, drums, kCases}};
         Works world{kit, {0.0f, 0.0f}, 0.0f};
         world.base = 0.008f;
         constexpr float kCell = FacilityLayout::kCell;
         constexpr float kStep = 0.5f;
         constexpr float kWay = 0.9f; // to walk by
+        constexpr float kBetween = 1.5f; // from one bay to the next
         for (size_t i = 0; i < m_houses.size(); ++i)
         {
             const FacilityLayout& plan = m_out.buildings[i].layout;
@@ -2334,62 +2505,75 @@ private:
                     return at.x - half.x > lo.x && at.y - half.y > lo.y && at.x + half.x < hi.x && at.y + half.y < hi.y &&
                            std::none_of(taken.begin(), taken.end(), [&](const glm::vec4& box) { return at.x + half.x > box.x && at.y + half.y > box.y && at.x - half.x < box.z && at.y - half.y < box.w; });
                 };
-                const auto findPlace = [&](const glm::vec2& size, glm::vec2& at, bool& turned)
+                // Its back to a wall where it can be, in line with the bays already there
+                std::vector<glm::vec4> marked;
+                const auto findPlace = [&](const glm::vec2& size, glm::vec2& at, float& yaw)
                 {
-                    std::vector<glm::vec3> places;
-                    for (const bool across : {false, true})
+                    float best = 1.0e9f;
+                    for (int way = 0; way < 4; ++way)
                     {
-                        const glm::vec2 half = (across ? glm::vec2(size.y, size.x) : size) * 0.5f;
+                        const glm::vec2 half = (way % 2 != 0 ? glm::vec2(size.y, size.x) : size) * 0.5f;
+                        const float turn = static_cast<float>(way) * 90.0f;
+                        const glm::vec2 back{std::sin(glm::radians(turn)), std::cos(glm::radians(turn))};
                         for (float z = lo.y + half.y + 0.1f; z < hi.y - half.y; z += kStep)
                         {
                             for (float x = lo.x + half.x + 0.1f; x < hi.x - half.x; x += kStep)
                             {
-                                if (fits({x, z}, half))
+                                const glm::vec2 p{x, z};
+                                if (!fits(p, half))
                                 {
-                                    places.emplace_back(x, z, across ? 1.0f : 0.0f);
+                                    continue;
+                                }
+                                const float behind = std::abs(back.x) > 0.5f ? (back.x > 0.0f ? hi.x - x : x - lo.x) : (back.y > 0.0f ? hi.y - z : z - lo.y);
+                                const glm::vec2 side = glm::min(p - half - lo, hi - p - half);
+                                float inLine = marked.empty() ? 0.0f : 3.0f;
+                                for (const glm::vec4& box : marked)
+                                {
+                                    const float off = std::min({std::abs(x - half.x - box.x), std::abs(x + half.x - box.z), std::abs(z - half.y - box.y), std::abs(z + half.y - box.w)});
+                                    inLine = std::min(inLine, off * 2.0f);
+                                }
+                                const float cost = behind * 0.5f + std::min(side.x, side.y) * 0.6f + inLine + random.Unit() * 0.8f;
+                                if (cost < best)
+                                {
+                                    best = cost;
+                                    at = p;
+                                    yaw = turn;
                                 }
                             }
                         }
                     }
-                    if (places.empty())
-                    {
-                        return false;
-                    }
-                    const glm::vec3& place = places[static_cast<size_t>(random.Int(0, static_cast<int>(places.size()) - 1))];
-                    at = {place.x, place.y};
-                    turned = place.z > 0.5f;
-                    return true;
+                    return best < 1.0e8f;
                 };
-                // The big ones first, then again until the floor is used
                 int stood = 0;
-                for (int round = 0; round < 4; ++round)
+                for (int round = 0; round < 3; ++round)
                 {
-                    for (const Thing& thing : kTrades[trade])
+                    for (const Bay& bay : bays[trade])
                     {
-                        // Only one of what is driven
-                        const bool companion = thing.beside != nullptr;
-                        const glm::vec2 size = thing.size + glm::vec2(companion ? 1.4f : 0.0f, 0.0f);
-                        glm::vec2 at;
-                        bool turned = false;
-                        if ((round > 0 && thing.drives) || !findPlace(size, at, turned))
+                        glm::vec2 at{0.0f};
+                        float yaw = 0.0f;
+                        if ((round > 0 && bay.once) || !findPlace(bay.size, at, yaw))
                         {
                             continue;
                         }
-                        const float yaw = (turned ? 90.0f : 0.0f) + (random.Chance(0.5f) ? 180.0f : 0.0f);
                         Works by{kit, at, yaw, world.base};
-                        const float aside = companion ? -0.7f : 0.0f;
-                        const float askew = random.Range(-2.0f, 2.0f);
-                        thing.drives ? by.Vehicle(thing.name, {aside, 0.0f, 0.0f}, 0.0f) : by.Prop(thing.name, {aside, 0.0f, 0.0f}, askew);
-                        if (companion)
+                        for (const Thing& thing : bay.things)
                         {
-                            by.Prop(thing.beside, {thing.size.x * 0.5f + 0.1f, 0.0f, random.Range(-0.2f, 0.2f) * thing.size.y}, 90.0f + askew);
+                            thing.drives ? by.Vehicle(thing.name, {thing.at.x, 0.0f, thing.at.y}, thing.turn) : by.Prop(thing.name, {thing.at.x, 0.0f, thing.at.y}, thing.turn + random.Range(-1.5f, 1.5f));
                         }
-                        const glm::vec2 half = (turned ? glm::vec2(size.y, size.x) : size) * 0.5f + kWay;
-                        keep(at, half);
+                        // Its lines on the floor
+                        const glm::vec2 half = bay.size * 0.5f;
+                        constexpr float kLine = 0.09f;
+                        constexpr float kPaint = 0.006f;
+                        by.Box(Finish::Warning, {-half.x, -0.004f, -half.y}, {-half.x + kLine, kPaint, half.y}, false);
+                        by.Box(Finish::Warning, {half.x - kLine, -0.004f, -half.y}, {half.x, kPaint, half.y}, false);
+                        by.Box(Finish::Warning, {-half.x + kLine, -0.004f, half.y - kLine}, {half.x - kLine, kPaint, half.y}, false);
+                        const glm::vec2 reach = std::abs(std::sin(glm::radians(yaw))) > 0.5f ? glm::vec2(half.y, half.x) : half;
+                        marked.emplace_back(at - reach, at + reach);
+                        keep(at, reach + kBetween);
                         ++stood;
                     }
                 }
-                PRED_LOG_INFO(Gameplay, "Outpost: {} things on the floor of the {} hall", stood, trade == 0 ? "workshop's" : trade == 1 ? "stores'" : trade == 2 ? "shipyard's" : "works'");
+                PRED_LOG_INFO(Gameplay, "Outpost: {} bays on the floor of the {} hall", stood, trade == 0 ? "workshop's" : trade == 1 ? "stores'" : trade == 2 ? "shipyard's" : "works'");
             }
         }
     }
@@ -2482,7 +2666,7 @@ private:
                   const float deep = street.walked ? street.half - 2.4f : street.half + street.pavement;
                   const bool planter = m_random.Chance(street.walked ? 0.6f : 0.4f);
                   // On the pavement, their backs to its edge
-                  const glm::vec2 at = on + out * (deep + (street.walked || planter ? 0.2f : -0.3f));
+                  const glm::vec2 at = on + out * (deep + (planter ? -1.1f : street.walked ? 0.2f : -0.3f));
                   if (!clear(at, planter ? 3.4f : 2.6f) || made.ToRoad(at) < 1.8f || !OffTaken(at, planter ? 1.6f : 1.0f))
                   {
                       return;
@@ -2491,7 +2675,7 @@ private:
                   Works w{kit, at, yaw};
                   if (planter)
                   {
-                      OutpostAreas::Bed(w, {-1.6f, -0.8f, 1.6f, 0.8f}, 4, m_random.Chance(0.6f), 0.5f);
+                      OutpostAreas::Bed(w, {-1.6f, -0.8f, 1.6f, 0.8f}, m_random.Chance(0.6f), 0.5f);
                       return;
                   }
                   const Few which = static_cast<Few>(m_random.Int(0, 2));
@@ -2511,8 +2695,15 @@ private:
                       // On two posts, a little roof over it
                       for (const float u : {-0.6f, 0.6f})
                       {
-                          w.Box(Finish::DarkSteel, {u - 0.04f, 0.0f, 0.0f}, {u + 0.04f, 2.1f, 0.08f});
+                          w.Box(Finish::DarkSteel, {u - 0.04f, 0.0f, 0.03f}, {u + 0.04f, 2.1f, 0.11f});
                       }
+                      // What is pinned to it
+                      const float to = m_random.Chance(0.5f) ? 1.0f : -1.0f;
+                      w.Prop("pin_plan", {to * 0.4f, 1.72f, 0.004f}, 0.0f, false);
+                      w.Prop("pin_safety", {to * -0.12f, 1.74f, 0.004f}, 0.0f, false);
+                      w.Prop("pin_page", {to * -0.44f, 1.7f, 0.004f}, 0.0f, false);
+                      w.Prop("pin_page", {to * 0.5f, 1.29f, 0.004f}, 0.0f, false);
+                      w.Prop("pin_note", {to * 0.1f, 1.33f, 0.004f}, 0.0f, false);
                       w.Turned(Finish::Trim, {0.0f, 2.14f, -0.05f}, {1.7f, 0.04f, 0.5f}, {8.0f, 0.0f, 0.0f}, false);
                   }
               });
@@ -2603,7 +2794,7 @@ private:
         {
             for (const Pad& pad : m_pads)
             {
-                for (const glm::vec2& way : {glm::vec2(-m_away.x, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, 1.0f)})
+                for (const glm::vec2& way : {glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, 1.0f)})
                 {
                     const glm::vec2 at = pad.at + way * glm::vec2(pad.half.x + off, pad.half.y - 5.0f);
                     if (!m_out.made.Made(at, 1.0f) && !NearCamera(at, 6.0f) && OffTaken(at, 2.0f))
@@ -2662,18 +2853,8 @@ private:
             }
             end();
         };
-        if (m_away.x > -0.5f)
-        {
-            run({field.x, field.y}, {field.x, field.w});
-        }
-        if (m_away.x < 0.5f)
-        {
-            run({field.z, field.w}, {field.z, field.y});
-        }
-        if (m_away.y < 0.5f)
-        {
-            run({field.x, field.w}, {field.z, field.w});
-        }
+        run({field.x, field.y}, {field.x, field.w});
+        run({field.z, field.w}, {field.z, field.y});
     }
 
     // Nothing made or built at a place
@@ -2952,7 +3133,6 @@ private:
     glm::vec3 m_concrete{0.42f};
     int m_size = 0;
     int m_pattern = 0;
-    int m_way = 0;
     bool m_sternWall = false;
     bool m_bridged = false;
     std::vector<int> m_hangarInsides;
@@ -2972,7 +3152,7 @@ private:
     std::vector<std::string> m_labels;
     // Where the town's way in meets the apron, and which way it goes from there
     glm::vec2 m_entry{0.0f};
-    glm::vec2 m_away{-1.0f, 0.0f};
+    float m_front = 0.0f; // the middle of the road behind the pads
     glm::vec2 m_roadOut{0.0f};
     glm::vec2 m_roadWay{0.0f, 1.0f};
     Shape m_roadLine;

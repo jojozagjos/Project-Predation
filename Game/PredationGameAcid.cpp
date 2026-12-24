@@ -46,8 +46,8 @@ void PredationGame::ClearBurns()
 
 void PredationGame::UpdateLiquidBurns(float dt)
 {
-    const Liquid liquid = m_facility.GetLook().liquid;
-    if (!m_facility.Built() || (liquid != Liquid::Acid && liquid != Liquid::Lava))
+    const Liquid liquid = WaterLand().GetLook().liquid;
+    if (!WaterLand().Built() || (liquid != Liquid::Acid && liquid != Liquid::Lava))
     {
         if (!m_liquidBurns.empty())
         {
@@ -59,9 +59,9 @@ void PredationGame::UpdateLiquidBurns(float dt)
     const auto person = [&](uint8_t id, const glm::vec3& at, bool alive)
     {
         LiquidBurn& burn = m_liquidBurns[id];
-        const float surface = m_facility.Terrain().WaterSurface(at.x, at.z);
+        const float surface = WaterLand().Terrain().WaterSurface(at.x, at.z);
         // Over the feet
-        const float depth = m_facility.Contains(at) ? std::min(m_facility.Terrain().WaterDepth(at.x, at.z), surface - at.y) : 0.0f;
+        const float depth = WaterLand().Contains(at) ? std::min(WaterLand().Terrain().WaterDepth(at.x, at.z), surface - at.y) : 0.0f;
         const bool in = alive && depth > (liquid == Liquid::Acid ? 0.05f : 0.02f);
         burn.on = in ? std::min(burn.on + dt * 1.5f, 1.0f) : std::max(burn.on - dt / kAcidClings, 0.0f);
         if (IsAuthority() && alive)
@@ -145,11 +145,11 @@ void PredationGame::UpdateLiquidBurns(float dt)
 
 void PredationGame::AcidFumes(std::vector<Sprite>& out, const glm::vec3& eye)
 {
-    if (!m_facility.Built() || m_facility.GetLook().liquid != Liquid::Acid)
+    if (!WaterLand().Built() || WaterLand().GetLook().liquid != Liquid::Acid)
     {
         return;
     }
-    const SiteTerrain& terrain = m_facility.Terrain();
+    const SiteTerrain& terrain = WaterLand().Terrain();
     if (!m_fumesFound)
     {
         m_fumesFound = true;

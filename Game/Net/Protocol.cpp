@@ -1442,6 +1442,12 @@ void WriteShot(BitWriter& writer, const ShotMessage& message)
     writer.WriteUInt(message.renderTick);
     WritePosition(writer, message.origin);
     writer.WriteQuaternion(glm::quat(glm::vec3(0.0f, 0.0f, 1.0f), message.direction));
+    writer.WriteBool(message.beast != 0);
+    if (message.beast != 0)
+    {
+        writer.WriteBits(message.beast, 8);
+        writer.WriteBits(message.part, 8);
+    }
 }
 
 bool ReadShot(BitReader& reader, ShotMessage& out)
@@ -1451,6 +1457,9 @@ bool ReadShot(BitReader& reader, ShotMessage& out)
     out.origin = ReadPosition(reader);
     const glm::quat rotation = reader.ReadQuaternion();
     out.direction = glm::normalize(rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+    const bool struck = reader.ReadBool();
+    out.beast = struck ? static_cast<uint8_t>(reader.ReadBits(8)) : uint8_t{0};
+    out.part = struck ? static_cast<uint8_t>(reader.ReadBits(8)) : uint8_t{0};
     return !reader.Overran();
 }
 
@@ -1641,7 +1650,7 @@ void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message)
         writer.WriteUInt(giant.seed);
         WritePosition(writer, giant.position);
         writer.WriteQuantised(std::remainder(giant.yaw, glm::two_pi<float>()), -glm::pi<float>(), glm::pi<float>(), kYawBits);
-        writer.WriteBits(giant.mode, 3);
+        writer.WriteBits(giant.mode, 4);
         WritePosition(writer, giant.lookAt);
         writer.WriteQuantised(giant.strike, 0.0f, 1.0f, 7);
         WritePosition(writer, giant.strikeAt);
@@ -1717,7 +1726,7 @@ bool ReadCreatureState(BitReader& reader, CreatureStateMessage& out)
         giant.seed = reader.ReadUInt();
         giant.position = ReadPosition(reader);
         giant.yaw = reader.ReadQuantised(-glm::pi<float>(), glm::pi<float>(), kYawBits);
-        giant.mode = static_cast<uint8_t>(reader.ReadBits(3));
+        giant.mode = static_cast<uint8_t>(reader.ReadBits(4));
         giant.lookAt = ReadPosition(reader);
         giant.strike = reader.ReadQuantised(0.0f, 1.0f, 7);
         giant.strikeAt = ReadPosition(reader);

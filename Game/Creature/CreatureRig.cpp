@@ -1,5 +1,6 @@
 #include "Game/Creature/CreatureRig.h"
 
+#include "Engine/Core/Math.h"
 #include "Engine/Animation/IK.h"
 
 #include <glm/geometric.hpp>
@@ -580,8 +581,7 @@ void CreatureRig::Update(const RigInput& input)
 
     const float stepLength = std::max(legScale * 0.6f, 0.2f);
     // Its height going with its feet
-    m_weightDipSpeed += (-m_weightDip * 60.0f - m_weightDipSpeed * 10.0f) * dt;
-    m_weightDip += m_weightDipSpeed * dt;
+    SpringTo(m_weightDip, m_weightDipSpeed, 0.0f, 60.0f, 10.0f, dt);
     m_weightDip = std::clamp(m_weightDip, -a.hipHeight * 0.08f, a.hipHeight * 0.04f);
     const float bob = std::abs(std::sin(m_stride * glm::pi<float>() / stepLength)) * 0.012f * a.hipHeight * pace + m_weightDip;
     // Over onto the side of the feet that are down
@@ -734,8 +734,7 @@ void CreatureRig::Update(const RigInput& input)
                                                   glm::angleAxis(roll, glm::vec3(0.0f, 0.0f, 1.0f)));
 
     // The flinch, settling back on a spring
-    m_flinchVelocity += (-m_flinch * 90.0f - m_flinchVelocity * 12.0f) * dt;
-    m_flinch += m_flinchVelocity * dt;
+    SpringTo(m_flinch, m_flinchVelocity, decltype(m_flinch)(0.0f), 90.0f, 12.0f, dt);
     if (glm::length(m_flinch) > 0.6f)
     {
         m_flinch = glm::normalize(m_flinch) * 0.6f;
@@ -1080,8 +1079,8 @@ void CreatureRig::Update(const RigInput& input)
         for (size_t k = 1; k < m_tailPoints.size(); ++k)
         {
             const float stiffness = 60.0f - 30.0f * static_cast<float>(k) / static_cast<float>(m_tailPoints.size());
-            m_tailVelocity[k] += ((target[k] - m_tailPoints[k]) * stiffness - (m_tailVelocity[k] - input.velocity * 0.92f) * 7.0f) * dt;
-            m_tailPoints[k] += m_tailVelocity[k] * dt;
+            m_tailVelocity[k] += input.velocity * (0.92f * 7.0f * dt);
+            SpringTo(m_tailPoints[k], m_tailVelocity[k], target[k] + input.velocity * dt, stiffness, 7.0f, dt);
             const SkinBone& bone = skin.bones[static_cast<size_t>(skin.tail[k - 1])];
             const float length = glm::distance(bone.head, bone.tail);
             const glm::vec3 along = m_tailPoints[k] - m_tailPoints[k - 1];

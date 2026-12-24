@@ -3,10 +3,8 @@
 Written 2026-10-12, in answer to: *tell me the plan of how we will approach everything, in lots of detail -- a full list
 before we start the ending and the tutorial.*
 
-This is the one list. It pulls together [MAJOR_REWORK_PROPOSAL.md](MAJOR_REWORK_PROPOSAL.md) (the systems),
-[WORLDS_FACILITIES_MISSIONS_PLAN.md](WORLDS_FACILITIES_MISSIONS_PLAN.md) (worlds, facilities, where to go),
-[NEXT_STEPS.md](NEXT_STEPS.md) (open questions and notes) and everything you have raised in chat, and puts it in order.
-Those documents keep the detail of *why*; this one says *what, in what order, and how*.
+This is the one list: what, in what order, and how. The older plans and reviews it was drawn from are gone; what they still had
+open is in [Kept from the older plans](#kept-from-the-older-plans).
 
 **How to use it.** You do not need to bring anything up again before its phase comes: if it is in here, it is planned.
 The table at the end ([Where your requests went](#where-your-requests-went)) lists everything you have raised and the
@@ -70,7 +68,7 @@ and the Lantern looked like an aeroplane, not a spaceship).** Two ladders:
    hull, trim and accents, the shuttle with them (PAINT).
 4. **Later, with the outpost rework** (you, 2026-12-14): things are bought by going to the right place at an outpost -- modules at the yard,
    kit at a store -- and what is owned is then fitted at the ship's terminal, so that outposts are worth exploring.
-   Begun 2026-12-14: three stands to walk between, workshop, stores and shipyard (PROGRESSION_PLAN.md, section 4).
+   Begun 2026-12-14: three stands to walk between, workshop, stores and shipyard .
    **In the rework** (you, 2026-12-14): you go into the buildings to buy things, and buying a new ship is a cutscene.
 
 **Building it, in order:** (1) the rules -- modules, slots in the campaign, ceilings from modules, the yard and fitting pages,
@@ -156,7 +154,6 @@ Everything you raised in the last message about looks. Order inside the phase is
 
 ## Phase 2 -- Worlds that feel different (out of the bowl) ✅
 
-From WORLDS_FACILITIES_MISSIONS_PLAN.md W1-W4:
 - ✅ **A real horizon** (W1): the site sits in open land with a far terrain ring out to a few kilometres. *Done 2026-10-18.*
   The edge of where you can go is the land itself (a ravine, a cliff, water) or a soft limit, never a ring of rock --
   *done 2026-10-19: ridges with cliff faces, ravines on canyon and mountain worlds, the sea at coasts, one pass each.*
@@ -589,8 +586,7 @@ without it. Proposal (best for play, for you to confirm):
   you):** air, cold, heat, radiation and how a suit stands up to them, remade with the suit tiers and their hazard
   ratings. (What it was: air that recycles and tears that seal, cold and heat over minutes, radiation in spells, bars by the
   health bar while something is wrong.)
-- **Still to do (you, 2026-12-07: "don't we still need suit upgrades you can see, a visor, customization?"), from
-  CUSTOMIZATION_PLAN.md:** the suit body, markings and the helmet lamp are in; left are --
+- **Still to do (you, 2026-12-07: "don't we still need suit upgrades you can see, a visor, customization?"):** the suit body, markings and the helmet lamp are in; left are --
   1. **The suit locker** beside the loadout locker (and at a new campaign): the suit turning in front of you, parts on one
      side (helmet shell, torso cut, pack, gloves, boots) and colours and pattern on the other, the visor's tint (clear,
      smoke, gold, amber).
@@ -959,6 +955,19 @@ Things that would make the game play better, each placed in the phase it would g
 9. **Crew tags** (Phase 8): bring back a fallen crewmate's tags and the wipe costs less.
 10. **Comms that can fail** (Phase 14, already planned): out of range or deep underground the radio breaks up, and you are on your
     own.
+
+## Kept from the older plans
+
+Still open when those were taken away, each for its own time:
+
+- **A crewmate who drops out** can only come back by joining again; picking up where they were is not built.
+- **Telling who is who at a distance**: no names over heads (yours to say).
+- **Kit presets** at the armoury: a kit saved and drawn in one go, as far as stock allows.
+- **Items**: a suppressor, a winch for the shuttle.
+- **Patterns** for the ship's paint, as the suit's have.
+- **The workings of a mine**: rails and carts, props and lamps along the adits, worked faces.
+- **For the story (your call, nothing decided):** what the final destination is, what the threads are and where they start, how the
+  tutorial ties in, how much CIRRA knows, how many pieces it takes.
 
 ## Where your requests went
 

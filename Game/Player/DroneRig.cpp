@@ -234,8 +234,9 @@ void DroneRig::Update(const PhysicsWorld* physics, const Doing& doing, float dt)
     // Its body sinking on its legs as it lands, and swinging back up
     const float shove = std::clamp(glm::dot(m_velocity - before, up), -1.2f, 1.2f);
     const float grips = Share(DroneForm::Drive) + Share(DroneForm::Leap) + Share(DroneForm::Crawl);
-    m_rideSpeed += (-420.0f * m_ride - 24.0f * m_rideSpeed) * dt - shove * 0.42f * grips;
-    m_ride = std::clamp(m_ride + m_rideSpeed * dt, -0.026f, 0.02f);
+    m_rideSpeed -= shove * 0.42f * grips;
+    SpringTo(m_ride, m_rideSpeed, 0.0f, 420.0f, 24.0f, dt);
+    m_ride = std::clamp(m_ride, -0.026f, 0.02f);
 
     Step(physics, doing, dt);
     Pose(physics, doing, dt);

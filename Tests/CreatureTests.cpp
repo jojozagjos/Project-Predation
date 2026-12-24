@@ -1223,7 +1223,7 @@ TEST_CASE("It remembers where it found people, prowls back there, and forgets in
     bool prowledThere = false;
     glm::vec3 lastDestination{1.0e9f};
     // Long enough to search the place over, closer each time, and give up
-    harness.Run(150.0f, gone, {},
+    harness.Run(260.0f, gone, {},
                 [&](const Creature& creature)
                 {
                     const CreatureIntent& intent = creature.Brain().Intent();

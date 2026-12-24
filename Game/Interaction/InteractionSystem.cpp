@@ -210,7 +210,7 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
         }
         // Its frame is only turned and stretched, so how far along is in metres too
         const float distance = enter;
-        if (distance > interactable.range || !InSight(physics, eye, FocusPoint(scene, interactable), interactable))
+        if (distance > interactable.range || !(InSight(physics, eye, eye + aim * distance, interactable) || InSight(physics, eye, FocusPoint(scene, interactable), interactable)))
         {
             continue;
         }
@@ -219,6 +219,11 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
         bestDistance = distance;
     }
 
+    const float broadHit = best != nullptr && best->broad ? bestHit : -1.0f;
+    if (broadHit >= 0.0f)
+    {
+        bestDot = std::cos(glm::radians(8.0f));
+    }
     for (const auto& [key, interactable] : m_interactables)
     {
         if (!interactable.enabled || interactable.exact || interactable.closeUp != closeUp || !scene.IsAlive(interactable.entity))
@@ -235,7 +240,7 @@ const InteractionSystem::Focus& InteractionSystem::UpdateFocus(const Scene& scen
         }
 
         const float dot = glm::dot(toPoint / distance, aim);
-        if (bestHit < 1.0e9f || dot <= bestDot)
+        if ((bestHit < 1.0e9f && (interactable.broad || distance > broadHit + 0.05f)) || dot <= bestDot)
         {
             continue;
         }

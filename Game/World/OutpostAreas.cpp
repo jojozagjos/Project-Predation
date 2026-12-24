@@ -61,7 +61,7 @@ void Seat(Works& w, float u, float v, float turn) { w.Prop("bench", {u, 0.0f, v}
 
 } // namespace
 
-void Bed(Works& w, const glm::vec4& rect, int plants, bool trees, float high)
+void Bed(Works& w, const glm::vec4& rect, bool trees, float high)
 {
     Random& random = w.kit.random;
     const bool dead = w.kit.style.abandoned;
@@ -71,17 +71,32 @@ void Bed(Works& w, const glm::vec4& rect, int plants, bool trees, float high)
     w.Box(Finish::Concrete, {rect.x, 0.0f, rect.y + kEdge}, {rect.x + kEdge, high, rect.w - kEdge});
     w.Box(Finish::Concrete, {rect.z - kEdge, 0.0f, rect.y + kEdge}, {rect.z, high, rect.w - kEdge});
     w.Box(Finish::Soil, {rect.x + kEdge, 0.0f, rect.y + kEdge}, {rect.z - kEdge, high - 0.09f, rect.w - kEdge});
-    for (int i = 0; i < plants; ++i)
+    // Planted all over, a tree in the middle and one here and there in a long one
+    const glm::vec2 lo{rect.x + kEdge + 0.25f, rect.y + kEdge + 0.25f};
+    const glm::vec2 hi{rect.z - kEdge - 0.25f, rect.w - kEdge - 0.25f};
+    const glm::vec2 middle = (lo + hi) * 0.5f;
+    if (trees)
     {
-        const glm::vec3 at{random.Range(rect.x + 0.6f, rect.z - 0.6f), high - 0.13f, random.Range(rect.y + 0.6f, rect.w - 0.6f)};
-        const float roll = random.Unit();
-        if (trees && i == 0)
+        const bool alongU = hi.x - lo.x > hi.y - lo.y;
+        const float length = alongU ? hi.x - lo.x : hi.y - lo.y;
+        const int count = std::max(1, static_cast<int>(length / 4.5f));
+        for (int i = 0; i < count; ++i)
         {
-            w.Grow(dead ? "dead tree" : "tree", {(rect.x + rect.z) * 0.5f, high - 0.13f, (rect.y + rect.w) * 0.5f}, random.Range(4.2f, 6.5f));
+            const float at = ((static_cast<float>(i) + 0.5f) / static_cast<float>(count) - 0.5f) * length;
+            w.Grow(dead ? "dead tree" : "tree", {middle.x + (alongU ? at : 0.0f), high - 0.13f, middle.y + (alongU ? 0.0f : at)}, random.Range(4.2f, 6.5f));
         }
-        else if (!dead || roll < 0.3f)
+    }
+    constexpr float kApart = 0.72f;
+    const int across = std::max(1, static_cast<int>(std::ceil((hi.x - lo.x) / kApart)));
+    const int down = std::max(1, static_cast<int>(std::ceil((hi.y - lo.y) / kApart)));
+    for (int i = 0; i < across * down; ++i)
+    {
+        const glm::vec2 cell = (glm::vec2(i % across, i / across) + glm::vec2(random.Range(0.25f, 0.75f), random.Range(0.25f, 0.75f))) / glm::vec2(across, down);
+        const glm::vec2 at = lo + (hi - lo) * cell;
+        const float roll = random.Unit();
+        if (!dead || roll < 0.3f)
         {
-            w.Grow(roll < 0.55f ? "shrub" : "grass", at, roll < 0.55f ? random.Range(0.7f, 1.2f) : random.Range(0.5f, 0.8f));
+            w.Grow(roll < 0.45f ? "shrub" : "grass", {at.x, high - 0.13f, at.y}, roll < 0.45f ? random.Range(0.6f, 1.0f) : random.Range(0.5f, 0.8f));
         }
     }
 }
@@ -107,8 +122,8 @@ void Garden(Works& w, const Size& size)
             // Cut back from the middle, in an L
             const float cutU = su < 0.0f ? u1 - inner + 1.8f : u0 + inner - 1.8f;
             const float cutV = sv < 0.0f ? v1 - inner + 1.8f : v0 + inner - 1.8f;
-            Bed(w, {std::min(su < 0.0f ? u0 : cutU, su < 0.0f ? cutU : u1), v0, std::max(su < 0.0f ? u0 : cutU, su < 0.0f ? cutU : u1), v1}, 12, true);
-            Bed(w, {std::min(su < 0.0f ? cutU + 0.01f : u0, su < 0.0f ? u1 : cutU - 0.01f), sv < 0.0f ? v0 : cutV, std::max(su < 0.0f ? cutU + 0.01f : u0, su < 0.0f ? u1 : cutU - 0.01f), sv < 0.0f ? cutV : v1}, 5, random.Chance(0.4f));
+            Bed(w, {std::min(su < 0.0f ? u0 : cutU, su < 0.0f ? cutU : u1), v0, std::max(su < 0.0f ? u0 : cutU, su < 0.0f ? cutU : u1), v1}, true);
+            Bed(w, {std::min(su < 0.0f ? cutU + 0.01f : u0, su < 0.0f ? u1 : cutU - 0.01f), sv < 0.0f ? v0 : cutV, std::max(su < 0.0f ? cutU + 0.01f : u0, su < 0.0f ? u1 : cutU - 0.01f), sv < 0.0f ? cutV : v1}, random.Chance(0.4f));
         }
     }
     // In the middle, something off a ship, stood on end
@@ -498,7 +513,7 @@ void Range(Works& w, const Size& size)
     }
     w.Prop("ammo_crate", {-half + 1.4f, 0.0f, 2.4f}, 90.0f);
     w.Lamp({0.0f, 2.9f, 4.0f}, {0.0f, -1.0f, 0.0f}, kWarm, 18.0f, 12.0f, 110.0f, 165.0f, true, 0.16f);
-    w.Lamp({0.0f, 2.95f, 6.9f}, {0.0f, -0.12f, 1.0f}, kFlood, 120.0f, 40.0f, 40.0f, 75.0f);
+    w.Lamp({0.0f, 2.95f, 6.7f}, {0.0f, -0.12f, 1.0f}, kFlood, 120.0f, 40.0f, 40.0f, 75.0f, true, 0.12f);
 }
 
 void Solar(Works& w, const Size& size)
@@ -605,7 +620,7 @@ void Vehicles(Works& w, const Size& size)
         {
             const float u = from + kBay * (static_cast<float>(i) + 0.5f);
             const bool nosed = random.Chance(0.6f);
-            w.Vehicle(kKinds[random.Int(0, 5)], {u, 0.0f, size.deep - (nosed ? 6.4f : 5.4f)}, nosed ? 0.0f : 180.0f);
+            w.Vehicle(kKinds[random.Int(0, 5)], {u, 0.0f, size.deep - 6.4f}, nosed ? 0.0f : 180.0f);
         }
     }
     const int covered = bays / 2;
@@ -705,7 +720,8 @@ void Headframe(Works& w, const Size& size)
 {
     const float half = size.wide * 0.5f;
     w.Floor(Ground::Yard, -half, 0.0f, half, size.deep);
-    // The shaft's tower and its wheels, legs raked back to the winder house
+    // The shaft's tower and its wheels, legs raked back to stand before the winder house
+    const float house = size.deep - 4.2f;
     const float u = -half + 8.0f;
     const float v = 9.0f;
     constexpr float kHigh = 19.0f;
@@ -713,7 +729,7 @@ void Headframe(Works& w, const Size& size)
     {
         w.Beam(Finish::Steel, {u + su * 2.2f, 0.0f, v - 2.2f}, {u + su * 1.5f, kHigh, v - 1.2f}, 0.4f, 0.4f, true);
         w.Beam(Finish::Steel, {u + su * 2.2f, 0.0f, v + 2.2f}, {u + su * 1.5f, kHigh, v + 1.2f}, 0.4f, 0.4f, true);
-        w.Beam(Finish::Steel, {u + su * 2.6f, 0.0f, v + 9.5f}, {u + su * 1.5f, kHigh - 0.4f, v + 1.3f}, 0.4f, 0.4f, true);
+        w.Beam(Finish::Steel, {u + su * 2.6f, 0.0f, house - 4.7f}, {u + su * 1.5f, kHigh - 0.4f, v + 1.3f}, 0.4f, 0.4f, true);
         for (float y = 3.0f; y < kHigh - 1.0f; y += 3.6f)
         {
             const float t0 = y / kHigh;
@@ -767,7 +783,7 @@ void Headframe(Works& w, const Size& size)
         w.Rod(Finish::DarkSteel, {u + k, 0.92f, v - 1.75f}, {u + k, 0.92f, v + 1.75f}, 0.05f);
     }
     w.Bump({u - 1.7f, 0.86f, v - 1.75f}, {u + 1.7f, 0.96f, v + 1.75f});
-    w.Prop("headframe_house", {u, 0.0f, size.deep - 4.2f}, 180.0f);
+    w.Prop("headframe_house", {u, 0.0f, house}, 180.0f);
     // What comes up carried off to a hopper on legs
     const float h = half - 7.0f;
     w.Beam(Finish::DarkSteel, {u + 2.6f, 2.4f, v}, {h - 1.4f, 9.4f, v}, 1.2f, 0.5f, true);
@@ -816,7 +832,7 @@ void Terrace(Works& w, const Size& size)
     const float run = size.deep - 0.5f - v0 - 1.4f;
     w.Turned(Finish::ConcreteDark, {ramp + 0.88f, kHigh * 0.5f - 0.1f, v0 + run * 0.5f}, {1.76f, 0.2f, std::sqrt(run * run + kHigh * kHigh)}, {-std::atan2(kHigh, run) * 57.29578f, 0.0f, 0.0f});
     w.Box(Finish::Concrete, {ramp, 0.0f, v0 + run}, {ramp + 1.76f, kHigh - 0.003f, size.deep - 0.5f});
-    w.Rail({ramp + 1.72f, 0.0f, v0}, {ramp + 1.72f, kHigh, v0 + run}, false);
+    w.Rail({ramp + 1.72f, 0.0f, v0}, {ramp + 1.72f, kHigh, v0 + run});
     w.Rail({ramp + 1.72f, kHigh, v0 + run}, {ramp + 1.72f, kHigh, size.deep - 0.55f});
     w.Rail({ramp - 0.1f, kHigh, v0 + 0.1f}, {ramp - 0.1f, kHigh, v0 + run});
     w.Rail({-half + 0.6f, kHigh, v0 + 0.1f}, {-2.45f, kHigh, v0 + 0.1f});
@@ -845,13 +861,10 @@ void Terrace(Works& w, const Size& size)
     }
     for (const float u : {-half + 2.0f, half - 5.0f})
     {
-        const glm::vec3 at{u, kHigh, size.deep - 1.3f};
-        w.Round(Finish::DarkSteel, at, 0.12f, 1.25f);
-        w.Rod(Finish::Steel, at + glm::vec3(0.0f, 1.4f, -0.28f), at + glm::vec3(0.0f, 1.32f, 0.34f), 0.2f);
-        w.Box(Finish::Trim, at + glm::vec3(-0.12f, 1.2f, -0.1f), at + glm::vec3(0.12f, 1.38f, 0.1f), false);
+        w.Prop("viewer", {u, kHigh, size.deep - 1.15f});
     }
-    Bed(w, {-half + 0.4f, 0.8f, -3.4f, 3.4f}, 8, false);
-    Bed(w, {3.4f, 0.8f, half - 3.0f, 3.4f}, 8, false);
+    Bed(w, {-half + 0.4f, 0.8f, -3.4f, 3.4f}, false);
+    Bed(w, {3.4f, 0.8f, half - 3.0f, 3.4f}, false);
 }
 
 void Cooling(Works& w, const Size& size)
@@ -924,16 +937,17 @@ void Silos(Works& w, const Size& size)
     {
         const float u = -half + 5.4f + 7.0f * static_cast<float>(i);
         // On a skirt with a way in under the cone
-        w.Mesh(Finish::Shell, Lathe({{kRadius, 0.0f}, {kRadius, 3.0f}}, {u, 0.0f, v}, 0.1f, 24, 205.0f, 515.0f), true);
-        w.Mesh(Finish::Shell, Lathe({{0.45f, 2.3f}, {kRadius, 4.6f}, {kRadius, kHigh}, {0.5f, kHigh + 1.3f}}, {u, 0.0f, v}, 0.0f, 24), true);
-        w.Mesh(Finish::Shell, Lathe({{kRadius, 3.0f}, {kRadius, 4.62f}}, {u, 0.0f, v}, 0.1f, 24), true);
+        w.Mesh(Finish::Panel, Lathe({{kRadius, 0.0f}, {kRadius, 3.0f}}, {u, 0.0f, v}, 0.1f, 20, 210.0f, 510.0f), true);
+        w.Mesh(Finish::Panel, Lathe({{0.45f, 2.3f}, {kRadius, 4.6f}, {kRadius, kHigh}, {0.5f, kHigh + 1.3f}}, {u, 0.0f, v}, 0.0f, 24), true);
+        w.Mesh(Finish::Panel, Lathe({{kRadius, 3.0f}, {kRadius, 4.6f}}, {u, 0.0f, v}, 0.1f, 24), true);
         for (float y = 4.6f; y < kHigh; y += 2.6f)
         {
             w.Mesh(Finish::Trim, Lathe({{kRadius + 0.01f, y - 0.09f}, {kRadius + 0.08f, y - 0.06f}, {kRadius + 0.08f, y + 0.06f}, {kRadius + 0.01f, y + 0.09f}, {kRadius + 0.01f, y - 0.09f}}, {u, 0.0f, v}, 0.0f, 24));
         }
         w.Round(Finish::DarkSteel, {u, 1.7f, v}, 0.7f, 0.75f, false);
-        w.Lamp({u + 0.9f, 2.2f, v - 0.9f}, {0.0f, -1.0f, 0.0f}, kWarm, 7.0f, 6.0f, 110.0f, 160.0f);
-        w.Rod(Finish::DarkSteel, {u + 0.9f, 2.28f, v - 0.9f}, {u + 0.9f, 3.0f, v - 0.9f}, 0.04f);
+        // Out over its way in, on an arm off the wall
+        w.Lamp({u, 3.1f, v - kRadius - 0.5f}, {0.0f, -1.0f, 0.12f}, kWarm, 12.0f, 9.0f, 110.0f, 160.0f);
+        w.Rod(Finish::DarkSteel, {u, 3.2f, v - kRadius - 0.52f}, {u, 3.2f, v - kRadius + 0.12f}, 0.05f);
     }
     // A walk over their tops from a stair tower beside them
     const float top = kHigh + 1.5f;
@@ -1169,7 +1183,7 @@ void Growhouses(Works& w, const Size& size)
             for (const float s : {-1.0f, 1.0f})
             {
                 w.Box(Finish::White, {mid + s * kHalf - 0.045f, 0.4f, v - 0.045f}, {mid + s * kHalf + 0.045f, kEave - 0.05f, v + 0.045f}, false);
-                w.Beam(Finish::White, {mid + s * kHalf, kEave + 0.03f, v}, {mid, kRidge + 0.02f, v}, 0.08f, 0.1f);
+                w.Beam(Finish::White, {mid + s * kHalf, kEave + 0.03f, v}, {mid, kRidge + 0.02f, v}, 0.08f, 0.14f);
             }
             if (i % 2 == 0)
             {
@@ -1232,7 +1246,7 @@ void Growhouses(Works& w, const Size& size)
         w.Rod(Finish::White, {mid, 2.85f, (v0 + v1) * 0.5f}, {mid, kRidge, (v0 + v1) * 0.5f}, 0.03f);
         w.Roof(mid - kHalf, v0, mid + kHalf, v1, 3.0f);
     }
-    w.Prop("tank", {half - 0.9f, 0.0f, 1.6f}, 0.0f);
+    w.Drums({half - 1.6f, 0.0f, 1.0f}, 3);
     w.Prop("sacks", {-half + 0.8f, 0.0f, 1.4f}, 20.0f);
 }
 
@@ -1581,7 +1595,18 @@ void Bridge(Works& w, float span)
     for (const float s : {-1.0f, 1.0f})
     {
         const float v = mid + s * (kWide * 0.5f + 0.06f);
-        w.Box(Finish::Warning, {-half - kWide, kBridgeHigh - 0.42f, v - 0.06f}, {half + kWide, kBridgeHigh + 0.12f, v + 0.06f});
+        w.Box(Finish::Warning, {-half, kBridgeHigh - 0.42f, v - 0.06f}, {half, kBridgeHigh + 0.12f, v + 0.06f});
+        for (const float end : {-1.0f, 1.0f})
+        {
+            // Flush where its stairs come up, a kerb on the side with none
+            const float a = end * half;
+            const float b = end * (half + kWide);
+            w.Box(Finish::Warning, {std::min(a, b), kBridgeHigh - 0.42f, v - 0.06f}, {std::max(a, b), kBridgeHigh + (s < 0.0f ? -0.02f : 0.12f), v + 0.06f});
+            if (s > 0.0f)
+            {
+                w.Rail({a, kBridgeHigh, v - 0.1f}, {b, kBridgeHigh, v - 0.1f});
+            }
+        }
         w.Box(Finish::Trim, {-half - kWide, kBridgeHigh + 2.45f, v - 0.05f}, {half + kWide, kBridgeHigh + 2.57f, v + 0.05f}, false);
         const int bays = static_cast<int>(std::round(span / 2.2f));
         for (int i = 0; i <= bays; ++i)
@@ -1604,6 +1629,10 @@ void Bridge(Works& w, float span)
         w.Box(Finish::Grate, {std::min(u - s * 0.9f, u + s * 2.9f), kBridgeHigh * 0.5f - 0.12f, land - 1.5f}, {std::max(u - s * 0.9f, u + s * 2.9f), kBridgeHigh * 0.5f - 0.004f, land});
         w.Stair(u + s * 1.95f, land + run, 1.7f, 0.0f, kBridgeHigh * 0.5f, true, -1.0f);
         w.Rail({std::min(u - s * 0.86f, u + s * 2.86f), kBridgeHigh * 0.5f, land - 1.46f}, {std::max(u - s * 0.86f, u + s * 2.86f), kBridgeHigh * 0.5f, land - 1.46f});
+        for (const float pu : {u - s * 0.86f, u + s * 2.86f})
+        {
+            w.Rail({pu, kBridgeHigh * 0.5f, land - 1.46f}, {pu, kBridgeHigh * 0.5f, land - 0.04f});
+        }
         for (const float pu : {u - s * 0.82f, u + s * 2.82f})
         {
             w.Box(Finish::DarkSteel, {pu - 0.08f, 0.0f, land - 1.4f}, {pu + 0.08f, kBridgeHigh * 0.5f - 0.12f, land - 1.24f});

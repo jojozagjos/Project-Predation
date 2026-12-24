@@ -1664,7 +1664,7 @@ TEST_CASE("An outpost's mall has its three shops off a concourse, every room rea
 {
     using Cell = FacilityLayout::Cell;
     std::set<std::vector<int>> shapes;
-    std::set<FacilityMall::Vault> vaults;
+    std::set<int> rises;
     constexpr uint32_t kSeeds = 24;
     for (uint32_t seed = 1; seed <= kSeeds; ++seed)
     {
@@ -1708,7 +1708,10 @@ TEST_CASE("An outpost's mall has its three shops off a concourse, every room rea
         shapes.insert(shape);
         // Not a plain rectangle
         CHECK(empty > plan.width * plan.depth / 20);
-        vaults.insert(FacilityMall::VaultOf(plan));
+        const FacilityMall::Ridges ridges = FacilityMall::RidgesOf(plan);
+        rises.insert(static_cast<int>(ridges.rise * 100.0f));
+        // A gutter on every line between cells, whichever way they run
+        CHECK(ridges.Over({3.0f, 5.0f}) < ridges.Over({3.5f, 5.5f}) - 0.4f);
         CHECK(FacilityMall::NameBoard(plan).there);
         // Its parts cover it once
         int covered = 0;
@@ -1719,5 +1722,5 @@ TEST_CASE("An outpost's mall has its three shops off a concourse, every room rea
         CHECK(covered == plan.width * plan.depth - empty);
     }
     CHECK(shapes.size() == kSeeds);
-    CHECK(vaults.size() == 3);
+    CHECK(rises.size() == 3);
 }

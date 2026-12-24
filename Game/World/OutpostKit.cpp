@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <span>
 #include <utility>
 
 namespace pred
@@ -40,6 +41,34 @@ glm::vec3 BoxColour(Random& random)
 {
     static const glm::vec3 kBoxes[] = {{0.42f, 0.24f, 0.14f}, {0.18f, 0.32f, 0.36f}, {0.70f, 0.36f, 0.12f}, {0.32f, 0.33f, 0.30f}, {0.50f, 0.17f, 0.12f}, {0.28f, 0.35f, 0.24f}, {0.58f, 0.56f, 0.50f}};
     return kBoxes[random.Int(0, 6)];
+}
+
+MeshData Sweep(const std::vector<glm::vec3>& line, const glm::vec3& across, float radius, int sides)
+{
+    MeshData mesh;
+    const auto stride = static_cast<uint32_t>(sides + 1);
+    for (size_t i = 0; i < line.size(); ++i)
+    {
+        const glm::vec3 along = glm::normalize(line[std::min(i + 1, line.size() - 1)] - line[i > 0 ? i - 1 : 0]);
+        const glm::vec3 up = glm::cross(along, across);
+        for (int k = 0; k <= sides; ++k)
+        {
+            const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(sides);
+            const glm::vec3 out = up * std::cos(a) + across * std::sin(a);
+            mesh.vertices.push_back(MeshVertex{line[i] + out * radius, out, {static_cast<float>(k) / static_cast<float>(sides), static_cast<float>(i)}});
+        }
+        for (uint32_t k = 0; i > 0 && k + 1 < stride; ++k)
+        {
+            const auto b = static_cast<uint32_t>(i) * stride + k;
+            const uint32_t a = b - stride;
+            const glm::vec3 cross = glm::cross(mesh.vertices[b].position - mesh.vertices[a].position, mesh.vertices[a + 1].position - mesh.vertices[a].position);
+            const bool round = glm::dot(cross, mesh.vertices[a].normal) > 0.0f;
+            const uint32_t p = round ? b : a + 1;
+            const uint32_t q = round ? a + 1 : b;
+            mesh.indices.insert(mesh.indices.end(), {a, p, q, b + 1, q, p});
+        }
+    }
+    return mesh;
 }
 
 MeshData Lathe(const std::vector<glm::vec2>& outline, const glm::vec3& middle, float thick, int sides, float from, float to)
@@ -163,8 +192,8 @@ ModelPart Kit::Part(Finish finish) const
     case Finish::Soil: set({0.16f, 0.12f, 0.08f}, 0.95f, 0.0f, "soil_cliff", 2.0f, 0.4f); break;
     case Finish::Rock: set({0.34f, 0.33f, 0.31f}, 0.95f, 0.0f, "rock_cliff", 3.0f, 0.5f); break;
     case Finish::Glass:
-        set({0.55f, 0.66f, 0.68f}, 0.08f, 0.0f);
-        part.glass = 0.55f;
+        set({0.10f, 0.13f, 0.135f}, 0.06f, 1.0f);
+        part.glass = 0.3f;
         break;
     case Finish::GlassDark: set({0.05f, 0.07f, 0.08f}, 0.12f, 0.3f); break;
     case Finish::Lit:
@@ -401,14 +430,19 @@ void Works::Rail(const glm::vec3& a, const glm::vec3& b, bool solid)
     }
     Rod(Finish::Steel, a + up, b + up, 0.055f);
     Rod(Finish::Steel, a + up * 0.52f, b + up * 0.52f, 0.035f);
-    if (solid && std::abs(a.y - b.y) < 0.01f)
+    if (solid)
     {
-        const bool alongU = std::abs(b.x - a.x) > std::abs(b.z - a.z);
-        const glm::vec3 grow = alongU ? glm::vec3(0.0f, 0.0f, 0.04f) : glm::vec3(0.04f, 0.0f, 0.0f);
-        if (std::min(std::abs(b.x - a.x), std::abs(b.z - a.z)) < 0.02f)
-        {
-            Bump(glm::min(a, b) - grow, glm::max(a, b) + grow + up);
-        }
+        // Up a slope as well, and whichever way it runs
+        const glm::vec3 way = (b - a) / length;
+        const glm::vec3 middle = (a + b + up) * 0.5f;
+        const glm::quat turn = Turn(yaw + std::atan2(way.x, way.z) * kDegrees) * glm::angleAxis(-std::asin(std::clamp(way.y, -1.0f, 1.0f)), glm::vec3(1.0f, 0.0f, 0.0f));
+        ModelPart part;
+        part.name = "solid_rail_" + std::to_string(kit.count++);
+        part.shape = PartShape::Box;
+        part.position = At(middle.x, middle.y, middle.z);
+        part.size = {0.08f, up.y * std::sqrt(1.0f - way.y * way.y), length};
+        part.rotation = EulerDegreesFromMatrix(glm::mat4_cast(turn));
+        kit.out.solid.parts.push_back(std::move(part));
     }
 }
 
@@ -446,7 +480,7 @@ void Works::Stair(float u, float v, float wide, float low, float high, bool rail
         Beam(Finish::DarkSteel, {x, low + 0.04f, v}, {x, high - 0.08f, v + way * run}, 0.05f, 0.24f);
         if (rails)
         {
-            Rail({x, low + rise, v + way * 0.1f}, {x, high, v + way * run}, false);
+            Rail({x, low + rise, v + way * 0.1f}, {x, high, v + way * run});
         }
     }
 }
@@ -472,6 +506,71 @@ void Works::Prop(const std::string& name, const glm::vec3& at, float turn, bool 
     thing.yaw = yaw + turn;
     thing.solid = solid;
     kit.out.props.push_back(std::move(thing));
+    if (name == "shelving" || name == "workbench")
+    {
+        Stock(name, at, turn);
+    }
+}
+
+void Works::Stock(const std::string& name, const glm::vec3& at, float turn)
+{
+    struct Thing
+    {
+        const char* name;
+        float wide;
+        float high;
+        float off; // most it stands off the middle
+        int often;
+        bool stacks;
+    };
+    static constexpr Thing kShelved[] = {{"carton_a", 0.42f, 0.28f, 0.08f, 5, true},   {"carton_b", 0.32f, 0.2f, 0.08f, 4, true},    {"tote", 0.58f, 0.275f, 0.04f, 4, true},
+                                         {"toolbox", 0.5f, 0.27f, 0.1f, 1, false},     {"jerrycan", 0.36f, 0.47f, 0.12f, 1, false}, {"cans", 0.37f, 0.15f, 0.08f, 2, false}};
+    static constexpr Thing kBenched[] = {{"set_motor", 0.5f, 0.17f, 0.04f, 2, false}, {"set_tin", 0.12f, 0.22f, 0.1f, 3, false}, {"toolbox", 0.5f, 0.27f, 0.05f, 2, false},
+                                         {"cans", 0.37f, 0.15f, 0.05f, 2, false},     {"set_papers", 0.36f, 0.02f, 0.05f, 2, false}};
+    const bool shelves = name == "shelving";
+    const std::span<const Thing> things = shelves ? std::span<const Thing>(kShelved) : std::span<const Thing>(kBenched);
+    // Its own rolls, by where it stands
+    const glm::vec3 world = At(at.x, at.y, at.z);
+    Random draw(static_cast<uint32_t>(std::lround(world.x * 16.0f)) * 73856093u ^ static_cast<uint32_t>(std::lround(world.z * 16.0f)) * 19349663u ^ static_cast<uint32_t>(std::lround(world.y * 4.0f)) * 83492791u);
+    int all = 0;
+    for (const Thing& thing : things)
+    {
+        all += thing.often;
+    }
+    const float a = glm::radians(turn);
+    const auto put = [&](const Thing& thing, float x, float y, float z, float crooked)
+    { Prop(thing.name, at + glm::vec3(x * std::cos(a) + z * std::sin(a), y, -x * std::sin(a) + z * std::cos(a)), turn + crooked, false); };
+    for (const float y : shelves ? std::vector<float>{0.15f, 0.8f, 1.45f} : std::vector<float>{0.9f})
+    {
+        const float end = shelves ? 0.96f : 0.5f;
+        for (float x = -0.94f + draw.Range(0.0f, 0.15f); x < end - 0.12f;)
+        {
+            if (draw.Chance(shelves ? 0.2f : 0.45f))
+            {
+                x += draw.Range(0.2f, 0.5f);
+                continue;
+            }
+            int roll = draw.Int(0, all - 1);
+            const Thing* thing = things.data();
+            while (roll >= thing->often)
+            {
+                roll -= thing->often;
+                ++thing;
+            }
+            if (x + thing->wide > end)
+            {
+                break;
+            }
+            const float z = draw.Range(-thing->off, thing->off);
+            const float crooked = draw.Range(-3.0f, 3.0f);
+            put(*thing, x + thing->wide * 0.5f, y, z, crooked);
+            if (thing->stacks && draw.Chance(0.4f) && thing->high < 0.29f)
+            {
+                put(*thing, x + thing->wide * 0.5f, y + thing->high, z, crooked + draw.Range(-3.0f, 3.0f));
+            }
+            x += thing->wide + draw.Range(0.02f, 0.12f);
+        }
+    }
 }
 
 void Works::FenceRun(const glm::vec3& a, const glm::vec3& b, const std::string& kind, float gate)
@@ -484,7 +583,8 @@ void Works::FenceRun(const glm::vec3& a, const glm::vec3& b, const std::string& 
     const int bays = std::max(1, static_cast<int>(std::round(run / 2.5f)));
     const auto stand = [&](const char* what, float along, float stretch, bool solid)
     {
-        Prop(kind + what, a + way * (along / length), turn, solid);
+        // Its footing a little proud of the ground
+        Prop(kind + what, a + way * (along / length) + glm::vec3(0.0f, 0.02f, 0.0f), turn, solid);
         kit.out.props.back().along = stretch;
     };
     const float bay = run / static_cast<float>(bays);
@@ -661,41 +761,109 @@ void Works::Pallets(const glm::vec3& at, int high)
     Bump(at + glm::vec3(-0.6f, 0.0f, -0.5f), at + glm::vec3(0.6f, kEach * static_cast<float>(high), 0.5f));
 }
 
-void Works::Lamp(const glm::vec3& at, const glm::vec3& way, const glm::vec3& colour, float intensity, float range, float inner, float outer, bool head, float hang)
+bool Works::Lamp(const glm::vec3& at, const glm::vec3& way, const glm::vec3& colour, float intensity, float range, float inner, float outer, bool head, float hang)
 {
     const bool lit = kit.random.Unit() < kit.style.lit;
-    const glm::vec3 place = At(at.x, at.y, at.z);
+    const glm::vec3 to = glm::normalize(way);
+    const float flat = std::sqrt(to.x * to.x + to.z * to.z);
+    // Under what it hangs from, a hand over where it was asked for
+    const float eye = at.y + 0.1f;
+    glm::vec3 from = at;
+    if (head && flat > 0.4f)
+    {
+        const float size = range > 40.0f ? 1.3f : range > 18.0f ? 1.0f : 0.7f;
+        const glm::vec3 pin{at.x, eye - 0.36f * size, at.z};
+        Fit(Fitting::Flood, pin, std::atan2(to.x, to.z) * kDegrees, -std::asin(std::clamp(to.y, -1.0f, 1.0f)) * kDegrees, size, colour, lit);
+        from = pin + to * 0.12f * size;
+    }
+    else if (head && hang > 0.0f && range < 14.0f)
+    {
+        Fit(Fitting::Panel, at + glm::vec3(0.0f, 0.022f, 0.0f), 0.0f, 0.0f, 1.0f, colour, lit);
+        from = at - glm::vec3(0.0f, 0.05f, 0.0f);
+    }
+    else if (head)
+    {
+        const float size = range >= 14.0f ? 1.0f : 0.66f;
+        const glm::vec3 foot{at.x, eye - 0.33f * size, at.z};
+        Fit(Fitting::Bay, foot, 0.0f, 0.0f, size, colour, lit);
+        from = foot - glm::vec3(0.0f, 0.07f * size, 0.0f);
+    }
+    if (head && hang > 0.0f)
+    {
+        const bool pair = flat <= 0.4f && range < 14.0f;
+        for (const float u : pair ? std::vector<float>{-0.3f, 0.3f} : std::vector<float>{0.0f})
+        {
+            Rod(Finish::DarkSteel, {at.x + u, eye - 0.01f, at.z}, {at.x + u, eye + hang, at.z}, 0.025f);
+        }
+    }
     // Past as many as there are fittings for, only the glow
     if (lit && kit.out.lamps.size() < kMaxLamps)
     {
-        kit.out.lamps.push_back({place, glm::normalize(Way(way)), colour, intensity, range, inner, outer});
+        kit.out.lamps.push_back({At(from.x, from.y, from.z), Way(to), colour, intensity, range, inner, outer});
     }
-    if (head)
+    return lit;
+}
+
+void Works::Fit(Fitting fitting, const glm::vec3& at, float turn, float tip, float size, const glm::vec3& colour, bool lit)
+{
+    struct Kind
     {
-        ModelPart glow = kit.Part(Finish::Lit);
-        glow.name = "fx_lamp_head_" + std::to_string(kit.count++);
-        glow.color = lit ? colour : colour * 0.2f;
-        glow.emissive = lit ? 3.5f : 0.0f;
-        glow.position = place - glm::vec3(0.0f, 0.08f, 0.0f);
-        glow.size = {0.5f, 0.08f, 0.32f};
-        glow.rotation = {0.0f, yaw, 0.0f};
-        kit.out.dressing.parts.push_back(std::move(glow));
-        Box(Finish::DarkSteel, at - glm::vec3(0.3f, 0.045f, 0.2f), at + glm::vec3(0.3f, 0.1f, 0.2f), false);
-        // What it hangs by
-        for (const float u : hang > 0.0f ? std::vector<float>{-0.2f, 0.2f} : std::vector<float>{})
-        {
-            Rod(Finish::DarkSteel, at + glm::vec3(u, 0.09f, 0.0f), at + glm::vec3(u, 0.1f + hang, 0.0f), 0.025f);
-        }
+        const char* name;
+        PartShape shape;
+        glm::vec3 glass; // its middle, in the model
+        glm::vec3 spread;
+    };
+    static const Kind kKinds[] = {{"lamp_street", PartShape::Box, {0.0f, -0.061f, 0.44f}, {0.2f, 0.01f, 0.4f}},
+                                  {"lamp_flood", PartShape::Box, {0.0f, 0.0f, 0.054f}, {0.444f, 0.304f, 0.012f}},
+                                  {"lamp_bay", PartShape::Cylinder, {0.0f, -0.006f, 0.0f}, {0.4f, 0.014f, 0.4f}},
+                                  {"lamp_panel", PartShape::Box, {0.0f, 0.0f, 0.0f}, {0.95f, 0.012f, 0.172f}}};
+    const Kind& kind = kKinds[static_cast<size_t>(fitting)];
+    Prop(kind.name, at, turn, false);
+    kit.out.props.back().tip = tip;
+    kit.out.props.back().size = size;
+    if (fitting == Fitting::Flood)
+    {
+        Prop("lamp_yoke", at, turn, false);
+        kit.out.props.back().size = size;
     }
+    const glm::quat whole = Turn(yaw + turn) * glm::angleAxis(glm::radians(tip), glm::vec3(1.0f, 0.0f, 0.0f));
+    ModelPart glow = kit.Part(Finish::Lit);
+    glow.name = "fx_lamp_head_" + std::to_string(kit.count++);
+    glow.shape = kind.shape;
+    glow.color = lit ? colour : glm::vec3(0.3f, 0.3f, 0.29f);
+    glow.emissive = lit ? 3.5f : 0.0f;
+    glow.position = At(at.x, at.y, at.z) + whole * (kind.glass * size);
+    glow.size = kind.spread * size;
+    glow.rotation = tip == 0.0f ? glm::vec3(0.0f, yaw + turn, 0.0f) : EulerDegreesFromMatrix(glm::mat4_cast(whole));
+    kit.out.dressing.parts.push_back(std::move(glow));
 }
 
 void Works::Post(const glm::vec3& foot, const glm::vec3& reach, float high, const glm::vec3& colour, float intensity, float range)
 {
+    // A tapered pole on a bolted foot, its arm swept out from the top
     Round(Finish::ConcreteDark, foot, 0.5f, 0.16f, false);
-    Round(Finish::DarkSteel, foot, 0.17f, high);
-    const glm::vec3 end = foot + reach + glm::vec3(0.0f, high - 0.1f, 0.0f);
-    Beam(Finish::DarkSteel, foot + glm::vec3(0.0f, high - 0.1f, 0.0f), end, 0.1f, 0.1f);
-    Lamp(end - glm::vec3(0.0f, 0.12f, 0.0f), {0.0f, -1.0f, 0.0f}, colour, intensity, range, 70.0f, 125.0f);
+    Round(Finish::DarkSteel, foot + glm::vec3(0.0f, 0.16f, 0.0f), 0.34f, 0.025f, false);
+    for (int i = 0; i < 4; ++i)
+    {
+        const float a = 1.5707963f * (static_cast<float>(i) + 0.5f);
+        Round(Finish::Steel, foot + glm::vec3(0.135f * std::cos(a), 0.18f, 0.135f * std::sin(a)), 0.03f, 0.035f, false);
+    }
+    Mesh(Finish::DarkSteel, Lathe({{0.095f, 0.18f}, {0.088f, 1.2f}, {0.078f, 1.24f}, {0.045f, high}}, foot, 0.0f, 20));
+    Box(Finish::Trim, foot + glm::vec3(-0.04f, 0.6f, -0.1f), foot + glm::vec3(0.04f, 0.9f, -0.08f), false);
+    Bump(foot + glm::vec3(-0.09f, 0.0f, -0.09f), foot + glm::vec3(0.09f, high, 0.09f));
+    const float out = std::max(0.3f, std::sqrt(reach.x * reach.x + reach.z * reach.z));
+    const glm::vec3 way = glm::vec3(reach.x, 0.0f, reach.z) / out;
+    constexpr float kSweep = 0.4f;
+    std::vector<glm::vec3> line;
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a = 1.5707963f * static_cast<float>(i) / 10.0f;
+        line.push_back(foot + way * ((out - 0.2f) * (1.0f - std::cos(a))) + glm::vec3(0.0f, high - 0.12f + kSweep * std::sin(a), 0.0f));
+    }
+    Mesh(Finish::DarkSteel, Sweep(line, {way.z, 0.0f, -way.x}, 0.04f));
+    const glm::vec3 end = line.back();
+    const bool lit = Lamp(end + way * 0.44f - glm::vec3(0.0f, 0.12f, 0.0f), {0.0f, -1.0f, 0.0f}, colour, intensity, range, 70.0f, 125.0f, false);
+    Fit(Fitting::Street, end, std::atan2(way.x, way.z) * kDegrees, 0.0f, 1.0f, colour, lit);
 }
 
 void Works::Sign(const std::string& text, const glm::vec3& at, float turn, float high, KestrelStation::Sign::Style style, float most)

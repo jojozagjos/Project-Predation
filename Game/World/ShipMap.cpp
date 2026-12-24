@@ -1276,6 +1276,8 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
         m_fieldDressing.SetMerged(true);
         m_field.Build(scene, meshes, m_physics, std::make_shared<ModelAsset>(layout->solid), Pose(glm::vec3(0.0f)), m_fieldGroup, "outpost_");
         m_fieldDressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(layout->dressing), Pose(glm::vec3(0.0f)), 0, "outpost_dressing_");
+        // Its walls and roofs stop its lamps
+        m_field.SetLevel(scene);
         FarVisible(scene, m_field);
         FarVisible(scene, m_fieldDressing);
         m_fieldThings.Build(scene, meshes, m_physics, layout->props, kOutpostGreen, look.trees, kOrigin, m_fieldGroup);
