@@ -650,6 +650,45 @@ void PredationGame::RegisterCampaignCommands()
                                 m_campaign.credits = std::stoll(args[1]);
                                 CampaignChanged();
                             });
+    console.RegisterCommand("outpost_find", "Stand before something at the outpost, or list what there is: outpost_find [name] [n]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const std::vector<Outpost::Layout::Place> places = OutpostPlaces();
+                                if (args.size() < 2)
+                                {
+                                    std::map<std::string, int> counts;
+                                    for (const Outpost::Layout::Place& place : places)
+                                    {
+                                        ++counts[place.name];
+                                    }
+                                    std::string all;
+                                    for (const auto& [name, count] : counts)
+                                    {
+                                        all += " " + name + (count > 1 ? " (" + std::to_string(count) + ")" : "");
+                                    }
+                                    m_app->GetConsole().Print(all.empty() ? "You are not at an outpost." : "Here:" + all);
+                                    return;
+                                }
+                                int n = args.size() > 2 ? std::atoi(args[2].c_str()) : 0;
+                                for (const Outpost::Layout::Place& place : places)
+                                {
+                                    if (place.name != args[1] || n-- > 0)
+                                    {
+                                        continue;
+                                    }
+                                    const glm::vec2 stand = glm::vec2(ShipSpec::kOrigin.x, ShipSpec::kOrigin.z) + place.at + place.out * place.back;
+                                    float foot = place.under.value_or(ShipSpec::kOrigin.y + 60.0f);
+                                    if (const RayHit hit = m_app->GetPhysics().RayCastStatic({stand.x, foot, stand.y}, {0.0f, -1.0f, 0.0f}, 120.0f))
+                                    {
+                                        foot -= hit.distance;
+                                    }
+                                    m_player.Teleport({stand.x, foot + 0.1f, stand.y});
+                                    m_lookYaw = std::atan2(-place.out.x, place.out.y);
+                                    m_lookPitch = 0.0f;
+                                    return;
+                                }
+                                m_app->GetConsole().PrintError("There is no such thing here.");
+                            });
     console.RegisterCommand("outpost_visit", "Skip to a ship coming in at the outpost's second pad, or leaving: outpost_visit <coming|leaving> [seconds before]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1058,6 +1097,16 @@ void PredationGame::RegisterCampaignCommands()
                                      words = {"1", "2", "3", "4"};
                                  }
                                  return words;
+                             });
+        console.SetCompleter("outpost_find",
+                             [this](size_t argument)
+                             {
+                                 std::set<std::string> names;
+                                 for (const Outpost::Layout::Place& place : argument == 1 ? OutpostPlaces() : std::vector<Outpost::Layout::Place>{})
+                                 {
+                                     names.insert(place.name);
+                                 }
+                                 return std::vector<std::string>(names.begin(), names.end());
                              });
         console.SetCompleter("outpost_visit", [](size_t argument) { return argument == 1 ? std::vector<std::string>{"coming", "leaving"} : std::vector<std::string>{}; });
         console.SetCompleter("site_biome", [=](size_t argument) { return argument == 1 ? with(biomes(), "none") : std::vector<std::string>{}; });

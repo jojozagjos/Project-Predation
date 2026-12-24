@@ -208,8 +208,8 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
 {
     Clear(scene, physics, interactions);
     m_group = physics.NewOverlapGroup();
-    m_up = meshes.Upload(Lettering::Mesh("^", 0.085f), "lift_arrow_up");
-    m_down = meshes.Upload(Lettering::Mesh("~", 0.085f), "lift_arrow_down");
+    m_up = meshes.Upload(Lettering::Dots("^", 0.085f), "lift_arrow_up");
+    m_down = meshes.Upload(Lettering::Dots("~", 0.085f), "lift_arrow_down");
     for (size_t l = 0; l < lifts.size(); ++l)
     {
         const FacilityMap::Lift& def = lifts[l];
@@ -337,7 +337,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
         for (size_t s = 0; s < stops; ++s)
         {
             const std::string label = StopLabel(def, static_cast<int>(s));
-            lift.labels.push_back(meshes.Upload(Lettering::Mesh(label, 0.085f), "lift_label_" + label));
+            lift.labels.push_back(meshes.Upload(Lettering::Dots(label, 0.085f), "lift_label_" + label));
         }
         const float indicator = FacilitySpec::kLiftDoorHeight + 0.25f;
         const float landingFace = kDoorLine - FacilitySpec::kHalfWall - 0.0265f;

@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace pred
@@ -76,6 +77,16 @@ struct Layout
         float reach = 2.0f; // of what it stands on (SitePlan::Outlying)
     };
     std::vector<Spinner> spinners;
+    // What there is at it and where, for outpost_find: the middle of its front, and which way that looks from it
+    struct Place
+    {
+        std::string name;
+        glm::vec2 at{0.0f};
+        glm::vec2 out{0.0f, 1.0f};
+        float back = 8.0f; // how far off to look at it from
+        std::optional<float> under{}; // indoors, a height under its ceiling
+    };
+    std::vector<Place> places;
     // A gantry crane on wheels, going up and down over a yard's stacks (in the ship's frame)
     struct Crane
     {

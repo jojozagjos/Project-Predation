@@ -560,6 +560,28 @@ struct Planner
         plan.stairwells.push_back(well);
     }
 
+    // A lift through every floor at `at`, its doors to `before`, and an open way past it at `beside` to what is behind
+    void HouseLift(glm::ivec2 at, glm::ivec2 before, glm::ivec2 beside)
+    {
+        FacilityLayout::Stairwell lift;
+        lift.way = FacilityLayout::Stairwell::Way::Lift;
+        lift.floor = 0;
+        lift.levels = plan.floors - 1;
+        lift.alongX = before.x != at.x;
+        lift.rising = lift.alongX ? before.x < at.x : before.y < at.y;
+        lift.min = at;
+        lift.max = at;
+        const int index = static_cast<int>(plan.stairwells.size());
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            CellAt(f, at.x, at.y) = FacilityLayout::Cell::Stair;
+            OwnerAt(f, at.x, at.y) = kWellBase + index;
+            CellAt(f, beside.x, beside.y) = FacilityLayout::Cell::Corridor;
+            OwnerAt(f, beside.x, beside.y) = -1;
+        }
+        plan.stairwells.push_back(lift);
+    }
+
     // Rooms side by side from `u0` to `u1`, each about `wide`, for what is next in `uses`, and once each of those has its place for what is in `more`
     void HouseRow(const Front& front, int f, int u0, int u1, int v0, int v1, int wide, const std::vector<FacilityLayout::Purpose>& uses, const std::vector<FacilityLayout::Purpose>& more, size_t& next)
     {
@@ -701,6 +723,13 @@ struct Planner
             const Spot spot = kSpots[static_cast<size_t>(f) % std::size(kSpots)];
             HouseStair(front, f, spot.right ? along - 5 : 0, spot.front ? middle - 1 : middle + 1);
         }
+        // A lift at the far end from the first of them, where every floor reaches
+        const int shaft = along - 1 - backRight;
+        const bool lift = plan.floors == 3 && shaft - 2 - std::max(5, shorter) >= 1;
+        if (lift)
+        {
+            HouseLift(front.At(shaft, middle + 1), front.At(shaft, middle), front.At(shaft - 1, middle + 1));
+        }
         for (int f = 0; f < plan.floors; ++f)
         {
             std::vector<P> uses;
@@ -757,6 +786,14 @@ struct Planner
                     HouseRow(front, f, from, left - 1, v0, v1, wide, uses, more, next);
                     HouseRow(front, f, right + 1, to, v0, v1, wide, uses, more, next);
                     continue;
+                }
+                if (lift && !ahead)
+                {
+                    to = shaft - 2;
+                    if (v0 + 1 <= v1)
+                    {
+                        HouseRoom(front, f, shaft - 1, v0 + 1, shaft, v1, P::Store);
+                    }
                 }
                 HouseRow(front, f, from, to, v0, v1, wide, uses, more, next);
             }
@@ -1316,6 +1353,16 @@ struct Planner
                 if (edge.length >= 5 && made < 2)
                 {
                     made += MallStair(front, c, edge, random.Chance(0.5f) ? 0 : edge.length - 5, f) ? 1 : 0;
+                }
+            }
+        }
+        if (plan.floors >= 3)
+        {
+            for (const Edge& edge : EdgesOf(c))
+            {
+                if (edge.length >= 2 && MallLift(front, c, edge, random.Chance(0.5f) ? 0 : edge.length - 2))
+                {
+                    break;
                 }
             }
         }
@@ -2059,6 +2106,32 @@ struct Planner
                 }
             }
         }
+    }
+
+    // A lift beside the concourse at `a`, a room behind it on every floor
+    bool MallLift(const Front& front, Concourse& c, const Edge& edge, int a)
+    {
+        const int back = std::min(Room(c, edge, a, a + 1, 3), 3);
+        if (back < 3)
+        {
+            return false;
+        }
+        const auto cell = [&](int k, int b) { return front.At(edge.At(k, b).x, edge.At(k, b).y); };
+        HouseLift(cell(a + 1, 0), cell(a + 1, -1), cell(a, 0));
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            HouseRoom(front, f, edge.At(a, 1).x, edge.At(a, 1).y, edge.At(a + 1, back - 1).x, edge.At(a + 1, back - 1).y, FacilityLayout::Purpose::Store);
+        }
+        for (int b = 0; b < back; ++b)
+        {
+            for (int k = a; k <= a + 1; ++k)
+            {
+                c.Use(edge.At(k, b).x, edge.At(k, b).y);
+                const glm::ivec2 at = cell(k, b);
+                plan.heights[static_cast<size_t>(at.y * plan.width + at.x)] = plan.floors;
+            }
+        }
+        return true;
     }
 
     std::vector<Node> Nodes(int floor)
@@ -3453,6 +3526,17 @@ struct Planner
                 plan.lamps.push_back(lamp);
             }
         }
+        // Before a lift's doors, where a building is looked after
+        const auto byLift = [&](int f, int x, int z)
+        {
+            return kept && std::any_of(plan.stairwells.begin(), plan.stairwells.end(),
+                                       [&](const FacilityLayout::Stairwell& well)
+                                       {
+                                           const int back = well.rising ? -1 : 1;
+                                           return well.way == FacilityLayout::Stairwell::Way::Lift && f >= well.floor && f <= well.Top() &&
+                                                  glm::ivec2(x, z) == well.min + (well.alongX ? glm::ivec2(back, 0) : glm::ivec2(0, back));
+                                       });
+        };
         for (int f = 0; f < plan.floors; ++f)
         {
             for (int z = 0; z < plan.depth; ++z)
@@ -3461,7 +3545,7 @@ struct Planner
                 {
                     const bool open = plan.OpenAbove(f, x, z);
                     const bool high = f + 1 == plan.floors && plan.Concourse(x, z) && plan.At(f, x, z) == FacilityLayout::Cell::Void && x % 4 == 1 && z % 4 == 1;
-                    if (high || (!open && plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (plan.Concourse(x, z) ? (x + z * 2) % 5 == 0 : (x * 7 + z * 3) % 5 == 0 || (kept && (x + z) % 3 == 0))))
+                    if (high || (!open && plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (byLift(f, x, z) || (plan.Concourse(x, z) ? (x + z * 2) % 5 == 0 : (x * 7 + z * 3) % 5 == 0 || (kept && (x + z) % 3 == 0)))))
                     {
                         FacilityLayout::Lamp lamp;
                         lamp.floor = f;
@@ -3470,6 +3554,37 @@ struct Planner
                         lamp.circuit = 10 + f;
                         plan.lamps.push_back(lamp);
                     }
+                }
+            }
+        }
+        if (!kept)
+        {
+            return;
+        }
+        // No end of a corridor left dark
+        std::set<std::tuple<int, int, int>> lit;
+        for (const FacilityLayout::Lamp& lamp : plan.lamps)
+        {
+            lit.insert({lamp.floor, static_cast<int>(lamp.at.x), static_cast<int>(lamp.at.y)});
+        }
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            for (int z = 0; z < plan.depth; ++z)
+            {
+                for (int x = 0; x < plan.width; ++x)
+                {
+                    const auto here = [&](int dx, int dz) { return plan.At(f, x + dx, z + dz) == FacilityLayout::Cell::Corridor && lit.contains({f, x + dx, z + dz}); };
+                    if (plan.At(f, x, z) != FacilityLayout::Cell::Corridor || plan.Concourse(x, z) || plan.OpenAbove(f, x, z) || here(0, 0) || here(1, 0) || here(-1, 0) || here(0, 1) || here(0, -1))
+                    {
+                        continue;
+                    }
+                    FacilityLayout::Lamp lamp;
+                    lamp.floor = f;
+                    lamp.at = {static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f};
+                    lamp.mood = mood(false);
+                    lamp.circuit = 10 + f;
+                    plan.lamps.push_back(lamp);
+                    lit.insert({f, x, z});
                 }
             }
         }

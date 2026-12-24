@@ -629,6 +629,7 @@ public:
     void Run()
     {
         Colours();
+        m_sternWall = (m_seed * 0x9E3779B1u >> 13 & 7u) < 5u;
         // Until everything traded has a place
         bool planned = false;
         for (int tries = 0; tries < 40 && !planned; ++tries)
@@ -1766,16 +1767,34 @@ private:
         // From its front to the street
         const float a = glm::radians(each.yaw);
         const glm::vec2 way{-std::sin(a), -std::cos(a)};
+        static constexpr const char* kCalled[] = {"hangar", "dome", "tower", "cabin", "hut", "modules"};
+        std::string called = each.what == Placed::What::Area ? OutpostAreas::NameOf(static_cast<Area>(each.kind)) : kCalled[static_cast<size_t>(each.what)];
+        std::transform(called.begin(), called.end(), called.begin(), [](char c) { return c == ' ' ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+        m_out.places.push_back({called, each.at, way, std::max(6.0f, each.wide * 0.35f)});
         bool straight = false;
         const glm::vec2 to = ToStreet(each.at, way, straight);
         made.Bar(each.what == Placed::What::Area ? Paint::Plaza : Paint::Path, each.at - way * 0.3f, to, each.what == Placed::What::Area ? 5.0f : 2.4f);
         switch (each.what)
         {
         case Placed::What::Hangar:
-            OutpostHalls::Hangar(w, each.wide, each.deep, m_random.Range(6.2f, 8.6f), static_cast<OutpostHalls::Roof>(each.kind),
-                                 static_cast<OutpostHalls::Inside>(m_random.Int(0, static_cast<int>(OutpostHalls::Inside::Count) - 1)), each.name);
+        {
+            // No two alike, inside or out, while there are others
+            const auto unused = [](std::vector<int>& used, int want, int count)
+            {
+                for (int i = 0; i < count && std::find(used.begin(), used.end(), want) != used.end(); ++i)
+                {
+                    want = (want + 1) % count;
+                }
+                used.push_back(want);
+                return want;
+            };
+            const float eave = m_random.Range(6.2f, 8.6f);
+            constexpr int kInsides = static_cast<int>(OutpostHalls::Inside::Count);
+            const int inside = unused(m_hangarInsides, m_random.Int(0, kInsides - 1), kInsides);
+            OutpostHalls::Hangar(w, each.wide, each.deep, eave, static_cast<OutpostHalls::Roof>(unused(m_hangarRoofs, each.kind, 4)), static_cast<OutpostHalls::Inside>(inside), each.name);
             w.Floor(Paint::Pad, -half, 0.0f, half, each.deep);
             break;
+        }
         case Placed::What::Dome:
             OutpostHalls::Dome(w, (each.wide - 1.0f) * 0.5f, each.name);
             w.Floor(Paint::Plaza, -half, -each.front, half, each.deep);
@@ -1821,6 +1840,7 @@ private:
                 }
             }
         }
+        m_out.places.push_back({"square", glm::vec2(square) + glm::vec2(0.0f, 3.0f), {0.0f, 1.0f}, 8.0f});
         kit.ground.Disc(Paint::Plaza, glm::vec2(square), square.z);
     }
 
@@ -1970,6 +1990,7 @@ private:
         // Tied along the back of it
         w.Rod(Finish::DarkSteel, {-x + 0.1f, 1.9f, 3.0f}, {x - 0.1f, 1.9f, 3.0f}, 0.1f);
         w.Bump({-x, 0.3f, 0.4f}, {x, 3.4f, 3.3f});
+        m_out.places.push_back({"blast_wall", w.origin, {0.94f, -0.342f}, 24.0f});
     }
     // What looks after a ship, out of its way on the apron
     void Service(Works& world, const Pad& pad)
@@ -2466,6 +2487,7 @@ private:
                       m_bridged = true;
                       Works w{kit, on, std::atan2(way.x, way.y) * kDegrees};
                       OutpostAreas::Bridge(w, street.half * 2.0f + 0.9f);
+                      m_out.places.push_back({"bridge", on, -way, 14.0f});
                       for (float t = 0.0f; t <= reach + 0.1f; t += 2.0f)
                       {
                           stood.push_back(on + way * t + out * side);
@@ -2989,6 +3011,8 @@ private:
     int m_way = 0;
     bool m_sternWall = false;
     bool m_bridged = false;
+    std::vector<int> m_hangarInsides;
+    std::vector<int> m_hangarRoofs;
     // The ship's own first
     std::vector<Pad> m_pads;
     std::vector<std::pair<glm::vec2, glm::vec2>> m_strips;
@@ -3043,6 +3067,10 @@ void MoveTo(Layout& out, size_t berth)
     {
         each_.at += up;
         each_.ship += by;
+    }
+    for (Layout::Place& place : out.places)
+    {
+        place.at += by;
     }
     for (Layout::Spinner& spinner : out.spinners)
     {

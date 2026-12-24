@@ -1686,3 +1686,10 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1627 | A keycard on a site with many doors | Which door a keycard was used on was sent as a number under 256, and a big site has more doors than that. It can be any number now. |
 | 1628 | A mission's part behind its console | A plant's pump, valves or fuel could be on the other side of the wall its console stands against. They are further off. |
 | 1629 | Loading an outpost without a frame drawn | An outpost's ships and vehicles were loaded without the screen being kept up, which could freeze a laptop with two graphics cards. It is kept up while they load. |
+| 1630 | (Your note) Everything a site has at an outpost: lifts | No building at any outpost had a lift. Those of three storeys have one now, beside the corridor or the concourse, with a lamp before its doors on every floor. |
+| 1631 | (Your note) Lettering that was all squares | Signs on buildings, door plates, keypads, fuse boxes and everything else with words on it was lettered in squares. The letters are drawn with smooth strokes now. Lit displays keep their dots. |
+| 1632 | A wall that makes sense, never built | The curved jet deflector told of in 1595 was never put behind a pad: what decides on it was never set. About half of the outposts have them now. |
+| 1633 | Two of the same hangar | An outpost with two hangars could have the same one twice, inside and out. They have different roofs and different work in them now, and the one with generators has a big turbine down its middle instead of an empty floor. |
+| 1634 | Paths into a pipe | The path into an outpost's power yard led over its cables, and the one into the cooling yard straight into a pipe. The cables are under plates and the pipe is along the back. |
+| 1635 | Dark ends of corridors | A short passage off a corridor in an outpost's building could be without a lamp. All of them have one near now, but for abandoned outposts and mission sites. |
+| 1636 | `outpost_find` | A console command for testing: stand before anything at an outpost (a hangar, the market, a lift, the radar), or list what there is. |

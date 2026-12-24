@@ -56,6 +56,7 @@ Built-in commands:
 | `cam_reset`, `cam_pos [x y z]` | Fly camera helpers (game) |
 | `yard [part of a name] [n]` | On the test map: stand before a model in the rows of every model there is |
 | `site_room [<building> <room> [corner]]` | Go to a room of a site's or an outpost's building; `corner` puts the free camera in it, and with nothing it lists them |
+| `outpost_find [name] [n]` | Stand before something at an outpost (the square, the freight yard, a windmill), or list what there is |
 | `site_find <window\|catwalk\|a prop's name> [n]` | Put the free camera before something in a site's buildings |
 | `site_door <swing\|slide\|roll\|airlock> [n] [open\|shut] [back]` | Put the free camera before a door, and open or shut it |
 | `site_cave [n] [adit] [back]` | Stand at the way into a cave, or just past it looking back |

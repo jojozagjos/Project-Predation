@@ -1827,6 +1827,8 @@ private:
     // The signs at the outpost the ship stands at
     void UpdateHubSigns(bool shown, const FieldLook& field, const std::vector<std::string>& name);
     void BuildOutpostGround(const FieldLook& field);
+    // What there is at the outpost whose ground is made (outpost_find)
+    std::vector<Outpost::Layout::Place> OutpostPlaces() const;
     // The outpost's buildings' insides and their doors taken away (m_outpostInteriors)
     void ClearOutpostInteriors();
     // An outpost as its owner has it (universe.json "owners")

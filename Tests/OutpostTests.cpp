@@ -1,5 +1,6 @@
 #include "Engine/Render/Primitives.h"
 #include "Game/World/Outpost.h"
+#include "Game/World/Lettering.h"
 #include "Game/World/OutpostAreas.h"
 #include "Game/World/OutpostHalls.h"
 #include "Game/World/OutpostKit.h"
@@ -224,5 +225,62 @@ TEST_CASE("Cargo carriers go from mat to mat, never two at one", "[outpost]")
             CHECK(*std::max_element(on.begin(), on.end()) == 1);
         }
         CHECK(flights > 20);
+    }
+}
+
+TEST_CASE("An outpost's buildings of three storeys have a lift to every floor, its doors onto a corridor", "[outpost]")
+{
+    int tall = 0;
+    int lifted = 0;
+    for (uint32_t seed = 1; seed <= 24; ++seed)
+    {
+        const std::shared_ptr<const Layout> made = Generate(seed, glm::vec3(0.3f), glm::vec3(0.4f));
+        for (const Layout::Building& building : made->buildings)
+        {
+            const FacilityLayout& plan = building.layout;
+            tall += plan.floors >= 3 ? 1 : 0;
+            for (const FacilityLayout::Stairwell& well : plan.stairwells)
+            {
+                if (well.way != FacilityLayout::Stairwell::Way::Lift)
+                {
+                    continue;
+                }
+                INFO("seed " << seed);
+                ++lifted;
+                CHECK(well.floor == 0);
+                CHECK(well.Top() == plan.floors - 1);
+                const int back = well.rising ? -1 : 1;
+                const glm::ivec2 before = well.min + (well.alongX ? glm::ivec2(back, 0) : glm::ivec2(0, back));
+                for (int f = 0; f < plan.floors; ++f)
+                {
+                    INFO("floor " << f);
+                    CHECK(plan.At(f, before.x, before.y) == FacilityLayout::Cell::Corridor);
+                }
+            }
+        }
+    }
+    INFO(lifted << " of " << tall);
+    CHECK(tall > 5);
+    CHECK(lifted * 10 >= tall * 8);
+}
+
+TEST_CASE("Letters keep to their places and face whoever reads them", "[outpost]")
+{
+    for (const char c : std::string("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+./:&<>^~"))
+    {
+        INFO(c);
+        const MeshData mesh = Lettering::Mesh(std::string(1, c), 0.7f);
+        REQUIRE(!mesh.indices.empty());
+        for (const MeshVertex& vertex : mesh.vertices)
+        {
+            CHECK(std::abs(vertex.position.x) < 0.30f);
+            CHECK(std::abs(vertex.position.y) < 0.38f);
+        }
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            const glm::vec3& a = mesh.vertices[mesh.indices[i]].position;
+            const glm::vec3 cross = glm::cross(mesh.vertices[mesh.indices[i + 1]].position - a, mesh.vertices[mesh.indices[i + 2]].position - a);
+            CHECK(cross.z < 1.0e-7f);
+        }
     }
 }

@@ -673,9 +673,10 @@ void Power(Works& w, const Size& size)
         }
         w.Prop("roof_unit_a", {u, 3.42f, v - 2.0f}, 90.0f, false);
         // Its cable away to the switchgear
-        w.Rod(Finish::Rubber, {u, 0.36f, v - 4.9f}, {u, 0.1f, 4.4f}, 0.14f);
+        w.Rod(Finish::Rubber, {u, 0.36f, v - 4.9f}, {u, 0.02f, 4.5f}, 0.14f);
     }
-    w.Rod(Finish::Rubber, {-half + 5.2f, 0.1f, 4.4f}, {half - 5.4f, 0.1f, 4.4f}, 0.18f);
+    // In a trench under plates, to be walked over
+    w.Box(Finish::DarkSteel, {-half + 4.7f, -0.05f, 4.0f}, {half - 4.9f, 0.04f, 4.8f});
     // The switchyard, its insulators
     const float u = half - 5.4f;
     for (int i = 0; i < 2; ++i)
@@ -698,7 +699,8 @@ void Power(Works& w, const Size& size)
         w.Box(Finish::Steel, {u + s * 2.2f - 0.12f, 0.0f, 12.4f}, {u + s * 2.2f + 0.12f, 5.1f, 12.64f});
     }
     w.Box(Finish::Steel, {u - 2.32f, 5.1f, 10.4f}, {u + 2.32f, 5.3f, 14.6f}, false);
-    w.Rod(Finish::Rubber, {u, 0.1f, 4.4f}, {u, 0.1f, 7.0f}, 0.18f);
+    w.Rod(Finish::Rubber, {u, 0.02f, 4.5f}, {u, 0.1f, 5.4f}, 0.18f);
+    w.Rod(Finish::Rubber, {u, 0.1f, 5.4f}, {u, 0.1f, 7.0f}, 0.18f);
     w.Rod(Finish::Rubber, {u, 0.1f, 7.0f}, {u, 0.62f, 7.95f}, 0.18f);
     // Fenced off, a gate in the front of it
     const float f0 = u - 2.75f;
@@ -912,14 +914,15 @@ void Cooling(Works& w, const Size& size)
         w.Rod(Finish::DarkSteel, mid + glm::vec3(1.6f, 4.7f, 1.6f), mid + glm::vec3(0.0f, 4.7f, 0.0f), 0.07f);
         w.Beacon(mid + glm::vec3(0.0f, kOff + 18.1f, outline.back().x - 0.1f));
     }
-    // Pipes between them
-    w.Rod(Finish::Steel, {-half * 0.5f, 0.6f, 1.4f}, {half * 0.5f, 0.6f, 1.4f}, 0.6f, true);
+    // Pipes between them, along the back
+    const float back = size.deep - 1.4f;
+    w.Rod(Finish::Steel, {-half * 0.5f, 0.6f, back}, {half * 0.5f, 0.6f, back}, 0.6f, true);
     for (const float s : {-1.0f, 1.0f})
     {
-        w.Rod(Finish::Steel, {s * half * 0.5f, 0.6f, 1.12f}, {s * half * 0.5f, 0.6f, size.deep * 0.5f}, 0.6f, true);
-        w.Box(Finish::ConcreteDark, {s * 3.0f - 0.3f, 0.0f, 1.0f}, {s * 3.0f + 0.3f, 0.36f, 1.8f});
+        w.Rod(Finish::Steel, {s * half * 0.5f, 0.6f, back + 0.28f}, {s * half * 0.5f, 0.6f, size.deep * 0.5f}, 0.6f, true);
+        w.Box(Finish::ConcreteDark, {s * 3.0f - 0.3f, 0.0f, back - 0.4f}, {s * 3.0f + 0.3f, 0.36f, back + 0.4f});
     }
-    w.Prop("pump", {0.0f, 0.0f, 3.4f}, 180.0f);
+    w.Prop("pump", {0.0f, 0.0f, back - 2.0f}, 0.0f);
 }
 
 void Silos(Works& w, const Size& size)

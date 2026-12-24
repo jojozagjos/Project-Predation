@@ -4,6 +4,7 @@
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -266,6 +267,70 @@ void Bench(Works& w, float side, float from, float to)
     }
 }
 
+} // namespace
+
+namespace
+{
+// A big turbine and what it turns, along the middle of a hall, its pipes from the one along the wall at `pipe`
+void TurbineSet(Works& w, float front, float back, float pipe)
+{
+    const float at = std::max(front + 4.4f, (front + back) * 0.5f);
+    const float y = 1.75f;
+    const float s = pipe > 0.0f ? 1.0f : -1.0f;
+    // Turned about the shaft: how far out, and how far along
+    const glm::mat4 along = glm::rotate(glm::translate(glm::mat4(1.0f), {0.0f, y, at}), glm::half_pi<float>(), {1.0f, 0.0f, 0.0f});
+    const auto drum = [&](Finish finish, std::vector<glm::vec2> outline)
+    {
+        // Closed at its near end as well
+        outline.insert(outline.begin(), glm::vec2(0.0f, outline.front().y));
+        w.Mesh(finish, Outpost::Lathe(outline, glm::vec3(0.0f), 0.0f, 48), along, false);
+    };
+    const auto ring = [&](Finish finish, float from, float to, float out) { drum(finish, {{out - 0.02f, from}, {out, from + 0.02f}, {out, to - 0.02f}, {out - 0.02f, to}}); };
+    w.Box(Finish::ConcreteDark, {-1.75f, 0.0f, at - 4.4f}, {1.75f, 0.4f, at + 4.4f});
+    for (const float v : {-3.4f, -1.5f, 0.6f, 3.3f})
+    {
+        w.Box(Finish::DarkSteel, {-0.95f, 0.4f, at + v - 0.18f}, {0.95f, 1.2f, at + v + 0.18f});
+    }
+    // What it turns, its fins and the box its cables leave from
+    drum(Finish::Blue, {{0.82f, -3.9f}, {0.97f, -3.82f}, {1.0f, -3.7f}, {1.0f, -1.2f}, {0.97f, -1.08f}, {0.82f, -1.0f}});
+    for (float v = -3.55f; v < -1.4f; v += 0.24f)
+    {
+        ring(Finish::DarkSteel, v, v + 0.07f, 1.05f);
+    }
+    drum(Finish::DarkSteel, {{0.5f, -4.22f}, {0.6f, -4.12f}, {0.6f, -3.88f}});
+    ring(Finish::Steel, -4.3f, -4.2f, 0.16f);
+    w.Box(Finish::Panel, {-0.45f, 2.6f, at - 2.9f}, {0.45f, 3.25f, at - 1.9f});
+    // The shaft between them, under its guard
+    ring(Finish::Warning, -1.02f, 0.02f, 0.32f);
+    // The turbine, wider to its far end, bolted together in rings
+    drum(Finish::Shell, {{0.6f, 0.0f}, {0.75f, 0.1f}, {0.77f, 1.2f}, {0.98f, 1.5f}, {1.0f, 2.4f}, {1.2f, 2.75f}, {1.22f, 3.7f}, {1.05f, 3.88f}, {0.7f, 3.95f}});
+    ring(Finish::DarkSteel, 0.1f, 0.22f, 0.86f);
+    ring(Finish::DarkSteel, 1.12f, 1.24f, 0.9f);
+    ring(Finish::DarkSteel, 2.3f, 2.42f, 1.12f);
+    ring(Finish::DarkSteel, 3.5f, 3.62f, 1.32f);
+    for (int i = 0; i < 24; ++i)
+    {
+        // Its bolts
+        const float a = kTau * static_cast<float>(i) / 24.0f;
+        const glm::vec3 out{std::sin(a) * 1.27f, y + std::cos(a) * 1.27f, at + 3.44f};
+        w.Rod(Finish::Steel, out, out + glm::vec3(0.0f, 0.0f, 0.24f), 0.05f);
+    }
+    drum(Finish::DarkSteel, {{0.42f, 3.93f}, {0.42f, 4.1f}, {0.3f, 4.2f}});
+    w.Bump({-1.0f, 0.4f, at - 4.2f}, {1.0f, 2.7f, at - 0.9f});
+    w.Bump({-0.95f, 0.4f, at - 0.9f}, {0.95f, 2.7f, at + 2.3f});
+    w.Bump({-1.2f, 0.4f, at + 2.3f}, {1.2f, 2.95f, at + 4.1f});
+    // Fed from over it, and what it lets go down through the floor
+    w.Rod(Finish::Steel, {0.0f, y + 0.6f, at + 0.6f}, {0.0f, 3.5f, at + 0.6f}, 0.36f);
+    w.Rod(Finish::Steel, {-s * 0.18f, 3.5f, at + 0.6f}, {pipe, 3.5f, at + 0.6f}, 0.36f);
+    w.Rod(Finish::Steel, {pipe, 3.68f, at + 0.6f}, {pipe, 0.55f, at + 0.6f}, 0.36f);
+    w.Rod(Finish::Rust, {s * 0.5f, 2.95f, at + 0.6f}, {s * 0.5f, 3.5f, at + 0.6f}, 0.08f);
+    w.Rod(Finish::Rust, {s * 0.5f, 2.95f, at + 0.35f}, {s * 0.5f, 2.95f, at + 0.85f}, 0.05f);
+    w.Rod(Finish::Steel, {0.0f, y - 0.6f, at + 3.1f}, {0.0f, 0.3f, at + 3.1f}, 1.3f);
+    for (const float side : {-1.0f, 1.0f})
+    {
+        w.Floor(Ground::Warning, std::min(side * 2.05f, side * 2.17f), at - 4.7f, std::max(side * 2.05f, side * 2.17f), at + 4.7f);
+    }
+}
 } // namespace
 
 void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside inside, const std::string& name)
@@ -571,6 +636,7 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
         w.Rod(Finish::Steel, {pipe, 0.55f, 4.0f}, {pipe, 0.55f, clear - 1.0f}, 0.24f, true);
         w.Rod(Finish::Steel, {pipe, 0.0f, clear - 1.02f}, {pipe, 0.67f, clear - 1.02f}, 0.24f);
         w.Prop("console", {side * (in - 0.6f), 0.0f, 2.2f}, side > 0.0f ? 90.0f : -90.0f);
+        TurbineSet(w, 5.4f, clear - 1.6f, pipe);
         break;
     }
     }

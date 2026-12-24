@@ -1,6 +1,7 @@
 #include "Game/World/KestrelStation.h"
 
 #include "Game/World/Cargo.h"
+#include "Game/World/Lettering.h"
 #include "Game/World/PartBuilder.h"
 #include "Game/World/ShipMap.h"
 
@@ -117,16 +118,14 @@ void Draw(ScreenCanvas& canvas, const Sign& sign)
     {
         longest = std::max(longest, line.size());
     }
-    const int byWidth = static_cast<int>((canvas.width * 0.86f) / (static_cast<float>(longest) * 6.0f));
-    const int byHeight = static_cast<int>((canvas.height * 0.74f) / (static_cast<float>(lines) * 9.0f));
-    const int scale = std::max(1, std::min(byWidth, byHeight));
-    const int lineHeight = 9 * scale;
-    int y = (canvas.height - lineHeight * lines) / 2 + scale;
+    const float byWidth = static_cast<float>(canvas.width) * 0.86f / (static_cast<float>(longest) * 6.0f);
+    const float byHeight = static_cast<float>(canvas.height) * 0.74f / (static_cast<float>(lines) * 9.0f);
+    const float dot = std::min(byWidth, byHeight);
+    float y = (static_cast<float>(canvas.height) - 9.0f * dot * static_cast<float>(lines)) * 0.5f + dot;
     for (const std::string& line : sign.lines)
     {
-        const int width = canvas.TextWidth(line.c_str(), scale);
-        canvas.Text((canvas.width - width) / 2, y, line.c_str(), ink, scale);
-        y += lineHeight;
+        Lettering::Paint(canvas, line, (static_cast<float>(canvas.width) - Lettering::Width(line, 7.0f * dot)) * 0.5f, y, 7.0f * dot, ink);
+        y += 9.0f * dot;
     }
 }
 

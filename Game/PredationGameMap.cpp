@@ -945,6 +945,27 @@ void PredationGame::UpdateOutpostLife(float dt)
     }
 }
 
+std::vector<Outpost::Layout::Place> PredationGame::OutpostPlaces() const
+{
+    if (!m_outpostGround.Built() || m_map != MapChoice::Ship)
+    {
+        return {};
+    }
+    const FieldLook& field = m_outpostGroundLook;
+    const std::shared_ptr<const Outpost::Layout> layout = Outpost::Generate(field.seed, field.ground, field.rock, field.style, field.berth);
+    std::vector<Outpost::Layout::Place> places = layout->places;
+    for (const Outpost::Layout::Spinner& spinner : layout->spinners)
+    {
+        const bool turbine = spinner.kind == Outpost::Layout::Spinner::Kind::Turbine;
+        places.push_back({turbine ? "windmill" : "radar", spinner.at, {0.0f, turbine ? -1.0f : 1.0f}, turbine ? 40.0f : 14.0f});
+    }
+    for (const FacilityMap::Lift& lift : m_outpostInteriors.Lifts())
+    {
+        places.push_back({"lift", glm::vec2(lift.centre.x - ShipSpec::kOrigin.x, lift.centre.z - ShipSpec::kOrigin.z), {lift.out.x, lift.out.z}, 3.0f, lift.stops.front() + 1.0f});
+    }
+    return places;
+}
+
 void PredationGame::BuildOutpostGround(const FieldLook& field)
 {
     const std::shared_ptr<const Outpost::Layout> planned = Outpost::Generate(field.seed, field.ground, field.rock, field.style, field.berth);
