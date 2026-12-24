@@ -1693,3 +1693,4 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1634 | Paths into a pipe | The path into an outpost's power yard led over its cables, and the one into the cooling yard straight into a pipe. The cables are under plates and the pipe is along the back. |
 | 1635 | Dark ends of corridors | A short passage off a corridor in an outpost's building could be without a lamp. All of them have one near now, but for abandoned outposts and mission sites. |
 | 1636 | `outpost_find` | A console command for testing: stand before anything at an outpost (a hangar, the market, a lift, the radar), or list what there is. |
+| 1637 | (Your note) No cargo drones or moving crane at outposts | The flying cargo drones, their landing mats on the roofs and the crane that rolled over the freight yard are gone, and their sounds with them: they were very loud. |

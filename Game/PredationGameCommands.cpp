@@ -179,7 +179,7 @@ void PredationGame::RegisterCommands()
                                     PRED_LOG_INFO(Gameplay, "mirror {:.2f} {:.2f} {:.2f} facing {:.2f} {:.2f}", centre.x, centre.y, centre.z, out.x, out.z);
                                 }
                             });
-    console.RegisterCommand("uses", "Where the lifts, ladders, seats and landing mats of the site's or the outpost's buildings are",
+    console.RegisterCommand("uses", "Where the lifts, ladders and seats of the site's or the outpost's buildings are",
                             [this](const std::vector<std::string>&)
                             {
                                 const bool outpost = m_map == MapChoice::Ship;
@@ -190,10 +190,6 @@ void PredationGame::RegisterCommands()
                                 for (const Ladder& ladder : outpost ? m_outpostInteriors.Ladders() : m_facility.Ladders())
                                 {
                                     PRED_LOG_INFO(Gameplay, "ladder {:.2f} {:.2f} {:.2f} to {:.2f}", ladder.foot.x, ladder.foot.y, ladder.foot.z, ladder.foot.y + ladder.height);
-                                }
-                                for (const glm::vec3& mat : m_outpostLife.Mats())
-                                {
-                                    PRED_LOG_INFO(Gameplay, "mat {:.2f} {:.2f} {:.2f}", mat.x, mat.y, mat.z);
                                 }
                                 for (const FacilityMap::Blueprint::Seat& seat : outpost ? m_outpostInteriors.Seats() : m_facility.Seats())
                                 {

@@ -805,10 +805,6 @@ struct Builder
             out.dressing.push_back(dressing);
         };
         const auto quarter = [&] { return static_cast<float>(random.Int(0, 3)) * glm::half_pi<float>(); };
-        if (look.mat.x >= 0)
-        {
-            taken(look.mat.x, look.mat.y, look.mat.x + 1, look.mat.y + 1);
-        }
 
         // An observatory's dome, on a drum
         if (look.dome)

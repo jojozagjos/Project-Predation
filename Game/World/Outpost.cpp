@@ -322,28 +322,6 @@ const FacilityMall::Part* Highest(const std::vector<FacilityMall::Part>& parts, 
 }
 
 // Four cells of a flat roof, with its edges and skylights a cell off
-glm::ivec2 RoofSpot(const FacilityLayout& layout, uint32_t seed)
-{
-    std::vector<glm::ivec2> spots;
-    for (int z = 1; z + 2 < layout.depth; ++z)
-    {
-        for (int x = 1; x + 2 < layout.width; ++x)
-        {
-            bool flat = layout.Height(x, z) == layout.floors;
-            for (int k = 0; k < 16 && flat; ++k)
-            {
-                const glm::ivec2 cell{x - 1 + k % 4, z - 1 + k / 4};
-                flat = layout.Height(cell.x, cell.y) == layout.floors && !layout.Skylit(cell.x, cell.y);
-            }
-            if (flat)
-            {
-                spots.emplace_back(x, z);
-            }
-        }
-    }
-    return spots.empty() ? glm::ivec2(-1) : spots[seed / 7u % spots.size()];
-}
-
 bool GoInto(Building& building, const Scheme& scheme, uint32_t seed, bool abandoned, Layout& out)
 {
     const Lot& lot = building.lot;
@@ -436,7 +414,6 @@ bool GoInto(Building& building, const Scheme& scheme, uint32_t seed, bool abando
         look.antenna = building.theme == House::Operations;
         look.dishes = building.theme == House::Operations ? 2 : static_cast<int>(seed / 5u % 2u);
         look.solar = building.theme == House::Quarters || seed / 11u % 3u == 0u;
-        look.mat = RoofSpot(layout, seed);
     }
     for (const auto& [trade, service] : counters)
     {
@@ -2148,34 +2125,6 @@ private:
         }
     }
 
-    // Where a cargo carrier comes down on a flat roof
-    void Mat(Kit& kit, const glm::vec2& at, float over)
-    {
-        constexpr float kHalf = 2.6f;
-        constexpr float kDeck = 0.42f;
-        Works w{kit, at, 0.0f, over};
-        for (const float u : {-1.9f, 0.0f, 1.9f})
-        {
-            w.Box(Finish::DarkSteel, {u - 0.09f, -0.02f, -kHalf + 0.1f}, {u + 0.09f, kDeck - 0.08f, kHalf - 0.1f});
-        }
-        w.Box(Finish::ConcreteDark, {-kHalf, kDeck - 0.08f, -kHalf}, {kHalf, kDeck, kHalf});
-        for (const float s : {-1.0f, 1.0f})
-        {
-            const float near = s > 0.0f ? kHalf - 0.2f : -kHalf + 0.06f;
-            w.Box(Finish::Warning, {-kHalf + 0.06f, kDeck - 0.01f, near}, {kHalf - 0.06f, kDeck + 0.008f, near + 0.14f}, false);
-            w.Box(Finish::Warning, {near, kDeck - 0.01f, -kHalf + 0.2f}, {near + 0.14f, kDeck + 0.008f, kHalf - 0.2f}, false);
-            // Where its feet go
-            for (const float t : {-1.0f, 1.0f})
-            {
-                w.Box(Finish::White, {s * 1.02f - 0.3f, kDeck - 0.01f, t * 1.12f - 0.05f}, {s * 1.02f + 0.3f, kDeck + 0.006f, t * 1.12f + 0.05f}, false);
-                const glm::vec2 lamp{s * (kHalf - 0.32f), t * (kHalf - 0.32f)};
-                w.Round(Finish::DarkSteel, {lamp.x, kDeck - 0.01f, lamp.y}, 0.2f, 0.05f, false);
-                w.Round(Finish::LitBlue, {lamp.x, kDeck + 0.04f, lamp.y}, 0.12f, 0.03f, false);
-            }
-        }
-        m_out.mats.emplace_back(at.x, kS + over + kDeck, at.y);
-    }
-
     // What the buildings to be gone into have on them outside
     void Houses(Kit& kit)
     {
@@ -2220,11 +2169,6 @@ private:
             if (const FacilityMall::Part* highest = Highest(parts, plan.floors); building.top != Building::Top::None && highest != nullptr)
             {
                 Topping(kit, rectOf(*highest) + glm::vec4(-kReach, -kReach, kReach, kReach), static_cast<float>(highest->storeys) * FacilityLayout::kStorey + 0.008f + FacilitySpec::kParapet + FacilitySpec::kCapHeight, building.top);
-            }
-            if (plan.outside.mat.x >= 0)
-            {
-                Mat(kit, {corner.x + static_cast<float>(plan.outside.mat.x + 1) * kCell, corner.z + static_cast<float>(plan.outside.mat.y + 1) * kCell},
-                    static_cast<float>(plan.floors) * FacilityLayout::kStorey + 0.008f);
             }
             FacilityMall::Board board = FacilityMall::NameBoard(plan);
             if (!board.there)
@@ -3103,15 +3047,6 @@ void MoveTo(Layout& out, size_t berth)
     for (Layout::Roof& roof : out.roofs)
     {
         roof.rect += rect;
-    }
-    for (Layout::Crane& crane : out.cranes)
-    {
-        crane.from += up;
-        crane.to += up;
-    }
-    for (glm::vec3& mat : out.mats)
-    {
-        mat += up;
     }
     for (glm::vec4& plume : out.plumes)
     {

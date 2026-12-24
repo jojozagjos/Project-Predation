@@ -2018,12 +2018,6 @@ private:
     VoiceId m_visitorEngine = kInvalidVoice;
     float m_visitorEngineLevel = 0.0f;
     glm::vec3 m_visitorEngineAt{0.0f};
-    VoiceId m_carrierFans = kInvalidVoice;
-    float m_carrierFansLevel = 0.0f;
-    glm::vec3 m_carrierFansAt{0.0f};
-    VoiceId m_craneRolling = kInvalidVoice;
-    float m_craneRollingLevel = 0.0f;
-    glm::vec3 m_craneRollingAt{0.0f};
     float m_shuttleEngineLevel = 0.0f;
     VoiceId m_fallVoice = kInvalidVoice;
     float m_fallLevel = 0.0f;

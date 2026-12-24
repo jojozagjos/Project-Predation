@@ -427,7 +427,6 @@ struct FacilityLayout
         int vents = 0;           // vent pipes on the roof
         int stacks = 0;
         bool solar = false;      // rows of panels over the roof
-        glm::ivec2 mat{-1};      // the first of the four cells of its roof kept for a landing mat, if any
         bool antenna = false;    // a mast on the roof
         int dishes = 0;          // dishes on the roof, turned up to the sky
         bool dome = false;       // a dome on the roof (an observatory's)

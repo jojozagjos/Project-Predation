@@ -87,14 +87,6 @@ struct Layout
         std::optional<float> under{}; // indoors, a height under its ceiling
     };
     std::vector<Place> places;
-    // A gantry crane on wheels, going up and down over a yard's stacks (in the ship's frame)
-    struct Crane
-    {
-        glm::vec3 from{0.0f};
-        glm::vec3 to{0.0f};
-        float yaw = 0.0f;
-    };
-    std::vector<Crane> cranes;
     // How far the outpost reaches
     glm::vec4 slab{0.0f};
     std::vector<glm::vec4> levelled;
@@ -112,8 +104,6 @@ struct Layout
     std::vector<Roof> roofs;
     // Smoke and steam rising from it (in the ship's frame)
     std::vector<glm::vec4> plumes;
-    // Where what carries cargo about comes down, on the roofs (in the ship's frame), each its middle
-    std::vector<glm::vec3> mats;
     glm::vec3 windsock{0.0f};
     // Its buildings to be gone into (OutpostInteriors)
     struct Building
