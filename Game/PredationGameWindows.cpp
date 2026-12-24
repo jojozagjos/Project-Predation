@@ -33,7 +33,7 @@ RayHit PredationGame::RayCastPastGlass(const glm::vec3& from, const glm::vec3& w
             return hit;
         }
         hit.distance += gone;
-        if (m_facility.WindowOf(hit.body) < 0)
+        if (PaneOf(hit.body) < 0)
         {
             return hit;
         }
@@ -50,8 +50,8 @@ ShotResult PredationGame::ShotThroughGlass(FireEvent shot, int shooter)
     for (int pane = 0; pane < 6; ++pane)
     {
         result = ResolveShot(m_app->GetPhysics(), shot);
-        const int window = result ? m_facility.WindowOf(result.body) : -1;
-        const FacilityMap::Glass* glass = window >= 0 ? m_facility.Window(window) : nullptr;
+        const int window = result ? PaneOf(result.body) : -1;
+        const FacilityMap::Glass* glass = window >= 0 ? Pane(window) : nullptr;
         if (glass != nullptr && glass->tough && IsAuthority())
         {
             ShareSound("World/glass_hit", result.position, 0.9f);
@@ -95,6 +95,18 @@ ShotResult PredationGame::ShotThroughGlass(FireEvent shot, int shooter)
     return result;
 }
 
+void PredationGame::ShowPaneDown(int window, float share)
+{
+    if (GlassAtOutpost())
+    {
+        m_outpostInteriors.ShowGlassDown(m_scene, window, share);
+    }
+    else
+    {
+        m_facility.ShowGlassDown(m_scene, window, share);
+    }
+}
+
 void PredationGame::BreakWindow(int window, const glm::vec3& at, const glm::vec3& push, int by)
 {
     if (!IsAuthority() || !ShowWindowBroken(window, at, push, false))
@@ -118,7 +130,7 @@ void PredationGame::BreakWindow(int window, const glm::vec3& at, const glm::vec3
 
 bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm::vec3& push, bool quiet)
 {
-    const FacilityMap::Glass* glass = m_facility.Window(window);
+    const FacilityMap::Glass* glass = Pane(window);
     if (glass == nullptr || glass->broken || glass->sea)
     {
         return false;
@@ -130,7 +142,7 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
     const glm::vec3 centre = glass->centre;
     const glm::vec3 size = glass->size;
     const glm::vec3 through = glass->Through() * (glm::dot(push, glass->Through()) < 0.0f ? -1.0f : 1.0f);
-    if (!m_facility.BreakWindow(m_scene, m_app->GetPhysics(), window, push))
+    if (!(GlassAtOutpost() ? m_outpostInteriors.BreakWindow(m_scene, m_app->GetPhysics(), window, push) : m_facility.BreakWindow(m_scene, m_app->GetPhysics(), window, push)))
     {
         return false;
     }
@@ -162,7 +174,7 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
         breaking.window = window;
         breaking.pane = std::make_unique<PaneBreak>(m_scene, m_app->GetMeshes(), pane, at, hard, burst, static_cast<uint32_t>(window) * 97u + 13u);
         breaking.pieces = breaking.pane->PieceCount();
-        m_facility.ShowGlassDown(m_scene, window, 0.0f);
+        ShowPaneDown(window, 0.0f);
         m_breakingPanes.push_back(std::move(breaking));
     }
     // The dust and splinters off where it was struck
@@ -180,12 +192,12 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
     {
         PlayNamed("World/door_bash", at, 1.0f, 0.6f);
     }
-    if (m_facility.GetLook().airless && !m_facility.Window(window)->indoor)
+    if (!GlassAtOutpost() && m_facility.GetLook().airless && !Pane(window)->indoor)
     {
         // The room's air goes out by it
         AirRush rush;
         rush.at = centre;
-        rush.in = WindowInward(*m_facility.Window(window));
+        rush.in = WindowInward(*Pane(window));
         const RayHit floor = m_app->GetPhysics().RayCastStatic(centre + rush.in * 0.8f, {0.0f, -1.0f, 0.0f}, 6.0f);
         rush.floor = floor ? floor.position.y : centre.y - 1.3f;
         PlayNamed("World/geyser", at, 1.0f, 0.8f);
@@ -224,7 +236,7 @@ void PredationGame::UpdateBreakingPanes(float dt)
         if (breaking.still)
         {
             // Knocked out by whoever comes through
-            const FacilityMap::Glass* glass = m_facility.Window(breaking.window);
+            const FacilityMap::Glass* glass = Pane(breaking.window);
             const auto through = [&](const glm::vec3& feet)
             {
                 const glm::vec3 off = glm::abs(feet + glm::vec3(0.0f, 0.9f, 0.0f) - glass->centre) - glass->size * 0.5f;
@@ -259,7 +271,7 @@ void PredationGame::UpdateBreakingPanes(float dt)
         const int after = breaking.down * 4 / std::max(breaking.pieces, 1);
         if (after != before || !falling)
         {
-            m_facility.ShowGlassDown(m_scene, breaking.window, falling ? static_cast<float>(after) * 0.25f : 1.0f);
+            ShowPaneDown(breaking.window, falling ? static_cast<float>(after) * 0.25f : 1.0f);
         }
         if (!falling)
         {
@@ -275,9 +287,9 @@ void PredationGame::UpdateBreakingPanes(float dt)
 
 void PredationGame::SendWindowsTo(int player)
 {
-    for (int window = 0; window < m_facility.WindowCount(); ++window)
+    for (int window = 0; window < PaneCount(); ++window)
     {
-        const FacilityMap::Glass* glass = m_facility.Window(window);
+        const FacilityMap::Glass* glass = Pane(window);
         if (glass == nullptr || !glass->broken)
         {
             continue;
@@ -303,9 +315,9 @@ int PredationGame::WindowNear(const glm::vec3& at, float reach, bool whole, bool
 {
     int best = -1;
     float nearest = reach;
-    for (int window = 0; window < m_facility.WindowCount(); ++window)
+    for (int window = 0; window < PaneCount(); ++window)
     {
-        const FacilityMap::Glass* glass = m_facility.Window(window);
+        const FacilityMap::Glass* glass = Pane(window);
         if (glass->sea || (glass->tough && !strong) || (whole && glass->broken))
         {
             continue;
@@ -326,9 +338,9 @@ float PredationGame::OpenToOutside(const glm::vec3& at) const
     constexpr float kReach = 16.0f;
     const PhysicsWorld& physics = m_app->GetPhysics();
     float most = 0.0f;
-    for (int window = 0; window < m_facility.WindowCount(); ++window)
+    for (int window = 0; window < PaneCount(); ++window)
     {
-        const FacilityMap::Glass* glass = m_facility.Window(window);
+        const FacilityMap::Glass* glass = Pane(window);
         const float off = glm::distance(glass->centre, at);
         if (!glass->broken || glass->indoor || off > kReach)
         {
@@ -365,7 +377,8 @@ float PredationGame::OpenToOutside(const glm::vec3& at) const
 glm::vec3 PredationGame::WindowInward(const FacilityMap::Glass& glass) const
 {
     const glm::vec3 through = glass.Through();
-    return m_facility.Indoors(glass.centre + through * 0.9f) ? through : -through;
+    const glm::vec3 inner = glass.centre + through * 0.9f;
+    return (GlassAtOutpost() ? m_outpostInteriors.Indoors(inner) : m_facility.Indoors(inner)) ? through : -through;
 }
 
 void PredationGame::ClearWindowAir()
@@ -380,7 +393,7 @@ void PredationGame::ClearWindowAir()
 
 void PredationGame::UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Kind kind, float amount, const glm::vec3& ground)
 {
-    if (!m_facility.Built())
+    if (!m_facility.Built() && !GlassAtOutpost())
     {
         ClearWindowAir();
         return;
@@ -394,9 +407,9 @@ void PredationGame::UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Ki
         constexpr float kEvery = 1.0f / 30.0f;
         for (; m_blownDue >= kEvery; m_blownDue -= kEvery)
         {
-            for (int window = 0; window < m_facility.WindowCount(); ++window)
+            for (int window = 0; window < PaneCount(); ++window)
             {
-                const FacilityMap::Glass* glass = m_facility.Window(window);
+                const FacilityMap::Glass* glass = Pane(window);
                 if (!glass->broken || glass->indoor || glm::distance(glass->centre, m_renderEye) > 24.0f)
                 {
                     continue;
@@ -610,9 +623,9 @@ void PredationGame::UpdateWindows(float dt)
 void PredationGame::AddWindowLinks(std::vector<NavMesh::Link>& links) const
 {
     const PhysicsWorld& physics = m_app->GetPhysics();
-    for (int window = 0; window < m_facility.WindowCount(); ++window)
+    for (int window = 0; window < PaneCount(); ++window)
     {
-        const FacilityMap::Glass& glass = *m_facility.Window(window);
+        const FacilityMap::Glass& glass = *Pane(window);
         if ((glass.tough && !glass.broken) || std::max(glass.size.x, glass.size.z) < 0.7f || glass.size.y < 0.7f)
         {
             continue;

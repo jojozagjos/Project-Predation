@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace pred
 {
@@ -143,7 +144,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uWind = bgfx::createUniform("u_wind", bgfx::UniformType::Vec4);
     m_uSurfaceWeather = bgfx::createUniform("u_surfaceWeather", bgfx::UniformType::Vec4);
     m_uShelter = bgfx::createUniform("u_shelter", bgfx::UniformType::Vec4);
-    m_uPrints = bgfx::createUniform("u_prints", bgfx::UniformType::Vec4, Environment::kPrints * 2);
+    m_uMarks = bgfx::createUniform("u_marks", bgfx::UniformType::Vec4, 3);
     m_uGroundParams = bgfx::createUniform("u_groundParams", bgfx::UniformType::Vec4);
     m_sSunShadow = bgfx::createUniform("s_sunShadow", bgfx::UniformType::Sampler);
     m_uSunNearShadowMtx = bgfx::createUniform("u_sunNearShadowMtx", bgfx::UniformType::Mat4);
@@ -206,8 +207,26 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     return true;
 }
 
+void SceneRenderer::UpdateGroundMap(int size, int x, int y, int across, const uint16_t* texels)
+{
+    if (!bgfx::isValid(m_marksTexture))
+    {
+        m_marksTexture = bgfx::createTexture2D(static_cast<uint16_t>(size), static_cast<uint16_t>(size), false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_NONE);
+        const bgfx::Memory* none = bgfx::alloc(static_cast<uint32_t>(size) * static_cast<uint32_t>(size) * 8u);
+        std::memset(none->data, 0, none->size);
+        bgfx::updateTexture2D(m_marksTexture, 0, 0, 0, 0, static_cast<uint16_t>(size), static_cast<uint16_t>(size), none);
+    }
+    bgfx::updateTexture2D(m_marksTexture, 0, 0, static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint16_t>(across), static_cast<uint16_t>(across),
+                          bgfx::copy(texels, static_cast<uint32_t>(across) * static_cast<uint32_t>(across) * 8u));
+}
+
 void SceneRenderer::Shutdown()
 {
+    if (bgfx::isValid(m_marksTexture))
+    {
+        bgfx::destroy(m_marksTexture);
+        m_marksTexture = BGFX_INVALID_HANDLE;
+    }
     for (bgfx::TextureHandle* texture : {&m_lightData, &m_clusterGrid, &m_lightIndex})
     {
         if (bgfx::isValid(*texture))
@@ -251,7 +270,7 @@ void SceneRenderer::Shutdown()
         m_uSpotShadowMtx,  m_uSpotShadowAxis,  m_uSpotShadowParams, m_sSpotShadow,
         m_uShadowTexelWorld, m_uSunNearShadowMtx, m_uSunNearShadowAxis, m_uSunNearShadowParams,
         m_sSunNearShadow, m_sNormalMap, m_sBlendColor, m_uSurfaceParams,
-        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uPrints, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
+        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
         m_uSunFarShadowParams, m_uSunFarShadowTexel, m_sSunFarShadow};
     for (const bgfx::UniformHandle handle : uniforms)
     {
@@ -278,7 +297,7 @@ void SceneRenderer::Shutdown()
     m_uSunNearShadowMtx = m_uSunNearShadowAxis = m_uSunNearShadowParams = m_sSunNearShadow = BGFX_INVALID_HANDLE;
     m_uSunFarShadowMtx = m_uSunFarShadowAxis = m_uSunFarShadowParams = m_uSunFarShadowTexel = m_sSunFarShadow = BGFX_INVALID_HANDLE;
     m_sNormalMap = m_sBlendColor = m_uSurfaceParams = BGFX_INVALID_HANDLE;
-    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uPrints = m_uGroundParams = BGFX_INVALID_HANDLE;
+    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uGroundParams = BGFX_INVALID_HANDLE;
 
     if (bgfx::isValid(m_reflectionTarget))
     {
@@ -350,13 +369,12 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
                                      std::clamp(environment.shelterWet, 0.0f, 1.0f), std::clamp(environment.shelterSnow, 0.0f, 1.0f)};
     const float shelter[4] = {environment.shelter.x, environment.shelter.y, environment.shelter.z, environment.waterLevel};
     bgfx::setUniform(m_uShelter, shelter);
-    const int prints = std::clamp(environment.printCount, 0, Environment::kPrints);
-    const float groundParams[4] = {static_cast<float>(prints), environment.waterClock, environment.waterWets, environment.waterReach};
+    const bool marked = environment.marked && bgfx::isValid(m_marksTexture);
+    const float groundParams[4] = {marked ? 1.0f : 0.0f, environment.waterClock, environment.waterWets, environment.waterReach};
     bgfx::setUniform(m_uGroundParams, groundParams);
-    if (prints > 0)
-    {
-        bgfx::setUniform(m_uPrints, environment.prints, static_cast<uint16_t>(prints * 2));
-    }
+    m_groundParamsNow = glm::make_vec4(groundParams);
+    m_marksNow = {environment.marks, environment.marksTint, environment.cover};
+    bgfx::setUniform(m_uMarks, m_marksNow.data(), 3);
     bgfx::setUniform(m_uSurfaceWeather, surfaceWeather);
     m_surfaceWeatherNow = glm::make_vec4(surfaceWeather);
 
@@ -459,7 +477,7 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
 {
     const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const float nearer[4] = {0.0f, 0.0f, 0.0f, material.drawnNearer};
-    const float cut[4] = {0.0f, 0.0f, 0.0f, CutoutKind(material)};
+    const float cut[4] = {0.0f, 0.0f, material.soft ? -1.0f : 0.0f, CutoutKind(material)};
     bgfx::setUniform(m_uMaterialParams, cut);
     bgfx::setUniform(m_uOrganic, none);
     if (material.cutout && m_textures != nullptr)
@@ -469,6 +487,12 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
         bgfx::setUniform(m_uWind, glm::value_ptr(m_windNow));
         bgfx::setUniform(m_uSurfaceWeather, glm::value_ptr(m_surfaceWeatherNow));
         bgfx::setUniform(m_uCameraPosition, glm::value_ptr(m_cameraNow));
+        bgfx::setUniform(m_uGroundParams, glm::value_ptr(m_groundParamsNow));
+        if (material.soft && m_groundParamsNow.x > 0.5f)
+        {
+            bgfx::setUniform(m_uMarks, m_marksNow.data(), 3);
+            bgfx::setTexture(4, m_sReflection, m_marksTexture);
+        }
     }
     bgfx::setUniform(m_uOrganicBeat, nearer);
     PlaceFrom(Renderer::kViewDepth, model);
@@ -491,7 +515,7 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
                                const glm::mat4& model, uint64_t state)
 {
     const float baseColor[4] = {material.baseColor.r, material.baseColor.g, material.baseColor.b, std::clamp(material.weathering, 0.0f, 1.0f)};
-    const float materialParams[4] = {material.metallic, material.roughness, material.reflectivity,
+    const float materialParams[4] = {material.metallic, material.roughness, material.soft ? -1.0f : material.reflectivity,
                                      material.glass > 0.0f ? -1.0f - std::clamp(material.glass, 0.0f, 1.0f) : CutoutKind(material)};
     // A card is seen from both sides
     if (material.cutout)
@@ -554,7 +578,7 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
         bgfx::setTexture(6, m_sLampShadow, m_lampShadows.Ready() ? m_lampShadows.Texture() : white);
         // The mirror, for the same reason
         bgfx::setTexture(4, m_sReflection,
-                         bgfx::isValid(m_reflectionTexture) ? m_reflectionTexture : white);
+                         material.soft && bgfx::isValid(m_marksTexture) ? m_marksTexture : bgfx::isValid(m_reflectionTexture) ? m_reflectionTexture : white);
     }
 
     BindClusterTextures();

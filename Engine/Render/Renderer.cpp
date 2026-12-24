@@ -6,6 +6,7 @@
 #include <bgfx/platform.h>
 #include <bx/bx.h>
 #include <bx/debug.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image_write.h>
 
@@ -173,6 +174,7 @@ struct Renderer::Impl
     glm::mat4 turned{1.0f}; // the same, from the eye
     glm::vec3 eye{0.0f};
     glm::mat4 projection{1.0f};
+    glm::vec2 aside{0.0f}; // SetJitter
     std::string pendingScreenshot;
     uint32_t frameNumber = 0;
     bool drawing = false;
@@ -265,6 +267,7 @@ bool Renderer::Init(const RendererDesc& desc)
     bgfx::setViewName(kViewDebug, "DebugDraw");
     // In the order things are sent to it
     bgfx::setViewMode(kViewDebug, bgfx::ViewMode::Sequential);
+    bgfx::setViewMode(kViewDecals, bgfx::ViewMode::Sequential);
     // The lamps' shadows run first, before anything that is lit by them
     {
         std::vector<bgfx::ViewId> order;
@@ -280,10 +283,17 @@ bool Renderer::Init(const RendererDesc& desc)
             }
             if (v == kViewTranslucent)
             {
+                order.push_back(kViewDecals);
                 order.push_back(kViewStorm);
                 order.push_back(kViewStorm + 1);
+                order.push_back(kViewSolid);
             }
-            if (v != kViewDepth && v != kViewStorm && v != kViewStorm + 1 && (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount))
+            if (v == kViewPostFirst)
+            {
+                order.insert(order.end(), {kViewOcclusionFirst, kViewOcclusionFirst + 1, kViewResolve, kViewResolve + 1});
+            }
+            if (v != kViewDepth && v != kViewStorm && v != kViewStorm + 1 && v != kViewDecals && v != kViewSolid && v != kViewResolve && v != kViewResolve + 1 && v != kViewOcclusionFirst &&
+                v != kViewOcclusionFirst + 1 && (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount))
             {
                 order.push_back(static_cast<bgfx::ViewId>(v));
             }
@@ -369,6 +379,11 @@ void Renderer::SetCamera(const glm::mat4& view, const glm::mat4& projection, con
     m_impl->turned[3] = glm::vec4(glm::length(off) < 0.01f ? glm::vec3(0.0f) : off, 1.0f);
 }
 
+void Renderer::SetJitter(const glm::vec2& aside)
+{
+    m_impl->aside = aside;
+}
+
 const glm::vec3& Renderer::Eye() const
 {
     return m_impl->eye;
@@ -376,7 +391,7 @@ const glm::vec3& Renderer::Eye() const
 
 glm::vec3 Renderer::DrawnFrom(bgfx::ViewId view) const
 {
-    return view == kViewDepth || view == kViewMain || view == kViewTranslucent ? m_impl->eye : glm::vec3(0.0f);
+    return view == kViewDepth || view == kViewMain || view == kViewTranslucent || view == kViewDecals ? m_impl->eye : glm::vec3(0.0f);
 }
 
 const glm::mat4& Renderer::ViewMatrix() const
@@ -432,25 +447,29 @@ void Renderer::BeginFrame()
     bgfx::setViewFrameBuffer(kViewDepth, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewMain, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewDebug, impl.sceneTarget);
+    bgfx::setViewFrameBuffer(kViewDecals, impl.sceneTarget);
     const auto w = static_cast<uint16_t>(impl.width);
     const auto h = static_cast<uint16_t>(impl.height);
+    const glm::mat4 projection = glm::translate(glm::mat4(1.0f), glm::vec3(impl.aside, 0.0f)) * impl.projection;
 
     // The world's depth clears the colour and the depth and is drawn first
     bgfx::setViewRect(kViewDepth, 0, 0, w, h);
     bgfx::setViewClear(kViewDepth, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, impl.clearColor, Depth::Clear(), 0);
-    bgfx::setViewTransform(kViewDepth, glm::value_ptr(impl.turned), glm::value_ptr(impl.projection));
+    bgfx::setViewTransform(kViewDepth, glm::value_ptr(impl.turned), glm::value_ptr(projection));
     bgfx::touch(kViewDepth);
     bgfx::setViewRect(kViewMain, 0, 0, w, h);
     bgfx::setViewClear(kViewMain, BGFX_CLEAR_NONE, impl.clearColor, Depth::Clear(), 0);
-    bgfx::setViewTransform(kViewMain, glm::value_ptr(impl.turned), glm::value_ptr(impl.projection));
+    bgfx::setViewTransform(kViewMain, glm::value_ptr(impl.turned), glm::value_ptr(projection));
     bgfx::touch(kViewMain);
     bgfx::setViewRect(kViewSky, 0, 0, w, h);
     bgfx::setViewClear(kViewSky, BGFX_CLEAR_NONE, impl.clearColor, Depth::Clear(), 0);
     bgfx::setViewRect(kViewSkyBodies, 0, 0, w, h);
     bgfx::setViewClear(kViewSkyBodies, BGFX_CLEAR_NONE, impl.clearColor, Depth::Clear(), 0);
 
+    bgfx::setViewRect(kViewDecals, 0, 0, w, h);
+    bgfx::setViewTransform(kViewDecals, glm::value_ptr(impl.turned), glm::value_ptr(projection));
     bgfx::setViewRect(kViewDebug, 0, 0, w, h);
-    bgfx::setViewTransform(kViewDebug, glm::value_ptr(impl.turned), glm::value_ptr(impl.projection));
+    bgfx::setViewTransform(kViewDebug, glm::value_ptr(impl.turned), glm::value_ptr(projection));
 }
 
 void Renderer::EndFrame()

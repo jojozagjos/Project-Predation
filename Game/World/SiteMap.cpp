@@ -133,27 +133,7 @@ MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float se
         return static_cast<uint32_t>(mesh.vertices.size() - 1);
     };
     const uint32_t steel = PaintVertex(glm::vec3(0.16f, 0.17f, 0.18f));
-    // The arm, a thin square bar from the swivel out to the ring's top
     const glm::vec3 mouth = pivot + out * kArm - glm::vec3(0.0f, kMouth * 0.15f, 0.0f);
-    {
-        const glm::vec3 from = pivot;
-        const glm::vec3 to = mouth + glm::vec3(0.0f, kMouth, 0.0f) * 0.85f;
-        const glm::vec3 a = glm::normalize(to - from);
-        const glm::vec3 u = glm::normalize(glm::cross(a, side)) * 0.02f;
-        const glm::vec3 w = side * 0.02f;
-        const glm::vec3 corners[4] = {u + w, -u + w, -u - w, u - w};
-        const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
-        for (int k = 0; k < 4; ++k)
-        {
-            add(from + corners[k], glm::normalize(corners[k]), steel);
-            add(to + corners[k], glm::normalize(corners[k]), steel);
-        }
-        for (uint32_t k = 0; k < 4; ++k)
-        {
-            const uint32_t n = (k + 1) % 4;
-            mesh.indices.insert(mesh.indices.end(), {base + k * 2, base + n * 2, base + k * 2 + 1, base + k * 2 + 1, base + n * 2, base + n * 2 + 1});
-        }
-    }
     // The spine of the sock
     std::vector<glm::vec3> spine(static_cast<size_t>(kRings + 1));
     std::vector<glm::vec3> along(static_cast<size_t>(kRings + 1));
@@ -180,7 +160,7 @@ MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float se
         const glm::vec3 way = along[static_cast<size_t>(i)];
         const glm::vec3 u = glm::normalize(glm::cross(way, side));
         const glm::vec3 v = glm::normalize(glm::cross(u, way));
-        const float ripple = 1.0f + 0.06f * filled * std::sin(t * 11.0f - seconds * 10.0f);
+        const float ripple = i == 0 ? 1.0f : 1.0f + 0.06f * filled * std::sin(t * 11.0f - seconds * 10.0f);
         const float open = i == 0 ? 1.0f : glm::mix(0.35f, 1.0f, std::sqrt(filled));
         const float radius = glm::mix(kMouth, kTail, t) * ripple;
         for (int s = 0; s < kSides; ++s)
@@ -189,6 +169,82 @@ MeshData SockShape(const glm::vec3& pivot, float angle, float strength, float se
             const glm::vec3 radial = u * (std::cos(a) * radius * open) + v * (std::sin(a) * radius);
             ring[static_cast<size_t>(i * kSides + s)] = spine[static_cast<size_t>(i)] + radial;
             normal[static_cast<size_t>(i * kSides + s)] = glm::normalize(radial);
+        }
+    }
+    // Its steel: a collar that turns on the pole, a hoop its mouth is sewn to, and four stays from the one to the other
+    const auto bar = [&](const std::vector<glm::vec3>& line, float thick, bool closed)
+    {
+        constexpr uint32_t kRound = 6;
+        const auto base = static_cast<uint32_t>(mesh.vertices.size());
+        const size_t count = line.size();
+        for (size_t i = 0; i < count; ++i)
+        {
+            const glm::vec3& before = line[i > 0 ? i - 1 : closed ? count - 1 : 0];
+            const glm::vec3& after = line[i + 1 < count ? i + 1 : closed ? 0 : i];
+            const glm::vec3 way = glm::normalize(after - before);
+            const glm::vec3 u = glm::normalize(glm::cross(way, std::abs(way.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : out));
+            const glm::vec3 w = glm::cross(way, u);
+            for (uint32_t k = 0; k < kRound; ++k)
+            {
+                const float a = glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(kRound);
+                const glm::vec3 n = u * std::cos(a) + w * std::sin(a);
+                add(line[i] + n * thick, n, steel);
+            }
+        }
+        const auto rings = static_cast<uint32_t>(count);
+        for (uint32_t i = 0; i < (closed ? rings : rings - 1); ++i)
+        {
+            const uint32_t next = (i + 1) % rings;
+            for (uint32_t k = 0; k < kRound; ++k)
+            {
+                const uint32_t n = (k + 1) % kRound;
+                mesh.indices.insert(mesh.indices.end(), {base + i * kRound + k, base + i * kRound + n, base + next * kRound + k,
+                                                         base + next * kRound + k, base + i * kRound + n, base + next * kRound + n});
+            }
+        }
+    };
+    const size_t steelFrom = mesh.indices.size();
+    bar(std::vector<glm::vec3>(ring.begin(), ring.begin() + kSides), 0.016f, true);
+    const glm::vec3 collar = pivot + glm::vec3(0.0f, -0.1f, 0.0f);
+    for (const size_t s : {size_t{0}, size_t{4}, size_t{8}, size_t{12}})
+    {
+        const glm::vec3 from = collar + glm::vec3(0.0f, s == 0 ? -0.07f : s == 8 ? 0.07f : 0.0f, 0.0f) + out * 0.05f;
+        bar({from, ring[s]}, 0.013f, false);
+    }
+    {
+        // Round the pole, its two ends closed
+        constexpr uint32_t kRound = 14;
+        constexpr float kWide = 0.088f;
+        constexpr float kHigh = 0.13f;
+        const auto base = static_cast<uint32_t>(mesh.vertices.size());
+        const glm::vec3 up{0.0f, 1.0f, 0.0f};
+        for (uint32_t k = 0; k < kRound; ++k)
+        {
+            const float a = glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(kRound);
+            const glm::vec3 n = out * std::cos(a) + side * std::sin(a);
+            add(collar + n * kWide - up * kHigh, n, steel);
+            add(collar + n * kWide + up * kHigh, n, steel);
+            add(collar + n * kWide - up * kHigh, -up, steel);
+            add(collar + n * kWide + up * kHigh, up, steel);
+        }
+        const uint32_t under = add(collar - up * kHigh, -up, steel);
+        const uint32_t over = add(collar + up * kHigh, up, steel);
+        for (uint32_t k = 0; k < kRound; ++k)
+        {
+            const uint32_t p = base + k * 4;
+            const uint32_t q = base + (k + 1) % kRound * 4;
+            mesh.indices.insert(mesh.indices.end(), {p, p + 1, q, q, p + 1, q + 1, under, p + 2, q + 2, over, q + 3, p + 3});
+        }
+    }
+    for (size_t i = steelFrom; i < mesh.indices.size(); i += 3)
+    {
+        // Wound to face the way its normals do
+        const MeshVertex& a = mesh.vertices[mesh.indices[i]];
+        const MeshVertex& b = mesh.vertices[mesh.indices[i + 1]];
+        const MeshVertex& c = mesh.vertices[mesh.indices[i + 2]];
+        if (glm::dot(glm::cross(b.position - a.position, c.position - a.position), a.normal + b.normal + c.normal) < 0.0f)
+        {
+            std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
         }
     }
     // Five bands, orange and white, each its own run of rings so the colours meet in a clean line, a dark hem round the mouth
@@ -625,9 +681,13 @@ void BuildPontoon(const glm::vec3& middle, const glm::vec2& along, float deckTop
     };
     // The deck: plate over a frame of beams
     box("site_pontoon_deck", {-kHalf, -0.25f, -kHalf}, {kHalf, 0.0f, kHalf}, deck, true);
-    for (const float z : {-kHalf + 0.3f, -4.0f, 4.0f, kHalf - 0.3f})
+    for (const float z : {-kHalf + 0.3f, -9.0f, -3.0f, 3.0f, 9.0f, kHalf - 0.3f})
     {
         box("site_pontoon_beam", {-kHalf + 0.2f, -0.75f, z - 0.15f}, {kHalf - 0.2f, -0.25f, z + 0.15f}, steel, false);
+    }
+    for (const float x : {-kHalf + 0.36f, -9.0f, 9.0f, kHalf - 0.36f})
+    {
+        box("site_pontoon_beam", {x - 0.15f, -0.65f, -kHalf + 0.5f}, {x + 0.15f, -0.24f, kHalf - 0.5f}, steel, false);
     }
     for (int side = 0; side < 4; ++side)
     {
@@ -652,9 +712,14 @@ void BuildPontoon(const glm::vec3& middle, const glm::vec2& along, float deckTop
     {
         for (const float z : {-9.0f, 9.0f})
         {
-            const float tall = deckTop - 0.75f - bottom;
+            // Up to the underside of the deck, a head on it under the plate
+            constexpr float kUnder = 0.24f;
+            const float tall = deckTop - kUnder - bottom;
             Transform leg;
-            leg.position = at(x, (bottom - deckTop - 0.75f) * 0.5f, z);
+            leg.position = at(x, (bottom - deckTop - kUnder) * 0.5f, z);
+            Transform head;
+            head.position = at(x, -kUnder - 0.02f - 0.08f, z);
+            builder.AddMesh("site_pontoon_float", head, Primitives::Cylinder(1.05f, 0.16f, 20), steel, false);
             builder.AddMesh("site_pontoon_float", leg, Primitives::Cylinder(0.75f, tall, 20), floats, true);
             // A wider collar where the sea rises and falls on it
             Transform collar;
@@ -1959,14 +2024,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     // Where something stands on the ground
     const auto lift = [&](glm::vec2 at, float reach)
     {
-        float low = m_terrain.Height(at.x, at.y);
-        for (int k = 0; k < 16; ++k)
-        {
-            const float a = glm::two_pi<float>() * static_cast<float>(k) / 8.0f;
-            const float out = reach * (k % 2 == 1 ? 1.4142f : 1.0f) * (k < 8 ? 1.0f : 0.5f); // Its edges and corners, then halfway
-            low = std::min(low, m_terrain.Height(at.x + std::cos(a) * out, at.y + std::sin(a) * out));
-        }
-        return low - m_plan.origin.y;
+        return SitePlan::Foot([this](float x, float z) { return m_terrain.Height(x, z); }, at, reach) - m_plan.origin.y;
     };
 
     mark("props");
@@ -2125,16 +2183,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         for (FacilityMap::Lift shaft : building->Lifts())
         {
             shaft.building = static_cast<int>(b);
-            // The light in its car
-            if (lights != nullptr)
-            {
-                const glm::vec3 car = shaft.centre + glm::vec3(0.0f, FacilitySpec::kLiftCarHeight - 0.05f, 0.0f);
-                shaft.lamp = lights->AddLamp(car, {0.0f, -1.0f, 0.0f}, {1.0f, 0.95f, 0.86f}, 2.5f, 4.0f, 70.0f, 160.0f, 0);
-                const float inside = FacilityLayout::kCell * 0.5f - FacilitySpec::kHalfWall; // the shaft, inside its walls
-                const glm::vec3 reach{inside, 0.0f, inside};
-                lights->Bound(shaft.lamp, shaft.centre - reach - glm::vec3(0.0f, 0.05f, 0.0f),
-                              shaft.centre + reach + glm::vec3(0.0f, FacilitySpec::kLiftCarHeight + 0.1f, 0.0f));
-            }
+            shaft.lamp = AddLiftLamp(shaft, lights);
             m_lifts.push_back(shaft);
         }
         m_buildings.push_back(std::move(building));
@@ -2160,8 +2209,28 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                    }
                                    bed.round.emplace_back(m_plan.landing.x, m_plan.landing.z, 14.0f);
                                    bed.height = [this](float x, float z) { return m_terrain.Height(x, z); };
-                                   bed.clear = [this](const glm::vec2& at)
+                                   const std::vector<Landmark::Placed> landmarks = Landmark::Scatter(seed, m_look.biome, m_look.terrain, m_plan, m_terrain);
+                                   bed.clear = [this, &landmarks](const glm::vec2& at, float reach)
                                    {
+                                       // Off whatever stands on the floor: tanks, pipes, masts, containers
+                                       for (const SitePlan::Block& block : m_plan.blocks)
+                                       {
+                                           const glm::vec2 off = at - glm::vec2(block.centre.x, block.centre.z);
+                                           const float c = std::cos(block.yaw);
+                                           const float s = std::sin(block.yaw);
+                                           const glm::vec2 own = glm::abs(glm::vec2(off.x * c - off.y * s, off.x * s + off.y * c)) - glm::vec2(block.size.x, block.size.z) * 0.5f;
+                                           if (glm::length(glm::max(own, glm::vec2(0.0f))) < reach + 0.5f)
+                                           {
+                                               return false;
+                                           }
+                                       }
+                                       for (const Landmark::Placed& landmark : landmarks)
+                                       {
+                                           if (glm::distance(at, glm::vec2(landmark.at.x, landmark.at.z)) < landmark.radius + reach)
+                                           {
+                                               return false;
+                                           }
+                                       }
                                        if (m_plan.OnBuilding(at, 1.5f) || glm::distance(at, glm::vec2(m_plan.landing.x, m_plan.landing.z)) < 14.0f)
                                        {
                                            return false;
@@ -2278,6 +2347,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         terrainMaterial = Surfaces::ApplyBlend(terrainMaterial, m_look.blend, 3.0f, m_look.blendColour, m_look.blendShare,
                                                m_terrain.HasWater() ? m_look.blendShore : 0.0f);
     }
+    terrainMaterial.soft = true;
     m_terrain.SetSecondLow(Surfaces::GathersLow(m_look.blend));
     m_terrain.SetCrusted(m_look.liquid == Look::Liquid::Acid);
     m_groundMaterial = terrainMaterial;
@@ -2398,6 +2468,14 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             vertex.uv = {m_terrain.SecondLean(vertex.position.x, vertex.position.z), SiteTerrain::kLeanKnown};
         }
         builder.AddMesh("site_ground_mouth", Transform{}, caveMouthGround, terrainMaterial, true);
+    }
+    for (const SitePlan::Road& road : m_plan.roads)
+    {
+        if (road.rutted)
+        {
+            const MeshData laid = LoadingAside([&] { return m_terrain.RoadMesh(road, m_look.ground, cliffColour, grassy ? &grownOver : nullptr); });
+            builder.AddMesh("site_road", Transform{}, laid, Surfaces::Apply(Material::Diffuse(glm::vec3(1.0f), 1.0f), "regolith", 3.0f, 0.5f, true), false);
+        }
     }
     // The earth banked against any building set into a hillside
     for (const FacilityLayout& building : m_plan.buildings)
@@ -4214,6 +4292,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         m_coverMaterial = leaves;
         m_coverMaterial.cover = true;
+        m_coverMaterial.soft = true;
         m_coverMaterial.baseColor = grassColour * 2.4f;
         m_coverDetail = -1.0f; // Every square of it made anew
         m_bloomMaterial = leaves;
@@ -4443,6 +4522,76 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         m_windsock = scene.CreateMeshEntity("site_windsock", Transform{}, mesh, cloth);
         m_entities.push_back(m_windsock);
     }
+    // Fences over the land, each bay sloped with the ground it crosses
+    for (const SitePlan::Fence& fence : m_plan.fences)
+    {
+        const float tall = fence.kind == "fence_low_" ? 1.2f : fence.kind == "fence_mid_" ? 2.2f : 3.0f;
+        const std::vector<glm::vec2>& line = fence.line;
+        std::vector<float> stands;
+        for (const glm::vec2& at : line)
+        {
+            stands.push_back(lift(at, 0.12f) - 0.02f);
+        }
+        // Over any hump between two posts
+        std::vector<float> tops = stands;
+        for (size_t i = 0; i + 1 < line.size(); ++i)
+        {
+            float over = 0.0f;
+            for (int k = 1; k < 8; ++k)
+            {
+                const float t = static_cast<float>(k) / 8.0f;
+                const glm::vec2 at = glm::mix(line[i], line[i + 1], t);
+                over = std::max(over, m_terrain.Height(at.x, at.y) - m_plan.origin.y - glm::mix(stands[i], stands[i + 1], t));
+            }
+            tops[i] = std::max(tops[i], stands[i] + over);
+            tops[i + 1] = std::max(tops[i + 1], stands[i + 1] + over);
+        }
+        const auto steep = [&](size_t i) { return std::abs(tops[i + 1] - tops[i]) > 1.7f; };
+        builder.SetStructure(ground);
+        for (size_t i = 0; i < line.size(); ++i)
+        {
+            const bool ends = i + 1 == line.size();
+            const glm::vec2 way = glm::normalize(ends ? line[i] - line[i - 1] : line[i + 1] - line[i]);
+            Transform where;
+            where.position = {line[i].x, m_plan.origin.y + stands[i], line[i].y};
+            where.rotation = glm::angleAxis(std::atan2(-way.y, way.x), glm::vec3(0.0f, 1.0f, 0.0f));
+            const bool alone = (i == 0 || steep(i - 1)) && (ends || steep(i));
+            if (!alone)
+            {
+                Transform post = where;
+                post.scale.y = 1.0f + (tops[i] - stands[i]) / tall;
+                for (const PropKit::Part& part : PropKit::Find(fence.kind + "post"))
+                {
+                    builder.AddMesh("site_fence_post", post, part.mesh, FacilityMap::PartMaterial(part.kind), false);
+                }
+            }
+            if (ends || steep(i))
+            {
+                continue;
+            }
+            const float length = glm::distance(line[i], line[i + 1]);
+            const float rise = tops[i + 1] - tops[i];
+            where.position.y = m_plan.origin.y + tops[i];
+            for (const PropKit::Part& part : PropKit::Find(fence.kind + "panel"))
+            {
+                MeshData mesh = part.mesh;
+                for (MeshVertex& vertex : mesh.vertices)
+                {
+                    const float along = vertex.position.x / 2.5f;
+                    vertex.position.y += along * rise + 0.03f;
+                    vertex.position.x = along * length;
+                }
+                builder.SetShadows(part.kind != FacilityMap::Piece::Kind::Glass);
+                builder.AddMesh("site_fence_panel", where, mesh, FacilityMap::PartMaterial(part.kind), false);
+            }
+            builder.SetShadows(true);
+            Transform solid;
+            solid.position = glm::vec3((line[i].x + line[i + 1].x) * 0.5f, m_plan.origin.y + (tops[i] + tops[i + 1]) * 0.5f + tall * 0.5f, (line[i].y + line[i + 1].y) * 0.5f);
+            solid.rotation = where.rotation * glm::angleAxis(std::atan2(rise, length), glm::vec3(0.0f, 0.0f, 1.0f));
+            builder.AddSolid(solid, {std::hypot(length, rise), tall, 0.08f});
+        }
+        builder.SetStructure(0);
+    }
     // What stands out on the land round it (an outpost's)
     if (!m_plan.outlying.empty())
     {
@@ -4479,35 +4628,12 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         const RayHit hit = physics.RayCastStatic(glm::vec3(x, ground + 30.0f, z), glm::vec3(0.0f, -1.0f, 0.0f), 30.5f);
         return hit && hit.position.y > ground + 0.12f;
     };
-    // The wheel ruts of its roads
-    if (!groundOnly && !m_plan.roads.empty())
-    {
-        const MeshData ruts = SiteRoad::Ruts(m_plan, m_terrain, seed, [this](float x, float z) { return GroundTint(x, z); }, covered);
-        if (!ruts.indices.empty())
-        {
-            const MeshHandle mesh = meshes.Upload(ruts, m_tag + "_ruts");
-            m_meshHandles.push_back(mesh);
-            Material marked = Material::Diffuse(glm::vec3(1.0f), 0.9f);
-            marked.weathering = 0.0f;
-            marked.decal = true;
-            const Entity entity = scene.CreateMeshEntity("site_ruts", Transform{}, mesh, marked);
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
-            {
-                renderer->castsShadow = false;
-                renderer->blocksSky = false;
-                renderer->ignoresHiddenRegions = true; // Spread over the site
-            }
-            m_entities.push_back(entity);
-            m_farParts.push_back(entity);
-        }
-        PRED_LOG_INFO(Gameplay, "Site roads: {}, {} vertices of ruts", m_plan.roads.size(), ruts.vertices.size());
-    }
-    mark("roads");
-
     // The marks what lives here has left (Spoor)
+    m_oldSteps.clear();
     if (!groundOnly && m_fauna.Any())
     {
         const Spoor::Marks marks = Spoor::Make(seed, m_plan, m_terrain, m_fauna, [this](float x, float z) { return GroundTint(x, z); }, covered);
+        m_oldSteps = marks.steps;
         for (const bool stains : {true, false})
         {
             const MeshData& shape = stains ? marks.stains : marks.solid;
@@ -4532,17 +4658,21 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         PRED_LOG_INFO(Gameplay, "Site spoor: {} vertices of marks, {} of things", marks.stains.vertices.size(), marks.solid.vertices.size());
     }
-    // Its birds and fish (Wildlife)
-    if (!groundOnly)
+    // Its birds and fish (Wildlife); an outpost has the birds
     {
         Wildlife::Setup animals;
         animals.seed = seed;
         animals.biome = m_look.biome;
         animals.air = !m_look.airless && !caverned;
-        animals.water = m_terrain.HasWater() && m_look.liquid == Look::Liquid::Water;
+        animals.water = !groundOnly && m_terrain.HasWater() && m_look.liquid == Look::Liquid::Water;
         animals.middle = glm::vec2(m_plan.origin.x, m_plan.origin.z) + glm::vec2(m_plan.size * 0.5f);
         animals.size = m_plan.size;
         animals.ground = [this](float x, float z) { return m_terrain.GroundHeight(x, z); };
+        animals.top = [this](float x, float z)
+        {
+            const float ground = m_terrain.GroundHeight(x, z);
+            return m_terrain.HasWater() ? std::max(ground, m_terrain.WaterLevel()) : ground;
+        };
         // The open water only
         animals.depth = [this](const glm::vec3& at, float& surface)
         {
@@ -4560,11 +4690,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         {
             m_meshHandles.push_back(mesh);
         }
-        PRED_LOG_INFO(Gameplay, "Site wildlife: {}", m_wildlife.Describe());
-    }
-    else
-    {
-        m_wildlife.Forget();
+        PRED_LOG_INFO(Gameplay, "{} wildlife: {}", groundOnly ? "Outpost" : "Site", m_wildlife.Describe());
     }
     m_built = true;
     PRED_LOG_INFO(Gameplay, "Site {}: {} buildings, {} pieces outside, {} lamps outside, {} doors in all", seed,
@@ -4584,7 +4710,31 @@ CinePose SiteMap::ShuttleHome() const
     return {m_plan.ShuttleBase(), TurnFromDegrees({0.0f, glm::degrees(m_plan.landingYaw) + 180.0f, 0.0f})};
 }
 
+int SiteMap::AddLiftLamp(const FacilityMap::Lift& shaft, LevelLights* lights)
+{
+    if (lights == nullptr)
+    {
+        return -1;
+    }
+    const glm::vec3 car = shaft.centre + glm::vec3(0.0f, FacilitySpec::kLiftCarHeight - 0.05f, 0.0f);
+    const int lamp = lights->AddLamp(car, {0.0f, -1.0f, 0.0f}, {1.0f, 0.95f, 0.86f}, 2.5f, 4.0f, 70.0f, 160.0f, 0);
+    const float inside = FacilityLayout::kCell * 0.5f - FacilitySpec::kHalfWall; // the shaft, inside its walls
+    const glm::vec3 reach{inside, 0.0f, inside};
+    lights->Bound(lamp, shaft.centre - reach - glm::vec3(0.0f, 0.05f, 0.0f), shaft.centre + reach + glm::vec3(0.0f, FacilitySpec::kLiftCarHeight + 0.1f, 0.0f));
+    return lamp;
+}
+
 void SiteMap::FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const
+{
+    std::vector<const FacilityMap*> buildings;
+    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    {
+        buildings.push_back(building.get());
+    }
+    FillOccludersOf(buildings, into, view, projection, eye);
+}
+
+void SiteMap::FillOccludersOf(const std::vector<const FacilityMap*>& buildings, OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye)
 {
     constexpr size_t kMost = 160;
     constexpr float kLeast = 0.012f;
@@ -4592,7 +4742,7 @@ void SiteMap::FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const 
     const glm::vec3 ahead = -glm::vec3(glm::transpose(glm::mat3(view))[2]);
     thread_local std::vector<std::pair<float, const AABB*>> best;
     best.clear();
-    for (const std::unique_ptr<FacilityMap>& building : m_buildings)
+    for (const FacilityMap* building : buildings)
     {
         for (const AABB& box : building->Occluders())
         {

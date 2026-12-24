@@ -7,8 +7,10 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <array>
+#include <atomic>
 #include <vector>
 
 struct SDL_AudioStream;
@@ -72,7 +74,8 @@ public:
         uint32_t started = 0; // since the engine came up
         uint32_t stolen = 0;  // cut short because everything was busy
         uint32_t clipped = 0; // mixed frames that had to be limited
-        uint32_t recovered = 0;
+        uint32_t recovered = 0; // times the mix had to be started afresh
+        uint32_t starved = 0;   // times nothing was left waiting for the device
     };
 
     AudioEngine() = default;
@@ -108,6 +111,7 @@ public:
     void StopAll();
     void SetVoicePosition(VoiceId voice, const glm::vec3& position);
     void SetVoiceGain(VoiceId voice, float gain);
+    void SetVoicePitch(VoiceId voice, float pitch);
     void SetVoiceOcclusion(VoiceId voice, float occlusion);
     // Heard over a hand radio: in the ear, thin, a little broken up
     void SetVoiceRadio(VoiceId voice, bool radio);
@@ -133,6 +137,12 @@ public:
     void Mix(float* out, int frames);
 
     Stats GetStats() const;
+    // Keeps what is mixed from now, for so long
+    void Capture(float seconds);
+    // What was kept, once it is all there: interleaved stereo
+    bool TakeCapture(std::vector<float>& out);
+    // Every voice sounding, a line each
+    std::vector<std::string> Sounding() const;
 
 private:
     // Sound that is still arriving
@@ -207,6 +217,14 @@ private:
     float m_submergedMixed = 0.0f;
     float m_vacuum = 0.0f;
     float m_vacuumMixed = 0.0f;
+
+    std::vector<float> m_captured;
+    size_t m_captureWanted = 0;
+
+    // Keeps the device in sound, on a thread of its own
+    void Feed();
+    std::thread m_feeder;
+    std::atomic<bool> m_feeding{false};
 
     void MixLocked(float* out, int frames);
     Voice* FindVoice(VoiceId id);

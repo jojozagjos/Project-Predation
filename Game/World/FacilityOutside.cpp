@@ -28,11 +28,6 @@ constexpr float kFrameProud = 0.07f;
 constexpr float kJambProud = 0.09f;
 constexpr float kRibProud = 0.1f;
 constexpr float kCornerProud = 0.14f;
-// A canopy over a way out
-constexpr float kCanopyUnder = 2.95f;
-constexpr float kCanopyThick = 0.12f;
-constexpr float kCanopyOut = 1.4f;
-constexpr float kCanopyWidth = 2.6f;
 // The frame round a way out
 constexpr float kJamb = 0.15f;
 
@@ -810,6 +805,10 @@ struct Builder
             out.dressing.push_back(dressing);
         };
         const auto quarter = [&] { return static_cast<float>(random.Int(0, 3)) * glm::half_pi<float>(); };
+        if (look.mat.x >= 0)
+        {
+            taken(look.mat.x, look.mat.y, look.mat.x + 1, look.mat.y + 1);
+        }
 
         // An observatory's dome, on a drum
         if (look.dome)

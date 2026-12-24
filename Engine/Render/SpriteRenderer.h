@@ -24,7 +24,8 @@ struct Sprite
         Drop,
         Glass,    // a broken piece
         Spark,
-        Chip      // a broken piece of something solid
+        Chip,     // a broken piece of something solid
+        Bubble    // of air, under water
     };
     glm::vec3 at{0.0f};
     glm::vec3 colour{1.0f}; // linear light, lit and fogged already

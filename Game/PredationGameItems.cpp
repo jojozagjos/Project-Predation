@@ -749,6 +749,7 @@ void PredationGame::ThrowFlare(uint8_t player, const glm::vec3& from, const glm:
         {
             parts[i].material.emissive = kFlareGlow;
         }
+        parts[i].material.weathering = 0.0f;
         flare.parts.push_back(m_scene.CreateMeshEntity("flare", where, m_flareMeshes[i], parts[i].material));
         flare.tip = parts[i].glows ? flare.parts.back() : flare.tip;
     }

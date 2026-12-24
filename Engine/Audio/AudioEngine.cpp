@@ -20,34 +20,9 @@ namespace
 constexpr float kGainStep = 1.0f / 384.0f;
 constexpr float kStreamLeadMost = 0.22f;
 
-void SDLCALL FeedStream(void* userdata, SDL_AudioStream* stream, int additional, int /*total*/)
-{
-    auto* engine = static_cast<AudioEngine*>(userdata);
-    if (engine == nullptr || additional <= 0)
-    {
-        return;
-    }
-
-    // What fades out to nothing
-    FlushDenormals();
-    // Asked for bytes, thought about in frames
-    constexpr int kBytesPerFrame = static_cast<int>(sizeof(float)) * 2;
-    int framesWanted = additional / kBytesPerFrame;
-    // A little over, kept queued
-    const int queuedFrames = SDL_GetAudioStreamQueued(stream) / kBytesPerFrame;
-    const int aheadFrames = engine->SampleRate() * 30 / 1000;
-    framesWanted = std::max(framesWanted, aheadFrames - queuedFrames);
-
-    constexpr int kBlockFrames = 512;
-    float block[kBlockFrames * 2];
-    while (framesWanted > 0)
-    {
-        const int frames = std::min(framesWanted, kBlockFrames);
-        engine->Mix(block, frames);
-        SDL_PutAudioStreamData(stream, block, frames * kBytesPerFrame);
-        framesWanted -= frames;
-    }
-}
+// How much mixed sound is kept waiting for the device, seconds, and at most when that proves too little
+constexpr float kReserve = 0.045f;
+constexpr float kReserveMost = 0.12f;
 
 } // namespace
 
@@ -76,7 +51,7 @@ bool AudioEngine::Init(const Settings& settings)
     spec.channels = 2;
     spec.freq = m_settings.sampleRate;
 
-    m_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, FeedStream, this);
+    m_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (m_stream == nullptr)
     {
         PRED_LOG_WARN(Engine, "No audio device: {}", SDL_GetError());
@@ -84,14 +59,52 @@ bool AudioEngine::Init(const Settings& settings)
         return false;
     }
 
+    m_feeding = true;
+    m_feeder = std::thread([this] { Feed(); });
     SDL_ResumeAudioStreamDevice(m_stream);
     PRED_LOG_INFO(Engine, "Audio open: {} Hz stereo, up to {} voices", m_settings.sampleRate,
                   m_settings.maxVoices);
     return true;
 }
 
+void AudioEngine::Feed()
+{
+    // Mixed here, never on the device's own thread: whatever holds this up, what waits plays on
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_TIME_CRITICAL);
+    // What fades out to nothing
+    FlushDenormals();
+    constexpr int kBytesPerFrame = static_cast<int>(sizeof(float)) * 2;
+    constexpr int kBlockFrames = 256;
+    float block[kBlockFrames * 2];
+    float reserve = kReserve;
+    bool started = false;
+    while (m_feeding)
+    {
+        const int waiting = SDL_GetAudioStreamQueued(m_stream) / kBytesPerFrame;
+        if (started && waiting == 0)
+        {
+            reserve = std::min(reserve + 0.02f, kReserveMost);
+            std::lock_guard lock(m_mutex);
+            ++m_stats.starved;
+        }
+        const int wanted = static_cast<int>(reserve * static_cast<float>(m_settings.sampleRate)) - waiting;
+        for (int made = 0; made < wanted && m_feeding; made += kBlockFrames)
+        {
+            Mix(block, kBlockFrames);
+            SDL_PutAudioStreamData(m_stream, block, kBlockFrames * kBytesPerFrame);
+            started = true;
+        }
+        SDL_Delay(4);
+    }
+}
+
 void AudioEngine::Shutdown()
 {
+    m_feeding = false;
+    if (m_feeder.joinable())
+    {
+        m_feeder.join();
+    }
     if (m_stream != nullptr)
     {
         SDL_DestroyAudioStream(m_stream);
@@ -445,6 +458,15 @@ void AudioEngine::SetVoiceGain(VoiceId voice, float gain)
     }
 }
 
+void AudioEngine::SetVoicePitch(VoiceId voice, float pitch)
+{
+    std::lock_guard lock(m_mutex);
+    if (Voice* found = FindVoice(voice); found != nullptr && std::isfinite(pitch))
+    {
+        found->pitch = std::clamp(pitch, 0.05f, 8.0f);
+    }
+}
+
 bool AudioEngine::IsPlaying(VoiceId voice) const
 {
     std::lock_guard lock(m_mutex);
@@ -490,8 +512,8 @@ void AudioEngine::SetWorldHeld(bool held)
     {
         voice.frozen = held && !voice.helmet;
         // Faded back in from nothing when let go
-        voice.mixedLeft = -1.0f;
-        voice.mixedRight = -1.0f;
+        voice.mixedLeft = 0.0f;
+        voice.mixedRight = 0.0f;
     }
 }
 
@@ -513,6 +535,40 @@ AudioEngine::Stats AudioEngine::GetStats() const
     Stats stats = m_stats;
     stats.voices = static_cast<int>(m_voices.size());
     return stats;
+}
+
+void AudioEngine::Capture(float seconds)
+{
+    std::lock_guard lock(m_mutex);
+    m_captured.clear();
+    m_captureWanted = static_cast<size_t>(std::clamp(seconds, 0.1f, 60.0f) * static_cast<float>(m_settings.sampleRate)) * 2;
+    m_captured.reserve(m_captureWanted + 2048);
+}
+
+bool AudioEngine::TakeCapture(std::vector<float>& out)
+{
+    std::lock_guard lock(m_mutex);
+    if (m_captureWanted == 0 || m_captured.size() < m_captureWanted)
+    {
+        return false;
+    }
+    out = std::move(m_captured);
+    m_captured = {};
+    m_captureWanted = 0;
+    return true;
+}
+
+std::vector<std::string> AudioEngine::Sounding() const
+{
+    std::lock_guard lock(m_mutex);
+    std::vector<std::string> lines;
+    for (const Voice& voice : m_voices)
+    {
+        const auto named = std::find_if(m_byName.begin(), m_byName.end(), [&](const auto& each) { return voice.stream == kInvalidStream && each.second == voice.sound; });
+        lines.push_back(fmt::format("{} gain {:.2f} pitch {:.2f} heard {:.3f} {:.3f}{}{}", named != m_byName.end() ? named->first : "(a voice)", voice.gain, voice.pitch,
+                                    voice.mixedLeft, voice.mixedRight, voice.loop ? " loop" : "", voice.positioned ? fmt::format(" {:.0f} m", glm::distance(voice.position, m_listenerPosition)) : ""));
+    }
+    return lines;
 }
 
 AudioEngine::Voice* AudioEngine::FindVoice(VoiceId id)
@@ -838,6 +894,10 @@ void AudioEngine::MixLocked(float* out, int frames)
             ++m_stats.recovered;
             break;
         }
+    }
+    if (m_captured.size() < m_captureWanted)
+    {
+        m_captured.insert(m_captured.end(), out, out + static_cast<size_t>(frames) * 2);
     }
 }
 

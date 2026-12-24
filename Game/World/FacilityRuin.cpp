@@ -322,8 +322,12 @@ struct Builder
     // A chunk of broken concrete, about `size` across, flattish
     void Chunk(MeshData& mesh, const glm::vec3& at, const glm::vec3& size)
     {
-        const glm::quat turn = glm::angleAxis(Roll(0.0f, glm::two_pi<float>()), glm::vec3(0.0f, 1.0f, 0.0f)) *
-                               glm::angleAxis(Roll(-0.25f, 0.25f), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(Roll(-0.2f, 0.2f), glm::vec3(0.0f, 0.0f, 1.0f));
+        Chunk(mesh, at, size, glm::angleAxis(Roll(0.0f, glm::two_pi<float>()), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                  glm::angleAxis(Roll(-0.25f, 0.25f), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(Roll(-0.2f, 0.2f), glm::vec3(0.0f, 0.0f, 1.0f)));
+    }
+
+    void Chunk(MeshData& mesh, const glm::vec3& at, const glm::vec3& size, const glm::quat& turn)
+    {
         glm::vec3 corner[8];
         float lowest = 1.0e9f;
         for (int i = 0; i < 8; ++i)
@@ -1379,6 +1383,73 @@ struct Builder
         }
     }
 
+    // Its ceiling down across a corridor, heaped from wall to wall up to where it hung (FacilityLayout::Ruin::blocked)
+    void Blocked()
+    {
+        for (const glm::ivec3& down : ruin.blocked)
+        {
+            const bool alongX = layout.At(down.y, down.x - 1, down.z) == FacilityLayout::Cell::Corridor && layout.At(down.y, down.x + 1, down.z) == FacilityLayout::Cell::Corridor;
+            const uint32_t key = Mix(seed ^ 0xB10Cu, static_cast<uint32_t>(down.x * 977 + down.z * 31 + down.y * 7));
+            const float level = Base(down.y);
+            const float middle = alongX ? X(static_cast<float>(down.x) + 0.5f) : Z(static_cast<float>(down.z) + 0.5f);
+            const float side = alongX ? Z(static_cast<float>(down.z) + 0.5f) : X(static_cast<float>(down.x) + 0.5f);
+            constexpr float kLong = 2.1f; // each way from the middle of it
+            constexpr float kWide = FacilityLayout::kCell * 0.5f - 0.05f;
+            constexpr float kFull = FacilityLayout::kClearHeight - 0.01f;
+            constexpr int kAlong = 34;
+            constexpr int kAcross = 20;
+            const auto point = [&](int i, int k)
+            {
+                const float s = kLong * (2.0f * static_cast<float>(i) / kAlong - 1.0f);
+                const float u = kWide * (2.0f * static_cast<float>(k) / kAcross - 1.0f);
+                const float foot = kLong - 0.55f * Noise(key + (s < 0.0f ? 1u : 2u), u * 1.3f + 7.0f);
+                const float up = std::clamp((foot - std::abs(s)) / (foot * 0.62f), 0.0f, 1.0f);
+                const float rough = 0.8f * (Noise(key + 3u, glm::vec2(s, u) * 1.5f) - 0.5f) + 0.45f * (Noise(key + 4u, glm::vec2(s, u) * 3.7f) - 0.5f) + 0.12f * (Noise(key + 5u, glm::vec2(s, u) * 9.0f) - 0.5f);
+                const float h = std::clamp(kFull * std::pow(up, 0.8f) + rough * std::min(up * 5.0f, 1.0f) * (up < 1.0f ? 1.0f : 0.0f), up > 0.0f ? 0.0f : -0.03f, kFull);
+                return At(alongX, middle + s, level + (up > 0.0f ? h : -0.03f), side + u);
+            };
+            for (int i = 0; i < kAlong; ++i)
+            {
+                for (int k = 0; k < kAcross; ++k)
+                {
+                    Quad(heaps, point(i, k), point(i + 1, k), point(i + 1, k + 1), point(i, k + 1), {0.0f, 1.0f, 0.0f});
+                }
+            }
+            // Neither into the walls either side nor up through the ceiling
+            const auto fits = [&](const glm::vec3& at, float size)
+            { return std::abs((alongX ? at.z : at.x) - side) + size * 0.75f < kWide && at.y - level + size * 0.75f < kFull; };
+            for (int c = 0; c < 110; ++c)
+            {
+                const glm::vec3 at = point(static_cast<int>(Roll(1.0f, kAlong - 1.01f)), static_cast<int>(Roll(1.0f, kAcross - 1.01f)));
+                const float size = c < 30 ? Roll(0.4f, 0.9f) : Roll(0.1f, 0.4f);
+                if (fits(at, size))
+                {
+                    Chunk(chunks, at, {size, size * Roll(0.35f, 0.7f), size * Roll(0.6f, 1.1f)});
+                }
+            }
+            for (const float way : {-1.0f, 1.0f})
+            {
+                // Pieces of the slab slid down it, and the steel that was in it
+                for (int n = 0; n < 5; ++n)
+                {
+                    const glm::vec3 at = point(static_cast<int>(static_cast<float>(kAlong) * (0.5f + way * Roll(0.2f, 0.42f))), static_cast<int>(Roll(4.0f, 15.99f)));
+                    const float size = Roll(0.9f, 1.4f);
+                    if (fits(at, size))
+                    {
+                        const glm::quat slope = glm::angleAxis((alongX ? -way : way) * Roll(0.5f, 0.95f), alongX ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f));
+                        Chunk(concrete, at, {size, Roll(0.16f, 0.24f), size * Roll(0.7f, 1.0f)}, slope * glm::angleAxis(Roll(-0.5f, 0.5f), glm::vec3(0.0f, 1.0f, 0.0f)));
+                    }
+                }
+                for (int b = static_cast<int>(Roll(5.0f, 10.0f)); b > 0; --b)
+                {
+                    const glm::vec3 ahead = alongX ? glm::vec3(way, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, way);
+                    Bar(point(static_cast<int>(static_cast<float>(kAlong) * (0.5f + way * Roll(0.12f, 0.34f))), static_cast<int>(Roll(1.0f, kAcross - 1.01f))),
+                        glm::normalize(ahead + glm::vec3(Roll(-0.4f, 0.4f), Roll(0.0f, 0.7f), Roll(-0.4f, 0.4f))), Roll(0.3f, 0.9f));
+                }
+            }
+        }
+    }
+
     void Draw()
     {
         for (const FacilityLayout::Exit& exit : layout.exits)
@@ -1444,6 +1515,7 @@ struct Builder
         // Where it broke into what stands, and the floors fallen through there
         Breaches();
         Holes();
+        Blocked();
         BrokenWalls();
         // A slab or two come down, out of the way of the doors
         const int cells = (ruin.max.x - ruin.min.x + 1) * (ruin.max.y - ruin.min.y + 1);

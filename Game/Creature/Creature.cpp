@@ -1052,6 +1052,133 @@ float Creature::DamageScale(BodyHandle body) const
     return ScaleFor(m_skin->bones[static_cast<size_t>(bone)].kind);
 }
 
+void Creature::Reach(const glm::vec3& at)
+{
+    m_reach = Reaching::Coming;
+    m_reachFrom = -1.0f;
+    m_reachAt = at;
+}
+
+float Creature::Reached() const
+{
+    return m_reach == Reaching::No ? 1.0f : m_reach == Reaching::Coming ? 0.0f : std::clamp((m_time - m_reachFrom) / ReachSeconds(), 0.0f, 1.0f);
+}
+
+float Creature::ReachOut() const
+{
+    // Its neck stretched out and down to it, not folded under
+    const float reach = m_anatomy.neckLength + m_anatomy.headLength;
+    const float drop = m_anatomy.hipHeight * 0.65f;
+    return m_anatomy.length * 0.5f + (Handed() ? 0.5f : std::sqrt(std::max(0.8f * reach * reach - drop * drop, 0.2f * reach * reach)));
+}
+
+void Creature::StandToReach(CreatureIntent& intent, float dt)
+{
+    const glm::vec3 to{m_reachAt.x - m_position.x, 0.0f, m_reachAt.z - m_position.z};
+    const float away = glm::length(to);
+    m_reachFrom = m_reachFrom < 0.0f ? m_time : m_reachFrom;
+    if (m_reach == Reaching::Down ? m_time - m_reachFrom > ReachSeconds() : m_time - m_reachFrom > 5.0f || away > 5.0f)
+    {
+        m_reach = Reaching::No;
+        return;
+    }
+    const float over = away - ReachOut();
+    intent.face = away > 0.05f;
+    intent.facePoint = m_reachAt;
+    intent.look = true;
+    intent.lookAt = m_reachAt;
+    intent.move = m_reach == Reaching::Coming && over > 0.8f;
+    intent.destination = m_reachAt;
+    intent.speed = m_caps.walkSpeed;
+    if (intent.move || away < 0.05f)
+    {
+        return;
+    }
+    // The last of it a step at a time, up to it or back from it
+    m_position = StepOnFloor(to / away * std::clamp(over, -1.1f * dt, 1.1f * dt), m_jumps & (NavMesh::kCrawl | NavMesh::kTall));
+    const float off = std::abs(WrapAngle(std::atan2(to.x, -to.z) - m_yaw));
+    if (m_reach == Reaching::Coming && std::abs(over) < 0.08f && off < 0.12f)
+    {
+        m_reach = Reaching::Down;
+        m_reachFrom = m_time;
+    }
+}
+
+void Creature::Bear(float thick, bool has)
+{
+    m_bears = thick;
+    m_has = has;
+}
+
+glm::vec3 Creature::Before() const { return m_position + Forward() * ReachOut(); }
+
+float Creature::Mouthful() const { return m_rig.BiteAt() * 0.75f; }
+
+Transform Creature::Held(const glm::vec3& size, const std::optional<glm::vec3>& handle) const
+{
+    const glm::mat4 frame = m_rig.Root() * (Handed() ? m_rig.Hand() : m_rig.Bite());
+    // Across the jaws, and through the fist
+    const int across = Handed() ? 2 : 0;
+    // Its longest side across, its thinnest between the teeth
+    int longest = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+    int thinnest = longest == 0 ? 1 : 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        thinnest = i != longest && size[i] < size[thinnest] ? i : thinnest;
+    }
+    const int other = 3 - longest - thinnest;
+    glm::mat3 turn{0.0f};
+    if (handle)
+    {
+        // Hung from it, the length of it across
+        const glm::vec3 up = glm::normalize(Handed() ? -glm::vec3(frame[1]) : glm::mix(glm::vec3(frame[2]), glm::vec3(0.0f, 1.0f, 0.0f), 0.6f));
+        glm::vec3 side = glm::vec3(frame[across]);
+        side = glm::normalize(side - up * glm::dot(side, up));
+        int top = 0;
+        for (int i = 1; i < 3; ++i)
+        {
+            top = std::abs((*handle)[i]) / size[i] > std::abs((*handle)[top]) / size[top] ? i : top;
+        }
+        int along = top == 0 ? 1 : 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            along = i != top && size[i] > size[along] ? i : along;
+        }
+        const int third = 3 - top - along;
+        turn[top] = (*handle)[top] < 0.0f ? -up : up;
+        turn[along] = side;
+        turn[third] = glm::cross(turn[top], turn[along]);
+        if (glm::determinant(turn) < 0.0f)
+        {
+            turn[third] = -turn[third];
+        }
+        Transform at;
+        at.rotation = glm::normalize(glm::quat_cast(turn));
+        at.position = glm::vec3(frame[3]) - at.rotation * *handle;
+        return at;
+    }
+    turn[longest] = glm::normalize(glm::vec3(frame[across]));
+    turn[thinnest] = glm::normalize(glm::vec3(frame[2 - across]));
+    turn[other] = glm::normalize(glm::vec3(frame[1]));
+    if (glm::determinant(turn) < 0.0f)
+    {
+        turn[other] = -turn[other];
+    }
+    Transform at;
+    at.position = glm::vec3(frame[3]);
+    if (Handed())
+    {
+        at.position += glm::normalize(glm::vec3(frame[0])) * (size[thinnest] * 0.5f);
+    }
+    else
+    {
+        // Out of the front of its mouth, where there is more of it than its mouth holds
+        at.position += turn[other] * (glm::dot(turn[other], glm::vec3(frame[1])) > 0.0f ? 1.0f : -1.0f) * std::max(size[other] * 0.5f - m_rig.BiteAt() * 0.4f, 0.0f);
+    }
+    at.rotation = glm::normalize(glm::quat_cast(turn));
+    return at;
+}
+
 glm::mat4 Creature::BoneWorld(int bone) const
 {
     if (bone < 0 || static_cast<size_t>(bone) >= m_pose.size())
@@ -1242,6 +1369,14 @@ void Creature::FollowReceived(float dt)
                   m_received.crouch);
 }
 
+void Creature::SetSettled(float settled)
+{
+    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_skinEntity))
+    {
+        renderer->material.weathering = settled;
+    }
+}
+
 void Creature::Update(CreatureSenses senses, float time, float dt)
 {
     m_time = time;
@@ -1335,8 +1470,8 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
         }
     }
     m_crouchTarget = intent.crouch;
-    m_look = intent.look;
-    m_lookAt = intent.lookAt;
+    m_look = intent.look || m_reach != Reaching::No;
+    m_lookAt = m_reach != Reaching::No ? m_reachAt : intent.lookAt;
 
     // What the body shows of what it is doing, beyond walking
     if (intent.roar || intent.display)
@@ -1387,6 +1522,13 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
         action.phase = std::fmod(time * 0.85f, 1.0f);
         action.target = intent.attackAt;
         action.side = intent.eatLifted ? -1 : 1;
+    }
+    else if (m_reach == Reaching::Down)
+    {
+        action.kind = RigAction::Take;
+        action.phase = Reached();
+        action.side = Handed() ? -1 : 1;
+        action.target = m_reachAt;
     }
     else if (intent.carry >= 0)
     {
@@ -1460,10 +1602,12 @@ RigAction Creature::Fidget(const CreatureIntent& intent, float time)
         return m_shown ? m_fidget : RigAction::None;
     }
     const Behavior doing = m_brain.Current();
-    const bool standing = !intent.move && m_speed < 0.2f && !m_down && m_cling == Cling::Floor && !m_jumping && intent.crouch < 0.3f && m_standWanted == false;
-    const bool calm = doing == Behavior::Roam && !intent.look;
+    const bool standing = !intent.move && m_speed < 0.2f && !m_down && m_cling == Cling::Floor && !m_jumping && m_standWanted == false;
+    // Got away and lying low, badly hurt
+    const bool nursing = Hurt() > 0.15f && (doing == Behavior::Retreat || (doing == Behavior::Roam && !intent.look));
+    const bool calm = doing == Behavior::Roam && !intent.look && intent.crouch < 0.3f;
     const bool warning = doing == Behavior::Warn;
-    if (!standing || (!calm && !warning) || (time < m_fidgetUntil && warning != (m_fidget == RigAction::Paw)))
+    if (!standing || (!calm && !warning && !nursing) || (time < m_fidgetUntil && warning != (m_fidget == RigAction::Paw)))
     {
         m_fidgetUntil = -1.0f;
         return RigAction::None;
@@ -1481,10 +1625,10 @@ RigAction Creature::Fidget(const CreatureIntent& intent, float time)
     ++m_fidgets;
     uint32_t h = (m_anatomy.seed + m_fidgets * 7919u) * 2654435761u;
     h ^= h >> 15;
-    m_fidget = warning ? RigAction::Paw : woke ? RigAction::Stretch : h % 5u < 2u ? RigAction::Scratch : h % 5u < 4u ? RigAction::Shake : RigAction::Stretch;
+    m_fidget = warning ? RigAction::Paw : nursing && !(calm && h % 3u == 0u) ? RigAction::Tend : woke ? RigAction::Stretch : h % 5u < 2u ? RigAction::Scratch : h % 5u < 4u ? RigAction::Shake : RigAction::Stretch;
     m_fidgetFrom = time;
-    m_fidgetUntil = time + (m_fidget == RigAction::Paw ? 2.1f : m_fidget == RigAction::Shake ? 1.2f : m_fidget == RigAction::Scratch ? 2.4f : 2.9f);
-    m_nextFidget = m_fidgetUntil + (warning ? 1.5f : 9.0f) + static_cast<float>((h >> 8) % 100u) * (warning ? 0.03f : 0.2f);
+    m_fidgetUntil = time + (m_fidget == RigAction::Paw ? 2.1f : m_fidget == RigAction::Tend ? 5.5f : m_fidget == RigAction::Shake ? 1.2f : m_fidget == RigAction::Scratch ? 2.4f : 2.9f);
+    m_nextFidget = m_fidgetUntil + (warning ? 1.5f : nursing ? 3.0f : 9.0f) + static_cast<float>((h >> 8) % 100u) * (warning ? 0.03f : 0.2f);
     return m_fidget;
 }
 
@@ -1670,6 +1814,10 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         return;
     }
 
+    if (m_reach != Reaching::No)
+    {
+        StandToReach(intent, dt);
+    }
     glm::vec3 heading{0.0f};
     float wanted = 0.0f;
     if (intent.move && !m_down && m_nav != nullptr)
@@ -1789,8 +1937,9 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
 
     m_burst *= std::exp(-dt * 0.9f);
     wanted *= (1.0f - m_lame) * (m_time < m_staggerUntil ? 0.12f : 1.0f);
-    // Getting up to speed and stopping take a moment, both ways
-    const float rate = intent.leap || m_speed > m_caps.runSpeed * 1.5f ? 140.0f : wanted > m_speed ? 10.0f : 14.0f;
+    // Getting up to speed and stopping take a moment, longer the heavier it is
+    const float heft = std::clamp(std::pow(80.0f / std::max(m_caps.mass, 1.0f), 0.3f), 0.5f, 1.15f);
+    const float rate = intent.leap || m_speed > m_caps.runSpeed * 1.5f ? 140.0f : heft * (wanted > m_speed ? 9.0f : 13.0f);
     m_speed += std::clamp(wanted - m_speed, -rate * dt, rate * dt);
 
     // Turning: towards whatever it is looking at, or else the way it is going
@@ -1799,7 +1948,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
     if (intent.face)
     {
         const glm::vec3 toFace{intent.facePoint.x - m_position.x, 0.0f, intent.facePoint.z - m_position.z};
-        if (glm::length(toFace) > 0.6f)
+        if (glm::length(toFace) > (m_reach == Reaching::No ? 0.6f : 0.05f))
         {
             lookAlong = toFace;
             faceTarget = true;
@@ -1815,7 +1964,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         const float bulk = std::clamp(1.35f - 0.3f * m_anatomy.length, 0.55f, 1.2f);
         const float most = (standing ? 2.4f : kTurnRate * 0.8f) * bulk;
         float desired = std::clamp(turn * 3.5f, -most, most);
-        if (standing && faceTarget && std::abs(turn) < 0.3f)
+        if (standing && faceTarget && std::abs(turn) < 0.3f && m_reach == Reaching::No)
         {
             desired = 0.0f;
         }
@@ -1864,7 +2013,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
     }
     if (glm::length(push) > 1e-4f)
     {
-        const glm::vec3 step = push * std::min(4.0f * dt, 1.0f);
+        const glm::vec3 step = push * std::min(6.0f * dt, 1.0f);
         m_position = StepOnFloor(step, crawl);
     }
 }
@@ -2191,9 +2340,9 @@ void Creature::Duck(float dt)
     }
     m_tooTall = std::max(over, 0.0f);
     // Down as fast as it is coming to it, up again only as there is room
-    const float rate = over > 0.0f ? std::min(over * (8.0f + 4.0f * speed), 6.5f) : -std::min((-over - 0.04f) * 3.0f, 1.8f) * (over < -0.04f ? 1.0f : 0.0f);
+    const float rate = over > 0.0f ? std::min(over * (10.0f + 5.0f * speed), 11.0f) : -std::min((-over - 0.04f) * 3.0f, 1.8f) * (over < -0.04f ? 1.0f : 0.0f);
     m_duckWanted = std::clamp(m_duckWanted + rate * dt, 0.0f, 1.0f);
-    m_duck += (m_duckWanted - m_duck) * (1.0f - std::exp(-16.0f * dt));
+    m_duck += (m_duckWanted - m_duck) * (1.0f - std::exp(-22.0f * dt));
 }
 
 void Creature::UpdateVisual(float dt)
@@ -2349,11 +2498,12 @@ void Creature::UpdateVisual(float dt)
             const RigAction doing = m_action.kind;
             const bool busyLow = doing == RigAction::Lunge || doing == RigAction::Bite || doing == RigAction::Feed || doing == RigAction::Bash;
             const float flatSpeed = glm::length(glm::vec2(m_velocity.x, m_velocity.z));
-            const bool stands = m_anatomy.uprightLean > 0.0f && m_standWanted && m_cling == Cling::Floor && m_airborne <= 0.0f && m_squeeze < 0.1f && m_crouch < 0.3f &&
+            const bool stands = m_anatomy.uprightLean > 0.0f && doing != RigAction::Take && m_standWanted && m_cling == Cling::Floor && m_airborne <= 0.0f && m_squeeze < 0.1f && m_crouch < 0.3f &&
                                 m_windup < 0.3f && !busyLow && flatSpeed < m_caps.walkSpeed * 1.5f && m_floatLift < 0.1f;
             // A person's body bent forward as it runs or creeps, never down flat but to feed
-            const float low = m_anatomy.person && !busyLow ? glm::mix(0.72f, 0.45f, std::clamp(m_crouch, 0.0f, 1.0f)) * (1.0f - m_squeeze) : 0.0f;
-            m_upright += ((stands || (m_anatomy.person && flatSpeed < 0.3f && m_crouch < 0.2f && !busyLow && m_squeeze < 0.1f) ? 1.0f : low) - m_upright) * std::min((stands ? 1.6f : 5.0f) * dt, 1.0f);
+            const bool stoops = doing == RigAction::Take;
+            const float low = stoops ? 0.3f : m_anatomy.person && !busyLow ? glm::mix(0.72f, 0.45f, std::clamp(m_crouch, 0.0f, 1.0f)) * (1.0f - m_squeeze) : 0.0f;
+            m_upright += ((stands || (m_anatomy.person && flatSpeed < 0.3f && m_crouch < 0.2f && !busyLow && !stoops && m_squeeze < 0.1f) ? 1.0f : low) - m_upright) * std::min((stands ? 1.6f : 5.0f) * dt, 1.0f);
         }
         input.upright = m_upright;
         Duck(dt);
@@ -2365,8 +2515,11 @@ void Creature::UpdateVisual(float dt)
             m_look = true;
             m_lookAt = m_spokenTo;
         }
-        input.speak = Alive() ? (m_bears ? 0.7f : m_speaking) : 0.0f;
+        input.speak = Alive() ? m_speaking : 0.0f;
+        input.bite = Handed() ? 0.0f : m_bears;
+        input.bitten = m_has;
         input.duck = m_duck;
+        input.hurt = Hurt();
         input.action = m_action.kind;
         input.actionPhase = m_action.phase;
         input.actionSide = m_action.side;

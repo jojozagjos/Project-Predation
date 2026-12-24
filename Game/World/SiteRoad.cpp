@@ -270,7 +270,6 @@ std::vector<SitePlan::Road> SiteRoad::Plan(const SitePlan& plan, uint32_t seed)
     SitePlan::Road road;
     road.width = made ? 5.5f : 3.4f;
     road.made = made ? 0.9f : 0.35f;
-    road.worn = random.Range(0.45f, 1.0f);
     const glm::vec2 pad = plan.OffPad({plan.pad.half.x + 4.5f, 0.0f});
     glm::vec2 yard = pad;
     if (!plan.buildings.empty() && !plan.buildings.front().exits.empty())
@@ -320,102 +319,5 @@ float SiteRoad::From(const std::vector<SitePlan::Road>& roads, const glm::vec2& 
         nearest = std::min(nearest, FromLine(road.line, at) - road.width * 0.5f);
     }
     return nearest;
-}
-
-MeshData SiteRoad::Ruts(const SitePlan& plan, const SiteTerrain& terrain, uint32_t seed, const std::function<glm::vec3(float, float)>& tint,
-                        const std::function<bool(float, float)>& covered)
-{
-    MeshData mesh;
-    SeededRandom random((static_cast<uint64_t>(seed) << 5) ^ 0x4075ull);
-    const auto pack = [](const glm::vec3& c)
-    {
-        const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-        return channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (255u << 24);
-    };
-    for (const SitePlan::Road& road : plan.roads)
-    {
-        if (road.worn <= 0.0f || road.line.size() < 2)
-        {
-            continue;
-        }
-        std::vector<glm::vec2> points;
-        constexpr float kStep = 0.4f;
-        float carry = 0.0f;
-        for (size_t k = 0; k + 1 < road.line.size(); ++k)
-        {
-            const float length = glm::distance(road.line[k], road.line[k + 1]);
-            float t = carry;
-            for (; t < length; t += kStep)
-            {
-                points.push_back(glm::mix(road.line[k], road.line[k + 1], t / length));
-            }
-            carry = t - length;
-        }
-        if (points.size() < 8)
-        {
-            continue;
-        }
-        const float total = static_cast<float>(points.size() - 1);
-        // Each vehicle a little off the one before it, the last the plainest
-        const int went = road.width > 5.0f ? 4 : 3;
-        for (int vehicle = 0; vehicle < went; ++vehicle)
-        {
-            const float room = std::max(road.width * 0.5f - 1.35f, 0.15f);
-            const float off = random.Range(-room, room);
-            const float wave = random.Range(0.02f, 0.05f);
-            const float turn = random.Range(0.0f, 6.28f);
-            const float gauge = random.Range(0.88f, 1.02f);
-            const float strength = road.worn * (vehicle + 1 == went ? 1.0f : random.Range(0.4f, 0.7f));
-            for (const float wheel : {-gauge, gauge})
-            {
-                constexpr float kAcross[6] = {-0.24f, -0.17f, -0.05f, 0.05f, 0.17f, 0.24f};
-                constexpr float kPressed[6] = {0.0f, 1.0f, 0.72f, 0.72f, 1.0f, 0.0f};
-                bool joined = false;
-                for (size_t k = 1; k + 1 < points.size(); ++k)
-                {
-                    const glm::vec2 way = glm::normalize(points[k + 1] - points[k - 1]);
-                    const glm::vec2 side{-way.y, way.x};
-                    const float along = static_cast<float>(k) * kStep;
-                    const glm::vec2 middle = points[k] + side * (off + wheel + 0.12f * std::sin(along * wave * 6.28f + turn));
-                    const bool open = terrain.OnField(middle.x, middle.y) && terrain.WaterDepth(middle.x, middle.y) <= 0.02f && !(covered && covered(middle.x, middle.y)) &&
-                                      SiteTerrain::Rockiness(terrain.GroundNormal(middle.x, middle.y)) < 0.5f;
-                    if (!open)
-                    {
-                        joined = false;
-                        continue;
-                    }
-                    const glm::vec3 ground = tint ? tint(middle.x, middle.y) : glm::vec3(0.35f);
-                    const bool pale = glm::dot(ground, glm::vec3(0.3f, 0.5f, 0.2f)) > 0.6f;
-                    const bool grassy = ground.g > ground.r * 1.12f && ground.g > ground.b * 1.12f;
-                    const glm::vec3 pressed = pale ? glm::vec3(0.66f, 0.74f, 0.88f) : grassy ? glm::vec3(0.6f, 0.52f, 0.46f) : glm::vec3(0.58f, 0.54f, 0.51f);
-                    // Blown over in places, gone at the far end, and lugs across it
-                    const float blown = 0.62f + 0.38f * std::sin(along * 0.11f + turn * 3.0f) * std::sin(along * 0.047f + turn);
-                    const float ends = glm::smoothstep(0.0f, 0.12f, static_cast<float>(k) / total) * glm::smoothstep(0.0f, 0.02f, 1.0f - static_cast<float>(k) / total);
-                    const float lug = k % 2 == 0 ? 1.0f : 0.8f;
-                    const auto first = static_cast<uint32_t>(mesh.vertices.size());
-                    for (int a = 0; a < 6; ++a)
-                    {
-                        const glm::vec2 at = middle + side * kAcross[a];
-                        MeshVertex vertex;
-                        vertex.position = {at.x, terrain.GroundHeight(at.x, at.y) + 0.02f, at.y};
-                        vertex.normal = {0.0f, 1.0f, 0.0f};
-                        vertex.color = pack(glm::mix(glm::vec3(1.0f), pressed, kPressed[a] * strength * blown * ends * lug));
-                        mesh.vertices.push_back(vertex);
-                    }
-                    if (joined)
-                    {
-                        for (uint32_t a = 0; a < 5; ++a)
-                        {
-                            const uint32_t p = first - 6 + a;
-                            const uint32_t q = first + a;
-                            mesh.indices.insert(mesh.indices.end(), {p, p + 1, q, q, p + 1, q + 1});
-                        }
-                    }
-                    joined = true;
-                }
-            }
-        }
-    }
-    return mesh;
 }
 } // namespace pred

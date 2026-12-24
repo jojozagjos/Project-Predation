@@ -28,6 +28,9 @@ constexpr float kSlab = FacilityLayout::kSlab;
 
 // The upstand the glass sits on, over the roof
 constexpr float kKerbHigh = 0.55f;
+// How far out the roof on columns comes over the way in, and the canopy on rods
+constexpr float kPorchOut = 4.2f;
+constexpr float kHungOut = 3.4f;
 constexpr float kKerbWide = 0.2f;
 // Half a cell to a pane
 constexpr float kPane = kCell * 0.5f;
@@ -43,6 +46,9 @@ uint32_t Mix(uint32_t a, uint32_t b)
     h *= 0xC2B2AE3Du;
     return h ^ (h >> 13);
 }
+
+// How the main way in is made: 0 a roof on columns, 1 a frame round it, 2 a canopy on rods
+int FrontOf(const FacilityLayout& layout) { return static_cast<int>(Mix(layout.seed, 0xF407u) % 3u); }
 
 // An edge of the concourse's opening, `along` it from `from` to `to` in cells, its outside `side` of it
 struct Edge
@@ -500,12 +506,12 @@ struct Fitter
         const float top = roof - ground;
         // The board
         box(Kind::Trim, -half, half, board.at.y - ground - board.size.y * 0.5f - 0.15f, board.at.y - ground + board.size.y * 0.5f + 0.15f, -0.02f, 0.3f, true);
-        const int style = static_cast<int>(Mix(layout.seed, 0xF407u) % 3u);
+        const int style = FrontOf(layout);
         if (style == 0)
         {
             // Tall columns, a roof out over the way in
-            constexpr float kOut = 3.7f;
-            box(Kind::Kit, -half - 0.6f, half + 0.6f, top - 1.0f, top - 0.62f, 0.01f, kOut + 0.5f, true);
+            constexpr float kOut = kPorchOut - 0.5f;
+            box(Kind::Kit, -half - 0.6f, half + 0.6f, top - 1.0f, top - 0.62f, 0.01f, kPorchOut, true);
             box(Kind::Accent, -half - 0.62f, half + 0.62f, top - 1.06f, top - 0.56f, kOut + 0.5f, kOut + 0.56f, false);
             const int count = std::max(4, static_cast<int>(std::round(half * 2.0f / 3.6f)) + 1) & ~1;
             for (int k = 0; k < count; ++k)
@@ -529,7 +535,7 @@ struct Fitter
         else
         {
             // A deep canopy hung on rods, the doors under it
-            constexpr float kOut = 3.4f;
+            constexpr float kOut = kHungOut;
             box(Kind::Trim, -half, half, 3.0f, 3.25f, 0.01f, kOut, true);
             box(Kind::Accent, -half - 0.02f, half + 0.02f, 2.94f, 3.31f, kOut, kOut + 0.05f, false);
             for (const float a : {-half + 0.6f, 0.0f, half - 0.6f})
@@ -542,6 +548,27 @@ struct Fitter
 };
 
 } // namespace
+
+Canopy FrontCanopy(const FacilityLayout& layout)
+{
+    Canopy canopy;
+    const Board board = NameBoard(layout);
+    const int style = FrontOf(layout);
+    if (!board.there || style == 1)
+    {
+        return canopy;
+    }
+    canopy.there = true;
+    const float half = board.size.x * 0.5f + (style == 0 ? 1.1f : 0.5f);
+    const glm::vec2 out{board.facing.x, board.facing.z};
+    const glm::vec2 along{out.y, -out.x};
+    const glm::vec2 foot = glm::vec2(board.at.x, board.at.z) - out * 0.32f;
+    const glm::vec2 a = foot - along * half;
+    const glm::vec2 b = foot + along * half + out * (style == 0 ? kPorchOut : kHungOut);
+    canopy.rect = {glm::min(a, b), glm::max(a, b)};
+    canopy.under = style == 0 ? static_cast<float>(layout.floors - layout.ground) * FacilityLayout::kStorey - 1.0f : 3.0f;
+    return canopy;
+}
 
 Vault VaultOf(const FacilityLayout& layout)
 {

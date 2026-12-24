@@ -69,8 +69,9 @@ public:
     bool Init(ShaderLibrary& shaders);
     // Whether the world is drawn as linear light for post-processing to finish
     void SetLinearOutput(bool linear) { m_linearOutput = linear; }
-    // How much dirt on the level's plain surfaces, 0 for none
     void Shutdown();
+    // A square of the map of what is pressed into soft ground (GroundMarks), `size` texels across in all
+    void UpdateGroundMap(int size, int x, int y, int across, const uint16_t* texels);
 
     // Renders both depth maps, fitted around `focus`
     void RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView, bgfx::ViewId sunFarView, bgfx::ViewId skyView, bgfx::ViewId spotView,
@@ -253,8 +254,11 @@ private:
     bgfx::UniformHandle m_uWind = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSurfaceWeather = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uShelter = BGFX_INVALID_HANDLE;
-    bgfx::UniformHandle m_uPrints = BGFX_INVALID_HANDLE;
-    bgfx::UniformHandle m_uGroundParams = BGFX_INVALID_HANDLE; // x = how many prints
+    bgfx::UniformHandle m_uMarks = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uGroundParams = BGFX_INVALID_HANDLE; // x = 1 with anything pressed into the ground
+    bgfx::TextureHandle m_marksTexture = BGFX_INVALID_HANDLE;
+    std::array<glm::vec4, 3> m_marksNow{};
+    glm::vec4 m_groundParamsNow{0.0f};
     const TextureLibrary* m_textures = nullptr;
 
     Stats m_stats;

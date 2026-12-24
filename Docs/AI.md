@@ -119,8 +119,15 @@ has each change in full):
   and cooling over a few minutes. Wandering drifts towards the warm squares more often than not, so a
   creature left alone prowls where people go.
 - **Learning over a match**: how much a shut locker means somebody behind it, and a hiding habit from
-  people found and locker doors heard, which widens how many lockers a search takes in. Forgotten when
-  the match ends.
+  people found and locker doors heard, which widens how many lockers a search takes in. The slower
+  lessons carry over the whole campaign, and show: a crew that keeps hiding in lockers finds more of a new
+  site's lockers already standing open (`TacticLearner::LockersOpened`).
+- **Hurt**: under about half its health it goes lame on one leg, always the same one, and no longer gallops. It drips blood that
+  can be followed, and once hidden it turns its head round and laps at the leg.
+- **Gait**: the larger ones break from a trot into a gallop with their speed, lean into a turn and put their weight over
+  the feet that are down.
+- **Curious**: with nobody about, one now and then picks a thing up, turns it over, carries it off and puts it down
+  (`creature_take`).
 - **Several at once**: up to eight, each with its own mind, all replicated. Each is told where the others
   are and keeps its own length from them, so a group arriving together spreads out instead of standing
   inside one another. Eight together cost about two hundredths of a millisecond a tick. Hunting as a
@@ -211,7 +218,7 @@ bump into. Lying as a ragdoll, its pieces are what rounds find.
 Sight passes through creatures, its own body and any other, so two big bodies of a pack standing close
 do not blind each other.
 
-To look at one: `ai.freeze 1` stops every creature where it stands, and `spawn_creature <seed> ahead
+To look at one: `ai.freeze 1` stops every creature, giant and leviathan where it stands, and `spawn_creature <seed> ahead
 <metres> <degrees>` puts one in front of you, turned by that many degrees (90 for a side view).
 
 ### Temperament

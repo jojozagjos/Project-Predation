@@ -33,8 +33,11 @@ uniform vec4 u_farLand;
 uniform vec4 u_fogParams;
 uniform vec4 u_surfaceWeather;
 uniform vec4 u_shelter;
-uniform vec4 u_prints[192];
-uniform vec4 u_groundParams;    // x = how many prints
+// What is pressed into soft ground (GroundMarks): [0] x and y = the near and the far map to a metre, z = a texel of the near one, w = how wet it is
+// [1] rgb = what pressed ground is coloured by, w = how rough it is, of what it was
+// [2] is the colour of what lies on things, w 1 for snow and 0 for blown sand or ash
+uniform vec4 u_marks[3];
+uniform vec4 u_groundParams;    // x = 1 with anything pressed into the ground
 uniform vec4 u_cameraPosition;
 uniform vec4 u_output;
 uniform vec4 u_grade;
@@ -122,21 +125,6 @@ float SurfaceClouds(vec2 p)
 	return clamp((a * 0.6 + b * 0.4 - 0.5) * 1.6 + 0.5, 0.0, 1.0);
 }
 
-// A footprint's surface, across and along it from its middle
-float PrintHeight(vec2 q, float left)
-{
-	float u = q.x * 1.25;
-	float v = q.y * 1.18;
-	float arch = exp(-((v - 0.05) / 0.25) * ((v - 0.05) / 0.25));
-	float inside = mix(0.1, 0.3, smoothstep(-0.15, 0.15, left * u));
-	float width = 0.72 + 0.28 * smoothstep(-0.1, 0.6, v) - inside * arch;
-	float d = sqrt((u / width) * (u / width) + v * v);
-	float pressed = 1.0 - smoothstep(0.78, 1.0, d);
-	pressed *= 0.75 + 0.25 * (exp(-((v + 0.65) / 0.25) * ((v + 0.65) / 0.25)) + exp(-((v - 0.55) / 0.25) * ((v - 0.55) / 0.25)));
-	pressed *= 0.9 + 0.1 * sin(v * 38.0 + abs(u) * 6.0) * (1.0 - arch);
-	float lip = exp(-((d - 1.05) / 0.09) * ((d - 1.05) / 0.09));
-	return -pressed * 0.016 + lip * 0.004;
-}
 // The planar reflection
 SAMPLER2D(s_reflection, 4);
 // The near sun map
@@ -155,6 +143,15 @@ uniform vec4 u_clipPlane;
 // x = whether a reflection is available to sample at all
 uniform vec4 u_reflectParams;
 uniform vec4 u_mirrorPlane; // the plane the reflection was drawn across
+
+// On soft ground (materialParams.z -1) the same slot holds the map of what is pressed into it.
+// How far up, and how pressed, at a place; `close` 1 by the near map, 0 by the far one
+vec2 MarkAt(vec2 at, float close)
+{
+	vec2 near = close > 0.001 ? texture2DLod(s_reflection, at * u_marks[0].x, 0.0).xy : vec2_splat(0.0);
+	vec2 far = close < 0.999 ? texture2DLod(s_reflection, at * u_marks[0].y, 0.0).zw : vec2_splat(0.0);
+	return mix(far, near, close);
+}
 
 // The lamps' shadows
 uniform vec4 u_lampShadowParams;
@@ -497,7 +494,9 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 	vec3 color = vec3_splat(0.0);
 	if (!torch)
 	{
-		color += diffuseColor * colorIntensity.rgb * colorIntensity.w * attenuation * boxMax.w * lampLit;
+		// None of it on the outside of the roof it hangs under
+		float above = boxMin.w > 0.5 ? 0.0 : clamp(-cosAngle * 4.0, 0.0, 1.0) * clamp(-dot(N, Lp) * 4.0, 0.0, 1.0);
+		color += diffuseColor * colorIntensity.rgb * colorIntensity.w * attenuation * boxMax.w * lampLit * (1.0 - above);
 	}
 
 	if (cone * NoLp <= 0.0)
@@ -949,42 +948,99 @@ void main()
 	{
 		N = -N;
 	}
-	// Footprints pressed into the ground near the eye (u_prints)
+	// Pressed into the ground: looked down into, not only shaded
 	float printed = 0.0;
-	if (u_groundParams.x > 0.5 && !cutout && u_organic.x < 0.5 && u_baseColor.w > 0.995 && N.y > 0.5)
+	float printShade = 1.0;
+	float printOpen = 1.0;
+	if (u_groundParams.x > 0.5 && u_materialParams.z < -0.5 && !cutout && N.y > 0.4)
 	{
-		float seen = 1.0 - smoothstep(12.0, 22.0, length(u_cameraPosition.xyz - v_worldPos));
+		vec2 fromEye = abs(v_worldPos.xz - u_cameraPosition.xz);
+		float out_ = max(fromEye.x, fromEye.y);
+		float seen = 1.0 - smoothstep(38.0, 47.0, out_);
 		if (seen > 0.0)
 		{
-			vec2 slope = vec2_splat(0.0);
-			for (int i = 0; i < 96; ++i)
+			float close = 1.0 - smoothstep(8.5, 11.5, out_);
+			// Deep to look at a good way past where it is drawn finely
+			float relief = 1.0 - smoothstep(26.0, 38.0, out_);
+			vec3 up = normalize(v_normal);
+			float down = max(dot(V, up), 0.16);
+			// How far across the ground a look goes for each metre down into it
+			vec2 slide = -(V - up * dot(V, up)).xz / down;
+			vec2 at = v_worldPos.xz;
+			vec4 coarse = texture2DLod(s_reflection, at * u_marks[0].y, 0.0);
+			// What is heaped up between the eye and here
+			float raised = max(coarse.z, max(texture2DLod(s_reflection, (at - slide * 0.025) * u_marks[0].y, 0.0).z,
+			                   max(texture2DLod(s_reflection, (at - slide * 0.06) * u_marks[0].y, 0.0).z, texture2DLod(s_reflection, (at - slide * 0.12) * u_marks[0].y, 0.0).z)));
+			if (relief > 0.001 && (raised > 0.0 || abs(coarse.z) + coarse.w > 0.0))
 			{
-				if (float(i) >= u_groundParams.x)
+				float deepest = clamp(-coarse.z * 2.2 + 0.05, 0.05, 0.36);
+				float from = -clamp(raised * 1.6 + 0.004, 0.004, 0.24);
+				float steps = floor(mix(8.0, 12.0, close) + 14.0 * clamp((deepest - from) * 3.0 - 0.15, 0.0, 1.0));
+				float step_ = (deepest - from) / steps;
+				float before = from;
+				float hit = 0.0;
+				for (int i = 0; i <= 26; ++i)
 				{
-					break;
+					if (float(i) > steps)
+					{
+						break;
+					}
+					float deep = from + step_ * float(i);
+					float gap = deep + MarkAt(at + slide * deep, close).x;
+					if (gap >= 0.0)
+					{
+						hit = deep;
+						if (i > 0)
+						{
+							// Closer in on a steep side
+							float over = before;
+							float under = deep;
+							for (int k = 0; k < 4; ++k)
+							{
+								float middle = 0.5 * (over + under);
+								if (middle + MarkAt(at + slide * middle, close).x >= 0.0)
+								{
+									under = middle;
+								}
+								else
+								{
+									over = middle;
+								}
+							}
+							hit = 0.5 * (over + under);
+						}
+						break;
+					}
+					before = deep;
+					hit = deep;
 				}
-				vec4 at = u_prints[i * 2];
-				vec2 apart = v_worldPos.xz - at.xz;
-				if (dot(apart, apart) > 0.04 || abs(v_worldPos.y - at.y) > 0.15)
-				{
-					continue;
-				}
-				vec4 way = u_prints[i * 2 + 1];
-				vec2 right = vec2(-way.y, way.x);
-				vec2 q = vec2(dot(apart, right) / 0.075, dot(apart, way.xy) / 0.17);
-				if (abs(q.x) > 1.0 || abs(q.y) > 1.0)
-				{
-					continue;
-				}
-				// Its slopes, metres down a metre across and along, from a step each way
-				float h = PrintHeight(q, way.z);
-				float acrossSlope = (PrintHeight(q + vec2(0.04, 0.0), way.z) - h) / (0.04 * 0.075);
-				float alongSlope = (PrintHeight(q + vec2(0.0, 0.04), way.z) - h) / (0.04 * 0.17);
-				float plain = at.w * seen;
-				slope += (right * acrossSlope + way.xy * alongSlope) * plain;
-				printed = max(printed, plain * clamp(-h / 0.016, 0.0, 1.0));
+				at += slide * hit * relief;
 			}
+			vec2 here = MarkAt(at, close);
+			float apart = mix(0.05, u_marks[0].z, close);
+			vec2 slope = vec2(MarkAt(at + vec2(apart, 0.0), close).x - MarkAt(at - vec2(apart, 0.0), close).x,
+			                  MarkAt(at + vec2(0.0, apart), close).x - MarkAt(at - vec2(0.0, apart), close).x) / (2.0 * apart);
+			slope = clamp(slope, vec2_splat(-2.5), vec2_splat(2.5)) * seen;
 			N = normalize(N - vec3(slope.x, 0.0, slope.y));
+			printed = here.y * seen;
+			// Less of the sky down in it
+			float around = 0.25 * (MarkAt(at + vec2(0.09, 0.0), close).x + MarkAt(at - vec2(0.09, 0.0), close).x + MarkAt(at + vec2(0.0, 0.09), close).x + MarkAt(at - vec2(0.0, 0.09), close).x);
+			float sunk = max(around - here.x, 0.0);
+			printOpen = 1.0 - 0.6 * seen * sunk / (sunk + 0.03);
+			// Its own sides between it and the sun
+			vec3 sun = normalize(u_lightDirection.xyz);
+			if (relief > 0.001 && u_lightColor.w > 0.0 && sun.y > 0.02)
+			{
+				float rise = sun.y / max(length(sun.xz), 0.05);
+				vec2 toward = sun.xz / max(length(sun.xz), 0.001);
+				float over = 0.0;
+				for (int k = 1; k <= 5; ++k)
+				{
+					float reach = 0.014 * float(k * k) * 0.5 + 0.008;
+					over = max(over, MarkAt(at + toward * reach, close).x - here.x - reach * rise);
+				}
+				printShade = 1.0 - relief * smoothstep(0.0, mix(0.02, 0.008, close), over);
+			}
 		}
 	}
 	vec3 L = normalize(u_lightDirection.xyz);
@@ -1096,8 +1152,12 @@ void main()
 		float lies = max(u_surfaceWeather.y * exposed * open, u_surfaceWeather.w * under) * facing;
 		// Its patches where they lie on the thing itself
 		float snow = smoothstep(0.0, 0.25, lies - 0.35 * SurfaceClouds(v_localPos.xz * 0.6 + vec2_splat(4.0)) * (1.0 - u_surfaceWeather.y));
-		albedo = mix(albedo, vec3(0.78, 0.8, 0.84), snow);
-		roughness = mix(roughness, 0.75, snow);
+		// Trodden thin, the ground shows through it
+		snow *= 1.0 - 0.7 * printed * (1.0 - smoothstep(0.3, 0.9, u_surfaceWeather.y));
+		// Sand and ash lie thinner, and not on ground that is that already
+		snow *= mix(u_materialParams.z < -0.5 ? 0.0 : 0.82, 1.0, u_marks[2].w);
+		albedo = mix(albedo, u_marks[2].rgb, snow);
+		roughness = mix(roughness, mix(0.92, 0.75, u_marks[2].w), snow);
 		metallic = mix(metallic, 0.0, snow);
 	}
 	// Glass out in the weather (not the panes indoors): beads and runs of rain on it, frost in the cold
@@ -1118,7 +1178,7 @@ void main()
 			glassAlpha = mix(glassAlpha, 0.85, glassWater.z);
 		}
 		// Frost, thickest where the pane's patches catch it
-		float frost = u_surfaceWeather.y * outside * smoothstep(0.25, 0.75, SurfaceClouds(pane * 3.0) + u_surfaceWeather.y * 0.35);
+		float frost = u_surfaceWeather.y * u_marks[2].w * outside * smoothstep(0.25, 0.75, SurfaceClouds(pane * 3.0) + u_surfaceWeather.y * 0.35);
 		glassAlpha = mix(glassAlpha, 0.7, frost);
 		albedo = mix(albedo, vec3(0.86, 0.9, 0.94), frost);
 		roughness = mix(roughness, 0.7, frost);
@@ -1128,8 +1188,9 @@ void main()
 		albedo = mix(albedo, vec3(0.42, 0.36, 0.33) * (0.35 + 0.65 * dot(albedo, vec3_splat(0.8))), v_organic.y);
 		roughness = mix(roughness, 0.9, v_organic.y);
 	}
-	// Darker where it is pressed down
-	albedo *= 1.0 - 0.22 * printed;
+	// Another shade where it is pressed down, and a gloss where that is wet
+	albedo *= mix(vec3_splat(1.0), u_marks[1].rgb, printed);
+	roughness = mix(roughness, roughness * u_marks[1].w, printed);
 
 	vec3 diffuseColor = albedo * (1.0 - metallic);
 	vec3 f0 = mix(vec3_splat(0.04), albedo, metallic);
@@ -1184,6 +1245,7 @@ void main()
 			sunReaches *= 1.0 + strength * (caustics(v_worldPos.xz, u_groundParams.y, pixel) * 3.2 - 0.38);
 		}
 	}
+	sunReaches *= printShade;
 	vec3 color = (diffuse + specular) * radiance * NoL * sunReaches;
 	// A leaf lit from behind glows with the light through it
 	if (cutout && NoL <= 0.0 && u_lightColor.w > 0.0)
@@ -1229,7 +1291,7 @@ void main()
 	vec3 environmentColor = mix(u_ambientGround.rgb, u_ambientSky.rgb, reflectedHemisphere);
 	environmentColor += u_fogColor.rgb * (0.35 * exp(-abs(reflected.y) / (0.05 + roughness * 0.6))) * (1.0 - roughness);
 	// Occluded like the rest of the ambient
-	environmentColor *= mix(u_grade.z, 1.0, skyReaches);
+	environmentColor *= mix(u_grade.z, 1.0, skyReaches) * printOpen;
 	// Standing water shows the sky brighter than the hemisphere's average
 	environmentColor *= 1.0 + 0.25 * puddle;
 

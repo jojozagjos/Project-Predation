@@ -90,6 +90,8 @@ void TacticLearner::SawHide()
     m_habits.hides += (1.0f - m_habits.hides) * 0.25f;
 }
 
+float TacticLearner::LockersOpened(float hides) { return hides < 0.4f ? 0.0f : std::min((hides - 0.3f) * 1.2f, 0.8f); }
+
 void TacticLearner::SawShoot(float metres)
 {
     m_habits.range += (std::clamp(metres, 0.0f, 60.0f) - m_habits.range) * 0.08f;

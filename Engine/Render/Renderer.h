@@ -43,6 +43,12 @@ public:
     static constexpr bgfx::ViewId kViewDepth = 118;
     // Weather in the distance, before what is see-through (two)
     static constexpr bgfx::ViewId kViewStorm = 116;
+    // The marks on its surfaces, over the solid world and under the weather
+    static constexpr bgfx::ViewId kViewDecals = 115;
+    // The air put into the picture, then the frames gathered (PostProcess)
+    static constexpr bgfx::ViewId kViewResolve = 113;
+    // The solid world kept, before anything seen through is drawn over it
+    static constexpr bgfx::ViewId kViewSolid = 112;
     static constexpr bgfx::ViewId kViewSky = 8;
     static constexpr bgfx::ViewId kViewSkyBodies = 9;
     static constexpr bgfx::ViewId kViewDebug = 10;
@@ -89,6 +95,8 @@ public:
     void SetClearColor(uint32_t rgba);
     // The world is drawn as seen from `eye`: far from the world's origin nothing shakes
     void SetCamera(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye);
+    // The whole picture drawn this much aside, a part of a pixel (in clip space)
+    void SetJitter(const glm::vec2& aside);
     const glm::vec3& Eye() const;
     // What a view's vertices are drawn from: the eye in the world's own views, nothing in the rest
     glm::vec3 DrawnFrom(bgfx::ViewId view) const;

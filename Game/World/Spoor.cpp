@@ -37,6 +37,7 @@ struct Builder
     MeshData mesh;  // the stains
     MeshData solid; // things lying there
     SeededRandom random;
+    std::vector<Spoor::Marks::Step> steps;
 
     float Ground(float x, float z) const { return terrain.GroundHeight(x, z); }
     bool Open(float x, float z) const { return terrain.WaterDepth(x, z) <= 0.0f && !plan.OnBuilding({x, z}, 0.5f) && !(covered && covered(x, z)); }
@@ -188,8 +189,8 @@ std::vector<glm::vec3> Trail(SeededRandom& random, const glm::vec3& from, const 
 Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain& terrain, const SiteFauna& fauna,
                          const std::function<glm::vec3(float, float)>& groundTint, const std::function<bool(float, float)>& covered)
 {
-    Builder b{terrain, plan, groundTint, covered, {}, {}, SeededRandom((static_cast<uint64_t>(seed) << 7) ^ 0x5B0012ull)};
-    const auto done = [&] { return Marks{std::move(b.mesh), std::move(b.solid)}; };
+    Builder b{terrain, plan, groundTint, covered, {}, {}, SeededRandom((static_cast<uint64_t>(seed) << 7) ^ 0x5B0012ull), {}};
+    const auto done = [&] { return Marks{std::move(b.mesh), std::move(b.solid), std::move(b.steps)}; };
     const bool strider = fauna.giant && !fauna.giantSwims;
     if (!fauna.Any() || (fauna.giant && fauna.giantSwims))
     {
@@ -332,51 +333,7 @@ Spoor::Marks Spoor::Make(uint32_t seed, const SitePlan& plan, const SiteTerrain&
                 {
                     continue;
                 }
-                const glm::vec3 spot{at.x, 0.0f, at.y};
-                if (strider)
-                {
-                    // A pit where a foot came down, the ground pushed up round it in a lip
-                    const float r = b.random.Range(1.3f, 2.2f);
-                    b.Oval(spot, way, r * 2.6f, r * 2.6f, darker(at.x, at.y, 0.3f * takes), 0.03f, 0.18f);
-                    b.Oval(spot, way, r * 1.8f, r * 1.8f, darker(at.x, at.y, 0.7f * takes), 0.045f, 0.15f);
-                    continue;
-                }
-                const glm::vec3 colour = darker(at.x, at.y, 0.9f * takes);
-                switch (fauna.plan)
-                {
-                case BodyPlan::Biped:
-                    // Three long toes forward, one back, a bird's
-                    for (const float turn : {-0.45f, 0.0f, 0.45f})
-                    {
-                        const glm::vec2 toe = glm::vec2(glm::cos(turn) * way.x - glm::sin(turn) * way.y, glm::sin(turn) * way.x + glm::cos(turn) * way.y);
-                        b.Oval(glm::vec3(at.x + toe.x * 0.11f * scale, 0.0f, at.y + toe.y * 0.11f * scale), toe, 0.2f * scale, 0.045f * scale, colour);
-                    }
-                    b.Oval(glm::vec3(at.x - way.x * 0.08f * scale, 0.0f, at.y - way.y * 0.08f * scale), way, 0.1f * scale, 0.04f * scale, colour);
-                    break;
-                case BodyPlan::Crawler:
-                    // A hand: a long palm and four long fingers, spread
-                    b.Oval(spot, way, 0.2f * scale, 0.13f * scale, colour);
-                    for (int f = 0; f < 4; ++f)
-                    {
-                        const float turn = -0.35f + 0.233f * static_cast<float>(f);
-                        const glm::vec2 finger = glm::vec2(glm::cos(turn) * way.x - glm::sin(turn) * way.y, glm::sin(turn) * way.x + glm::cos(turn) * way.y);
-                        b.Oval(glm::vec3(at.x + finger.x * 0.2f * scale, 0.0f, at.y + finger.y * 0.2f * scale), finger, 0.16f * scale, 0.03f * scale, colour);
-                    }
-                    break;
-                default:
-                    // A pad and four toes in front of it, a claw mark ahead of each
-                    b.Oval(spot, way, 0.13f * scale, 0.11f * scale, colour);
-                    for (int t = 0; t < 4; ++t)
-                    {
-                        const float across = (-1.5f + static_cast<float>(t)) * 0.045f * scale;
-                        const float ahead = (t == 0 || t == 3 ? 0.1f : 0.13f) * scale;
-                        const glm::vec2 toe = at + way * ahead + side * across;
-                        b.Oval(glm::vec3(toe.x, 0.0f, toe.y), way, 0.05f * scale, 0.04f * scale, colour);
-                        const glm::vec2 claw = toe + way * (0.05f * scale);
-                        b.Oval(glm::vec3(claw.x, 0.0f, claw.y), way, 0.04f * scale, 0.014f * scale, colour * 0.85f);
-                    }
-                    break;
-                }
+                b.steps.push_back({at, way, left});
             }
         }
     }

@@ -109,6 +109,8 @@ struct ItemDefinition
     std::optional<glm::vec3> holdSupport;
     // Where the right hand takes hold along it, and how; worked out from its shape when the data does not say
     glm::vec3 holdAt{0.0f};
+    // The middle of the handle it is lifted by, if it has one, in its own frame
+    std::optional<glm::vec3> handle;
     std::optional<HoldGrip> holdGrip;
     ItemHold Hold() const;
     ItemUse use;

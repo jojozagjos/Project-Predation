@@ -33,7 +33,10 @@ enum class RigAction : uint8_t
     Shake,   // shaking itself from end to end
     Scratch, // a forelimb at its own face
     Paw,     // raking the ground before it goes
-    Stretch  // its front down, its mouth wide
+    Stretch, // its front down, its mouth wide
+    Take,    // down to something lying there and up again, in its jaws (side 1) or its hand (-1)
+    Tend,    // working at its own bad leg with its mouth
+    Count
 };
 
 const char* RigActionName(RigAction action);
@@ -52,10 +55,14 @@ struct RigInput
     float upright = 0.0f;
     float speak = 0.0f;       // 0 to 1: how loud what it is saying is, this moment
     float duck = 0.0f;        // 0 to 1: how far it stoops to get under something
+    float hurt = 0.0f;        // 0 to 1: how badly, so that it goes lame on a leg
     RigAction action = RigAction::None;
     float actionPhase = 0.0f;   // 0 to 1 through the action
     int actionSide = 1;         // which arm, for a swipe
     glm::vec3 actionTarget{0.0f}; // where in the world the action is aimed
+    // How thick what it takes is where its jaws close, 0 for nothing, and whether they have closed on it
+    float bite = 0.0f;
+    bool bitten = false;
     bool look = false;
     glm::vec3 lookAt{0.0f};     // where in the world it is looking
     // How far through a jump it is, 0 on the ground
@@ -85,6 +92,12 @@ public:
     const std::vector<glm::mat4>& Bones() const { return m_bones; }
     // From the creature's own frame to the world
     const glm::mat4& Root() const { return m_root; }
+    // Between its jaws, in the creature's own frame: forward out of its mouth, up to its palate
+    const glm::mat4& Bite() const { return m_bite; }
+    // How far from the hinge of its jaw that is
+    float BiteAt() const { return m_biteAt; }
+    // In the palm of its right hand, the same way: along its fingers, across them, and out of the palm
+    const glm::mat4& Hand() const { return m_hand; }
     // The bones' skinning matrices
     const std::vector<glm::mat4>& Skinning() const { return m_skinning; }
 
@@ -125,12 +138,20 @@ private:
     std::array<glm::vec3, 3> m_tops{};
     std::vector<glm::mat4> m_skinning;
     glm::mat4 m_root{1.0f};
+    glm::mat4 m_bite{1.0f};
+    float m_biteAt = 0.1f;
+    glm::mat4 m_hand{1.0f};
     std::vector<Foot> m_feet;
     std::vector<glm::vec3> m_footfalls;
     float m_lastYaw = 0.0f;
     float m_turnRate = 0.0f;  // radians a second, smoothed
     float m_bend = 0.0f;      // how far the spine is bent into a turn
     float m_stride = 0.0f;    // metres walked, for the bob
+    bool m_galloping = false; // its front feet and its back feet by turns
+    float m_rock = 0.0f;      // its front up and down with that
+    float m_lean = 0.0f;      // over into a turn
+    float m_brace = 0.0f;     // back on its haunches stopping, down in front setting off
+    float m_lastPace = 0.0f;
     float m_lift = 0.0f;      // the body's height above its feet, smoothed
     float m_pitch = 0.0f;     // tipped up a slope or a stair
     float m_upright = 0.0f;   // this frame's RigInput::upright
@@ -152,6 +173,9 @@ private:
     // Life: how uncanny its moving is, from its seed
     float m_strange = 0.0f;
     float m_exertion = 0.0f;
+    float m_breath = 0.0f; // how far through its breaths, in radians
+    float m_lame = 0.0f;
+    int m_lameLeg = -1;
     float m_tilt = 0.0f;
     float m_tiltWanted = 0.0f;
     float m_tiltUntil = 0.0f;

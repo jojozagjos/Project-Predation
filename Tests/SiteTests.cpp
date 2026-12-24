@@ -2624,6 +2624,72 @@ TEST_CASE("A building half fallen in is got into through where it broke, and the
     CHECK(ways > 0);
 }
 
+TEST_CASE("A corridor its ceiling came down in is shut from wall to wall, with another way round to everything past it", "[site][ruin]")
+{
+    int seen = 0;
+    for (uint16_t s = 1; s <= 120 && seen < 6; ++s)
+    {
+        for (const FacilityLayout& building : SitePlan::Generate(s).buildings)
+        {
+            if (building.ruin.blocked.empty() || seen >= 6)
+            {
+                continue;
+            }
+            ++seen;
+            INFO("site " << s << ", building seed " << building.seed);
+            PhysicsWorld physics;
+            PhysicsWorld::Settings settings;
+            settings.workerThreads = 1;
+            REQUIRE(physics.Init(settings));
+            Scene scene;
+            MeshLibrary meshes;
+            meshes.SetHeadless(true);
+            FacilityMap map;
+            map.Build(building, building.seed, scene, meshes, physics, nullptr);
+            NavMesh nav;
+            std::string error;
+            REQUIRE(nav.Build(physics.StaticTriangles(), NavSettings{}, &error));
+            const std::vector<bool> reach = building.Reachable(true);
+            for (const FacilityLayout::Room& room : building.rooms)
+            {
+                CHECK(reach[building.Index(room.floor, room.min.x, room.min.y)]);
+            }
+            for (const glm::ivec3& down : building.ruin.blocked)
+            {
+                CAPTURE(down.x, down.y, down.z);
+                CHECK(building.At(down.y, down.x, down.z) == FacilityLayout::Cell::Corridor);
+                const bool alongX = building.At(down.y, down.x + 1, down.z) == FacilityLayout::Cell::Corridor && building.At(down.y, down.x - 1, down.z) == FacilityLayout::Cell::Corridor;
+                const glm::vec2 way = alongX ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f);
+                const glm::vec2 across{way.y, way.x};
+                const glm::vec2 middle = glm::vec2(down.x, down.z) + glm::vec2(0.5f);
+                for (const float u : {-0.42f, -0.2f, 0.0f, 0.2f, 0.42f})
+                {
+                    for (const float y : {0.3f, 1.0f, 1.8f, 2.6f, 2.95f})
+                    {
+                        const glm::vec3 from = FacilityMap::ToWorld(building, down.y, middle - way * 1.0f + across * u) + glm::vec3(0.0f, y, 0.0f);
+                        CHECK(physics.RayCastStatic(from, glm::vec3(way.x, 0.0f, way.y), 2.0f * FacilityLayout::kCell).hit);
+                    }
+                }
+                // To the other side of it, but not straight through
+                std::vector<glm::vec3> corners;
+                bool reached = false;
+                const glm::vec3 from = FacilityMap::ToWorld(building, down.y, middle - way) + glm::vec3(0.0f, 0.1f, 0.0f);
+                const glm::vec3 to = FacilityMap::ToWorld(building, down.y, middle + way) + glm::vec3(0.0f, 0.1f, 0.0f);
+                nav.FindPath(from, to, corners, &reached, nullptr, 0);
+                float length = 0.0f;
+                glm::vec3 at = from;
+                for (const glm::vec3& corner : corners)
+                {
+                    length += glm::distance(at, corner);
+                    at = corner;
+                }
+                CHECK((!reached || length > 9.0f));
+            }
+        }
+    }
+    CHECK(seen >= 3);
+}
+
 TEST_CASE("On a cold world, buildings joined by an insulated tube above the ground: a floor to walk along inside it, room overhead", "[site][snow]")
 {
     PhysicsWorld physics;

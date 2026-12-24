@@ -45,7 +45,7 @@ def barricade():
         p.cushion("Fabric", (x, y, 0.16), (0.62, 0.21, 0.4), k=3.6, cuts=6, pinch=0.2, wrinkle=0.03, yaw=yaw, seed=k * 3.1, tint=(1.4, 1.2, 0.85))
     # Boards braced against it
     for x, lean, long in ((-0.4, 31, 1.22), (0.36, 33, 1.26)):
-        with p.at((x, 0.02, -0.72), pitch=lean):
+        with p.at((x, 0.01, -0.72), pitch=lean):
             p.box("Wood", (-0.07, 0.0, -0.016), (0.07, long, 0.016), 0.004)
     return [p]
 
@@ -217,7 +217,7 @@ def charred():
             outline += [(long / 2 + (r.uniform(0.03, 0.09) if i % 2 else r.uniform(-0.03, 0.01)), -wide / 2 + wide * (i + 0.5) / teeth) for i in range(teeth)]
             outline += [(long / 2 - long * i / side, wide / 2 - r.uniform(0.0, 0.016)) for i in range(side + 1)]
             outline += [(-long / 2 - (r.uniform(0.03, 0.09) if i % 2 else r.uniform(-0.03, 0.01)), wide / 2 - wide * (i + 0.5) / teeth) for i in range(teeth)]
-            lift = thick * 0.5 + (0.0 if k < 2 else 0.019 * (k - 1))
+            lift = thick * 0.5 + (0.0 if k < 2 else 0.01 * (k - 1))
             with p.at((r.uniform(-0.15, 0.15), lift, r.uniform(-0.14, 0.14)), yaw=r.uniform(0, 360), pitch=0 if k < 2 else r.uniform(-4, 4), roll=0 if k < 2 else r.uniform(-6, 6)):
                 p.prism("Wood", outline, "y", -thick / 2, thick / 2, 0.003, tint=black)
         for k in range(46):
@@ -237,7 +237,7 @@ def fallen():
             a, d = r.uniform(0, 2 * math.pi), abs(r.gauss(0, 0.3))
             shard(p, "Rubble", (math.cos(a) * d, 0.002, math.sin(a) * d), r.uniform(0.012, 0.05), r.uniform(0.01, 0.03), (1.25, 1.22, 1.16))
         for k in range(6 if which == 0 else 4):
-            shard(p, "Porcelain", (r.gauss(0, 0.26), 0.004 + 0.006 * k, r.gauss(0, 0.24)), r.uniform(0.11, 0.2), 0.016, (0.92, 0.9, 0.85), 4.0)
+            shard(p, "Porcelain", (r.gauss(0, 0.26), 0.003 + 0.0015 * k, r.gauss(0, 0.24)), r.uniform(0.11, 0.2), 0.016, (0.92, 0.9, 0.85), 4.0)
         made.append(p)
     return made
 

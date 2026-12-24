@@ -35,12 +35,18 @@ bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 
 } // namespace
 
+bool PredationGame::InMovingShuttle() const
+{
+    return m_cine.Active() && (m_map == MapChoice::Facility ? m_facility.Built() && m_facility.Shuttle().Aboard(m_renderEye) : m_ship.Built() && m_ship.Shuttle().Aboard(m_renderEye));
+}
+
 void PredationGame::ExhaustSprites(std::vector<Sprite>& sprites) const
 {
     const double seconds = std::fmod(m_campaign.clock, 86400.0);
     const Environment& sky = m_scene.GetEnvironment();
     const glm::vec3 smoke = (sky.ambientSky * 0.8f + sky.sunColor * std::max(sky.sunIntensity, 0.0f) * 0.25f) * 0.55f + glm::vec3(0.02f);
     m_ship.Plumes(m_scene, seconds, GroundCinematic() ? 0.8f : 0.0f, smoke, sprites);
+    m_outpostLife.Plumes(m_scene, seconds, smoke, sprites);
     const VehicleProp& shuttle = m_map == MapChoice::Facility ? m_facility.Shuttle() : m_ship.Shuttle();
     if (m_shuttleEngineLevel < 0.03f || shuttle.Hidden())
     {

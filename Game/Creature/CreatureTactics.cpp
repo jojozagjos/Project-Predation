@@ -519,9 +519,113 @@ bool CreatureBrain::PickWaitSpot(const CreatureSenses& senses, const glm::vec3& 
     return best > 0.12f;
 }
 
+bool CreatureBrain::PlayWith(const CreatureSenses& senses)
+{
+    const float now = senses.time;
+    constexpr float kLight = 14.0f; // kilograms: any smaller could not lift much
+    if (m_nextFancyAt < 0.0f)
+    {
+        m_nextFancyAt = now + m_random.Range(5.0f, 40.0f);
+    }
+    if (m_traits.curiosity < 0.4f || m_traits.mass < kLight || m_fatigue > 0.75f)
+    {
+        m_fancy = -1;
+        m_intent.putDown = senses.carrying >= 0;
+        return false;
+    }
+    if (senses.carrying >= 0)
+    {
+        // About with it for a while, until it tires of it
+        if (!m_fancyTaken)
+        {
+            m_fancyTaken = true;
+            m_fancyUntil = now + m_random.Range(15.0f, 60.0f);
+            Log(now, "has picked something up, and goes about with it");
+        }
+        m_intent.keep = true;
+        m_intent.putDown = now >= m_fancyUntil;
+        return m_intent.putDown;
+    }
+    const auto done = [&](float least, float most)
+    {
+        m_fancy = -1;
+        m_fancyTaken = false;
+        m_nosedSince = -1.0f;
+        m_nextFancyAt = now + m_random.Range(least, most);
+        return false;
+    };
+    if (m_fancyTaken)
+    {
+        Log(now, "has put it down again");
+        return done(90.0f, 240.0f);
+    }
+    if (m_fancy < 0)
+    {
+        if (now < m_nextFancyAt)
+        {
+            return false;
+        }
+        const CreatureSenses::Thing* nearest = nullptr;
+        for (const CreatureSenses::Thing& one : senses.things)
+        {
+            if (Horizontal(one.at, senses.position) < 14.0f && HasWayTo(senses, one.at, true) &&
+                (nearest == nullptr || Horizontal(one.at, senses.position) < Horizontal(nearest->at, senses.position)))
+            {
+                nearest = &one;
+            }
+        }
+        if (nearest == nullptr)
+        {
+            m_nextFancyAt = now + 4.0f;
+            return false;
+        }
+        m_fancy = nearest->index;
+        m_nosedSince = -1.0f;
+        m_fancyUntil = now + 25.0f;
+        Log(now, "something lying there takes its fancy");
+    }
+    const auto thing = std::find_if(senses.things.begin(), senses.things.end(), [&](const CreatureSenses::Thing& one) { return one.index == m_fancy; });
+    if (thing == senses.things.end() || now > m_fancyUntil)
+    {
+        return done(20.0f, 60.0f);
+    }
+    m_intent.look = true;
+    m_intent.lookAt = thing->at;
+    if (Horizontal(thing->at, senses.position) > 1.9f)
+    {
+        m_goal = "going to see what is lying there";
+        m_intent.move = true;
+        m_intent.destination = thing->at;
+        m_intent.speed = m_traits.walkSpeed;
+        return true;
+    }
+    // Its nose to it first, then taken or left
+    if (m_nosedSince < 0.0f)
+    {
+        m_nosedSince = now;
+        m_fancyUntil = now + 12.0f;
+    }
+    m_goal = "nosing at something";
+    m_intent.face = true;
+    m_intent.facePoint = thing->at;
+    m_intent.crouch = 0.6f;
+    if (now - m_nosedSince > 2.5f)
+    {
+        if (static_cast<float>(static_cast<uint32_t>(m_fancy) * 37u % 100u) * 0.01f > m_traits.curiosity)
+        {
+            return done(30.0f, 90.0f);
+        }
+        m_goal = "picking something up";
+        m_intent.take = m_fancy;
+        m_intent.keep = true;
+    }
+    return true;
+}
+
 void CreatureBrain::ActBait(const CreatureSenses& senses)
 {
     const float now = senses.time;
+    m_intent.keep = true;
     Track* track = FindTrack(m_target);
     const auto giveUp = [&](const char* why)
     {
@@ -533,7 +637,7 @@ void CreatureBrain::ActBait(const CreatureSenses& senses)
         giveUp("nobody to leave it for");
         return;
     }
-    if (senses.carrying < 0)
+    if (senses.carrying < 0 && !m_laying)
     {
         const CreatureSenses::Thing* thing = nullptr;
         for (const CreatureSenses::Thing& one : senses.things)
@@ -580,7 +684,7 @@ void CreatureBrain::ActBait(const CreatureSenses& senses)
         }
         Log(now, Format("has something in its mouth, to leave %.0f m from ", Horizontal(m_leaveSpot, them)) + track->name);
     }
-    if (Horizontal(senses.position, m_leaveSpot) > 0.8f)
+    if (!m_laying && Horizontal(senses.position, m_leaveSpot) > 0.8f)
     {
         m_goal = "carrying something to where " + track->name + " will find it";
         m_intent.move = true;
@@ -589,8 +693,14 @@ void CreatureBrain::ActBait(const CreatureSenses& senses)
         m_intent.crouch = 0.3f;
         return;
     }
-    m_intent.crouch = 1.0f;
-    m_intent.putDown = true;
+    m_intent.crouch = 0.8f;
+    m_laying = true;
+    if (senses.carrying >= 0)
+    {
+        m_goal = "putting it down";
+        m_intent.putDown = true;
+        return;
+    }
     AmbushPlan plan;
     plan.kind = AmbushKind::Bait;
     plan.watch = m_leaveSpot;

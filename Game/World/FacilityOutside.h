@@ -31,6 +31,12 @@ std::vector<Window> Windows(const FacilityLayout& layout);
 // How wide a window's frame is all round
 inline constexpr float kWindowFrame = 0.08f;
 
+// A canopy over a way out
+inline constexpr float kCanopyUnder = 2.95f;
+inline constexpr float kCanopyThick = 0.12f;
+inline constexpr float kCanopyOut = 1.4f;
+inline constexpr float kCanopyWidth = 2.6f;
+
 // The round forms' meshes (FacilityMap::Dressing::Form)
 MeshData Dish(float radius, float depth, int segments = 24);
 // A pipe's bend

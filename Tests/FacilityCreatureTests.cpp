@@ -342,6 +342,7 @@ TEST_CASE("One taller than a doorway stoops to get through it, and stands up aga
         float highest = 0.0f;
         int under = 0;
         int deep = 0;
+        std::string which;
         for (int tick = 0; tick < 60 * 25; ++tick)
         {
             time += dt;
@@ -355,7 +356,8 @@ TEST_CASE("One taller than a doorway stoops to get through it, and stands up aga
             creature.UpdateVisual(dt);
             doors.Apply(creature.Brain().Intent(), dt);
             float top = 0.0f;
-            for (const glm::vec3& part : creature.Tops())
+            const std::array<glm::vec3, 3> tops = creature.Tops();
+            for (const glm::vec3& part : tops)
             {
                 top = std::max(top, part.y - creature.Position().y);
                 const glm::vec3 low{part.x, creature.Position().y + 1.0f, part.z};
@@ -365,11 +367,16 @@ TEST_CASE("One taller than a doorway stoops to get through it, and stands up aga
                     ++under;
                     worst = std::max(worst, part.y - over.position.y);
                     deep += part.y - over.position.y > 0.08f ? 1 : 0;
+                    if (part.y - over.position.y > 0.08f)
+                    {
+                        which += " part " + std::to_string(&part - tops.data()) + " by " + std::to_string(part.y - over.position.y) + " at " + std::to_string(creature.Speed()) + " m/s tick " + std::to_string(tick) + " y " + std::to_string(over.position.y - creature.Position().y) + ";";
+                    }
                 }
             }
             lowest = std::min(lowest, tick > 60 ? top : lowest);
             highest = std::max(highest, top);
         }
+        INFO("through it:" << which);
         INFO("under " << under << " deep " << deep << " worst " << worst << " lowest " << lowest << " highest " << highest);
         through += under > 0 ? 1 : 0;
         CHECK(deep * 12 <= under);

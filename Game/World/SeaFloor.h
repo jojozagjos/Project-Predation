@@ -46,7 +46,8 @@ struct Ground
     glm::vec2 middle{0.0f};
     float reach = 0.0f; // how far out from the middle it grows, each way
     std::vector<glm::vec3> round; // what it grows thickest round: where (x, z), and how wide
-    std::function<bool(const glm::vec2&)> clear;
+    // Whether there is nothing built or standing within so far of a place
+    std::function<bool(const glm::vec2&, float)> clear;
     std::function<float(float, float)> height;
     float surface = 0.0f;
 };

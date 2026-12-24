@@ -233,7 +233,7 @@ void PredationGame::SensePower(CreatureSenses& senses, const std::vector<SensedP
 void PredationGame::SenseThings(CreatureSenses& senses, const Creature& creature) const
 {
     const auto carried = m_taken.find(creature.NetId());
-    senses.carrying = carried != m_taken.end() ? carried->second : -1;
+    senses.carrying = carried != m_taken.end() && carried->second.has ? carried->second.pickup : -1;
     const std::vector<WorldObjects::Pickup>& pickups = m_world.Pickups();
     for (size_t i = 0; i < pickups.size() && m_map == MapChoice::Facility; ++i)
     {
@@ -244,7 +244,7 @@ void PredationGame::SenseThings(CreatureSenses& senses, const Creature& creature
             continue;
         }
         const glm::vec3 at = m_app->GetPhysics().GetTransform(pickup.body).position;
-        const bool held = std::any_of(m_taken.begin(), m_taken.end(), [&](const auto& one) { return one.second == static_cast<int>(i); });
+        const bool held = std::any_of(m_taken.begin(), m_taken.end(), [&](const auto& one) { return one.second.pickup == static_cast<int>(i) && (one.second.has || one.first != creature.NetId()); });
         if (held || glm::distance(at, creature.Position()) > 32.0f || glm::distance(at, m_facility.Plan().landing) < 14.0f)
         {
             continue;
@@ -253,53 +253,123 @@ void PredationGame::SenseThings(CreatureSenses& senses, const Creature& creature
     }
 }
 
-void PredationGame::HandleThings(const Creature& creature, const CreatureIntent& intent)
+Transform PredationGame::HeldBy(const Creature& creature, const ItemDefinition& item, float& thick)
+{
+    thick = std::min({item.size.x, item.size.y, item.size.z});
+    // By its handle, when the rest is more than it closes on easily
+    const bool byHandle = item.handle && (creature.Handed() || thick > creature.Mouthful() * 0.6f);
+    thick = byHandle ? 0.02f : thick;
+    return creature.Held(item.size, byHandle ? item.handle : std::nullopt);
+}
+
+void PredationGame::HandleThings(Creature& creature, const CreatureIntent& intent)
 {
     if (intent.putOut >= 0)
     {
         CutPower(intent.putOut, creature.NetId());
     }
-    if (intent.take >= 0 && !m_taken.contains(creature.NetId()))
+    const PhysicsWorld& physics = m_app->GetPhysics();
+    auto carried = m_taken.find(creature.NetId());
+    if (carried == m_taken.end())
     {
-        const WorldObjects::Pickup* pickup = m_world.GetPickup(intent.take);
-        if (pickup != nullptr && pickup->alive && glm::distance(m_app->GetPhysics().GetTransform(pickup->body).position, creature.Position()) < 3.5f)
+        const WorldObjects::Pickup* pickup = intent.take >= 0 && creature.Alive() ? m_world.GetPickup(intent.take) : nullptr;
+        if (pickup != nullptr && pickup->alive && glm::distance(physics.GetTransform(pickup->body).position, creature.Position()) < 3.5f)
         {
-            m_taken[creature.NetId()] = intent.take;
-            PRED_LOG_INFO(AI, "Creature {} picks something up ({})", creature.NetId(), m_items.Get(pickup->item)->name);
+            m_taken[creature.NetId()].pickup = intent.take;
+            creature.Reach(physics.GetTransform(pickup->body).position);
         }
+        return;
     }
-    const auto carried = m_taken.find(creature.NetId());
-    if (carried != m_taken.end() && (intent.putDown || creature.Brain().Current() != Behavior::Bait || !creature.Alive()))
+    Taken& taken = carried->second;
+    const WorldObjects::Pickup* pickup = m_world.GetPickup(taken.pickup);
+    const bool about = creature.Alive() && (taken.kept || intent.keep);
+    if (pickup == nullptr || !pickup->alive)
     {
-        PRED_LOG_INFO(AI, "Creature {} puts it down", creature.NetId());
+        m_taken.erase(carried);
+        return;
+    }
+    if (!taken.has)
+    {
+        const Transform lies = physics.GetTransform(pickup->body);
+        const ItemDefinition* item = m_items.Get(pickup->item);
+        float thick = 0.0f;
+        const float apart = glm::distance(lies.position, HeldBy(creature, *item, thick).position);
+        if (about && creature.Reached() >= 0.5f && apart < 0.3f + 0.5f * std::max({item->size.x, item->size.y, item->size.z}))
+        {
+            taken.has = true;
+            taken.from = lies;
+            PRED_LOG_INFO(AI, "Creature {} picks something up ({})", creature.NetId(), item->name);
+        }
+        else if (!about || creature.Reached() >= 0.7f)
+        {
+            PRED_LOG_INFO(AI, "Creature {} leaves it lying, {:.2f} m from its grip, {:.2f} m from it, {:.2f} through{}", creature.NetId(), apart, glm::distance(lies.position, creature.Position()),
+                          creature.Reached(), about ? "" : ", no longer after it");
+            creature.StopReaching();
+            m_taken.erase(carried);
+        }
+        return;
+    }
+    if (intent.putDown && !taken.layingDown && creature.Alive())
+    {
+        taken.layingDown = true;
+        creature.Reach(creature.Before());
+    }
+    // Set down, or dropped there and then
+    if (taken.layingDown ? creature.Reached() >= 0.5f || !creature.Alive() : !about)
+    {
+        PRED_LOG_INFO(AI, "Creature {} {}", creature.NetId(), taken.layingDown ? "puts it down" : "drops it");
+        m_app->GetPhysics().SetLinearVelocity(pickup->body, taken.layingDown ? glm::vec3(0.0f) : creature.Velocity() * 0.7f);
         m_taken.erase(carried);
     }
 }
 
 void PredationGame::CarryTaken()
 {
+    PhysicsWorld& physics = m_app->GetPhysics();
+    std::erase_if(m_taken,
+                  [&](const auto& one)
+                  { return std::none_of(m_creatures.begin(), m_creatures.end(), [&](const std::unique_ptr<Creature>& creature) { return creature->NetId() == one.first && creature->Alive(); }); });
+    for (const auto& [id, taken] : m_taken)
+    {
+        const WorldObjects::Pickup* pickup = m_world.GetPickup(taken.pickup);
+        if (taken.has && pickup != nullptr && pickup->alive)
+        {
+            physics.SetLinearVelocity(pickup->body, glm::vec3(0.0f));
+            physics.SetAngularVelocity(pickup->body, glm::vec3(0.0f));
+        }
+    }
+}
+
+void PredationGame::PlaceTaken(float dt)
+{
+    PhysicsWorld& physics = m_app->GetPhysics();
     for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
-        creature->Bear(m_taken.contains(creature->NetId()));
-    }
-    PhysicsWorld& physics = m_app->GetPhysics();
-    for (auto it = m_taken.begin(); it != m_taken.end();)
-    {
-        const WorldObjects::Pickup* pickup = m_world.GetPickup(it->second);
-        const auto holder = std::find_if(m_creatures.begin(), m_creatures.end(), [&](const std::unique_ptr<Creature>& one) { return one->NetId() == it->first; });
-        if (pickup == nullptr || !pickup->alive || holder == m_creatures.end() || !(*holder)->Alive())
+        const auto found = m_taken.find(creature->NetId());
+        const WorldObjects::Pickup* pickup = found != m_taken.end() ? m_world.GetPickup(found->second.pickup) : nullptr;
+        const ItemDefinition* item = pickup != nullptr && pickup->alive ? m_items.Get(pickup->item) : nullptr;
+        if (item == nullptr)
         {
-            it = m_taken.erase(it);
+            creature->Bear(0.0f, false);
             continue;
         }
-        // In its mouth
-        Transform at = physics.GetTransform(pickup->body);
-        at.position = (*holder)->MouthAt();
-        at.rotation = glm::angleAxis((*holder)->Yaw() + glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-        physics.SetTransform(pickup->body, at);
-        physics.SetLinearVelocity(pickup->body, glm::vec3(0.0f));
-        physics.SetAngularVelocity(pickup->body, glm::vec3(0.0f));
-        ++it;
+        Taken& taken = found->second;
+        float thick = 0.0f;
+        Transform at = HeldBy(*creature, *item, thick);
+        creature->Bear(thick, taken.has);
+        if (!taken.has)
+        {
+            continue;
+        }
+        taken.eased = std::min(taken.eased + dt / 0.18f, 1.0f);
+        const float s = taken.eased * taken.eased * (3.0f - 2.0f * taken.eased);
+        at.position = glm::mix(taken.from.position, at.position, s);
+        at.rotation = glm::normalize(glm::slerp(taken.from.rotation, at.rotation, s));
+        if (IsAuthority())
+        {
+            physics.SetTransform(pickup->body, at);
+        }
+        m_world.ShowPickup(m_scene, taken.pickup, at);
     }
 }
 

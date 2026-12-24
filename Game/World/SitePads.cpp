@@ -534,8 +534,10 @@ void Build(const Layout& layout, const glm::vec3& origin, const glm::vec2& along
                     for (const float z : {deck.lo.y + 0.5f, deck.hi.y - 0.5f})
                     {
                         Transform post;
-                        const float high = deck.top - 0.42f + legs;
-                        post.position = at({x, z}, (deck.top - 0.42f - legs) * 0.5f);
+                        // Up into the underside of the deck
+                        const float under = deck.top - 0.11f;
+                        const float high = under + legs;
+                        post.position = at({x, z}, (under - legs) * 0.5f);
                         builder.AddMesh("site_pad_post", post, Primitives::Cylinder(0.16f, high, 14), materials.steel, true);
                     }
                 }

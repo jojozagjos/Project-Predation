@@ -731,7 +731,7 @@ def beacon():
         a.cyl("DarkSteel", (0.12 * math.cos(an), -high / 2 + 0.03, 0.12 * math.sin(an)), 0.012, 0.04, seg=10, bevel=0.003)
     for y in (-0.4, high / 2 - 0.4):
         a.cyl("Steel", (0, y, 0), 0.068, 0.016, seg=18, bevel=0.002)
-    a.cyl("DarkSteel", (0, high / 2 + 0.03, 0), 0.035, 0.1, seg=16, bevel=0.005)
+    a.cyl("DarkSteel", (0, high / 2 + 0.03, 0), 0.046, 0.1, seg=16, bevel=0.005)
     b = Prop("beacon_dish", 131)
     R, deep = 0.5, 0.13
     prof = [(R * k / 9, 0.03 - deep * (k / 9) ** 2) for k in range(10)]

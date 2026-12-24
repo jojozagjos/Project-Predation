@@ -2,6 +2,7 @@
 
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/Mesh.h"
+#include "Engine/Render/OcclusionBuffer.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/LevelLights.h"
@@ -37,6 +38,21 @@ public:
     size_t Count() const { return m_entries.size(); }
     // Its mirrors: the middle of each and the way it faces
     std::vector<std::pair<glm::vec3, glm::vec3>> Mirrors() const;
+    // What the crew can use in those built, one building's after another's
+    const std::vector<Ladder>& Ladders() const { return m_ladders; }
+    const std::vector<FacilityMap::Lift>& Lifts() const { return m_lifts; }
+    const std::vector<FacilityMap::Blueprint::Seat>& Seats() const { return m_seats; }
+    void SetClocks(Scene& scene, float hour) const;
+    // Their windows, counted through all of them (SiteMap's)
+    int WindowCount() const;
+    const FacilityMap::Glass* Window(int window) const;
+    int WindowOf(BodyHandle body) const;
+    bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
+    void ShowGlassDown(Scene& scene, int window, float share);
+    // The walls and floors that hide the most from the eye
+    void FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const;
+    // Under one of their roofs
+    bool Indoors(const glm::vec3& at) const;
     // Its buildings as planned, in the world
     const FacilityLayout& Layout(size_t index) const { return m_entries[index].plan.layout; }
 
@@ -49,6 +65,7 @@ private:
         BodyHandle body;
         std::unique_ptr<FacilityMap> map;
     };
+    FacilityMap* MapOf(int& window) const;
     void RemoveStandIn(Scene& scene, PhysicsWorld& physics, Entry& entry);
 
     void PrepareNext();
@@ -59,6 +76,9 @@ private:
     uint32_t m_structure = 0;
     MeshLibrary* m_meshes = nullptr;
     std::vector<MeshHandle> m_meshHandles;
+    std::vector<Ladder> m_ladders;
+    std::vector<FacilityMap::Lift> m_lifts;
+    std::vector<FacilityMap::Blueprint::Seat> m_seats;
     bool m_planned = false;
 };
 

@@ -22,6 +22,9 @@ namespace
 {
 constexpr float kTau = 6.2831853f;
 constexpr float kCell = 40.0f;
+// How far over a stalk of kelp bends at most, by its height, and how far its leaves reach from it
+constexpr float kKelpBend = 0.2f;
+constexpr float kLeaves = 1.0f;
 
 struct Dice
 {
@@ -362,7 +365,7 @@ void Leaf(MeshData& mesh, Dice& dice, const glm::vec3& from, const glm::vec3& ou
 void Kelp(MeshData& mesh, Dice& dice, const glm::vec3& at, float tall, float lean, const glm::vec3& colour)
 {
     const glm::vec3 over{std::cos(lean), 0.0f, std::sin(lean)};
-    const float bend = dice.Range(0.08f, 0.2f) * tall;
+    const float bend = dice.Range(0.08f, kKelpBend) * tall;
     const float sway = dice.Range(0.0f, kTau);
     const auto stalk = [&](float t)
     {
@@ -422,9 +425,9 @@ struct Bed
     }
 
     // Whether something `tall` may stand there, and where its foot is
-    bool Stand(const glm::vec2& at, float tall, glm::vec3& foot) const
+    bool Stand(const glm::vec2& at, float tall, glm::vec3& foot, float reach = 0.6f) const
     {
-        if (!ground.clear(at))
+        if (!ground.clear(at, reach))
         {
             return false;
         }
@@ -486,13 +489,20 @@ struct Bed
             {
                 const glm::vec2 at = Within(middle, reach);
                 glm::vec3 foot{0.0f};
-                if (!Stand(at, 3.0f, foot))
+                if (!Stand(at, 3.0f, foot, kLeaves))
+                {
+                    continue;
+                }
+                const float tall = std::min(dice.Range(3.0f, 9.0f), ground.surface - foot.y - 1.2f);
+                const float lean = current + dice.Range(-0.3f, 0.3f);
+                // Nor leaning into anything
+                const glm::vec2 over = glm::vec2(std::cos(lean), std::sin(lean)) * (kKelpBend * tall);
+                if (!ground.clear(at + over * 0.5f, kLeaves) || !ground.clear(at + over, kLeaves))
                 {
                     continue;
                 }
                 Cell& cell = At(at);
-                const float tall = std::min(dice.Range(3.0f, 9.0f), ground.surface - foot.y - 1.2f);
-                Kelp(In(cell, Stuff::Weed), dice, foot - cell.at, tall, current + dice.Range(-0.3f, 0.3f), glm::vec3(0.52f, 0.45f, 0.15f) * dice.Range(0.75f, 1.15f));
+                Kelp(In(cell, Stuff::Weed), dice, foot - cell.at, tall, lean, glm::vec3(0.52f, 0.45f, 0.15f) * dice.Range(0.75f, 1.15f));
             }
         }
     }

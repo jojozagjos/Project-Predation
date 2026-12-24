@@ -5,6 +5,8 @@
 #include "Engine/Render/Renderer.h"
 #include "Engine/Render/ShaderLibrary.h"
 
+#include <glm/gtc/matrix_access.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/matrix.hpp>
 
@@ -104,6 +106,12 @@ bool PostProcess::Init(ShaderLibrary& shaders)
     m_uAdaptRate = bgfx::createUniform("u_postAdaptRate", bgfx::UniformType::Vec4);
     m_aoProgram = shaders.LoadProgram("vs_post", "fs_post_ao");
     m_aoBlurProgram = shaders.LoadProgram("vs_post", "fs_post_aoblur");
+    m_copyProgram = shaders.LoadProgram("vs_post", "fs_post_copy");
+    m_composeProgram = shaders.LoadProgram("vs_post", "fs_post_compose");
+    m_resolveProgram = shaders.LoadProgram("vs_post", "fs_post_resolve");
+    m_uTaa = bgfx::createUniform("u_taa", bgfx::UniformType::Vec4);
+    m_uTaaPast = bgfx::createUniform("u_taaPast", bgfx::UniformType::Mat4);
+    m_uTaaCarried = bgfx::createUniform("u_taaCarried", bgfx::UniformType::Mat4);
     m_sAo = bgfx::createUniform("s_ao", bgfx::UniformType::Sampler);
     m_uAoProj = bgfx::createUniform("u_aoProj", bgfx::UniformType::Mat4);
     m_uAoInvProj = bgfx::createUniform("u_aoInvProj", bgfx::UniformType::Mat4);
@@ -186,6 +194,16 @@ void PostProcess::DestroyTargets()
         *handle = BGFX_INVALID_HANDLE;
     }
     m_stormColor = m_stormUpColor = BGFX_INVALID_HANDLE;
+    for (bgfx::FrameBufferHandle* handle : {&m_solid, &m_composed, &m_gathered[0], &m_gathered[1]})
+    {
+        if (bgfx::isValid(*handle))
+        {
+            bgfx::destroy(*handle);
+        }
+        *handle = BGFX_INVALID_HANDLE;
+    }
+    m_solidColor = m_composedColor = m_gatheredColor[0] = m_gatheredColor[1] = BGFX_INVALID_HANDLE;
+    m_gatheredFresh = true;
     for (size_t i = 0; i < m_bloom.size(); ++i)
     {
         if (bgfx::isValid(m_bloom[i]))
@@ -253,7 +271,8 @@ void PostProcess::Shutdown()
         handle = BGFX_INVALID_HANDLE;
     }
     m_shaftProgram = m_stormProgram = m_stormUpProgram = m_stormOnProgram = BGFX_INVALID_HANDLE;
-    for (bgfx::UniformHandle* handle : {&m_uFire, &m_sAirNoise, &m_sStorm, &m_uStormOn})
+    m_copyProgram = m_composeProgram = m_resolveProgram = BGFX_INVALID_HANDLE;
+    for (bgfx::UniformHandle* handle : {&m_uFire, &m_sAirNoise, &m_sStorm, &m_uStormOn, &m_uTaa, &m_uTaaPast, &m_uTaaCarried})
     {
         if (bgfx::isValid(*handle))
         {
@@ -318,6 +337,19 @@ bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa)
         m_storm = bgfx::createFrameBuffer(1, &m_stormColor, true);
         m_stormUpColor = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | sampling);
         m_stormUp = bgfx::createFrameBuffer(1, &m_stormUpColor, true);
+        if (bgfx::isValid(m_copyProgram) && bgfx::isValid(m_composeProgram) && bgfx::isValid(m_resolveProgram))
+        {
+            m_solidColor = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | sampling | BGFX_SAMPLER_POINT);
+            m_solid = bgfx::createFrameBuffer(1, &m_solidColor, true);
+            m_composedColor = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | sampling);
+            m_composed = bgfx::createFrameBuffer(1, &m_composedColor, true);
+            for (size_t i = 0; i < m_gathered.size(); ++i)
+            {
+                m_gatheredColor[i] = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | sampling);
+                m_gathered[i] = bgfx::createFrameBuffer(1, &m_gatheredColor[i], true);
+            }
+            m_gatheredFresh = true;
+        }
     }
     int levelWidth = width;
     int levelHeight = height;
@@ -428,6 +460,159 @@ bgfx::TextureHandle PostProcess::DrawInAir(bgfx::ProgramHandle program, const gl
     return m_stormUpColor;
 }
 
+bool PostProcess::Gathering() const
+{
+    return Active() && m_settings.temporal && bgfx::isValid(m_sceneDepth) && bgfx::isValid(m_solid) && bgfx::isValid(m_composed) && bgfx::isValid(m_gathered[0]) &&
+           bgfx::isValid(m_gathered[1]);
+}
+
+glm::vec2 PostProcess::NextJitter()
+{
+    if (!Gathering())
+    {
+        m_gatheredFresh = true;
+        return glm::vec2(0.0f);
+    }
+    // Halton's, by twos and threes
+    const auto part = [](uint32_t i, uint32_t base)
+    {
+        float f = 1.0f;
+        float r = 0.0f;
+        for (; i > 0; i /= base)
+        {
+            f /= static_cast<float>(base);
+            r += f * static_cast<float>(i % base);
+        }
+        return r - 0.5f;
+    };
+    const uint32_t step = ++m_frame % 8u + 1u;
+    return glm::vec2(part(step, 2), part(step, 3)) * 2.0f / glm::vec2(static_cast<float>(m_width), static_cast<float>(m_height));
+}
+
+void PostProcess::SetAir(bool stormy, bool occlusion)
+{
+    const Settings& s = m_settings;
+    const float aoParams[4] = {occlusion ? std::clamp(s.ambientOcclusion, 0.0f, 1.0f) : 0.0f, std::max(s.occlusionRadius, 0.05f), Depth::Clear(),
+                               bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f};
+    bgfx::setUniform(m_uAoParams, aoParams);
+    if (occlusion)
+    {
+        bgfx::setTexture(3, m_sAo, m_aoBlurColor);
+    }
+    // Back from the picture to the world's directions
+    const glm::mat4 unturn = glm::transpose(glm::mat4(glm::mat3(s.view)));
+    const glm::mat4 inverse = glm::inverse(s.projection);
+    bgfx::setUniform(m_uAirView, glm::value_ptr(unturn));
+    bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
+    if (bgfx::isValid(m_sceneDepth))
+    {
+        bgfx::setTexture(4, m_sDepth, m_sceneDepth);
+    }
+    bgfx::setTexture(5, m_sAirNoise, m_airNoise);
+    // What of the clouds the weather in front of them hides
+    const float stormOn[4] = {stormy ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+    bgfx::setUniform(m_uStormOn, stormOn);
+    if (stormy)
+    {
+        bgfx::setTexture(6, m_sStorm, m_stormUpColor);
+    }
+    // The air thick with weather, drawn through the depth
+    const bool air = bgfx::isValid(m_sceneDepth) && s.air > 0.0f;
+    const float airParams[4] = {air ? s.air : 0.0f, 40.0f, std::max(s.airOverGround, 0.0f), std::clamp(s.underwater, 0.0f, 1.0f)};
+    bgfx::setUniform(m_uAir, airParams);
+    const float fogFar[4] = {s.fogStart, s.fogEnd, 0.0f, 0.0f};
+    bgfx::setUniform(m_uAoFog, fogFar);
+    if (air)
+    {
+        const float colour[4] = {s.airColour.x, s.airColour.y, s.airColour.z, 0.0f};
+        const float at[4] = {s.airAt.x, s.airAt.y, s.airAt.z, std::max(s.airFrom, 0.0f)};
+        bgfx::setUniform(m_uAirColour, colour);
+        bgfx::setUniform(m_uAirAt, at);
+    }
+    // The cloud deck, through the same depth
+    const bool clouds = bgfx::isValid(m_sceneDepth) && s.cloudCover > 0.0f;
+    const float cloud[4] = {s.cloudBase, std::max(s.cloudTop, s.cloudBase + 10.0f), clouds ? std::clamp(s.cloudCover, 0.0f, 1.0f) : 0.0f,
+                            std::max(s.cloudDensity, 0.0f)};
+    bgfx::setUniform(m_uCloud, cloud);
+    if (clouds)
+    {
+        const glm::vec3 toSun = glm::length(s.cloudSun) > 1.0e-4f ? glm::normalize(s.cloudSun) : glm::vec3(0.0f, 1.0f, 0.0f);
+        const float sunWay[4] = {toSun.x, toSun.y, toSun.z, s.cloudSunStrength};
+        const float light[4] = {s.cloudSunColour.x, s.cloudSunColour.y, s.cloudSunColour.z, s.cloudDrift};
+        const float ambient[4] = {s.cloudAmbient.x, s.cloudAmbient.y, s.cloudAmbient.z, s.cloudGround};
+        const float at[4] = {s.cloudEye.x, s.cloudEye.y, s.cloudEye.z, std::max(s.cloudFlash, 0.0f)};
+        const float middle[4] = {std::clamp(s.cloudAmount, 0.0f, 1.0f), 0.0f, s.cloudBoltYaw, std::max(s.cloudWorldRadius, 0.0f)};
+        bgfx::setUniform(m_uCloudSun, sunWay);
+        bgfx::setUniform(m_uCloudLight, light);
+        bgfx::setUniform(m_uCloudAmbient, ambient);
+        bgfx::setUniform(m_uCloudAt, at);
+        bgfx::setUniform(m_uCloudRing, middle);
+    }
+}
+
+bgfx::TextureHandle PostProcess::Gather(const float (&flip)[4], bool stormy, bool occlusion)
+{
+    const Settings& s = m_settings;
+    const uint64_t write = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A;
+    const float texel[4] = {1.0f / static_cast<float>(m_width), 1.0f / static_cast<float>(m_height), static_cast<float>(m_width), static_cast<float>(m_height)};
+    const auto into = [&](bgfx::ViewId view, bgfx::FrameBufferHandle target)
+    {
+        bgfx::setViewFrameBuffer(view, target);
+        bgfx::setViewRect(view, 0, 0, static_cast<uint16_t>(m_width), static_cast<uint16_t>(m_height));
+        bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+        bgfx::setUniform(m_uTexel, texel);
+    };
+    into(Renderer::kViewSolid, m_solid);
+    bgfx::setTexture(0, m_sScene, m_sceneColor);
+    FullScreen(Renderer::kViewSolid, m_copyProgram, write);
+
+    into(Renderer::kViewResolve, m_composed);
+    const float turning[4] = {flip[0], 0.0f, 0.0f, static_cast<float>(m_frame % 8u) * 0.618034f};
+    bgfx::setUniform(m_uFlip, turning);
+    SetAir(stormy, occlusion);
+    const float adapt[4] = {std::max(s.adaptReference, 1.0e-4f), 0.0f, s.adaptDarker, s.adaptBrighter};
+    bgfx::setUniform(m_uAdapt, adapt);
+    bgfx::setTexture(0, m_sScene, m_sceneColor);
+    bgfx::setTexture(1, m_sBloom, m_solidColor);
+    FullScreen(Renderer::kViewResolve, m_composeProgram, write);
+
+    // Nothing kept over a cut
+    const glm::mat4 turned{glm::mat3(s.view)};
+    const float turnedBy = glm::dot(glm::vec3(glm::row(turned, 2)), glm::vec3(glm::row(m_wasView, 2)));
+    const bool cut = m_gatheredFresh || turnedBy < 0.8f || glm::distance(s.eye, m_wasEye) > 12.0f || std::abs(s.projection[1][1] / std::max(m_wasProjection[1][1], 1.0e-4f) - 1.0f) > 0.35f;
+    const glm::dmat4 back = glm::inverse(glm::dmat4(s.projection) * glm::dmat4(turned));
+    const glm::dmat4 was = glm::dmat4(m_wasProjection) * glm::dmat4(m_wasView);
+    const glm::mat4 past{was * glm::translate(glm::dmat4(1.0), glm::dvec3(s.eye - m_wasEye)) * back};
+    const glm::mat4 carried{was * back};
+    const auto depthAt = [&](float reach)
+    {
+        // Nearer than which there is nothing, for none
+        const glm::vec4 clip = s.projection * glm::vec4(0.0f, 0.0f, -reach, 1.0f);
+        const float ndc = clip.z / clip.w;
+        const float depth = bgfx::getCaps()->homogeneousDepth ? ndc * 0.5f + 0.5f : ndc;
+        return reach > 0.0f ? depth : Depth::Clear() < 0.5f ? 2.0f : -1.0f;
+    };
+    const int before = m_gatheredNow;
+    m_gatheredNow = 1 - m_gatheredNow;
+    into(Renderer::kViewResolve + 1, m_gathered[static_cast<size_t>(m_gatheredNow)]);
+    const float taa[4] = {cut ? 1.0f : 0.09f, depthAt(s.heldNear), depthAt(s.carriedNear), 0.0f};
+    const float depth[4] = {0.0f, 0.0f, Depth::Clear(), bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f};
+    bgfx::setUniform(m_uFlip, flip);
+    bgfx::setUniform(m_uAoParams, depth);
+    bgfx::setUniform(m_uTaa, taa);
+    bgfx::setUniform(m_uTaaPast, glm::value_ptr(past));
+    bgfx::setUniform(m_uTaaCarried, glm::value_ptr(carried));
+    bgfx::setTexture(0, m_sScene, m_composedColor);
+    bgfx::setTexture(1, m_sBloom, m_gatheredColor[static_cast<size_t>(before)]);
+    bgfx::setTexture(4, m_sDepth, m_sceneDepth);
+    FullScreen(Renderer::kViewResolve + 1, m_resolveProgram, write);
+    m_gatheredFresh = false;
+    m_wasView = turned;
+    m_wasProjection = s.projection;
+    m_wasEye = s.eye;
+    return m_gatheredColor[static_cast<size_t>(m_gatheredNow)];
+}
+
 void PostProcess::Apply(float seconds, bool originBottomLeft)
 {
     const bool stormy = m_stormDrawn;
@@ -437,7 +622,8 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         return;
     }
     const Settings& s = m_settings;
-    const float flip[4] = {originBottomLeft ? 1.0f : 0.0f, m_settings.antialias ? 1.0f : 0.0f, 0.0f, 0.0f};
+    const bool gathering = Gathering();
+    const float flip[4] = {originBottomLeft ? 1.0f : 0.0f, gathering ? 2.0f : m_settings.antialias ? 1.0f : 0.0f, gathering ? 1.0f : 0.0f, 0.0f};
     const float tone[4] = {s.exposure, s.contrast, s.bloom, s.bloomThreshold};
     const uint64_t write = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A;
     const auto texel = [&](int w, int h)
@@ -453,81 +639,6 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
                           static_cast<uint16_t>(m_bloomHeight[static_cast<size_t>(level)]));
         bgfx::setViewClear(view, clear ? BGFX_CLEAR_COLOR : BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
     };
-
-    // The glow: the bright parts at half size, then smaller and smaller
-    bgfx::ViewId view = Renderer::kViewPostFirst;
-    target(view, 0, true);
-    bgfx::setUniform(m_uFlip, flip);
-    bgfx::setUniform(m_uTone, tone);
-    texel(m_width, m_height);
-    bgfx::setTexture(0, m_sScene, m_sceneColor);
-    FullScreen(view, m_bright, write);
-    ++view;
-    for (int level = 1; level < kBloomLevels; ++level, ++view)
-    {
-        target(view, level, true);
-        bgfx::setUniform(m_uFlip, flip);
-        texel(m_bloomWidth[static_cast<size_t>(level - 1)], m_bloomHeight[static_cast<size_t>(level - 1)]);
-        bgfx::setTexture(0, m_sScene, m_bloomColor[static_cast<size_t>(level - 1)]);
-        FullScreen(view, m_down, write);
-    }
-    for (int level = kBloomLevels - 2; level >= 0; --level, ++view)
-    {
-        target(view, level, false);
-        bgfx::setUniform(m_uFlip, flip);
-        texel(m_bloomWidth[static_cast<size_t>(level + 1)], m_bloomHeight[static_cast<size_t>(level + 1)]);
-        bgfx::setTexture(0, m_sScene, m_bloomColor[static_cast<size_t>(level + 1)]);
-        FullScreen(view, m_up, write | BGFX_STATE_BLEND_ADD);
-    }
-
-    // The eye: how bright the picture is, in one number
-    const bool eye = bgfx::isValid(m_lum) && bgfx::isValid(m_avg) && bgfx::isValid(m_adapt[0]) && bgfx::isValid(m_adapt[1]);
-    if (eye)
-    {
-        const auto small = [&](bgfx::ViewId at, bgfx::FrameBufferHandle into, int size)
-        {
-            bgfx::setViewFrameBuffer(at, into);
-            bgfx::setViewRect(at, 0, 0, static_cast<uint16_t>(size), static_cast<uint16_t>(size));
-            bgfx::setViewClear(at, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
-        };
-        small(Renderer::kViewAdaptFirst, m_lum, 64);
-        bgfx::setUniform(m_uFlip, flip);
-        texel(m_width, m_height);
-        bgfx::setTexture(0, m_sScene, m_sceneColor);
-        FullScreen(Renderer::kViewAdaptFirst, m_lumProgram, write);
-        small(Renderer::kViewAdaptFirst + 1, m_avg, 1);
-        bgfx::setUniform(m_uFlip, flip);
-        bgfx::setTexture(0, m_sScene, m_lumColor);
-        FullScreen(Renderer::kViewAdaptFirst + 1, m_avgProgram, write);
-        const int before = m_adaptCurrent;
-        m_adaptCurrent = 1 - m_adaptCurrent;
-        small(Renderer::kViewAdaptFirst + 2, m_adapt[static_cast<size_t>(m_adaptCurrent)], 1);
-        // To brighter over a second or so, to darker over four or five
-        const float rate[4] = {std::clamp(s.deltaSeconds, 0.0f, 0.25f), 1.4f, 0.55f, m_adaptFresh ? 1.0f : 0.0f};
-        bgfx::setUniform(m_uFlip, flip);
-        bgfx::setUniform(m_uAdaptRate, rate);
-        bgfx::setTexture(0, m_sScene, m_avgColor);
-        bgfx::setTexture(1, m_sBloom, m_adaptColor[static_cast<size_t>(before)]);
-        FullScreen(Renderer::kViewAdaptFirst + 2, m_adaptProgram, write);
-        m_adaptFresh = false;
-        if (bgfx::isValid(m_readback))
-        {
-            if (m_reading && --m_readIn <= 0)
-            {
-                m_measured = std::exp(m_readValue);
-                m_reading = false;
-                PRED_LOG_INFO(Render, "The picture's brightness lately: {:.4f}", m_measured);
-            }
-            if (!m_reading && m_measureWanted)
-            {
-                bgfx::blit(Renderer::kViewAdaptFirst + 3, m_readback, 0, 0, m_adaptColor[static_cast<size_t>(m_adaptCurrent)]);
-                bgfx::readTexture(m_readback, &m_readValue);
-                m_reading = true;
-                m_measureWanted = false;
-                m_readIn = 3;
-            }
-        }
-    }
 
     // How shut in each point is, from the depth, then smoothed
     const bool occlusion = bgfx::isValid(m_sceneDepth) && bgfx::isValid(m_ao) && bgfx::isValid(m_aoBlur) && s.ambientOcclusion > 0.0f;
@@ -564,6 +675,83 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
         }
     }
 
+    const bgfx::TextureHandle picture = gathering ? Gather(flip, stormy, occlusion) : m_sceneColor;
+
+    // The glow: the bright parts at half size, then smaller and smaller
+    bgfx::ViewId view = Renderer::kViewPostFirst;
+    target(view, 0, true);
+    bgfx::setUniform(m_uFlip, flip);
+    bgfx::setUniform(m_uTone, tone);
+    texel(m_width, m_height);
+    bgfx::setTexture(0, m_sScene, picture);
+    FullScreen(view, m_bright, write);
+    ++view;
+    for (int level = 1; level < kBloomLevels; ++level, ++view)
+    {
+        target(view, level, true);
+        bgfx::setUniform(m_uFlip, flip);
+        texel(m_bloomWidth[static_cast<size_t>(level - 1)], m_bloomHeight[static_cast<size_t>(level - 1)]);
+        bgfx::setTexture(0, m_sScene, m_bloomColor[static_cast<size_t>(level - 1)]);
+        FullScreen(view, m_down, write);
+    }
+    for (int level = kBloomLevels - 2; level >= 0; --level, ++view)
+    {
+        target(view, level, false);
+        bgfx::setUniform(m_uFlip, flip);
+        texel(m_bloomWidth[static_cast<size_t>(level + 1)], m_bloomHeight[static_cast<size_t>(level + 1)]);
+        bgfx::setTexture(0, m_sScene, m_bloomColor[static_cast<size_t>(level + 1)]);
+        FullScreen(view, m_up, write | BGFX_STATE_BLEND_ADD);
+    }
+
+    // The eye: how bright the picture is, in one number
+    const bool eye = bgfx::isValid(m_lum) && bgfx::isValid(m_avg) && bgfx::isValid(m_adapt[0]) && bgfx::isValid(m_adapt[1]);
+    if (eye)
+    {
+        const auto small = [&](bgfx::ViewId at, bgfx::FrameBufferHandle into, int size)
+        {
+            bgfx::setViewFrameBuffer(at, into);
+            bgfx::setViewRect(at, 0, 0, static_cast<uint16_t>(size), static_cast<uint16_t>(size));
+            bgfx::setViewClear(at, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+        };
+        small(Renderer::kViewAdaptFirst, m_lum, 64);
+        bgfx::setUniform(m_uFlip, flip);
+        texel(m_width, m_height);
+        bgfx::setTexture(0, m_sScene, picture);
+        FullScreen(Renderer::kViewAdaptFirst, m_lumProgram, write);
+        small(Renderer::kViewAdaptFirst + 1, m_avg, 1);
+        bgfx::setUniform(m_uFlip, flip);
+        bgfx::setTexture(0, m_sScene, m_lumColor);
+        FullScreen(Renderer::kViewAdaptFirst + 1, m_avgProgram, write);
+        const int before = m_adaptCurrent;
+        m_adaptCurrent = 1 - m_adaptCurrent;
+        small(Renderer::kViewAdaptFirst + 2, m_adapt[static_cast<size_t>(m_adaptCurrent)], 1);
+        // To brighter over a second or so, to darker over four or five
+        const float rate[4] = {std::clamp(s.deltaSeconds, 0.0f, 0.25f), 1.4f, 0.55f, m_adaptFresh ? 1.0f : 0.0f};
+        bgfx::setUniform(m_uFlip, flip);
+        bgfx::setUniform(m_uAdaptRate, rate);
+        bgfx::setTexture(0, m_sScene, m_avgColor);
+        bgfx::setTexture(1, m_sBloom, m_adaptColor[static_cast<size_t>(before)]);
+        FullScreen(Renderer::kViewAdaptFirst + 2, m_adaptProgram, write);
+        m_adaptFresh = false;
+        if (bgfx::isValid(m_readback))
+        {
+            if (m_reading && --m_readIn <= 0)
+            {
+                m_measured = std::exp(m_readValue);
+                m_reading = false;
+                PRED_LOG_INFO(Render, "The picture's brightness lately: {:.4f}", m_measured);
+            }
+            if (!m_reading && m_measureWanted)
+            {
+                bgfx::blit(Renderer::kViewAdaptFirst + 3, m_readback, 0, 0, m_adaptColor[static_cast<size_t>(m_adaptCurrent)]);
+                bgfx::readTexture(m_readback, &m_readValue);
+                m_reading = true;
+                m_measureWanted = false;
+                m_readIn = 3;
+            }
+        }
+    }
+
     // The picture, onto the screen
     const bgfx::ViewId last = Renderer::kViewPost;
     bgfx::setViewFrameBuffer(last, BGFX_INVALID_HANDLE);
@@ -585,22 +773,12 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     bgfx::setUniform(m_uTone, finalTone);
     bgfx::setUniform(m_uLens, lens);
     bgfx::setUniform(m_uMood, mood);
-    bgfx::setTexture(0, m_sScene, m_sceneColor);
-    bgfx::setUniform(m_uAoParams, aoParams);
-    if (occlusion)
-    {
-        bgfx::setTexture(3, m_sAo, m_aoBlurColor);
-    }
+    bgfx::setTexture(0, m_sScene, picture);
     // The sun, where it is in the picture as its texture runs
     const float sun[4] = {s.sunAhead.x * 0.5f + 0.5f, originBottomLeft ? s.sunAhead.y * 0.5f + 0.5f : 0.5f - s.sunAhead.y * 0.5f, s.sunAhead.z,
                           std::max(s.lensFlare, 0.0f)};
     bgfx::setUniform(m_uSun, sun);
-    // The air thick with weather, drawn through the depth
-    const bool air = bgfx::isValid(m_sceneDepth) && s.air > 0.0f;
-    const float airParams[4] = {air ? s.air : 0.0f, 40.0f, std::max(s.airOverGround, 0.0f), std::clamp(s.underwater, 0.0f, 1.0f)};
-    bgfx::setUniform(m_uAir, airParams);
-    const float fogFar[4] = {s.fogStart, s.fogEnd, 0.0f, 0.0f};
-    bgfx::setUniform(m_uAoFog, fogFar);
+    SetAir(stormy, occlusion);
     // The water's line across the picture, at the surface
     const bool waterline = bgfx::isValid(m_sceneDepth) && s.waterline.w > 0.0f;
     const float line[4] = {s.waterline.x, s.waterline.y, s.waterline.z, waterline ? std::clamp(s.waterline.w, 0.0f, 1.0f) : 0.0f};
@@ -609,51 +787,6 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     {
         const float colour[4] = {s.waterlineColour.x, s.waterlineColour.y, s.waterlineColour.z, std::max(s.waterlineReach, 1.0f)};
         bgfx::setUniform(m_uWaterlineColour, colour);
-        const glm::mat4 unturn = glm::transpose(glm::mat4(glm::mat3(s.view)));
-        const glm::mat4 inverse = glm::inverse(s.projection);
-        bgfx::setUniform(m_uAirView, glm::value_ptr(unturn));
-        bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
-        bgfx::setTexture(4, m_sDepth, m_sceneDepth);
-    }
-    if (air)
-    {
-        const float colour[4] = {s.airColour.x, s.airColour.y, s.airColour.z, 0.0f};
-        const float at[4] = {s.airAt.x, s.airAt.y, s.airAt.z, std::max(s.airFrom, 0.0f)};
-        // Back from the view to the world's directions
-        const glm::mat4 unturn = glm::transpose(glm::mat4(glm::mat3(s.view)));
-        const glm::mat4 inverse = glm::inverse(s.projection);
-        bgfx::setUniform(m_uAirColour, colour);
-        bgfx::setUniform(m_uAirAt, at);
-        bgfx::setUniform(m_uAirView, glm::value_ptr(unturn));
-        bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
-        bgfx::setTexture(4, m_sDepth, m_sceneDepth);
-    }
-    // The cloud deck, through the same depth
-    const bool clouds = bgfx::isValid(m_sceneDepth) && s.cloudCover > 0.0f;
-    const float cloud[4] = {s.cloudBase, std::max(s.cloudTop, s.cloudBase + 10.0f), clouds ? std::clamp(s.cloudCover, 0.0f, 1.0f) : 0.0f,
-                            std::max(s.cloudDensity, 0.0f)};
-    bgfx::setUniform(m_uCloud, cloud);
-    if (clouds)
-    {
-        const glm::vec3 toSun = glm::length(s.cloudSun) > 1.0e-4f ? glm::normalize(s.cloudSun) : glm::vec3(0.0f, 1.0f, 0.0f);
-        const float sunWay[4] = {toSun.x, toSun.y, toSun.z, s.cloudSunStrength};
-        const float light[4] = {s.cloudSunColour.x, s.cloudSunColour.y, s.cloudSunColour.z, s.cloudDrift};
-        const float ambient[4] = {s.cloudAmbient.x, s.cloudAmbient.y, s.cloudAmbient.z, s.cloudGround};
-        const float at[4] = {s.cloudEye.x, s.cloudEye.y, s.cloudEye.z, std::max(s.cloudFlash, 0.0f)};
-        const float middle[4] = {std::clamp(s.cloudAmount, 0.0f, 1.0f), 0.0f, s.cloudBoltYaw, std::max(s.cloudWorldRadius, 0.0f)};
-        bgfx::setUniform(m_uCloudSun, sunWay);
-        bgfx::setUniform(m_uCloudLight, light);
-        bgfx::setUniform(m_uCloudAmbient, ambient);
-        bgfx::setUniform(m_uCloudAt, at);
-        bgfx::setUniform(m_uCloudRing, middle);
-        if (!air)
-        {
-            const glm::mat4 unturn = glm::transpose(glm::mat4(glm::mat3(s.view)));
-            const glm::mat4 inverse = glm::inverse(s.projection);
-            bgfx::setUniform(m_uAirView, glm::value_ptr(unturn));
-            bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
-            bgfx::setTexture(4, m_sDepth, m_sceneDepth);
-        }
     }
     // The air burning round the craft, through the same depth
     const bool fire = bgfx::isValid(m_sceneDepth) && s.fire > 0.0f;
@@ -665,21 +798,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     bgfx::setUniform(m_uVisor, visor);
     const float visorMove[4] = {s.visorShift.x, s.visorShift.y, std::clamp(s.visorWear, 0.0f, 1.0f), 1.0f / std::clamp(s.visorView, 0.5f, 1.5f)};
     bgfx::setUniform(m_uVisorMove, visorMove);
-    if (fire && !air && !clouds)
-    {
-        const glm::mat4 inverse = glm::inverse(s.projection);
-        bgfx::setUniform(m_uAoInvProj, glm::value_ptr(inverse));
-        bgfx::setTexture(4, m_sDepth, m_sceneDepth);
-    }
     bgfx::setTexture(1, m_sBloom, m_bloomColor[0]);
-    bgfx::setTexture(5, m_sAirNoise, m_airNoise);
-    // What of the clouds the weather in front of them hides
-    const float stormOn[4] = {stormy ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
-    bgfx::setUniform(m_uStormOn, stormOn);
-    if (stormy)
-    {
-        bgfx::setTexture(6, m_sStorm, m_stormUpColor);
-    }
     const float adapt[4] = {std::max(s.adaptReference, 1.0e-4f), eye ? s.adapt : 0.0f, s.adaptDarker, s.adaptBrighter};
     bgfx::setUniform(m_uAdapt, adapt);
     if (eye)

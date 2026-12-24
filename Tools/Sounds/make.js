@@ -57,7 +57,7 @@ function room(dry, amount) {
   return out;
 }
 // `loop`: played round and round, its end not faded
-function save(name, k, samples, peak, loop = false) {
+function save(name, k, samples, peak, loop = false, category = 'World') {
   let most = 0;
   for (const s of samples) most = Math.max(most, Math.abs(s));
   const tail = Math.floor(0.05 * RATE), n = samples.length;
@@ -70,7 +70,7 @@ function save(name, k, samples, peak, loop = false) {
   const head = Buffer.alloc(44);
   head.write('RIFF', 0); head.writeUInt32LE(36 + body.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
   head.writeUInt32LE(RATE, 24); head.writeUInt32LE(RATE * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(body.length, 40);
-  const folder = path.join(__dirname, '..', '..', 'Assets', 'Audio', 'World', name);
+  const folder = path.join(__dirname, '..', '..', 'Assets', 'Audio', category, name);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, `${name}_${k}.wav`), Buffer.concat([head, body]));
 }

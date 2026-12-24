@@ -13,6 +13,7 @@
 #include "Game/World/SiteFauna.h"
 #include "Game/World/SitePlan.h"
 #include "Game/World/SiteTerrain.h"
+#include "Game/World/Spoor.h"
 #include "Game/World/ThinIce.h"
 #include "Game/World/WorldObjects.h"
 #include "Game/World/Wildlife.h"
@@ -134,12 +135,17 @@ public:
     const std::vector<FacilityMap::Lift>& Lifts() const { return m_lifts; }
     // The walls and floors that hide the most from the eye
     void FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const;
+    static void FillOccludersOf(const std::vector<const FacilityMap*>& buildings, OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye);
+    // The light in a lift's car, among the lights. Its number, -1 for none
+    static int AddLiftLamp(const FacilityMap::Lift& shaft, LevelLights* lights);
     // Everywhere in its buildings to sit, and how many times they have been made
     const std::vector<FacilityMap::Blueprint::Seat>& Seats() const { return m_seats; }
     int SeatsMade() const { return m_seatsMade; }
     const std::vector<Entity>& SignEntities() const { return m_signs; }
     // What lives here (SiteFauna)
     const SiteFauna& Fauna() const { return m_fauna; }
+    // Where it has walked before anybody came
+    const std::vector<Spoor::Marks::Step>& OldSteps() const { return m_oldSteps; }
     float SignStrength() const { return m_signStrength; }
     // Which way the wind blows at a site (radians about up, from +x towards +z), from its seed
     static float WindAngle(uint32_t seed);
@@ -222,6 +228,7 @@ private:
     std::vector<Entity> m_cavernOver; // the land over the cave the site stands in
     Entity m_farRange;
     SiteFauna m_fauna;
+    std::vector<Spoor::Marks::Step> m_oldSteps;
     Wildlife m_wildlife;
     float m_signStrength = 0.0f;
     float m_farRimHeight = 0.0f;

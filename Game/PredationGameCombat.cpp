@@ -769,6 +769,12 @@ void PredationGame::PlaceBulletHole(const glm::vec3& at, const glm::vec3& normal
         return;
     }
 
+    // Into loose ground, only a little of it thrown out
+    if (normal.y > 0.5f && PressBlow(at, 0.045f, 0.03f))
+    {
+        return;
+    }
+
     const size_t slot = m_nextBulletHole;
     const Entity hole = m_bulletHoles[slot];
     m_nextBulletHole = (m_nextBulletHole + 1) % m_bulletHoles.size();

@@ -23,8 +23,10 @@ add_executable(PredationTests
     PortMapperTests.cpp
     NavigationTests.cpp
     CreatureTests.cpp
+    OutpostTests.cpp
     GiantTests.cpp
     JoinedTests.cpp
+    PropTests.cpp
     AnatomyTests.cpp
     WoundTests.cpp
     CreatureBodyTests.cpp
@@ -33,6 +35,7 @@ add_executable(PredationTests
     PhysicsTests.cpp
     AssetTests.cpp
     EditorTests.cpp
+    GroundMarksTests.cpp
     SupportDroneTests.cpp
     SiteTests.cpp
     MissionTests.cpp

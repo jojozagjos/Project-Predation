@@ -118,6 +118,26 @@ MeshData DropShape()
     return mesh;
 }
 
+// What drips off something as it walks, a metre from end to end
+MeshData DripsShape(uint32_t seed)
+{
+    uint32_t state = seed * 2654435761u + 131u;
+    const auto random = [&state]
+    {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 8) / static_cast<float>(1u << 24);
+    };
+    MeshData mesh;
+    for (int i = 0; i < 7; ++i)
+    {
+        const float size = 0.018f + 0.06f * random() * random();
+        const float bend = random() * 6.0f;
+        Blot(mesh, glm::vec3((random() + random() - 1.0f) * 0.22f, 0.0f, (random() - 0.5f) * 0.9f), 16,
+             [&](float angle, int) { return size * (0.95f + 0.1f * std::sin(angle * 2.0f + bend) + 0.05f * std::sin(angle * 5.0f + bend)); });
+    }
+    return mesh;
+}
+
 // What runs out and lies, a metre across
 MeshData PoolShape()
 {
@@ -167,14 +187,15 @@ constexpr Struck kStruck[] = {
     {"ice", {0.7f, 0.78f, 0.82f}, 0, 14, 0.35f},
 };
 
-constexpr size_t kMostStains = 90;
+constexpr size_t kMostStains = 150;
 constexpr uint32_t kSplashes = 6;
+constexpr uint32_t kDrips = 4;
 } // namespace
 
 glm::vec3 PredationGame::AirLight(const glm::vec3& at) const
 {
     const Environment& air = m_scene.GetEnvironment();
-    const bool under = m_facility.Built() ? m_facility.Indoors(at) : m_eyeOutdoors < 0.5f;
+    const bool under = m_map == MapChoice::Ship && m_outpostGround.Built() ? UnderOutpostRoof(at, 0.0f) : m_facility.Built() ? m_facility.Indoors(at) : m_eyeOutdoors < 0.5f;
     glm::vec3 light = (air.ambientSky * 0.6f + air.ambientGround * 0.4f) * (under ? 0.45f : 1.0f);
     if (!under)
     {
@@ -260,11 +281,11 @@ void PredationGame::Bleed(const glm::vec3& at, const glm::vec3& way, const glm::
     const PhysicsWorld& physics = m_app->GetPhysics();
     if (const RayHit wall = physics.RayCastStatic(at + way * 0.2f, glm::normalize(way + up * -0.08f), 2.6f))
     {
-        Stain(wall.position, wall.normal, way, (0.65f + 0.6f * Random01()) * (1.0f - 0.2f * wall.distance), false);
+        Stain(wall.position, wall.normal, way, (0.65f + 0.6f * Random01()) * (1.0f - 0.2f * wall.distance), Splash::Splat);
     }
     if (const RayHit ground = physics.RayCastStatic(at + way * (0.2f + 0.5f * Random01()), {0.0f, -1.0f, 0.0f}, 3.0f); ground && Random01() < 0.8f)
     {
-        Stain(ground.position, ground.normal, way, 0.4f + 0.45f * Random01(), false);
+        Stain(ground.position, ground.normal, way, 0.4f + 0.45f * Random01(), Splash::Splat);
     }
 }
 
@@ -298,7 +319,25 @@ void PredationGame::DisturbWildlife(float dt, float daylight, float storm)
         }
     }
     m_facility.UpdateWildlife(m_scene, m_app->GetMeshes(), m_campaign.clock, dt, m_renderEye, daylight, storm, m_shotsHeard, threats);
-    for (const Wildlife::Struck& struck : m_facility.TakeWildlifeStruck())
+    std::vector<Wildlife::Struck> hit = m_facility.TakeWildlifeStruck();
+    if (m_outpostGround.Built())
+    {
+        // A ship coming down near them puts them up as a shot does
+        std::vector<Wildlife::Shot> loud = m_shotsHeard;
+        for (const OutpostLife::Blast& blast : m_outpostLife.Blasts())
+        {
+            if (blast.force > 0.3f)
+            {
+                loud.push_back({blast.at, blast.at + glm::vec3(0.0f, 1.0f, 0.0f)});
+            }
+        }
+        m_outpostGround.UpdateWildlife(m_scene, m_app->GetMeshes(), m_campaign.clock, dt, m_renderEye, daylight, storm, loud, {});
+        for (const Wildlife::Struck& struck : m_outpostGround.TakeWildlifeStruck())
+        {
+            hit.push_back(struck);
+        }
+    }
+    for (const Wildlife::Struck& struck : hit)
     {
         if (struck.fish)
         {
@@ -326,7 +365,7 @@ void PredationGame::DisturbWildlife(float dt, float daylight, float storm)
     }
 }
 
-void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const glm::vec3& way, float size, bool drop)
+void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const glm::vec3& way, float size, Splash kind)
 {
     MeshLibrary& meshes = m_app->GetMeshes();
     if (m_stainShapes.empty())
@@ -336,13 +375,19 @@ void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const gl
             m_stainShapes.push_back(SplashShape(s + 1u));
         }
         m_stainShapes.push_back(DropShape());
+        for (uint32_t s = 0; s < kDrips; ++s)
+        {
+            m_stainShapes.push_back(DripsShape(s + 1u));
+        }
     }
-    const MeshData& shape = drop ? m_stainShapes.back() : m_stainShapes[static_cast<size_t>(Random01() * 0.999f * static_cast<float>(kSplashes))];
+    const size_t first = kind == Splash::Splat ? 0 : kind == Splash::Drop ? kSplashes : kSplashes + 1;
+    const size_t many = kind == Splash::Splat ? kSplashes : kind == Splash::Drop ? 1 : kDrips;
+    const MeshData& shape = m_stainShapes[first + static_cast<size_t>(Random01() * 0.999f * static_cast<float>(many))];
     // Its far end the way it was going
     const glm::vec3 out = glm::normalize(normal);
     const glm::quat face = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), out);
     const glm::vec3 local = glm::inverse(face) * way;
-    const float spin = drop ? Random01() * glm::two_pi<float>() : std::atan2(local.x, local.z);
+    const float spin = kind == Splash::Drop ? Random01() * glm::two_pi<float>() : std::atan2(local.x, local.z);
     const BulletHolePlacement placed = ConformBulletHole(shape, m_app->GetPhysics(), at, out, spin, size);
     if (m_stains.size() < kMostStains)
     {
@@ -451,7 +496,7 @@ void PredationGame::UpdateParticles(float dt)
     {
         if (const RayHit ground = m_app->GetPhysics().RayCastStatic(at + glm::vec3(0.0f, 0.1f, 0.0f), {0.0f, -1.0f, 0.0f}, 0.4f); ground && Random01() < 0.4f)
         {
-            Stain(ground.position, ground.normal, {0.0f, 0.0f, 1.0f}, 0.018f + 0.04f * Random01(), true);
+            Stain(ground.position, ground.normal, {0.0f, 0.0f, 1.0f}, 0.018f + 0.04f * Random01(), Splash::Drop);
         }
     }
 }

@@ -102,6 +102,18 @@ field.
 | `flare_burn` | A thrown flare burning where it lies, looping until it is spent |
 | `inspect` | A sample container turned over in the hands |
 
+**Drone**
+
+| Folder | When it plays |
+|---|---|
+| `wheels`, `roll` | Driving: its motors, and its tyres on the ground, both following its speed |
+| `fans` | Swimming, following how hard it pushes |
+| `mast` | Its camera turning |
+| `servo`, `fold` | Its legs moving to another way of going; folding up |
+| `grip` | Each foot taking hold of a wall |
+| `knock`, `land` | Driven into something; coming down from a leap |
+| `wake`, `dead` | Starting up in its dock, and destroyed |
+
 **Nest**
 
 | Folder | When it plays |

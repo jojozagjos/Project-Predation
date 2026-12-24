@@ -9,11 +9,15 @@
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <random>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace pred
 {
@@ -229,6 +233,7 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
         {
             controls.surface = m_swimWater.SurfaceAt(at);
             controls.underBy = controls.surface - at.y;
+            controls.inWater = true;
             m_droneUnderBy = std::max(controls.underBy, 0.0f);
         }
     }
@@ -236,7 +241,7 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
     m_supportDrone.Step(physics, controls, dt);
     if (wasDisabled && !m_supportDrone.Disabled())
     {
-        PlayNamed("Items/battery_in", m_supportDrone.Position(), 0.5f, 1.1f, true);
+        PlayNamed("Drone/wake", m_supportDrone.Position(), 0.4f, 1.0f, true);
     }
 }
 
@@ -340,11 +345,11 @@ void PredationGame::DroneSounds(uint8_t owner, SupportDrone& drone, float before
     }
     if (passed(SupportDrone::kUnfoldAt))
     {
-        PlayNamed("Weapons/holster", drone.Position(), 0.7f, 0.7f, true);
+        PlayNamed("Drone/fold", drone.Position(), 0.7f, 0.85f, true);
     }
-    if (passed(SupportDrone::kAwakeAt - 1.2f))
+    if (passed(SupportDrone::kAwakeAt - 1.3f))
     {
-        PlayNamed("Items/battery_in", drone.Position(), 0.6f, 0.9f, true);
+        PlayNamed("Drone/wake", drone.Position(), 0.5f, 1.0f, true);
     }
     // Into another form
     DroneForm& was = m_droneForms.try_emplace(owner, drone.Form()).first->second;
@@ -353,13 +358,99 @@ void PredationGame::DroneSounds(uint8_t owner, SupportDrone& drone, float before
         const DroneForm form = drone.Form();
         if (!drone.Deploying())
         {
-            PlayNamed(form == DroneForm::Swim || was == DroneForm::Swim ? "Weapons/slide" : "Weapons/holster", drone.Position(), form == DroneForm::Leap ? 0.3f : 0.5f, 1.25f, true);
+            const bool folds = form == DroneForm::Swim || was == DroneForm::Swim || form == DroneForm::Crawl || was == DroneForm::Crawl;
+            PlayNamed(folds ? "Drone/fold" : "Drone/servo", drone.Position(), folds ? 0.4f : 0.2f, form == DroneForm::Leap ? 1.2f : 1.0f, true);
         }
         was = form;
     }
     for (int steps = drone.TakeSteps(); steps > 0; --steps)
     {
-        PlayNamed("Footsteps/metal", drone.Position(), 0.16f, 1.9f, true);
+        PlayNamed("Drone/grip", drone.Position(), 0.24f, 1.0f, true);
+        PlayNamed("Drone/servo", drone.Position(), 0.1f, 1.15f, true);
+    }
+    if (const float knock = drone.TakeKnock(); knock > 0.0f && !drone.Deploying())
+    {
+        PlayNamed("Drone/knock", drone.Position(), std::clamp(knock * 0.16f, 0.12f, 0.6f), 1.0f, true);
+    }
+}
+
+void PredationGame::QuietDrone(uint8_t owner)
+{
+    const auto it = m_droneMotors.find(owner);
+    if (it == m_droneMotors.end())
+    {
+        return;
+    }
+    for (const VoiceId voice : {it->second.wheels, it->second.roll, it->second.fans, it->second.mast})
+    {
+        m_app->GetAudio().Stop(voice);
+    }
+    m_droneMotors.erase(it);
+}
+
+void PredationGame::DroneHum(uint8_t owner, SupportDrone& drone, float dt)
+{
+    AudioEngine& audio = m_app->GetAudio();
+    DroneMotors& motors = m_droneMotors[owner];
+    const glm::vec3 at = drone.Position();
+    if (drone.Disabled() != motors.dead)
+    {
+        motors.dead = drone.Disabled();
+        if (motors.dead)
+        {
+            PlayNamed("Drone/dead", at, 0.6f, 1.0f, true);
+        }
+    }
+    const DroneTrail& trail = m_droneTrails[owner];
+    const bool runs = !drone.Deploying() && !drone.Disabled();
+    const DroneForm form = drone.Form();
+    const float speed = glm::length(trail.velocity);
+    // Its wheels turning, whether it goes along or round on the spot
+    const float rim = std::max(speed, std::abs(trail.turning) * 0.18f);
+    const float looked = dt > 1.0e-4f ? glm::length(glm::vec2(std::remainder(drone.HeadYaw() - motors.headYaw, glm::two_pi<float>()), drone.HeadPitch() - motors.headPitch)) / dt : 0.0f;
+    motors.headYaw = drone.HeadYaw();
+    motors.headPitch = drone.HeadPitch();
+    const std::array<float, 4> wanted{
+        !runs ? 0.0f : form == DroneForm::Drive ? 0.34f * glm::smoothstep(0.05f, 1.6f, rim) : form == DroneForm::Leap ? 0.16f : 0.0f,
+        runs && form == DroneForm::Drive ? 0.3f * glm::smoothstep(0.3f, 4.0f, speed) : 0.0f,
+        runs && form == DroneForm::Swim ? 0.12f + 0.4f * glm::smoothstep(0.1f, 2.6f, speed) : 0.0f,
+        runs ? 0.07f * glm::smoothstep(0.7f, 5.0f, looked) : 0.0f,
+    };
+    const std::array<float, 4> pitch{0.0f, 0.75f + 0.12f * speed, 0.75f + 0.2f * std::min(speed, 3.5f), 0.8f + 0.08f * std::min(looked, 6.0f)};
+    motors.pitch += (0.55f + 0.24f * std::min(rim, 5.0f) - motors.pitch) * (1.0f - std::exp(-9.0f * dt));
+    static constexpr const char* kSounds[] = {"Drone/wheels", "Drone/roll", "Drone/fans", "Drone/mast"};
+    const std::array<VoiceId*, 4> voices{&motors.wheels, &motors.roll, &motors.fans, &motors.mast};
+    for (size_t i = 0; i < voices.size(); ++i)
+    {
+        VoiceId& voice = *voices[i];
+        float& level = motors.level[i];
+        level += (wanted[i] - level) * (1.0f - std::exp(-(i == 3 ? 14.0f : 8.0f) * dt));
+        const float turns = i == 0 ? motors.pitch : pitch[i];
+        if (level < 0.004f)
+        {
+            if (voice != kInvalidVoice)
+            {
+                audio.Stop(voice);
+                voice = kInvalidVoice;
+            }
+            continue;
+        }
+        if (voice == kInvalidVoice || !audio.IsPlaying(voice))
+        {
+            AudioEngine::PlayDesc desc;
+            desc.sound = Sounds(kSounds[i]).Pick();
+            desc.position = at;
+            desc.loop = true;
+            desc.gain = level;
+            desc.pitch = turns;
+            desc.nearDistance = 1.5f;
+            desc.farDistance = 26.0f;
+            voice = desc.sound != kInvalidSound ? audio.Play(desc) : kInvalidVoice;
+            continue;
+        }
+        audio.SetVoicePosition(voice, at);
+        audio.SetVoiceGain(voice, level);
+        audio.SetVoicePitch(voice, turns);
     }
 }
 
@@ -393,6 +484,7 @@ void PredationGame::UpdateDroneVisuals(float dt)
         DroneSounds(LocalPlayerId(), m_supportDrone, m_droneWas[LocalPlayerId()]);
         m_droneWas[LocalPlayerId()] = m_supportDrone.DeployAt();
         DroneEffects(LocalPlayerId(), m_supportDrone, dt);
+        DroneHum(LocalPlayerId(), m_supportDrone, dt);
         m_supportDrone.SetHeadHidden(m_scene, m_cameraMode == CameraMode::FirstPerson && m_supportDrone.InsideShare() > 0.93f);
         // The mouse cannot look further than the mast tips
         if (m_cameraMode != CameraMode::Fly)
@@ -426,6 +518,7 @@ void PredationGame::UpdateDroneVisuals(float dt)
             DroneSounds(remote.id, proxy, m_droneWas[remote.id]);
             m_droneWas[remote.id] = proxy.DeployAt();
             DroneEffects(remote.id, proxy, dt);
+            DroneHum(remote.id, proxy, dt);
         }
     }
     for (auto it = m_remoteDrones.begin(); it != m_remoteDrones.end();)
@@ -437,6 +530,7 @@ void PredationGame::UpdateDroneVisuals(float dt)
             m_droneTrails.erase(it->first);
             m_droneLampNear.erase(it->first);
             m_droneForms.erase(it->first);
+            QuietDrone(it->first);
             it = m_remoteDrones.erase(it);
         }
         else
@@ -450,6 +544,7 @@ void PredationGame::UpdateDroneVisuals(float dt)
         m_droneTrails.erase(LocalPlayerId());
         m_droneLampNear.erase(LocalPlayerId());
         m_droneForms.erase(LocalPlayerId());
+        QuietDrone(LocalPlayerId());
     }
     UpdateDroneDocks();
 }
@@ -468,6 +563,10 @@ void PredationGame::RemoveAllDrones()
     m_droneTrails.clear();
     m_droneLampNear.clear();
     m_droneForms.clear();
+    while (!m_droneMotors.empty())
+    {
+        QuietDrone(m_droneMotors.begin()->first);
+    }
     m_dockAt = {{99.0f, 99.0f, 99.0f, 99.0f}};
     m_droneSwatCooldown.clear();
     m_droneHeardAt.clear();
@@ -746,7 +845,7 @@ float PredationGame::TorchMeets(const glm::vec3& from, const glm::vec3& way, flo
         {
             return reach;
         }
-        if (!m_facility.IsGlass(hit.body))
+        if (!m_facility.IsGlass(hit.body) && m_outpostInteriors.WindowOf(hit.body) < 0)
         {
             return gone + hit.distance;
         }
@@ -769,12 +868,17 @@ void PredationGame::DroneEffects(uint8_t owner, const SupportDrone& drone, float
         trail = DroneTrail{};
         trail.known = true;
         trail.at = at;
+        trail.faced = drone.Rotation();
         trail.health = drone.Health();
         return;
     }
     const glm::vec3 moved = (at - trail.at) / dt;
     trail.at = at;
     trail.velocity = glm::length(moved) > 40.0f ? glm::vec3(0.0f) : glm::mix(trail.velocity, moved, std::min(dt * 12.0f, 1.0f));
+    glm::quat apart = drone.Rotation() * glm::inverse(trail.faced);
+    apart = apart.w < 0.0f ? -apart : apart;
+    trail.faced = drone.Rotation();
+    trail.turning = glm::mix(trail.turning, 2.0f * glm::dot(glm::vec3(apart.x, apart.y, apart.z), drone.Rotation() * glm::vec3(0.0f, 1.0f, 0.0f)) / dt, std::min(dt * 10.0f, 1.0f));
     const float speed = glm::length(trail.velocity);
     const bool struck = drone.Health() < trail.health - 0.5f;
     trail.health = drone.Health();
@@ -802,9 +906,9 @@ void PredationGame::DroneEffects(uint8_t owner, const SupportDrone& drone, float
     const auto bubbles = [&](const glm::vec3& from, const glm::vec3& way, int count, float size)
     {
         ParticleLook look;
-        look.look = Sprite::Look::Drop;
-        look.colour = look.endColour = glm::vec3(0.78f, 0.88f, 0.92f);
-        look.alpha = 0.75f;
+        look.look = Sprite::Look::Bubble;
+        look.colour = look.endColour = glm::vec3(0.9f, 0.97f, 1.0f);
+        look.alpha = 0.9f;
         look.size = size;
         look.endSize = size * 1.7f;
         look.vary = 0.7f;
@@ -878,6 +982,69 @@ void PredationGame::DroneEffects(uint8_t owner, const SupportDrone& drone, float
         {
             trail.owed -= 1.0f;
             bubbles(tail + round(0.12f), turned * glm::vec3(0.0f, 0.15f, 1.0f), 1, 0.012f + 0.02f * unit() * unit());
+            if (swims && speed > 0.4f)
+            {
+                // The wash thrown back off each of them, in streaks
+                const glm::vec3 back = -glm::normalize(trail.velocity);
+                trail.wheel ^= 1;
+                ParticleLook wash;
+                wash.look = Sprite::Look::Soft;
+                wash.colour = wash.endColour = glm::vec3(0.72f, 0.86f, 0.92f);
+                wash.alpha = 0.3f;
+                wash.size = 0.03f;
+                wash.endSize = 0.12f;
+                wash.life = 0.55f;
+                wash.speed = 1.2f + 0.7f * speed;
+                wash.spread = 0.22f;
+                wash.gravity = -0.15f;
+                wash.drag = 2.6f;
+                wash.bounce = 0.0f;
+                wash.smear = 0.16f;
+                m_particles.Emit(at + turned * glm::vec3(trail.wheel != 0 ? 0.05f : -0.05f, 0.08f, 0.05f) + back * 0.12f, back, 2, wash);
+            }
+        }
+        // What hangs in the water going by it
+        trail.owedMotes += dt * 26.0f * std::clamp(speed - 0.3f, 0.0f, 3.0f);
+        while (trail.owedMotes >= 1.0f)
+        {
+            trail.owedMotes -= 1.0f;
+            const glm::vec3 way = glm::normalize(trail.velocity);
+            glm::vec3 beside = round(2.2f);
+            beside -= way * glm::dot(beside, way);
+            if (glm::length(beside) < 0.22f)
+            {
+                continue;
+            }
+            const glm::vec3 from = at + way * (1.4f + 1.4f * unit()) + beside;
+            if (surface - from.y < 0.1f || (ground != nullptr && from.y < ground->Terrain().Height(from.x, from.z)))
+            {
+                continue;
+            }
+            ParticleLook mote;
+            mote.look = Sprite::Look::Soft;
+            mote.colour = mote.endColour = glm::vec3(0.62f, 0.72f, 0.74f);
+            mote.alpha = 0.5f;
+            mote.size = mote.endSize = 0.014f;
+            mote.vary = 0.8f;
+            mote.life = 1.4f;
+            mote.speed = 0.05f;
+            mote.spread = 3.0f;
+            mote.gravity = 0.0f;
+            mote.drag = 1.0f;
+            mote.bounce = 0.0f;
+            m_particles.Emit(from, worldUp, 1, mote);
+        }
+        // Close under the top it pushes the water up as it goes
+        trail.rippled += dt * speed;
+        if (surface - at.y < 0.55f && trail.rippled > 0.55f)
+        {
+            trail.rippled = 0.0f;
+            const glm::vec3 top{at.x, surface, at.z};
+            AddRipple(top, 0.12f + 0.08f * std::min(speed, 3.0f));
+            if (surface - at.y < 0.3f)
+            {
+                m_splashes.Emit(top + turned * glm::vec3((unit() - 0.5f) * 0.3f, 0.0f, 0.2f), 0.1f + 0.05f * speed, glm::vec3(0.8f, 0.85f, 0.9f));
+            }
         }
         // The bed stirred up as it passes over it
         if (ground != nullptr && at.y - bed < 0.7f && speed > 0.6f && unit() < dt * 5.0f)
@@ -894,6 +1061,7 @@ void PredationGame::DroneEffects(uint8_t owner, const SupportDrone& drone, float
     if (driving && trail.airFor > 0.25f)
     {
         // Come down
+        PlayNamed("Drone/land", at, std::clamp(0.2f + 0.45f * trail.airFor, 0.2f, 0.75f), 1.0f, true);
         if (soft)
         {
             for (int leg = 0; leg < 4; ++leg)
@@ -907,6 +1075,7 @@ void PredationGame::DroneEffects(uint8_t owner, const SupportDrone& drone, float
             m_particles.Emit(at - up * 0.08f, worldUp, 5, Particles::Sparks());
         }
     }
+    PressDrones(owner, drone);
     trail.airFor = drone.Form() == DroneForm::Leap ? trail.airFor + dt : 0.0f;
     if (driving && speed > 0.9f)
     {
@@ -994,6 +1163,148 @@ const char* DroneFormName(DroneForm form)
     default: return "STOWED";
     }
 }
+}
+
+void PredationGame::DrawDronePlan(float middleX, float middleY, float u)
+{
+    // Each piece where it really is, its outline from over its back
+    static const std::vector<std::vector<glm::vec3>> kOutlines = []
+    {
+        std::map<std::string, std::vector<glm::vec3>> made;
+        std::vector<std::vector<glm::vec3>> all;
+        for (int piece = 0; piece < DroneRig::kPieces; ++piece)
+        {
+            const std::string model = DroneRig::ModelOf(piece);
+            if (made.count(model) == 0)
+            {
+                made[model] = DroneRig::Outline(model.c_str());
+            }
+            all.push_back(made[model]);
+        }
+        return all;
+    }();
+    static const std::vector<glm::vec3> kHead = DroneRig::Outline("drone_head");
+    constexpr float kScale = 176.0f; // to a metre
+    constexpr float kRing = 78.0f;
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    const ImVec2 plan{middleX, middleY};
+    const DroneRig& rig = m_supportDrone.Rig();
+    const float yaw = m_supportDrone.HeadYaw();
+    const glm::vec3 right{std::cos(yaw), 0.0f, std::sin(yaw)};
+    const glm::vec3 ahead{std::sin(yaw), 0.0f, -std::cos(yaw)};
+    const auto onPlan = [&](const glm::vec3& way) { return glm::vec2(glm::dot(way, right), glm::dot(way, ahead) + way.y); };
+    glm::vec2 way = onPlan(m_supportDrone.Rotation() * glm::vec3(0.0f, 0.0f, -1.0f));
+    way = glm::length(way) > 0.05f ? glm::normalize(way) : glm::vec2(0.0f, 1.0f);
+    const auto at = [&](const glm::vec3& p)
+    { return ImVec2{plan.x + (way.y * p.x - way.x * p.z) * kScale * u, plan.y + (way.x * p.x + way.y * p.z) * kScale * u}; };
+    const float health = m_supportDrone.Health() / SupportDrone::kMaxHealth;
+    const bool hurt = health <= 0.35f;
+    const auto shade = [&](int r, int g, int b, int alpha)
+    { return hurt ? IM_COL32(std::min(r + 70, 255), g * 5 / 9, b / 2, alpha) : m_droneJolt > 0.4f ? IM_COL32(240, 92, 70, alpha) : IM_COL32(r, g, b, alpha); };
+
+    // A ground for it, its bearings, and what it sees
+    draw->AddCircleFilled(plan, kRing * u, IM_COL32(6, 10, 11, 70), 48);
+    draw->AddCircle(plan, kRing * u, IM_COL32(222, 230, 226, 60), 48, 1.2f * u);
+    for (int i = 0; i < 24; ++i)
+    {
+        const float a = glm::radians(15.0f * static_cast<float>(i)) - yaw;
+        const float in = kRing - (i % 6 == 0 ? 8.0f : 4.0f);
+        draw->AddLine({plan.x + std::sin(a) * in * u, plan.y - std::cos(a) * in * u}, {plan.x + std::sin(a) * kRing * u, plan.y - std::cos(a) * kRing * u},
+                      IM_COL32(222, 230, 226, i % 6 == 0 ? 130 : 60), 1.2f * u);
+    }
+    {
+        const glm::vec3 lamp = m_supportDrone.lightOn ? glm::vec3(255.0f, 214.0f, 140.0f) : glm::vec3(200.0f, 216.0f, 214.0f);
+        const float far = glm::mix(34.0f, kRing - 9.0f, std::cos(m_supportDrone.HeadPitch()));
+        constexpr int kBands = 7;
+        constexpr float kHalf = 0.47f;
+        for (int i = 0; i < kBands; ++i)
+        {
+            const float outer = far * (1.0f - 0.105f * static_cast<float>(i));
+            draw->PathLineTo(plan);
+            draw->PathArcTo(plan, outer * u, -1.5707963f - kHalf, -1.5707963f + kHalf, 14);
+            draw->PathFillConvex(IM_COL32(static_cast<int>(lamp.r), static_cast<int>(lamp.g), static_cast<int>(lamp.b), m_supportDrone.lightOn ? 17 : 7));
+        }
+    }
+    // Which way it is going
+    const glm::vec3 velocity = m_app->GetPhysics().GetLinearVelocity(m_supportDrone.Body());
+    if (const glm::vec2 going = onPlan(velocity); glm::length(going) > 0.25f)
+    {
+        const glm::vec2 g = glm::normalize(going);
+        const ImVec2 tip{plan.x + g.x * (kRing + 1.0f) * u, plan.y - g.y * (kRing + 1.0f) * u};
+        const ImVec2 back{plan.x + g.x * (kRing - 9.0f) * u, plan.y - g.y * (kRing - 9.0f) * u};
+        const ImVec2 across{g.y * 5.0f * u, g.x * 5.0f * u};
+        draw->AddTriangleFilled(tip, {back.x + across.x, back.y + across.y}, {back.x - across.x, back.y - across.y}, IM_COL32(255, 176, 64, 235));
+    }
+
+    struct Shape
+    {
+        float height;
+        int kind; // 0 its body, 1 a leg, 2 a wheel or a toe, 3 a fan, 4 its head
+        std::vector<ImVec2> points;
+    };
+    std::vector<Shape> shapes;
+    std::vector<ImVec2> flat;
+    const auto cross = [](const ImVec2& o, const ImVec2& a, const ImVec2& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+    const auto put = [&](const glm::mat4& place, const std::vector<glm::vec3>& outline, int kind)
+    {
+        flat.clear();
+        float height = 0.0f;
+        for (const glm::vec3& p : outline)
+        {
+            const glm::vec3 local = glm::vec3(place * glm::vec4(p, 1.0f));
+            height += local.y;
+            flat.push_back(at(local));
+        }
+        if (flat.size() < 3)
+        {
+            return;
+        }
+        // Drawn round
+        std::sort(flat.begin(), flat.end(), [](const ImVec2& a, const ImVec2& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+        std::vector<ImVec2> hull;
+        for (int side = 0; side < 2; ++side)
+        {
+            const size_t from = hull.size();
+            for (size_t i = 0; i < flat.size(); ++i)
+            {
+                const ImVec2& p = side == 0 ? flat[i] : flat[flat.size() - 1 - i];
+                while (hull.size() >= from + 2 && cross(hull[hull.size() - 2], hull.back(), p) <= 0.0f)
+                {
+                    hull.pop_back();
+                }
+                hull.push_back(p);
+            }
+            hull.pop_back();
+        }
+        if (hull.size() >= 3)
+        {
+            shapes.push_back({height / static_cast<float>(outline.size()), kind, std::move(hull)});
+        }
+    };
+    const glm::mat4 home = glm::inverse(rig.Of(DroneRig::Hull));
+    for (int piece = 0; piece < DroneRig::kPieces; ++piece)
+    {
+        const int leg = piece < DroneRig::FirstLeg ? -1 : (piece - DroneRig::FirstLeg) % DroneRig::kPerLeg;
+        const int kind = leg < 0 ? (piece >= DroneRig::FanLeft && piece <= DroneRig::ScrewRight ? 3 : 0) : leg >= DroneRig::Fork ? 2 : 1;
+        put(home * rig.Of(piece), kOutlines[static_cast<size_t>(piece)], kind);
+    }
+    // Its head over all of it, facing up the plan
+    const glm::mat4 neck = home * rig.Of(DroneRig::Neck);
+    const float turned = std::atan2(way.x, way.y);
+    put(glm::translate(glm::mat4(1.0f), glm::vec3(neck[3]) + glm::vec3(0.0f, 0.1f, 0.0f)) * glm::rotate(glm::mat4(1.0f), turned, glm::vec3(0.0f, 1.0f, 0.0f)), kHead, 4);
+    std::stable_sort(shapes.begin(), shapes.end(), [](const Shape& a, const Shape& b) { return a.height < b.height; });
+    for (const Shape& shape : shapes)
+    {
+        const ImU32 fill = shape.kind == 0   ? shade(58, 66, 66, 235)
+                           : shape.kind == 1 ? shade(112, 122, 119, 240)
+                           : shape.kind == 2 ? shade(168, 178, 174, 240)
+                           : shape.kind == 3 ? shade(86, 128, 140, 235)
+                                             : shade(30, 35, 36, 250);
+        draw->AddConvexPolyFilled(shape.points.data(), static_cast<int>(shape.points.size()), fill);
+        draw->AddPolyline(shape.points.data(), static_cast<int>(shape.points.size()), shade(222, 230, 226, shape.kind == 0 || shape.kind == 4 ? 220 : 130), ImDrawFlags_Closed, 1.1f * u);
+    }
+    const ImVec2 lens = at(glm::vec3(neck[3]) + glm::vec3(std::sin(-turned), 0.0f, -std::cos(turned)) * 0.05f);
+    draw->AddCircleFilled(lens, 3.2f * u, m_supportDrone.lightOn ? IM_COL32(255, 220, 150, 255) : IM_COL32(150, 215, 240, 255), 12);
 }
 
 void PredationGame::DrawDroneHud()
@@ -1147,44 +1458,11 @@ void PredationGame::DrawDroneHud()
     draw->AddTriangleFilled({scaleX - 30.0f * u, needle - 6.0f * u}, {scaleX - 30.0f * u, needle + 6.0f * u}, {scaleX - 20.0f * u, needle}, amber);
 
     // Its body seen from over it, the way it looks being up
-    const ImVec2 plan{min.x + inset + 52.0f * u, max.y - inset - 58.0f * u};
-    {
-        const glm::vec3 nose = m_supportDrone.Rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
-        const float yaw = m_supportDrone.HeadYaw();
-        const glm::vec3 right{std::cos(yaw), 0.0f, std::sin(yaw)};
-        const glm::vec3 ahead{std::sin(yaw), 0.0f, -std::cos(yaw)};
-        glm::vec2 way{glm::dot(nose, right), glm::dot(nose, ahead) + nose.y};
-        way = glm::length(way) > 0.05f ? glm::normalize(way) : glm::vec2(0.0f, 1.0f);
-        const auto at = [&](float across, float along)
-        { return ImVec2{plan.x + (way.y * across + way.x * along) * u, plan.y + (way.x * across - way.y * along) * u}; };
-        const float health = m_supportDrone.Health() / SupportDrone::kMaxHealth;
-        const ImU32 body = health > 0.35f ? ink : red;
-        // What it sees, ahead of it
-        draw->AddTriangleFilled({plan.x, plan.y}, {plan.x - 24.0f * u, plan.y - 46.0f * u}, {plan.x + 24.0f * u, plan.y - 46.0f * u}, m_supportDrone.lightOn ? IM_COL32(255, 214, 140, 80) : IM_COL32(222, 230, 226, 34));
-        const DroneForm form = m_supportDrone.Form();
-        for (const glm::vec2 corner : {glm::vec2{-1.0f, 1.0f}, glm::vec2{1.0f, 1.0f}, glm::vec2{-1.0f, -1.0f}, glm::vec2{1.0f, -1.0f}})
-        {
-            const float reach = form == DroneForm::Crawl ? 25.0f : form == DroneForm::Drive ? 19.0f : 14.0f;
-            const float back = form == DroneForm::Crawl ? 23.0f : 18.0f;
-            o.Line(at(corner.x * 9.0f, corner.y * 12.0f), at(corner.x * reach, corner.y * back), body, 2.0f);
-            if (form == DroneForm::Drive || form == DroneForm::Crawl)
-            {
-                draw->AddQuadFilled(at(corner.x * reach - 2.5f, corner.y * back - 5.5f), at(corner.x * reach + 2.5f, corner.y * back - 5.5f),
-                                    at(corner.x * reach + 2.5f, corner.y * back + 5.5f), at(corner.x * reach - 2.5f, corner.y * back + 5.5f), body);
-            }
-        }
-        draw->AddQuadFilled(at(-10.0f, -17.0f), at(10.0f, -17.0f), at(8.0f, 17.0f), at(-8.0f, 17.0f), IM_COL32(16, 20, 21, 200));
-        draw->AddQuad(at(-10.0f, -17.0f), at(10.0f, -17.0f), at(8.0f, 17.0f), at(-8.0f, 17.0f), body, 1.5f * u);
-        o.Line(at(-8.0f, 11.0f), at(8.0f, 11.0f), amber, 2.0f);
-        if (form == DroneForm::Swim)
-        {
-            draw->AddCircle(at(0.0f, -7.0f), 5.0f * u, body, 12, 1.5f * u);
-            draw->AddCircle(at(0.0f, 4.0f), 5.0f * u, body, 12, 1.5f * u);
-        }
-    }
+    const ImVec2 plan{min.x + inset + 92.0f * u, max.y - inset - 92.0f * u};
+    DrawDronePlan(plan.x, plan.y, u);
 
     // What is left of it, what it is doing, and how fast
-    const float x = plan.x + 58.0f * u;
+    const float x = plan.x + 98.0f * u;
     const float step = o.size + 5.0f * u;
     float y = max.y - inset - 12.0f * u - o.size;
     const float left = std::clamp(m_supportDrone.Health() / SupportDrone::kMaxHealth, 0.0f, 1.0f);

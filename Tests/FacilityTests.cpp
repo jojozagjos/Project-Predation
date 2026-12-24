@@ -1609,6 +1609,58 @@ TEST_CASE("A building's own pages: every one it wants finds a place on its sheet
     CHECK(plans > 0);
 }
 
+TEST_CASE("An outpost's smaller buildings each trade in what they are for, off a concourse of their own", "[facility][outpost]")
+{
+    using H = FacilityLayout::House;
+    struct Kind
+    {
+        H theme;
+        int trades;
+        int along;
+        int deep;
+    };
+    static constexpr Kind kKinds[] = {{H::Store, 2, 17, 17}, {H::Workshop, 1, 17, 17}, {H::Yard, 4, 19, 18}, {H::Operations, 0, 17, 16}, {H::Quarters, 0, 17, 15}, {H::Offices, 0, 15, 15}};
+    for (const Kind& kind : kKinds)
+    {
+        int made = 0;
+        std::set<std::vector<int>> shapes;
+        for (uint32_t seed = 1; seed <= 16; ++seed)
+        {
+            INFO("theme " << static_cast<int>(kind.theme) << " seed " << seed);
+            FacilityLayout::Options options;
+            options.house = H::Mall;
+            options.theme = kind.theme;
+            options.trades = kind.trades;
+            options.least = 7;
+            const int along = kind.along + static_cast<int>(seed % 3);
+            options.exitSide = static_cast<int>(seed % 4);
+            options.width = options.exitSide < 2 ? kind.deep : along;
+            options.depth = options.exitSide < 2 ? along : kind.deep;
+            options.minFloors = options.maxFloors = 2 + static_cast<int>(seed % 2);
+            options.exits = 1;
+            options.exitAlong = along / 2;
+            const FacilityLayout plan = FacilityLayout::Generate(seed * 77u, options);
+            const std::vector<bool> reach = plan.Reachable(false);
+            for (const FacilityLayout::Room& room : plan.rooms)
+            {
+                CHECK(reach[plan.Index(room.floor, room.min.x, room.min.y)]);
+            }
+            bool all = !plan.exits.empty() && plan.stairwells.size() + 1 >= static_cast<size_t>(plan.floors);
+            for (size_t i = 0; i < plan.stalls.size(); ++i)
+            {
+                const bool wanted = (kind.trades >> i & 1) != 0;
+                all = all && plan.stalls[i].there == wanted;
+            }
+            made += all ? 1 : 0;
+            CHECK(FacilityMall::NameBoard(plan).there);
+            shapes.insert(plan.heights);
+        }
+        INFO("theme " << static_cast<int>(kind.theme));
+        CHECK(made >= 10);
+        CHECK(shapes.size() >= 14);
+    }
+}
+
 TEST_CASE("An outpost's mall has its three shops off a concourse, every room reached, and no two shaped alike", "[facility][outpost]")
 {
     using Cell = FacilityLayout::Cell;

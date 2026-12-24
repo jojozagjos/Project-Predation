@@ -3,6 +3,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -299,6 +300,11 @@ struct FacilityLayout
         int exitAlong = -1;
         // The fewest cells across it may be either way
         int least = 10;
+        // A house's, so that it is not a plain block: 1 without its back right, 2 its front left, 4 its front right (two floors only), 8 its top floor shorter
+        int cut = 0;
+        // A mall's: which of the three are traded at in it (1 workshop, 2 stores, 4 shipyard), and what else it is for
+        int trades = 7;
+        House theme = House::Mall;
         // Floors under the ground (basements), below the others
         int basements = 0;
         Massing massing = Massing::Block;
@@ -421,12 +427,15 @@ struct FacilityLayout
         int vents = 0;           // vent pipes on the roof
         int stacks = 0;
         bool solar = false;      // rows of panels over the roof
+        glm::ivec2 mat{-1};      // the first of the four cells of its roof kept for a landing mat, if any
         bool antenna = false;    // a mast on the roof
         int dishes = 0;          // dishes on the roof, turned up to the sky
         bool dome = false;       // a dome on the roof (an observatory's)
         // Built for the sea's floor
         bool subsea = false;
         bool standalone = true;
+        // One of an outpost's, people at work in it
+        bool outpost = false;
         std::array<float, 4> drifted{};
     };
     Outside outside;
@@ -459,6 +468,9 @@ struct FacilityLayout
         };
         std::vector<Breach> breaches;
         std::vector<glm::ivec3> fallen;
+        // Corridors its ceiling came down in, x, floor and z: no way through
+        std::vector<glm::ivec3> blocked;
+        bool Blocked(int floor, int x, int z) const { return std::find(blocked.begin(), blocked.end(), glm::ivec3(x, floor, z)) != blocked.end(); }
         // Walls inside near it broken through, where there was no doorway
         struct Broken
         {

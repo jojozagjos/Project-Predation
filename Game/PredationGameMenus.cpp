@@ -1293,6 +1293,7 @@ void PredationGame::ReturnToTitle()
     if (m_outpostGround.Built())
     {
         m_outpostGround.Clear(m_scene, m_app->GetPhysics(), nullptr);
+        m_outpostLife.Clear(m_scene, m_app->GetPhysics());
     }
     if (m_outpostInteriors.Planned())
     {

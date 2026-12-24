@@ -115,6 +115,7 @@ private:
     bool m_hidden = false;
     std::vector<std::string> m_hiddenPrefixes;
     std::vector<Entity> m_parts;
+    std::vector<std::pair<glm::vec3, glm::vec3>> m_painted; // each paint, and what it was last repainted
     std::vector<BodyHandle> m_bodies;
     std::vector<size_t> m_bodyParts;
     std::vector<Transform> m_bodyAt;           // and where it stands when solid

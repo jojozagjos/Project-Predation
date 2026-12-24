@@ -1316,6 +1316,7 @@ void WriteTravel(BitWriter& writer, const TravelMessage& message)
     writer.WriteUInt(static_cast<uint32_t>(message.system >> 32));
     writer.WriteBool(message.underway);
     writer.WriteBool(message.landed);
+    writer.WriteBits(message.pad, 6);
     writer.WriteSignedBits(message.target, 8);
     writer.WriteSignedBits(message.body, 8);
     writer.WriteSignedBits(message.region, 8);
@@ -1356,6 +1357,7 @@ bool ReadTravel(BitReader& reader, TravelMessage& out)
     out.system = systemLow | (systemHigh << 32);
     out.underway = reader.ReadBool();
     out.landed = reader.ReadBool();
+    out.pad = static_cast<uint8_t>(reader.ReadBits(6));
     out.target = static_cast<int8_t>(reader.ReadSignedBits(8));
     out.body = static_cast<int8_t>(reader.ReadSignedBits(8));
     out.region = static_cast<int8_t>(reader.ReadSignedBits(8));
@@ -1605,7 +1607,7 @@ void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message)
         writer.WriteQuantised(creature.crouch, 0.0f, 1.0f, 3);
         writer.WriteBits(creature.behavior, 5);
         writer.WriteBool(creature.quiet);
-        writer.WriteBits(creature.action, 4);
+        writer.WriteBits(creature.action, 5);
         if (creature.action != 0)
         {
             writer.WriteQuantised(creature.actionPhase, 0.0f, 1.0f, 6);
@@ -1624,6 +1626,12 @@ void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message)
             writer.WriteQuantised(std::remainder(creature.wallYaw, glm::two_pi<float>()), -glm::pi<float>(), glm::pi<float>(), 7);
         }
         writer.WriteBool(creature.stand);
+        writer.WriteBool(creature.holds >= 0);
+        if (creature.holds >= 0)
+        {
+            writer.WriteBits(static_cast<uint32_t>(creature.holds), 15);
+            writer.WriteBool(creature.has);
+        }
     }
     writer.WriteBool(message.giant.present);
     if (message.giant.present)
@@ -1678,7 +1686,7 @@ bool ReadCreatureState(BitReader& reader, CreatureStateMessage& out)
         creature.crouch = reader.ReadQuantised(0.0f, 1.0f, 3);
         creature.behavior = static_cast<uint8_t>(reader.ReadBits(5));
         creature.quiet = reader.ReadBool();
-        creature.action = static_cast<uint8_t>(reader.ReadBits(4));
+        creature.action = static_cast<uint8_t>(reader.ReadBits(5));
         if (creature.action != 0)
         {
             creature.actionPhase = reader.ReadQuantised(0.0f, 1.0f, 6);
@@ -1697,6 +1705,8 @@ bool ReadCreatureState(BitReader& reader, CreatureStateMessage& out)
             creature.wallYaw = reader.ReadQuantised(-glm::pi<float>(), glm::pi<float>(), 7);
         }
         creature.stand = reader.ReadBool();
+        creature.holds = reader.ReadBool() ? static_cast<int16_t>(reader.ReadBits(15)) : static_cast<int16_t>(-1);
+        creature.has = creature.holds >= 0 && reader.ReadBool();
     }
     out.giant = GiantSnapshot{};
     out.giant.present = reader.ReadBool();

@@ -29,7 +29,7 @@ def reception():
                         (-w / 2 + 0.16, -back + 0.28), (-w / 2 + 0.16, c), (-w / 2 - 0.03, c)], "y", 1.0, 1.045, 0.008, 2)
     p.box("Wood", (-w / 2 + 0.05, 0.71, -back + 0.06), (w / 2 - 0.05, 0.745, c), 0.005)
     # Under the worktop, drawers facing whoever sits there
-    p.box("Steel", (-0.97, 0.05, -back + 0.12), (-0.51, 0.7, c - 0.06), 0.004)
+    p.box("Steel", (-0.97, 0.05, -back + 0.12), (-0.51, 0.712, c - 0.06), 0.004)
     with p.at((-0.74, 0, c - 0.06), yaw=180):
         for i in range(3):
             drawer_front(p, (-0.21, 0.08 + i * 0.205), (0.21, 0.275 + i * 0.205), 0.0, label=False)
@@ -39,7 +39,7 @@ def reception():
     # A telephone, a bell on the counter
     with p.at((0.92, 0.745, -back + 0.6), yaw=190):
         p.prism("DarkPlastic", [(-0.1, 0.0), (-0.1, 0.02), (0.09, 0.06), (0.09, 0.0)], "x", -0.09, 0.09, 0.006)
-        p.tube("DarkPlastic", [(-0.055, 0.05, -0.08), (-0.055, 0.075, -0.06), (-0.055, 0.1, 0.06), (-0.055, 0.08, 0.085)], 0.018, 8, bend=0.02)
+        p.tube("DarkPlastic", [(-0.055, 0.038, -0.08), (-0.055, 0.066, -0.06), (-0.055, 0.09, 0.06), (-0.055, 0.074, 0.085)], 0.018, 8, bend=0.02)
         for r in range(4):
             for k in range(3):
                 z = -0.06 + r * 0.032
@@ -654,7 +654,7 @@ def shower():
     # Over its door
     p.box("Steel", (-w / 2, 2.03, -back + 0.005), (w / 2, 2.06, -back + 0.055), 0.004)
     for y in (0.45, 1.7):
-        p.cyl("Steel", (-w / 2 + 0.03, y, -back + 0.03), 0.011, 0.09, seg=8)
+        p.cyl("Steel", (-w / 2 + 0.02, y, -back + 0.03), 0.013, 0.09, seg=8)
     # The door: frosted, in a steel frame, a bar to pull it by
     q = Prop("shower_door", 182)
     dw, dh = 0.94, 1.9
@@ -766,7 +766,7 @@ def pallet():
     for s in (-1, 1):
         z, x_ = s * (d / 2 - 0.05), s * (w / 2 - 0.05)
         for k in range(5):
-            y = y0 + 0.01 + k * 0.16
+            y = y0 + 0.01 + k * 0.16 + (0.029 if k == 4 else 0.0)
             c.box("Wood", (-w / 2 + 0.04, y, z - 0.011), (w / 2 - 0.04, y + 0.125, z + 0.011), 0.003, tint=(1, 0.93 - 0.05 * (k % 3), 0.82))
             c.box("Wood", (x_ - 0.011, y, -d / 2 + 0.06), (x_ + 0.011, y + 0.125, d / 2 - 0.06), 0.003, tint=(0.95, 0.88 + 0.04 * (k % 2), 0.78))
         for x in (-w / 2 + 0.09, 0.0, w / 2 - 0.09):
@@ -919,7 +919,7 @@ def loose():
     for k in range(4):
         with p.at((0, 0.01, 0), pitch=(k - 1.5) * 9, roll=(k % 2 - 0.5) * 16):
             p.cyl("Plastic", (0, 0.17, 0), 0.01, 0.09, seg=8, bevel=0.003, tint=[YELLOW, RED, BLACK, GREEN][k])
-            p.cyl("Steel", (0, 0.07, 0), 0.0035, 0.12, seg=6)
+            p.cyl("Steel", (0, 0.062, 0), 0.0035, 0.136, seg=6)
     # Hung on the board over a workbench, each from its top, its back at z 0
     p = new("hung_spanners")
     for i in range(6):

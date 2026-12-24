@@ -117,6 +117,8 @@ struct CreatureSenses
     std::function<float(const glm::vec3&)> lightAt;
     // How closely a point is walled in, 0 to 1
     std::function<float(const glm::vec3&)> shelterAt;
+    // The newest print somebody has left in soft ground near here, if it is newer than so many seconds; gives where and how old
+    std::function<bool(int, const glm::vec3&, float, glm::vec3&, float&)> trail;
     // How far above a point the ceiling is, or 0 where there is none it could reach
     std::function<float(const glm::vec3&)> ceilingAt;
     // How hard the weather is coming down out in the open
@@ -233,6 +235,7 @@ struct CreatureIntent
     // Set on the tick it puts a building's power out, picks something up, and puts it down again
     int putOut = -1;
     int take = -1;
+    bool keep = false; // and it means to hold on to it
     bool putDown = false;
     // Leaping: up to speed at once
     bool leap = false;
@@ -863,6 +866,13 @@ private:
     int m_lockersHeard = 0;
     std::vector<SearchStop> m_searchPlan;
     size_t m_searchStep = 0;
+    // Following prints: whose, when the last it went to was made, where that is, and since when
+    int m_trailOf = -1;
+    float m_trailMade = -1.0f;
+    glm::vec3 m_trailAt{0.0f};
+    bool m_onTrail = false;
+    float m_trailSince = 0.0f;
+    bool FollowTrail(const CreatureSenses& senses, Track& track);
     // The hiding place it is going to or opening, and when it took hold of the door
     int m_opening = -1;
     float m_openStarted = -1.0f;
@@ -1015,6 +1025,14 @@ private:
     bool m_putOut = false;
     int m_fetching = -1;
     bool m_haveLeaveSpot = false;
+    bool m_laying = false; // putting it down
+    // Something lying about that has taken its fancy
+    bool PlayWith(const CreatureSenses& senses);
+    int m_fancy = -1;
+    bool m_fancyTaken = false;
+    float m_fancyUntil = 0.0f;
+    float m_nosedSince = -1.0f;
+    float m_nextFancyAt = -1.0f;
     glm::vec3 m_leaveSpot{0.0f};
     void ActDarken(const CreatureSenses& senses);
     void ActBait(const CreatureSenses& senses);

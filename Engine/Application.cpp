@@ -311,6 +311,7 @@ int Application::Run(Game& game, int argc, char** argv)
             const bgfx::FrameBufferHandle sceneTarget =
                 m_postProcess.Prepare(m_renderer.Width(), m_renderer.Height(), m_renderer.Msaa());
             m_renderer.SetSceneTarget(sceneTarget);
+            m_renderer.SetJitter(m_postProcess.NextJitter());
             m_sceneRenderer.SetLinearOutput(bgfx::isValid(sceneTarget));
             m_skyRenderer.SetLinearOutput(bgfx::isValid(sceneTarget));
             m_renderer.BeginFrame();

@@ -184,7 +184,7 @@ def tap(p, at, high=0.26, reach=0.17):
     x, y, z = at
     p.cyl("Steel", (x, y + 0.012, z), 0.026, 0.024, seg=16, bevel=0.004)
     p.tube("Steel", [(x, y + 0.02, z), (x, y + high, z), (x, y + high, z - reach), (x, y + high - 0.07, z - reach)], 0.011, 10, bend=0.07)
-    p.tube("Steel", [(x + 0.02, y + 0.045, z), (x + 0.075, y + 0.07, z - 0.01)], 0.006, 8)
+    p.tube("Steel", [(x + 0.006, y + 0.043, z), (x + 0.075, y + 0.07, z - 0.01)], 0.006, 8)
 
 def top_with_hole(p, w, back, y0, y1, hole, tint=WHITE):
     """A worktop with a square hole through it: (x0, z0, x1, z1)."""

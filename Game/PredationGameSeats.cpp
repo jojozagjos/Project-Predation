@@ -165,6 +165,11 @@ void PredationGame::RegisterChairs()
     {
         m_chairsMade = m_ship.ChairsMade();
         m_chairs = m_ship.Chairs();
+        for (const FacilityMap::Blueprint::Seat& seat : m_outpostInteriors.Seats())
+        {
+            m_chairs.push_back({{seat.at, seat.turn}, seat.high, true});
+        }
+        m_outpostSeats = m_outpostInteriors.Seats().size();
     }
     else if (m_map == MapChoice::Facility)
     {
@@ -451,6 +456,11 @@ void PredationGame::UpdateSeats(float dt)
         }
         RegisterChairs();
         m_chairsMade = made;
+    }
+    // More of them as an outpost's buildings are made: whoever is sitting stays sitting
+    else if (m_map == MapChoice::Ship && m_outpostSeats != m_outpostInteriors.Seats().size())
+    {
+        RegisterChairs();
     }
     for (uint8_t player = 0; player < kMaxPlayers && IsAuthority(); ++player)
     {

@@ -402,10 +402,11 @@ def cart_spill():
     """What ran out of one gone over: from the rim out, over x, on a flat floor."""
     p = Prop("mine_cart_spill", 13)
     rng = p.rng
-    for k in range(80):
+    for k in range(110):
         out = rng.random() ** 1.6
         size = rng.uniform(0.035, 0.12) * (1.0 - 0.5 * out)
-        stone(p, (0.02 + out * 0.9, size * 0.45 + 0.16 * (1.0 - out) ** 3, rng.gauss(0, 0.26 + 0.14 * out)), (size, size * 0.75, size * rng.uniform(0.75, 1.1)), 90.0 + k * 1.9, "Rubble", ORE[k % 3], 2)
+        side = rng.gauss(0, 0.26 + 0.14 * out)
+        stone(p, (0.02 + out * 0.9, size * 0.3 + 0.06 * (1.0 - out) ** 3 * max(0.0, 1.0 - abs(side) * 2.0), side), (size, size * 0.75, size * rng.uniform(0.75, 1.1)), 90.0 + k * 1.9, "Rubble", ORE[k % 3], 2)
     return p
 
 def everything():

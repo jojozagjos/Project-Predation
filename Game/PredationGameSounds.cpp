@@ -5,6 +5,7 @@
 #include "Engine/Audio/AudioEngine.h"
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Paths.h"
 #include "Game/Creature/Noise.h"
 
 #include <glm/geometric.hpp>
@@ -15,6 +16,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 
 // The sounds of things happening, as opposed to the sounds of things being done
 
@@ -144,8 +147,6 @@ void PredationGame::PlayCues(const std::vector<WeaponSoundCue>& cues, float from
 void PredationGame::UpdateWorldSounds(float dt)
 {
     m_soundClock += dt;
-    // Old prints filled in by the wind and the snow
-    m_footprints.Update(m_campaign.clock);
 
     // Whatever was put off
     for (size_t i = 0; i < m_queuedSounds.size();)
@@ -381,6 +382,13 @@ void PredationGame::UpdateCreatureSounds(float dt)
 
         // Its feet, as they come down
         std::vector<glm::vec3> footfalls = creature.TakeFootfalls();
+        if (creature.Clinging() == Creature::Cling::Floor)
+        {
+            for (const glm::vec3& foot : footfalls)
+            {
+                m_landings.push_back({creature.NetId(), foot, 0.03f, std::clamp(0.22f * std::cbrt(mass / 25.0f), 0.16f, 1.5f), std::clamp(0.75f + mass / 400.0f, 0.75f, 1.9f)});
+            }
+        }
         const float creep = 1.0f - 0.6f * creature.Crouch();
         const float pace = std::clamp(creature.Speed() / 4.5f, 0.35f, 1.0f);
         const float stepGain = std::clamp(0.2f + mass / 500.0f, 0.2f, 0.8f) * creep * pace * (sneaking ? 0.15f : 1.0f);
@@ -611,8 +619,51 @@ void PredationGame::UpdateMusic(float dt)
     audio.SetVoiceGain(m_titleMusic, m_titleMusicLevel);
 }
 
+void PredationGame::NoteAudio(float dt)
+{
+    AudioEngine& audio = m_app->GetAudio();
+    m_audioNoteIn -= dt;
+    if (m_audioNoteIn <= 0.0f)
+    {
+        m_audioNoteIn = 5.0f;
+        const AudioEngine::Stats now = audio.GetStats();
+        const uint32_t limited = now.clipped - m_audioNoted.clipped;
+        if (now.starved != m_audioNoted.starved || now.recovered != m_audioNoted.recovered || now.stolen != m_audioNoted.stolen || limited > 12000u)
+        {
+            PRED_LOG_INFO(Audio, "Trouble in 5 s: ran dry {}, started afresh {}, cut short {}, limited {} samples; {} voices",
+                          now.starved - m_audioNoted.starved, now.recovered - m_audioNoted.recovered, now.stolen - m_audioNoted.stolen, limited, now.voices);
+        }
+        m_audioNoted = now;
+    }
+    std::vector<float> samples;
+    if (!m_audioCaptureName.empty() && audio.TakeCapture(samples))
+    {
+        // Both ears, one after the other in time
+        SoundData left;
+        SoundData right;
+        left.sampleRate = right.sampleRate = audio.SampleRate();
+        for (size_t i = 0; i + 1 < samples.size(); i += 2)
+        {
+            left.samples.push_back(samples[i]);
+            right.samples.push_back(samples[i + 1]);
+        }
+        const std::filesystem::path folder = Paths::UserDataDir() / "Captures";
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+        for (const auto& [ear, data] : {std::pair{"_left.wav", &left}, std::pair{"_right.wav", &right}})
+        {
+            const std::vector<uint8_t> bytes = SaveWav(*data);
+            std::ofstream file(folder / (m_audioCaptureName + ear), std::ios::binary | std::ios::trunc);
+            file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        }
+        PRED_LOG_INFO(Audio, "Sound kept as {}", (folder / m_audioCaptureName).string());
+        m_audioCaptureName.clear();
+    }
+}
+
 void PredationGame::UpdateAmbience(float dt)
 {
+    NoteAudio(dt);
     // The building
     AudioEngine& audio = m_app->GetAudio();
     const float level = std::clamp(cv_ambienceVolume.Get(), 0.0f, 2.0f);
@@ -674,7 +725,7 @@ void PredationGame::UpdateAmbience(float dt)
         }
         const float across = sum / 8.0f;
         // With a window of it broken, half outdoors
-        m_openAir = m_zoneIndoor > 0.5f && m_facility.Built() && m_facility.Contains(ear) ? OpenToOutside(ear) : 0.0f;
+        m_openAir = m_zoneIndoor > 0.5f && (site || GlassAtOutpost()) ? OpenToOutside(ear) : 0.0f;
         AudioEngine::Room room;
         if (m_zoneTight > 0.5f)
         {
@@ -736,6 +787,18 @@ void PredationGame::UpdateAmbience(float dt)
             {
                 const int floor = static_cast<int>(std::floor((m_renderEye.y - building.origin.y) / FacilityLayout::kStorey));
                 roofOver = floor >= building.floors - 1 ? 1.0f : 0.08f;
+                break;
+            }
+        }
+    }
+    // The same in an outpost's buildings, deep under the floors above
+    if (atOutpost && m_zoneIndoor > 0.5f)
+    {
+        for (const Outpost::Layout::Roof& roof : m_outpostRoofs)
+        {
+            if (m_renderEye.x > roof.rect.x && m_renderEye.x < roof.rect.z && m_renderEye.z > roof.rect.y && m_renderEye.z < roof.rect.w && m_renderEye.y < roof.top)
+            {
+                roofOver = roof.top - m_renderEye.y < FacilityLayout::kStorey * 2.2f ? 1.0f : 0.08f;
                 break;
             }
         }
@@ -843,8 +906,9 @@ void PredationGame::UpdateAmbience(float dt)
     // Indoors where it is damp
     {
         m_dripIn -= dt;
-        const std::string& biome = m_facility.GetLook().biome;
-        const bool damp = m_screen == Screen::Playing && m_facility.Built() && m_facility.Contains(m_renderEye) && (m_zoneIndoor > 0.5f || m_zoneCave > 0.5f) &&
+        const SiteMap* place = GroundHere(m_renderEye);
+        const std::string& biome = place != nullptr ? place->GetLook().biome : m_facility.GetLook().biome;
+        const bool damp = m_screen == Screen::Playing && place != nullptr && !ShipMap::Aboard(m_renderEye) && (m_zoneIndoor > 0.5f || m_zoneCave > 0.5f) &&
                           m_zoneTight < 0.5f && m_underwater < 0.1f && !m_facility.Shuttle().Aboard(m_renderEye) &&
                           (m_surfaceWet > 0.15f || biome == "jungle" || biome == "oceanic" || biome == "temperate");
         if (damp && m_dripIn <= 0.0f)
@@ -1040,6 +1104,20 @@ void PredationGame::UpdateEngineSounds(float dt)
     // The ship's, filmed coming down onto a field or going up off it
     const float burn = GroundCinematic() && m_map == MapChoice::Ship ? 0.6f : 0.0f;
     keep(m_shipEngine, m_shipEngineLevel, burn, m_renderEye, false, 0.5f, engine);
+    // Another ship's, coming in or going at an outpost
+    float visiting = 0.0f;
+    if (m_screen != Screen::Playing || m_map != MapChoice::Ship || !m_outpostLife.Loudest(m_renderEye, visiting, m_visitorEngineAt))
+    {
+        visiting = 0.0f;
+    }
+    keep(m_visitorEngine, m_visitorEngineLevel, 0.75f * visiting, m_visitorEngineAt, true, 0.5f, engine, 26.0f, 1500.0f);
+    // A cargo carrier going between an outpost's roofs
+    float carrying = 0.0f;
+    if (m_screen != Screen::Playing || m_map != MapChoice::Ship || !m_outpostLife.NearestCarrier(m_renderEye, carrying, m_carrierFansAt))
+    {
+        carrying = 0.0f;
+    }
+    keep(m_carrierFans, m_carrierFansLevel, 0.5f * carrying, m_carrierFansAt, true, 0.55f, Sounds("Drone/fans").Pick(), 7.0f, 260.0f);
     // The nearest waterfall
     const Fall* nearest = nullptr;
     if (m_screen == Screen::Playing && m_map == MapChoice::Facility && m_facility.Built() && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water)

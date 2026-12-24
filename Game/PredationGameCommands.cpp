@@ -179,11 +179,32 @@ void PredationGame::RegisterCommands()
                                     PRED_LOG_INFO(Gameplay, "mirror {:.2f} {:.2f} {:.2f} facing {:.2f} {:.2f}", centre.x, centre.y, centre.z, out.x, out.z);
                                 }
                             });
-    console.RegisterCommand("windows", "Where the site's biggest windows are: windows [how many]",
+    console.RegisterCommand("uses", "Where the lifts, ladders, seats and landing mats of the site's or the outpost's buildings are",
+                            [this](const std::vector<std::string>&)
+                            {
+                                const bool outpost = m_map == MapChoice::Ship;
+                                for (const FacilityMap::Lift& lift : outpost ? m_outpostInteriors.Lifts() : m_facility.Lifts())
+                                {
+                                    PRED_LOG_INFO(Gameplay, "lift {:.2f} {:.2f} {:.2f} opening {:.2f} {:.2f}, {} stops", lift.centre.x, lift.stops.front(), lift.centre.z, lift.out.x, lift.out.z, lift.stops.size());
+                                }
+                                for (const Ladder& ladder : outpost ? m_outpostInteriors.Ladders() : m_facility.Ladders())
+                                {
+                                    PRED_LOG_INFO(Gameplay, "ladder {:.2f} {:.2f} {:.2f} to {:.2f}", ladder.foot.x, ladder.foot.y, ladder.foot.z, ladder.foot.y + ladder.height);
+                                }
+                                for (const glm::vec3& mat : m_outpostLife.Mats())
+                                {
+                                    PRED_LOG_INFO(Gameplay, "mat {:.2f} {:.2f} {:.2f}", mat.x, mat.y, mat.z);
+                                }
+                                for (const FacilityMap::Blueprint::Seat& seat : outpost ? m_outpostInteriors.Seats() : m_facility.Seats())
+                                {
+                                    PRED_LOG_INFO(Gameplay, "seat {:.2f} {:.2f} {:.2f}", seat.at.x, seat.at.y, seat.at.z);
+                                }
+                            });
+    console.RegisterCommand("windows", "Where the site's or the outpost's biggest windows are: windows [how many]",
                             [this](const std::vector<std::string>& args)
                             {
                                 std::vector<FacilityMap::Glass> panes;
-                                for (int i = 0; const FacilityMap::Glass* pane = m_facility.Window(i); ++i)
+                                for (int i = 0; const FacilityMap::Glass* pane = m_map == MapChoice::Ship ? m_outpostInteriors.Window(i) : m_facility.Window(i); ++i)
                                 {
                                     panes.push_back(*pane);
                                 }
@@ -195,7 +216,43 @@ void PredationGame::RegisterCommands()
                                                   std::max(pane.size.x, pane.size.z), pane.size.y, pane.Through().x, pane.Through().z, pane.indoor ? " indoor" : "", pane.tough ? " tough" : "");
                                 }
                             });
-    console.RegisterCommand("creature_fidget", "Have the nearest creature move a certain way for a moment: creature_fidget <stagger|rear|shake|scratch|paw|stretch>",
+    console.RegisterCommand("creature_take", "Have the nearest creature pick a thing up and keep it, or put down what it has: creature_take [item]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                Creature* nearest = nullptr;
+                                for (const std::unique_ptr<Creature>& creature : m_creatures)
+                                {
+                                    if (creature->Alive() && (nearest == nullptr || glm::distance(creature->Position(), m_player.State().position) < glm::distance(nearest->Position(), m_player.State().position)))
+                                    {
+                                        nearest = creature.get();
+                                    }
+                                }
+                                const ItemDefinition* item = args.size() > 1 ? m_items.Find(args[1]) : nullptr;
+                                if (nearest == nullptr || !IsAuthority() || (args.size() > 1 && item == nullptr))
+                                {
+                                    m_app->GetConsole().PrintError(nearest == nullptr ? "No creature about" : "No such item");
+                                    return;
+                                }
+                                if (item == nullptr)
+                                {
+                                    if (const auto has = m_taken.find(nearest->NetId()); has != m_taken.end() && !has->second.layingDown)
+                                    {
+                                        has->second.layingDown = true;
+                                        nearest->Reach(nearest->Before());
+                                    }
+                                    return;
+                                }
+                                const glm::vec3 at = nearest->Before() + glm::vec3(0.0f, item->size.y * 0.5f + 0.02f, 0.0f);
+                                Taken taken;
+                                taken.pickup = DropIntoWorld(item->id, 1, -1, -1, at, glm::vec3(0.0f));
+                                taken.kept = true;
+                                if (taken.pickup >= 0)
+                                {
+                                    m_taken[nearest->NetId()] = taken;
+                                    nearest->Reach(at);
+                                }
+                            });
+    console.RegisterCommand("creature_fidget", "Have the nearest creature move a certain way for a moment: creature_fidget <stagger|rear|shake|scratch|paw|stretch|tend>",
                             [this](const std::vector<std::string>& args)
                             {
                                 Creature* nearest = nullptr;
@@ -206,7 +263,7 @@ void PredationGame::RegisterCommands()
                                         nearest = creature.get();
                                     }
                                 }
-                                for (int kind = static_cast<int>(RigAction::Stagger); nearest != nullptr && args.size() > 1 && kind <= static_cast<int>(RigAction::Stretch); ++kind)
+                                for (int kind = static_cast<int>(RigAction::Stagger); nearest != nullptr && args.size() > 1 && kind < static_cast<int>(RigAction::Count); ++kind)
                                 {
                                     if (args[1] == RigActionName(static_cast<RigAction>(kind)))
                                     {
@@ -232,9 +289,9 @@ void PredationGame::RegisterCommands()
                                 const std::string from = args.size() > 1 ? args[1] : "face";
                                 const CreatureAnatomy& anatomy = nearest->Anatomy();
                                 const bool whole = from == "body" || from == "back" || from == "whole";
-                                const float turn = glm::radians(from == "side" ? 90.0f : from == "quarter" ? 38.0f : from == "mouth" ? 16.0f : from == "body" ? 50.0f : from == "back" ? 140.0f : from == "whole" ? 62.0f : 0.0f);
-                                const float far = whole ? std::max(anatomy.OverallLength() * (from == "whole" ? 0.8f : 1.0f), anatomy.TopHeight()) * (from == "whole" ? 1.7f : 1.05f) : std::max(anatomy.headLength, anatomy.headWidth) * (from == "mouth" ? 1.05f : 1.35f);
-                                const glm::vec3 middle = whole ? nearest->Position() + glm::vec3(0.0f, anatomy.TopHeight() * 0.5f, 0.0f) : nearest->HeadAt();
+                                const float turn = glm::radians(from == "side" ? 90.0f : from == "quarter" ? 38.0f : from == "mouth" ? 16.0f : from == "body" ? 50.0f : from == "back" ? 140.0f : from == "whole" ? 62.0f : from == "held" ? 55.0f : 0.0f);
+                                const float far = whole ? std::max(anatomy.OverallLength() * (from == "whole" ? 0.8f : 1.0f), anatomy.TopHeight()) * (from == "whole" ? 1.7f : 1.05f) : std::max(anatomy.headLength, anatomy.headWidth) * (from == "mouth" ? 1.05f : 1.35f) + (from == "held" ? 0.5f : 0.0f);
+                                const glm::vec3 middle = whole ? nearest->Position() + glm::vec3(0.0f, anatomy.TopHeight() * 0.5f, 0.0f) : from == "held" ? nearest->Held(glm::vec3(0.1f), std::nullopt).position : nearest->HeadAt();
                                 const glm::vec3 way = glm::normalize(glm::angleAxis(turn, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(nearest->Forward().x, 0.0f, nearest->Forward().z) + glm::vec3(0.0f, whole ? 0.22f : from == "mouth" ? -0.12f : 0.08f, 0.0f));
                                 m_camera.position = middle + way * far;
                                 m_cameraMode = CameraMode::Fly;
@@ -1263,6 +1320,27 @@ void PredationGame::RegisterCommands()
                             {
                                 m_inventoryOpen = !m_inventoryOpen && !DeviceOpen();
                                 UpdateMouseCapture();
+                            });
+
+    console.RegisterCommand("audio_capture", "Keep what comes out of the speakers as wavs in Captures: audio_capture <seconds> [name]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                m_audioCaptureName = args.size() >= 3 ? args[2] : "sound";
+                                m_app->GetAudio().Capture(args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 5.0f);
+                            });
+    console.RegisterCommand("audio_voices", "Every sound playing now, and how the mix is doing",
+                            [this](const std::vector<std::string>&)
+                            {
+                                Console& out = m_app->GetConsole();
+                                const AudioEngine::Stats stats = m_app->GetAudio().GetStats();
+                                std::vector<std::string> lines = m_app->GetAudio().Sounding();
+                                lines.push_back(fmt::format("{} voices; ran dry {}, started afresh {}, cut short {}, limited {}", stats.voices,
+                                                            stats.starved, stats.recovered, stats.stolen, stats.clipped));
+                                for (const std::string& line : lines)
+                                {
+                                    out.Print(line);
+                                    PRED_LOG_INFO(Audio, "{}", line);
+                                }
                             });
 
     console.RegisterCommand(

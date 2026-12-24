@@ -141,6 +141,19 @@ public:
     // How much it grips what it rests on
     void SetFriction(BodyHandle body, float friction);
     bool IsActive(BodyHandle body) const;
+    // Everything simulated that is not at rest
+    struct Moving
+    {
+        BodyHandle body;
+        Transform at;
+        glm::vec3 low{0.0f}; // all it takes up, in the world
+        glm::vec3 high{0.0f};
+        glm::vec3 half{0.0f}; // and in its own frame
+        glm::vec3 velocity{0.0f};
+        float mass = 0.0f;
+        bool boxy = false;
+    };
+    void ActiveBodies(std::vector<Moving>& out) const;
 
     RayHit RayCast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance) const;
     // The same, passing straight through one body

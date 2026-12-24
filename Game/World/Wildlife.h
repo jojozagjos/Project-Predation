@@ -31,6 +31,8 @@ public:
         glm::vec2 middle{0.0f};
         float size = 300.0f;
         std::function<float(float, float)> ground;
+        // The ground, or the water lying over it: what birds fly over
+        std::function<float(float, float)> top;
         // How deep a point is in the open water, and its surface there
         std::function<float(const glm::vec3&, float&)> depth;
     };

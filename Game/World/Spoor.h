@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace pred
 {
@@ -21,6 +22,14 @@ struct Marks
 {
     MeshData stains;
     MeshData solid;
+    // Where each foot of what walked here came down, and which way it was going
+    struct Step
+    {
+        glm::vec2 at{0.0f};
+        glm::vec2 way{0.0f, -1.0f};
+        bool left = false;
+    };
+    std::vector<Step> steps;
 };
 // `covered` says whether anything stands on the ground at a point
 Marks Make(uint32_t seed, const SitePlan& plan, const SiteTerrain& terrain, const SiteFauna& fauna,

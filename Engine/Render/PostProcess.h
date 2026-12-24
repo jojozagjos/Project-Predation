@@ -26,6 +26,11 @@ public:
         float saturation = 0.85f;
         float vignette = 0.35f;
         bool antialias = true;
+        // Gathered over frames, where the depth can be read (fs_post_resolve)
+        bool temporal = true;
+        glm::vec3 eye{0.0f};
+        float heldNear = 0.0f;    // nearer than this it is in the hands and stays in its place
+        float carriedNear = 0.0f; // nearer than this it is carried along with the eye
         float grain = 0.035f;
         float fear = 0.0f;           // 0 to 1, set by the game
         float flash = 0.0f;          // 0 to 1: the picture washed red, for a moment
@@ -144,6 +149,9 @@ public:
     // Makes sure the targets match the window and the multisampling
     bgfx::FrameBufferHandle Prepare(int width, int height, int msaa);
 
+    // How far aside this frame is drawn (Renderer::SetJitter)
+    glm::vec2 NextJitter();
+
     // Adds the passes that finish the frame onto the screen
     void Apply(float seconds, bool originBottomLeft);
 
@@ -155,6 +163,11 @@ public:
 
 private:
     static constexpr int kBloomLevels = 5;
+    bool Gathering() const;
+    // This frame with the air in it, gathered with those before. What it is in, or the scene as drawn
+    bgfx::TextureHandle Gather(const float (&flip)[4], bool stormy, bool occlusion);
+    // The settings of the air and the clouds in the picture, for whichever pass puts them there
+    void SetAir(bool stormy, bool occlusion);
     void DestroyTargets();
     void FullScreen(bgfx::ViewId view, bgfx::ProgramHandle program, uint64_t state);
 
@@ -224,6 +237,25 @@ private:
     bool m_stormDrawn = false;
     bgfx::UniformHandle m_sStorm = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uStormOn = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_copyProgram = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_composeProgram = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_resolveProgram = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uTaa = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uTaaPast = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uTaaCarried = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle m_solid = BGFX_INVALID_HANDLE; // the scene before what is seen through
+    bgfx::TextureHandle m_solidColor = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle m_composed = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle m_composedColor = BGFX_INVALID_HANDLE;
+    std::array<bgfx::FrameBufferHandle, 2> m_gathered{{BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE}};
+    std::array<bgfx::TextureHandle, 2> m_gatheredColor{{BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE}};
+    int m_gatheredNow = 0;
+    bool m_gatheredFresh = true;
+    uint32_t m_frame = 0;
+    // The last frame's
+    glm::mat4 m_wasView{1.0f};
+    glm::mat4 m_wasProjection{1.0f};
+    glm::vec3 m_wasEye{0.0f};
     bgfx::VertexBufferHandle m_triangle = BGFX_INVALID_HANDLE;
     bgfx::VertexLayout m_layout;
 

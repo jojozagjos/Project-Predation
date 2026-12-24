@@ -2386,6 +2386,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         ApplyShipKind(m_campaignOpen ? m_campaign.ship : std::string("promise"));
         m_ladders = m_facility.Ladders();
         m_ladders.insert(m_ladders.end(), m_ship.Ladders().begin(), m_ship.Ladders().end());
+        m_ladders.insert(m_ladders.end(), m_outpostInteriors.Ladders().begin(), m_outpostInteriors.Ladders().end());
         UpdateTravel(deltaSeconds);
         // The shuttle bay's pressure and its doors, through cinematics too
         m_ship.UpdateBay(m_scene, m_app->GetMeshes(), deltaSeconds, DoorwayBlocked(&ShipMap::InBayDoorway), !m_cine.Active() && !m_bayLaunching);
@@ -2932,6 +2933,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
         {
             m_outpostGround.UpdateCover(m_scene, m_app->GetMeshes(), m_cameraMode == CameraMode::Fly ? m_camera.position : m_renderEye,
                                         std::clamp(cv_grass.Get(), 0.0f, 1.5f));
+            if (!atSite)
+            {
+                const bool stormy = Weather::KindOf(m_outpostGround.GetLook().weather) != Weather::Kind::None;
+                DisturbWildlife(WorldSeconds(deltaSeconds), glm::smoothstep(-0.05f, 0.15f, -m_scene.GetEnvironment().sunDirection.y), stormy ? std::clamp(m_climateAmount, 0.0f, 1.0f) : 0.0f);
+            }
         }
         // The grass round the eye, where the world grows it
         if (atSite)
@@ -2966,6 +2972,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         const float sockWind = (plantWind + stormy * Weather::GustAt(m_windClock)) / 8.0f;
         m_facility.PoseWindsock(m_scene, m_app->GetMeshes(), windAngle, sockWind, m_windClock);
         m_outpostGround.PoseWindsock(m_scene, m_app->GetMeshes(), windAngle, sockWind, m_windClock);
+        UpdateOutpostLife(deltaSeconds);
         m_scene.GetEnvironment().wind = glm::vec2(std::cos(windAngle), std::sin(windAngle)) * plantWind;
         m_scene.GetEnvironment().windClock = m_windClock;
         // What the weather leaves on things
@@ -2974,7 +2981,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const bool built = place != nullptr;
             const auto wetFor = [&](float amount) { return built && kind == Weather::Kind::Rain ? std::clamp(amount * 1.3f, 0.0f, 1.0f) : 0.0f; };
             const auto snowFor = [&](float amount)
-            { return built ? std::max(kind == Weather::Kind::Snow ? std::min(amount, 1.0f) : 0.0f, look.biome == "frozen" ? 0.55f : 0.0f) : 0.0f; };
+            { return built ? std::max(kind == Weather::Kind::Snow || kind == Weather::Kind::Dust || kind == Weather::Kind::Ash ? std::min(amount, 1.0f) : 0.0f, look.biome == "frozen" ? 0.55f : 0.0f) : 0.0f; };
             const auto towards = [](float& value, float to, float up, float down, float seconds)
             {
                 const float step = (to > value ? up : down) * seconds;
@@ -3009,6 +3016,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
             Environment& surface = m_scene.GetEnvironment();
             surface.wetness = falling ? m_surfaceWet : 0.0f;
             surface.snowCover = falling ? m_surfaceSnow : 0.0f;
+            // Or the sand or the ash that has blown in
+            m_coverSnowy = kind == Weather::Kind::Snow || look.biome == "frozen";
+            surface.cover = m_coverSnowy ? glm::vec4(0.78f, 0.8f, 0.84f, 1.0f) : kind == Weather::Kind::Ash ? glm::vec4(0.17f, 0.165f, 0.16f, 0.0f) : glm::vec4(look.ground, 0.0f);
             const bool overSite = atSite || (m_map == MapChoice::Facility && m_facility.Built() && m_facility.Overhead(m_renderEye));
             surface.waterLevel = overSite && m_facility.Terrain().HasWater() ? m_facility.Terrain().WaterLevel() : -1.0e9f;
             surface.waterReach = SiteLightReach();
@@ -3050,23 +3060,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 surface.shelter = {middle.x, middle.z, shuttle.Reach()};
                 surface.shelterWet = std::min(m_shelterWet, 1.0f);
                 surface.shelterSnow = m_shelterSnow;
-                // What lies inside its cabin
-                for (const WorldObjects::Pickup& pickup : m_world.Pickups())
-                {
-                    if (!pickup.alive)
-                    {
-                        continue;
-                    }
-                    const Transform* at = m_scene.GetTransform(pickup.entity);
-                    const float weathering = at != nullptr && shuttle.Aboard(at->position) ? 0.0f : 1.0f;
-                    for (const Entity part : pickup.parts)
-                    {
-                        if (MeshRenderer* piece = m_scene.GetMeshRenderer(part); piece != nullptr && piece->material.weathering != weathering)
-                        {
-                            piece->material.weathering = weathering;
-                        }
-                    }
-                }
             }
             else
             {
@@ -3074,6 +3067,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 surface.shelterWet = surface.shelterSnow = 0.0f;
             }
             m_stormNow = falling ? look.weatherAmount : 0.0f;
+            UpdateSettling(deltaSeconds);
             UpdateLightning(deltaSeconds, falling ? (kind == Weather::Kind::Rain   ? glm::smoothstep(0.75f, 0.95f, look.weatherAmount)
                                                      : kind == Weather::Kind::Ash ? 0.6f * glm::smoothstep(0.85f, 1.0f, look.weatherAmount)
                                                                                   : 0.0f)
@@ -3120,10 +3114,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
                                  return true;
                              }
                              return atSite ? m_facility.Indoors(at, margin) || m_facility.Shuttle().Within(at, 0.4f + margin) || m_facility.UnderDeck(at, margin)
-                                           : UnderOutpostRoof(at, margin);
+                                           : UnderOutpostRoof(at, margin, true);
                          });
         UpdateWindowAir(m_screen == Screen::Playing ? WorldSeconds(deltaSeconds) : 0.0f, glm::vec3(std::cos(windAngle), 0.0f, std::sin(windAngle)) * windSpeed,
-                        Weather::KindOf(look.weather), falling && atSite ? look.weatherAmount : 0.0f, look.ground);
+                        Weather::KindOf(look.weather), falling ? look.weatherAmount : 0.0f, look.ground);
         laps.Mark("Update: weather");
     }
 
@@ -3873,6 +3867,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
             environment.fogEnd *= scale;
             m_facility.SetClocks(m_scene, m_wallHour);
         }
+        else if (m_map == MapChoice::Ship)
+        {
+            m_outpostInteriors.SetClocks(m_scene, m_wallHour);
+        }
         else if (m_screen == Screen::Playing && m_map == MapChoice::TestMap)
         {
             environment.fogStart = 60.0f;
@@ -3999,8 +3997,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
     app.GetAudio().SetSubmerged(m_underwater);
     environment.exposure = cv_exposure.Get();
     environment.contrast = cv_contrast.Get();
-    m_footprints.Gather(environment, eyePosition, m_campaign.clock);
     laps.Mark("Update: sky, weather");
+    UpdateGroundMarks(deltaSeconds);
+    laps.Mark("Update: ground");
 
     // The finishing pass
     {
@@ -4011,6 +4010,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
         post.fogEnd = m_scene.GetEnvironment().fogEnd;
         post.projection = projection;
         post.view = view;
+        post.temporal = cv_taa.Get();
+        post.eye = viewPosition;
+        // The hands and what is in them; a craft everybody rides in
+        post.heldNear = m_cameraMode == CameraMode::FirstPerson && !m_cine.Active() && m_screen == Screen::Playing ? 0.75f : 0.0f;
+        post.carriedNear = InMovingShuttle() ? 9.0f : 0.0f;
         // The air thick with the weather out there
         {
             const Weather::Air& air = m_weather.AirNow();
@@ -4651,7 +4655,9 @@ void PredationGame::TakeThrownMagazines(PlayerBody& body)
             Transform placed;
             placed.position = thrown.position;
             placed.rotation = thrown.rotation;
-            fallen.pieces.push_back(m_scene.CreateMeshEntity("magazine", placed, piece.mesh, piece.material));
+            Material bare = piece.material;
+            bare.weathering = 0.0f;
+            fallen.pieces.push_back(m_scene.CreateMeshEntity("magazine", placed, piece.mesh, bare));
         }
         if (m_fallenMagazines.size() >= kMost)
         {
@@ -4881,6 +4887,11 @@ void PredationGame::OnRender()
         PRED_PROFILE_SCOPE("Render: what walls hide");
         m_facility.FillOccluders(app.GetSceneRenderer().Occluders(), app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), m_renderEye);
     }
+    else if (cv_occlusion.Get() && m_map == MapChoice::Ship && m_outpostInteriors.Planned() && !m_cine.Active() && m_outpostGround.Contains(m_renderEye))
+    {
+        PRED_PROFILE_SCOPE("Render: what walls hide");
+        m_outpostInteriors.FillOccluders(app.GetSceneRenderer().Occluders(), app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), m_renderEye);
+    }
     if (cv_clusteredLights.Get())
     {
         app.GetSceneRenderer().SetClusterCamera(app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix());
@@ -4892,7 +4903,7 @@ void PredationGame::OnRender()
 #endif
     app.GetSceneRenderer().Draw(Renderer::kViewMain, m_scene, app.GetMeshes(), viewPosition);
     // The marks on its surfaces
-    app.GetSceneRenderer().DrawDecals(Renderer::kViewTranslucent);
+    app.GetSceneRenderer().DrawDecals(Renderer::kViewDecals);
     app.GetSceneRenderer().DrawGlass(Renderer::kViewTranslucent);
     // The weather over the land, over all of that
     const bgfx::TextureHandle storm = DrawWeatherField();
@@ -5047,6 +5058,16 @@ void PredationGame::OnRender()
         m_airSprites.clear();
         if (m_viewUnder > 0.5f && m_swimWaterSet)
         {
+            // What is in the water itself
+            const Environment& lit = m_scene.GetEnvironment();
+            m_particles.Sprites(m_airSprites, [&](const glm::vec3&) { return lit.fogColor * 2.2f; }, viewPosition);
+            std::erase_if(m_airSprites, [this](const Sprite& sprite) { return m_swimWater.depth(sprite.at) <= 0.0f; });
+            for (Sprite& sprite : m_airSprites)
+            {
+                const float away = glm::distance(sprite.at, viewPosition);
+                sprite.colour = glm::mix(sprite.colour, lit.fogColor, std::clamp((away - lit.fogStart) / std::max(lit.fogEnd - lit.fogStart, 1.0e-3f), 0.0f, 1.0f));
+                sprite.alpha *= glm::smoothstep(0.25f, 0.9f, away);
+            }
             MarineSnow(m_airSprites);
         }
     }

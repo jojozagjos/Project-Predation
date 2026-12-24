@@ -73,6 +73,8 @@ struct Material
     bool cover = false;
     // A mark laid on a surface
     bool decal = false;
+    // Ground that takes the marks of what goes over it (GroundMarks), or what grows on it
+    bool soft = false;
     // How much it has been out in the weather, 0 to 1
     float weathering = 1.0f;
     // Drawn this many metres nearer the eye than it is (lit where it is)

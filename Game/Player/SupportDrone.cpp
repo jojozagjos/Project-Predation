@@ -65,6 +65,8 @@ constexpr float kLeapSpeed = 5.0f;
 constexpr float kAirGrip = 2.2f;
 // Under water, on its fans
 constexpr float kSwimGrip = 5.0f;
+// Floating, how far its middle is under the surface: its fans in the water, its camera out of it
+constexpr float kFloatDepth = 0.1f;
 
 float Wrap(float angle)
 {
@@ -158,6 +160,17 @@ glm::vec3 Along(const glm::vec3& way, const glm::vec3& off, float lean, bool sid
 }
 
 } // namespace
+
+void SupportDrone::SetSettled(Scene& scene, float settled)
+{
+    for (const Entity piece : m_pieces)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(piece))
+        {
+            renderer->material.weathering = settled;
+        }
+    }
+}
 
 float SupportDrone::HatchOpen(float at)
 {
@@ -402,10 +415,21 @@ void SupportDrone::Step(PhysicsWorld& physics, const Controls& controls, float d
     glm::vec3 velocity = physics.GetLinearVelocity(m_body);
     glm::vec3 spin = physics.GetAngularVelocity(m_body);
 
+    // Stopped short, faster than its brakes could
+    const glm::vec3 flat{velocity.x, 0.0f, velocity.z};
+    const float lost = glm::length(m_wasGoing) - glm::length(flat);
+    if (lost > 60.0f * dt && lost > 0.7f)
+    {
+        m_knock = std::max(m_knock, lost);
+    }
+    m_wasGoing = flat;
+
     m_ladders = controls.ladders;
 
-    // Under water, unless it holds on to something
-    m_swimming = !m_clinging && controls.underBy > (m_swimming ? kHalfExtents.y : kHalfExtents.y + 0.25f);
+    // In water, unless it holds on to something or stands where that is shallow
+    const bool standing = controls.underBy < kHalfExtents.y + 0.25f && controls.underBy > -0.5f &&
+                          physics.RayCast(m_position, -worldUp, kHalfExtents.y + 0.08f, m_body).hit;
+    m_swimming = !m_clinging && controls.inWater && !standing && controls.underBy > (m_swimming ? -0.35f : 0.0f);
     if (m_swimming)
     {
         m_clinging = false;
@@ -526,20 +550,21 @@ void SupportDrone::Step(PhysicsWorld& physics, const Controls& controls, float d
     const glm::vec3 wish = lookRight * controls.move.x + lookForward * controls.move.y;
     const float amount = std::min(glm::length(wish), 1.0f);
 
-    // Straight off the way it is pushed, its nose coming round to it, or its tail when that is nearer
+    // Its nose comes round to the way it is sent; backed, it goes tail first unless it already faces there
     const glm::vec3 level = wish - up * glm::dot(wish, up);
     const glm::vec3 way = amount > 0.05f && glm::dot(level, level) > 1.0e-4f ? glm::normalize(level) : glm::vec3(0.0f);
     float off = 0.0f;
     if (amount > 0.05f)
     {
         off = Wrap(std::atan2(wish.x, -wish.z) - heading);
-        if (std::abs(off) > glm::radians(115.0f))
+        if (controls.move.y < -0.1f && std::abs(off) > glm::radians(115.0f))
         {
             off = Wrap(off + glm::pi<float>());
         }
     }
     const float wantedTurn = std::clamp(off * 9.0f, -kTurnSpeed, kTurnSpeed);
-    const float wantedSpeed = (controls.fast ? kFastSpeed : kTopSpeed) * amount;
+    // Slower off while it is still coming round
+    const float wantedSpeed = (controls.fast ? kFastSpeed : kTopSpeed) * amount * (1.0f - 0.65f * glm::smoothstep(glm::radians(50.0f), glm::radians(130.0f), std::abs(off)));
     // Held against what it cannot ride up, it goes up it on its feet
     bool pressed = false;
     bool ladder = false;
@@ -595,7 +620,7 @@ void SupportDrone::Step(PhysicsWorld& physics, const Controls& controls, float d
 void SupportDrone::StepDeploying(PhysicsWorld& physics, float dt)
 {
     m_deployAt = std::min(m_deployAt + dt, kAwakeAt);
-    m_form = m_deployAt < kUnfoldAt ? DroneForm::Folded : m_dock >= 0 && m_deployAt < kLetGoAt + 0.25f ? DroneForm::Leap : DroneForm::Drive;
+    m_form = m_deployAt < kUnfoldAt ? DroneForm::Folded : m_dock >= 0 && !OnTray() && m_position.y > m_stowed.y - 0.2f ? DroneForm::Leap : DroneForm::Drive;
     if (m_dock < 0)
     {
         return;
@@ -609,7 +634,7 @@ void SupportDrone::StepDeploying(PhysicsWorld& physics, float dt)
     {
         m_held = false;
         physics.SetHeld(m_body, false);
-        physics.SetLinearVelocity(m_body, m_out * 1.1f + glm::vec3(0.0f, 0.5f, 0.0f));
+        physics.SetLinearVelocity(m_body, m_out * 1.9f + glm::vec3(0.0f, 1.25f, 0.0f));
         physics.SetAngularVelocity(m_body, glm::vec3(0.0f));
     }
     else
@@ -902,18 +927,19 @@ void SupportDrone::Swim(PhysicsWorld& physics, const Controls& controls, glm::ve
         }
     }
     m_pressedFor = pressed ? m_pressedFor + dt : 0.0f;
-    // No higher than just under the surface
-    const float room = controls.surface - kHalfExtents.y - 0.12f - m_position.y;
-    if (wish.y > 0.0f)
-    {
-        wish.y = std::min(wish.y, std::max(room * 2.0f, 0.0f));
-    }
-    velocity += (wish - velocity) * (1.0f - std::exp(-kSwimGrip * dt));
+    // No higher than it floats; there, carried up and down by the waves until it is driven down
+    const float room = controls.surface - kFloatDepth - m_position.y;
+    const bool afloat = room < 0.12f && wish.y > -0.35f * std::max(push, 0.5f);
+    wish.y = afloat ? std::clamp(room * 5.0f, -2.0f, 1.2f) : std::min(wish.y, std::max(room * 5.0f, 0.0f));
+    const float grip = 1.0f - std::exp(-kSwimGrip * dt);
+    velocity.x += (wish.x - velocity.x) * grip;
+    velocity.z += (wish.z - velocity.z) * grip;
+    velocity.y += (wish.y - velocity.y) * (afloat ? 1.0f - std::exp(-12.0f * dt) : grip);
     // Held up by the water
     velocity -= physics.GetGravity() * dt;
     physics.SetLinearVelocity(m_body, velocity);
 
-    // Its nose the way it goes, up and down as well, or its tail when that is nearer; still, level where it was
+    // Its nose the way it goes, up and down as well, or its tail when it is backed; still or afloat, level
     const glm::vec3 worldUp{0.0f, 1.0f, 0.0f};
     float heading = HeadingOf(m_rotation);
     float steep = 0.0f;
@@ -921,18 +947,13 @@ void SupportDrone::Swim(PhysicsWorld& physics, const Controls& controls, glm::ve
     if (push > 0.3f && !Disabled())
     {
         float off = 0.0f;
-        float back = 1.0f;
+        const float back = controls.move.y < -0.1f ? -1.0f : 1.0f;
         if (wish.x * wish.x + wish.z * wish.z > 0.06f)
         {
-            off = Wrap(std::atan2(wish.x, -wish.z) - heading);
-            if (std::abs(off) > glm::radians(115.0f))
-            {
-                off = Wrap(off + glm::pi<float>());
-                back = -1.0f;
-            }
+            off = Wrap(std::atan2(wish.x * back, -wish.z * back) - heading);
         }
         heading += off;
-        steep = std::clamp(std::asin(std::clamp(wish.y / push, -1.0f, 1.0f)) * back, -kSwimSteepest, kSwimSteepest);
+        steep = afloat ? 0.0f : std::clamp(std::asin(std::clamp(wish.y / push, -1.0f, 1.0f)) * back, -kSwimSteepest, kSwimSteepest);
         lean = std::clamp(off * 0.5f, -kSwimLeans, kSwimLeans);
     }
     const glm::quat wanted = glm::angleAxis(-heading, worldUp) * glm::angleAxis(steep, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(-lean, glm::vec3(0.0f, 0.0f, 1.0f));
@@ -970,7 +991,7 @@ void SupportDrone::UpdateVisual(Scene& scene, PhysicsWorld& physics, float dt)
     // Hung level, whatever way up its body is
     const bool level = HangsLevel();
     m_level = std::clamp(m_level + (level ? 4.0f : -4.0f) * dt, 0.0f, 1.0f);
-    m_rig.Update(&physics, {m_position, m_rotation, m_form, Disabled()}, dt);
+    m_rig.Update(&physics, {m_position, m_rotation, m_form, Disabled(), OnTray()}, dt);
 
     if (Deploying() && !m_proxy)
     {

@@ -180,6 +180,8 @@ struct CampaignState
     int region = -1;
     // The ship itself on the ground, at the body's landing region travel.region (a hub's landing field)
     bool landed = false;
+    // On which of its pads
+    int pad = 0;
     // The boarding door, standing at a hub
     bool doorOpen = false;
     Travel travel;

@@ -595,6 +595,26 @@ void PlayerBody::SetVisible(Scene& scene, bool visible)
     }
 }
 
+void PlayerBody::SetSettled(Scene& scene, float settled)
+{
+    const auto lay = [&](Entity entity)
+    {
+        MeshRenderer* renderer = scene.GetMeshRenderer(entity);
+        if (renderer != nullptr && renderer->material.glass <= 0.0f && renderer->material.roughness > 0.3f)
+        {
+            renderer->material.weathering = settled;
+        }
+    };
+    for (const Part& part : m_parts)
+    {
+        lay(part.entity);
+    }
+    for (const SuitPiece& piece : m_suit)
+    {
+        lay(piece.entity);
+    }
+}
+
 void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
                                const PlayerConfig& playerConfig, float dt)
 {

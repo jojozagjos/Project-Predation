@@ -29,6 +29,8 @@ public:
         std::string description;
         std::string usage;
     };
+    // The same by the words typed before it, the command's own first, kept in the order given
+    using WordCompleter = std::function<std::vector<CommandInfo>(const std::vector<std::string>& words)>;
 
     static constexpr uint32_t kColorDefault = 0xffe6e6e6;
     static constexpr uint32_t kColorCommand = 0xff8ce6a0;
@@ -42,6 +44,7 @@ public:
     void RegisterCommand(std::string name, std::string description, CommandFn fn, std::string usage = "");
     // The values a command's arguments can take, offered as they are typed
     void SetCompleter(const std::string& command, Completer completer);
+    void SetWordCompleter(const std::string& command, WordCompleter completer);
     std::vector<CommandInfo> Commands() const; // sorted by name
 
     // Runs a command line
@@ -87,6 +90,7 @@ private:
 
     std::unordered_map<std::string, Command> m_commands;
     std::unordered_map<std::string, Completer> m_completers;
+    std::unordered_map<std::string, WordCompleter> m_wordCompleters;
     // What the list under the input shows, and which of it is picked
     std::vector<std::string> m_shown;
     int m_picked = -1;

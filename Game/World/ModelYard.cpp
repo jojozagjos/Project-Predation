@@ -266,12 +266,14 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     // Shown as they are put together, below
     const std::vector<std::string> roofs{"roof_"};
     const std::vector<std::string> drones{"drone_"};
+    const std::vector<std::string> vehicles{"vehicle_"};
+    const std::vector<std::string> stands{"stand_"};
     const std::vector<std::string> structures{"gantry", "pipe_rack_", "solar_", "fence_", "headframe_"};
     yard.Section("furniture");
     for (const std::string& name : names)
     {
         bool elsewhere = name == "clock_hour" || name == "clock_minute" || name.rfind("item_", 0) == 0 || (name.rfind("plant_", 0) == 0 && name != "plant_pot");
-        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission, &structures, &roofs, &drones})
+        for (const auto* group : {&doors, &caves, &outside, &scenes, &rocks, &mission, &structures, &roofs, &drones, &vehicles, &stands})
         {
             elsewhere = elsewhere || (name != "plant_pot" && std::any_of(group->begin(), group->end(), [&](const std::string& start) { return name.rfind(start, 0) == 0; }));
         }
@@ -282,6 +284,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     }
     family("doors and lockers", doors);
     family("mission", mission);
+    family("trade counters", stands);
     family("on the roofs", roofs);
     family("what was left", scenes);
     family("pad", outside);
@@ -423,7 +426,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
         }
     }
 
-    yard.Section("vehicles");
+    family("vehicles", vehicles);
     if (const std::shared_ptr<ModelAsset> shuttle = Vehicles::Load("shuttle"))
     {
         yard.Show("shuttle", Cargo::Drawn(Vehicles::Posed(*shuttle, Shuttle::kDoorsClip, 0.0f)));

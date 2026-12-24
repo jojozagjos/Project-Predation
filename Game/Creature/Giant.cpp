@@ -237,14 +237,36 @@ std::string Giant::ShapeOf(GiantKind kind, uint32_t seed)
     return kFormWords[static_cast<size_t>(FormOf(random))];
 }
 
-bool Giant::IsShape(const std::string& word)
+void Giant::SetSettled(float settled)
 {
-    bool is = std::any_of(kFormWords.begin(), kFormWords.end(), [&](const char* name) { return word == name; });
+    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_skinEntity))
+    {
+        renderer->material.weathering = settled;
+    }
+}
+
+std::vector<std::string> Giant::Shapes(GiantKind kind)
+{
+    if (kind == GiantKind::Swimmer)
+    {
+        return {kFormWords.begin(), kFormWords.end()};
+    }
+    std::vector<std::string> all;
     for (int k = 0; k < static_cast<int>(GiantTrunk::Kind::Count); ++k)
     {
-        is = is || word == GiantTrunk::Name(static_cast<GiantTrunk::Kind>(k));
+        all.emplace_back(GiantTrunk::Name(static_cast<GiantTrunk::Kind>(k)));
     }
-    return is;
+    return all;
+}
+
+bool Giant::IsShape(const std::string& word)
+{
+    const auto among = [&](GiantKind kind)
+    {
+        const std::vector<std::string> all = Shapes(kind);
+        return std::find(all.begin(), all.end(), word) != all.end();
+    };
+    return among(GiantKind::Walker) || among(GiantKind::Swimmer);
 }
 
 const char* Giant::FormName(Form form)

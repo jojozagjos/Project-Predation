@@ -11,6 +11,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <utility>
 #include <vector>
 
 namespace pred
@@ -34,6 +35,8 @@ public:
         // As fast as a person swims
         float swimSpeed = 1.9f;
         float swimFast = 2.8f;
+        // Whether there is water where it is, how far its middle is under it, and where the top of that is
+        bool inWater = false;
         float underBy = 0.0f;
         float surface = 0.0f;
         // What it can climb that nothing else walks into
@@ -57,6 +60,9 @@ public:
     // How far a dock's hatch and cradle are out at a moment, 0 to 1
     static float HatchOpen(float at);
     static float CradleOut(float at);
+    // Standing on its dock's tray, or not clear of it yet
+    bool OnTray() const { return m_dock >= 0 && m_deployAt < kLetGoAt + 0.26f; }
+    const DroneRig& Rig() const { return m_rig; }
 
     bool Active() const { return m_active; }
     void Deploy(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const glm::vec3& at, float yaw);
@@ -79,6 +85,8 @@ public:
     // Holding on to a wall or a ceiling
     bool Clinging() const { return m_clinging; }
     DroneForm Form() const { return m_form; }
+    // How much of what falls has settled on it (Material::weathering)
+    void SetSettled(Scene& scene, float settled);
     // Not its driver's yet
     bool Deploying() const { return m_deployAt < kAwakeAt; }
     // How far into coming out it is, in seconds, up to kAwakeAt
@@ -89,6 +97,8 @@ public:
     float InsideShare() const;
     // Feet put down since last asked
     int TakeSteps() { return m_rig.TakeSteps(); }
+    // How hard its body has run into something since last asked, in metres a second
+    float TakeKnock() { return std::exchange(m_knock, 0.0f); }
 
     // Struck by something
     void Hit(PhysicsWorld& physics, const glm::vec3& impulse, float damage);
@@ -185,6 +195,8 @@ private:
     float m_lostFor = 0.0f;    // nothing under its feet
     float m_levelFor = 0.0f;   // on the flat again
     float m_noHoldFor = 0.0f;  // let go, and not taking hold again yet
+    float m_knock = 0.0f;
+    glm::vec3 m_wasGoing{0.0f};
     float m_leapFor = 0.0f;    // let go of or leapt off a wall
     // How much its camera is held level, rather than to its body
     float m_level = 0.0f;

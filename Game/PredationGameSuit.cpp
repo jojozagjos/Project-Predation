@@ -393,11 +393,13 @@ void PredationGame::UpdateSuitSounds(float dt)
         m_suitHissIn = 0.85f;
         PlayNamed("Player/suit_leak", m_player.State().position, 0.12f + 0.3f * suit.breach, 0.95f + 0.1f * Random01(), false);
     }
-    // Ticks as they fall
-    const float ticks = m_suitOutside.radiation * (m_suitOutside.sheltered ? 0.15f : 1.0f) * 16.0f;
-    if (ticks > 0.05f && Random01() < ticks * dt)
+    // Ticks as they fall, told apart even at the worst: run together they are a noise over everything
+    const float ticks = m_suitOutside.radiation * (m_suitOutside.sheltered ? 0.15f : 1.0f) * 5.0f;
+    m_suitTickIn -= dt;
+    if (ticks > 0.05f && m_suitTickIn <= 0.0f && Random01() < ticks * dt)
     {
-        PlayNamed("Player/geiger", m_player.State().position, 0.16f, 0.94f + 0.12f * Random01(), false);
+        m_suitTickIn = 0.11f;
+        PlayNamed("Player/geiger", m_player.State().position, 0.1f, 0.94f + 0.12f * Random01(), false);
     }
     const float worst = std::max({leaking ? 0.5f + 0.5f * (1.0f - suit.air) : 0.0f, std::abs(suit.warmth) * 0.95f, suit.dose * 1.3f});
     m_suitAlarmIn -= dt;

@@ -190,6 +190,8 @@ public:
     bool ConsumePickup(int index, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
 
     // Creates a new pickup, for when something is dropped back out
+    // Drawn there until the next Update, whatever holds it
+    void ShowPickup(Scene& scene, int index, const Transform& at) const;
     int SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                     InteractionSystem& interactions, const ItemDatabase& items, ItemId item, int count,
                     const glm::vec3& position, const glm::vec3& velocity, int rounds = -1,

@@ -48,7 +48,7 @@
 #include "Game/World/GasLeaks.h"
 #include "Game/World/WeatherField.h"
 #include "Game/World/Weather.h"
-#include "Game/World/Footprints.h"
+#include "Game/World/GroundMarks.h"
 #include "Game/World/Splashes.h"
 #include "Game/Mission/Mission.h"
 #include "Game/Mission/Objectives.h"
@@ -70,6 +70,7 @@
 #include "Game/World/KestrelStation.h"
 #include "Game/World/Outpost.h"
 #include "Game/World/OutpostInteriors.h"
+#include "Game/World/OutpostLife.h"
 #include "Game/World/ShipMap.h"
 #include "Game/World/Suspension.h"
 #include "Game/World/SiteMap.h"
@@ -192,7 +193,17 @@ private:
     static constexpr int kSwitchPayload = 1000;
     std::vector<PowerSwitch> m_switches;
     float m_nextPowerCut = 0.0f;
-    std::map<uint8_t, int> m_taken; // by creature, the pickup in its mouth
+    // By creature, the pickup it is taking or has
+    struct Taken
+    {
+        int pickup = -1;
+        bool has = false;
+        bool layingDown = false;
+        bool kept = false; // until it is told to put it down (creature_take)
+        float eased = 0.0f; // from where it lay to where it is held
+        Transform from;
+    };
+    std::map<uint8_t, Taken> m_taken;
     void BuildPower();
     void ClearPower();
     void UpdatePower(float dt);
@@ -206,7 +217,10 @@ private:
     void SendPowerTo(int player);
     void SensePower(CreatureSenses& senses, const std::vector<SensedPlayer>& players) const;
     void SenseThings(CreatureSenses& senses, const Creature& creature) const;
-    void HandleThings(const Creature& creature, const CreatureIntent& intent);
+    void PlaceTaken(float dt);
+    // How a creature holds it, and how thick it is there
+    static Transform HeldBy(const Creature& creature, const ItemDefinition& item, float& thick);
+    void HandleThings(Creature& creature, const CreatureIntent& intent);
     void CarryTaken();
     // Something of a player's voice on a site, for whatever is there to hear it
     void OverhearVoice(int player, const std::vector<uint8_t>& frame, const glm::vec3& mouth, float peak);
@@ -360,6 +374,8 @@ private:
     void ClearCorpses();
     // Carried bodies following the jaws they are in, and bodies eaten where creatures are eating them
     void UpdateCorpses(float dt);
+    // Badly hurt creatures leave a trail, until it stops running
+    void UpdateBleeding(float dt);
     // What the creatures did to the bodies this tick, on the host
     void HandleCorpseIntents(Creature& creature, const CreatureIntent& intent, float dt);
     Corpse* CorpseNear(const glm::vec3& at, float within);
@@ -377,6 +393,8 @@ private:
     float m_menace = 0.0f;          // how hard the players have been pressed lately
     // What the brood has learnt this match about which tactics work against these players
     TacticLearner m_learned;
+    // At a new site, by what lives there, when crews are known to hide in them
+    void OpenKnownLockers(uint32_t seed);
     float m_torchAhead = -1.0f; // how far ahead the torch is aimed in at, eased
     // How light it is under the open sky, 0 (night) to 1 (full day), from the sky as it was last drawn
     float m_openDaylight = 1.0f;
@@ -878,11 +896,39 @@ private:
         float wet = 0.0f;  // seconds it still drips
         float owed = 0.0f; // particles, not a whole one yet
         float airFor = 0.0f;
+        float rippled = 0.0f;
+        float owedMotes = 0.0f;
+        float turning = 0.0f; // radians a second
+        glm::quat faced{1.0f, 0.0f, 0.0f, 0.0f};
         int wheel = 0;
+        struct Tyre
+        {
+            bool down = false;
+            glm::vec2 at{0.0f};
+            float rolled = 0.0f;
+        };
+        std::array<Tyre, DroneRig::kLegs> tyres{};
     };
     std::map<uint8_t, DroneTrail> m_droneTrails;
     void DroneEffects(uint8_t owner, const SupportDrone& drone, float dt);
+    // Its motors, heard for as long as they turn
+    struct DroneMotors
+    {
+        VoiceId wheels = kInvalidVoice;
+        VoiceId roll = kInvalidVoice;
+        VoiceId fans = kInvalidVoice;
+        VoiceId mast = kInvalidVoice;
+        std::array<float, 4> level{};
+        float pitch = 0.6f;
+        float headYaw = 0.0f;
+        float headPitch = 0.0f;
+        bool dead = false;
+    };
+    std::map<uint8_t, DroneMotors> m_droneMotors;
+    void DroneHum(uint8_t owner, SupportDrone& drone, float dt);
+    void QuietDrone(uint8_t owner);
     void DrawDroneHud();
+    void DrawDronePlan(float middleX, float middleY, float u);
 
     // The mission (PredationGameMission.cpp)
     void ResetMission();
@@ -1372,6 +1418,7 @@ private:
         TextureHandle texture;
         Entity face;
         std::vector<Part> parts;
+        std::vector<BodyHandle> bodies;
         CinePose at;
         bool shown = false;
         CinePose bench;
@@ -1464,7 +1511,7 @@ private:
     std::vector<Entity> m_shipControls;
     void ApplyShipKind(const std::string& id);
     // Every ladder there is to climb
-    std::vector<Ladder> m_ladders;
+    std::vector<Ladder> m_ladders; // the site's, the ship's, then the outpost's
     // What can be used up
     void RebuildWorldObjects();
     // The helm, in the cockpit
@@ -1786,8 +1833,18 @@ private:
     std::string OperatorNumber(const LandingRegion& region) const;
     // What the globe says under an outpost
     std::string OutpostTag(const LandingRegion& region) const;
-    // Another outpost's owner, for outpost_preview
-    std::string m_outpostPreviewOwner;
+    // Which outpost is at a place, and what its sign says
+    FieldLook FieldAt(const StarSystem* system, int body, int region, std::vector<std::string>* name = nullptr);
+    // The one the ship sets down at: a pad with nobody on it, another than the last where there is one
+    int OpenPad(const StarSystem* system, int body, int region);
+    // Another outpost than the one there, round the ship (test_outpost)
+    struct OutpostTest
+    {
+        uint32_t seed = 0; // none without one
+        int pad = 0;
+        std::string owner;
+    };
+    OutpostTest m_outpostTest;
     // The ground the next site is built on instead of its world's (site_terrain)
     std::string m_siteTerrainPreview;
     // On this world's biome
@@ -1806,15 +1863,11 @@ private:
     glm::vec4 m_deckPreview{-1.0f, 0.0f, 0.0f, 0.0f}; // a test's cloud deck
     Entity MakeSign(const KestrelStation::Sign& sign, const std::string& meshName, TextureHandle texture, int wide, int high, int textureWide, int textureHigh,
                     MeshHandle& mesh);
-    std::vector<Entity> m_hubSigns;
     std::vector<Entity> m_outpostSigns;
     std::vector<MeshHandle> m_outpostSignMeshes;
     bool m_outpostSignsBuilt = false;
-    // Another outpost shown round the ship instead of the one there
-    uint32_t m_outpostPreview = 0;
-    uint32_t m_outpostSignsSeed = 0;
+    FieldLook m_outpostSignsField;
     std::vector<std::string> m_outpostSignsName;
-    OutpostStyle m_outpostSignsStyle;
     void PlayLeaving(bool fromGround);
     // The body and place the ship last stood at, for the ground and the sky while it leaves or arrives
     int m_groundBody = -1;
@@ -1958,6 +2011,12 @@ private:
     void UpdateEngineSounds(float dt);
     VoiceId m_shuttleEngine = kInvalidVoice;
     VoiceId m_shipEngine = kInvalidVoice;
+    VoiceId m_visitorEngine = kInvalidVoice;
+    float m_visitorEngineLevel = 0.0f;
+    glm::vec3 m_visitorEngineAt{0.0f};
+    VoiceId m_carrierFans = kInvalidVoice;
+    float m_carrierFansLevel = 0.0f;
+    glm::vec3 m_carrierFansAt{0.0f};
     float m_shuttleEngineLevel = 0.0f;
     VoiceId m_fallVoice = kInvalidVoice;
     float m_fallLevel = 0.0f;
@@ -2009,6 +2068,8 @@ private:
     int SurfaceIndexAt(const glm::vec3& position) const;
     // The world's own ground a place is on
     const SiteMap* GroundHere(const glm::vec3& at) const;
+    // Which ground everybody is on, a site's or an outpost's
+    uint32_t GroundSeed() const { return m_map == MapChoice::Ship && m_outpostGround.Built() ? 0x10000u | m_outpostGround.Seed() : m_facility.Built() ? m_facility.Seed() : 0u; }
     // The sound panel
     void DrawSoundPanel();
     void UpdateMantleStow();
@@ -2076,7 +2137,22 @@ private:
         Entity entity;
         MeshHandle mesh;
     };
-    void Stain(const glm::vec3& at, const glm::vec3& normal, const glm::vec3& way, float size, bool drop);
+    enum class Splash : uint8_t
+    {
+        Splat,
+        Drop,
+        Drips // several drops close together, as off something walking
+    };
+    void Stain(const glm::vec3& at, const glm::vec3& normal, const glm::vec3& way, float size, Splash kind);
+    struct Bleeding
+    {
+        float health = -1.0f;
+        float left = 0.0f; // seconds
+        float next = 0.0f; // metres
+        float still = 0.0f;
+        glm::vec3 at{0.0f};
+    };
+    std::unordered_map<int, Bleeding> m_bleeding; // by the creature's net id
     void ClearStains();
     std::vector<BloodStain> m_stains;
     std::vector<MeshData> m_stainShapes;
@@ -2671,7 +2747,77 @@ private:
     // The day coming down into the cave a site stands in, the eye `in` it so far
     bgfx::TextureHandle DrawCavernDay(float in);
     // The prints left walking over soft ground at a site
-    Footprints m_footprints;
+    // What is pressed into soft ground, and by what
+    struct Soft
+    {
+        float depth = 0.0f; // how far a person's boot goes in, none on what is hard
+        double lasts = 600.0;
+        // How much of what is pressed out is heaped up round it, and how steep its sides stand
+        float moves = 0.3f;
+        float steep = 2.5f;
+        void Give(GroundMarks::Mark& mark) const
+        {
+            mark.lasts = lasts;
+            mark.moves = moves;
+            mark.steep = steep;
+        }
+    };
+    struct Pressed
+    {
+        bool known = false;
+        glm::vec2 at{0.0f};
+        glm::vec2 way{0.0f, 1.0f};
+        float falling = 0.0f;
+    };
+    Soft SoftAt(const glm::vec3& at) const;
+    void PressFoot(const glm::vec3& at, float yaw, bool left, float hard, uint8_t owner = 255);
+    // A creature's foot come down (its net id), or a giant's (-1): pressed as it is underneath once its toes are flat
+    struct Landing
+    {
+        int of = -1;
+        glm::vec3 at{0.0f};
+        float in = 0.0f;
+        float reach = 0.3f;
+        float hard = 1.0f;
+    };
+    std::vector<Landing> m_landings;
+    void PressLandings(float dt);
+    // Where what lives at the site had walked before anybody came, pressed with its own feet
+    void PressOldSteps(float dt);
+    // Told to stand where they are (ai.freeze)
+    static bool CreaturesFrozen();
+    float m_oldStepsIn = 0.0f; // seconds left to wait for it, under nought once done
+    void PressPaw(const glm::vec3& at, float yaw, float wide, int toes, float hard);
+    // Struck by a shot or a blow; false where the ground is too hard for it to show
+    bool PressBlow(const glm::vec3& at, float wide, float deep);
+    void PressDrones(uint8_t owner, const SupportDrone& drone);
+    void PressBodies();
+    void PressCrawling(uint8_t player, const PlayerState& state);
+    void UpdateGroundMarks(float dt);
+    // Rain, and snow a little at a time, settling on what is loose: what is lying about, people, creatures, drones and the dead
+    bool m_coverSnowy = true;
+    struct Settled
+    {
+        float amount = 0.0f;
+        glm::vec3 at{0.0f};
+        bool kept = false;
+    };
+    void UpdateSettling(float dt);
+    std::unordered_map<uint64_t, Settled> m_settled;
+    float m_settleIn = 0.0f;
+    uint32_t m_settledGround = 0;
+    GroundMarks m_groundMarks;
+    // What has weathered them, in seconds of still air, and the campaign's clock when that was last counted
+    double m_groundAge = 0.0;
+    double m_groundAgedAt = -1.0;
+    uint32_t m_marksGround = 0;
+    std::map<uint32_t, Pressed> m_pressedBy;
+    std::map<uint8_t, Pressed> m_crawled;
+    // What the sound has had trouble with, as last logged
+    void NoteAudio(float dt);
+    AudioEngine::Stats m_audioNoted;
+    float m_audioNoteIn = 5.0f;
+    std::string m_audioCaptureName;
     // Water thrown up by feet and strokes (Splashes), drawn with the weather
     Splashes m_splashes;
     double m_splashClock = 0.0;
@@ -2701,6 +2847,14 @@ private:
     RayHit RayCastPastGlass(const glm::vec3& from, const glm::vec3& way, float reach, bool level, BodyHandle ignore = {}) const;
     // A round, on through any window it breaks
     ShotResult ShotThroughGlass(FireEvent shot, int shooter);
+    // The windows of where everybody is: the site's, or those of the outpost's buildings
+    // The eye in a shuttle that is flying
+    bool InMovingShuttle() const;
+    bool GlassAtOutpost() const { return m_map == MapChoice::Ship && m_outpostInteriors.Planned(); }
+    int PaneCount() const { return GlassAtOutpost() ? m_outpostInteriors.WindowCount() : m_facility.WindowCount(); }
+    const FacilityMap::Glass* Pane(int window) const { return GlassAtOutpost() ? m_outpostInteriors.Window(window) : m_facility.Window(window); }
+    int PaneOf(BodyHandle body) const { return GlassAtOutpost() ? m_outpostInteriors.WindowOf(body) : m_facility.WindowOf(body); }
+    void ShowPaneDown(int window, float share);
     // The host: broken for everybody, and heard
     void BreakWindow(int window, const glm::vec3& at, const glm::vec3& push, int by);
     bool ShowWindowBroken(int window, const glm::vec3& at, const glm::vec3& push, bool quiet);
@@ -2926,18 +3080,28 @@ private:
     // The outpost's buildings to go into (OutpostInteriors)
     OutpostInteriors m_outpostInteriors;
     size_t m_interiorDoorsFrom = SIZE_MAX;
+    // Told broken in a building not yet built here
+    std::vector<WorldEventMessage> m_panesToBreak;
+    size_t m_outpostSeats = 0;
     FieldLook m_interiorsLook;
     // Where this outpost's stands are (UpdateStands)
     Outpost::StandPlaces m_standPlaces;
     FieldLook m_standPlacesLook;
     bool m_standPlacesKnown = false;
     int m_interiorWait = 0;
-    uint32_t m_outpostGroundSeed = 0;
+    FieldLook m_outpostGroundLook;
+    // The ships that call there and what turns there
+    OutpostLife m_outpostLife;
+    double m_outpostLifeShift = 0.0; // a developer's, to see one come or go
+    float m_visitorDustIn = 0.0f;
+    uint32_t m_visitorDust = 0;
+    void UpdateOutpostLife(float dt);
     std::vector<Outpost::Layout::Roof> m_outpostRoofs; // in the world (BuildOutpostGround)
     std::vector<Vents::Vent> m_outpostSmoke;
     std::vector<Vents::Vent> m_outpostSteam;
     // Whether a point is under cover at the outpost the ship stands at
-    bool UnderOutpostRoof(const glm::vec3& at, float margin) const;
+    // `open`: or a roof with nothing round its sides
+    bool UnderOutpostRoof(const glm::vec3& at, float margin, bool open = false) const;
     // The shuttle's flight to or from the site: its own where it goes down through a cave's hole
     std::string SiteFlight(const char* flight) const;
     // The ship, and the site whose planet it is over
@@ -3172,6 +3336,7 @@ private:
     SuitHarm m_suitOut;
     float m_suitHealthSeen = 100.0f;
     float m_suitHissIn = 0.0f;
+    float m_suitTickIn = 0.0f;
     float m_suitAlarmIn = 0.0f;
 };
 

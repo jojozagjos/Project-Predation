@@ -117,9 +117,9 @@ void PredationGame::LightGas(int index, int by)
         }
     }
     // Every pane it leans on
-    for (int window = 0; window < m_facility.WindowCount(); ++window)
+    for (int window = 0; window < PaneCount(); ++window)
     {
-        const FacilityMap::Glass* glass = m_facility.Window(window);
+        const FacilityMap::Glass* glass = Pane(window);
         if (glass != nullptr && !glass->tough && !glass->broken && leak.Inside(glass->centre, 0.6f))
         {
             BreakWindow(window, glass->centre, glm::normalize(glass->centre - leak.Middle()) * 9.0f, by);

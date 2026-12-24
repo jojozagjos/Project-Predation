@@ -106,6 +106,8 @@ struct Environment
     // How wet what is out under the sky is (0 to 1)
     float wetness = 0.0f;
     float snowCover = 0.0f;
+    // What that is made of: its colour, and 1 for snow, 0 for sand or ash
+    glm::vec4 cover{0.78f, 0.8f, 0.84f, 1.0f};
     // A shelter that came down after the weather had begun
     glm::vec3 shelter{0.0f};
     float shelterWet = 0.0f;
@@ -118,10 +120,10 @@ struct Environment
     float waterWets = 1.0f;
     // How far the day's light reaches down through it, metres for it to fall to a third
     float waterReach = 2.0f;
-    // The prints pressed into soft ground near the eye, for the ground to be drawn with them (Footprints)
-    static constexpr int kPrints = 96;
-    glm::vec4 prints[kPrints * 2]{};
-    int printCount = 0;
+    // What is pressed into soft ground (GroundMarks), if anything is: u_marks as the shader has it
+    bool marked = false;
+    glm::vec4 marks{0.0f};
+    glm::vec4 marksTint{1.0f};
     // The sky's clouds over a world with air
     float airHaze = 0.03f;
     float cloudCover = 0.0f;

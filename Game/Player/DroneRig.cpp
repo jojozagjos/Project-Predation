@@ -18,7 +18,7 @@ namespace
 constexpr float kThigh = 0.15f;
 constexpr float kShin = 0.13f;
 constexpr float kFork = 0.066f;
-constexpr float kWheel = 0.05f;
+constexpr float kWheel = DroneRig::kWheelRadius;
 constexpr float kFootThick = 0.013f;
 // The body's middle over what it stands on: on its wheels, and holding on
 constexpr float kDriveHeight = 0.09f;
@@ -60,15 +60,21 @@ LegPose Rest(DroneForm form, int leg)
     return pose;
 }
 
+// Standing on a tray narrower than it stands on the ground
+glm::vec3 Perched(int leg)
+{
+    return {(leg & 1) ? 0.145f : -0.145f, -kDriveHeight + kWheel + kFork, (leg & 2) ? 0.12f : -0.12f};
+}
+
 float NeckOf(DroneForm form)
 {
     switch (form)
     {
     case DroneForm::Drive: return 0.27f;
     case DroneForm::Crawl: return 0.25f;
-    case DroneForm::Swim: return 0.22f;
+    case DroneForm::Swim: return 0.25f;
     case DroneForm::Leap: return 0.22f;
-    case DroneForm::Folded: return 0.105f;
+    case DroneForm::Folded: return 0.112f;
     }
     return 0.27f;
 }
@@ -117,6 +123,28 @@ MeshData DroneRig::MeshOf(const char* model)
     return all;
 }
 
+std::vector<glm::vec3> DroneRig::Outline(const char* model)
+{
+    // The farthest out each way
+    const MeshData mesh = MeshOf(model);
+    std::vector<glm::vec3> points;
+    constexpr int kWays = 96;
+    for (int i = 0; i < kWays && !mesh.vertices.empty(); ++i)
+    {
+        const float y = 1.0f - 2.0f * (static_cast<float>(i) + 0.5f) / static_cast<float>(kWays);
+        const float a = static_cast<float>(i) * 2.39996323f;
+        const float r = std::sqrt(1.0f - y * y);
+        const glm::vec3 way{std::cos(a) * r, y, std::sin(a) * r};
+        const auto far = std::max_element(mesh.vertices.begin(), mesh.vertices.end(),
+                                          [&](const MeshVertex& p, const MeshVertex& q) { return glm::dot(p.position, way) < glm::dot(q.position, way); });
+        if (std::none_of(points.begin(), points.end(), [&](const glm::vec3& p) { return glm::distance(p, far->position) < 1.0e-4f; }))
+        {
+            points.push_back(far->position);
+        }
+    }
+    return points;
+}
+
 Material DroneRig::Paint()
 {
     Material paint = Surfaces::Skin("drone");
@@ -137,6 +165,7 @@ void DroneRig::Reset(const Doing& doing)
     m_share[static_cast<size_t>(doing.form)] = 1.0f;
     m_neck = NeckOf(doing.form);
     m_lids = doing.form == DroneForm::Swim ? 1.0f : 0.0f;
+    m_perch = doing.perched ? 1.0f : 0.0f;
     m_last = doing.position;
     m_lastRotation = doing.rotation;
     Pose(nullptr, doing, 0.0f);
@@ -185,6 +214,8 @@ void DroneRig::Update(const PhysicsWorld* physics, const Doing& doing, float dt)
         share /= std::max(all, 1.0e-4f);
     }
     m_lids = std::clamp(m_lids + (doing.form == DroneForm::Swim ? 1.7f : -1.7f) * dt, 0.0f, 1.0f);
+
+    m_perch = doing.perched ? 1.0f : std::max(m_perch - 7.0f * dt, 0.0f);
 
     const glm::vec3 forward = doing.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
     const float along = glm::dot(m_velocity, forward);
@@ -310,6 +341,10 @@ void DroneRig::Pose(const PhysicsWorld* physics, const Doing& doing, float dt)
             const float share = m_share[static_cast<size_t>(i)];
             const LegPose rest = Rest(static_cast<DroneForm>(i), leg);
             glm::vec3 ankle = rest.ankle;
+            if (i == static_cast<int>(DroneForm::Drive) || i == static_cast<int>(DroneForm::Leap))
+            {
+                ankle = glm::mix(ankle, Perched(leg), m_perch);
+            }
             if (i == static_cast<int>(DroneForm::Crawl) && m_holding)
             {
                 ankle = back * (m_feet[l].held - doing.position);
@@ -327,7 +362,7 @@ void DroneRig::Pose(const PhysicsWorld* physics, const Doing& doing, float dt)
         }
         // On its wheels, each down on what is under it
         float hang = 0.0f;
-        if (physics != nullptr && rolling > 0.05f && up.y > 0.4f)
+        if (physics != nullptr && !doing.perched && rolling > 0.05f && up.y > 0.4f)
         {
             const glm::vec3 wheel = doing.position + doing.rotation * glm::vec3(pose.ankle.x, 0.0f, pose.ankle.z);
             const float flat = -(pose.ankle.y - kFork - kWheel);
@@ -342,30 +377,46 @@ void DroneRig::Pose(const PhysicsWorld* physics, const Doing& doing, float dt)
 
         const float side = (leg & 1) ? 1.0f : -1.0f;
         const glm::vec3 hip = HipAt(leg);
-        glm::vec3 to = pose.ankle - hip;
-        float far = glm::length(to);
-        to = far > 1.0e-4f ? to / far : glm::vec3(0.0f, -1.0f, 0.0f);
-        far = std::clamp(far, kThigh - kShin + 0.004f, kThigh + kShin - 0.003f);
-        const glm::vec3 ankle = hip + to * far;
         const glm::vec3 out = glm::normalize(glm::vec3(side, 0.0f, (leg & 2) ? 0.35f : -0.35f));
-        glm::vec3 pole = glm::normalize(kUp * pose.pole + out * 0.55f);
-        pole -= to * glm::dot(pole, to);
-        pole = glm::dot(pole, pole) > 1.0e-6f ? glm::normalize(pole) : out;
-        const float reach = (kThigh * kThigh - kShin * kShin + far * far) / (2.0f * far);
-        const float lift = std::sqrt(std::max(kThigh * kThigh - reach * reach, 0.0f));
-        const glm::vec3 knee = hip + to * reach + pole * lift;
-
-        // Every joint of a leg turns about the one way across it
-        glm::vec3 across = glm::cross(pole, to);
-        // Told apart from its opposite by the way each leg goes out, so it never swaps ends as the leg moves
-        const glm::vec3 crosswise = glm::normalize(glm::vec3(std::abs(out.z), 0.0f, -out.x * glm::sign(out.z)));
-        const glm::vec3 usual = glm::mix(glm::vec3(1.0f, 0.0f, 0.0f), crosswise, crawling);
-        across = glm::normalize(glm::dot(across, usual) < 0.0f ? -across : across);
-        const glm::quat thigh = Hung(hip, knee, across);
-        const glm::quat shin = Hung(knee, ankle, across);
         const glm::quat upright{1.0f, 0.0f, 0.0f, 0.0f};
-        const glm::quat tucked = shin * glm::angleAxis(glm::radians((leg & 2) ? 118.0f : -118.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-        const glm::quat fork = glm::normalize(glm::slerp(upright, tucked, pose.fork));
+        glm::vec3 to{0.0f};
+        glm::vec3 ankle{0.0f};
+        glm::vec3 knee{0.0f};
+        glm::vec3 across{0.0f};
+        glm::quat thigh = upright;
+        glm::quat shin = upright;
+        glm::quat fork = upright;
+        for (int pass = 0; pass < (m_perch > 0.5f ? 4 : 1); ++pass)
+        {
+            if (pass > 0)
+            {
+                // Its foot lifted by what of it would be through the tray
+                const float low = std::min(ankle.y + (fork * glm::vec3(0.0f, -kFork, 0.0f)).y - kWheel, ankle.y - kFootThick);
+                pose.ankle.y = ankle.y + std::max(-kDriveHeight - low, 0.0f);
+            }
+            to = pose.ankle - hip;
+            float far = glm::length(to);
+            to = far > 1.0e-4f ? to / far : glm::vec3(0.0f, -1.0f, 0.0f);
+            far = std::clamp(far, kThigh - kShin + 0.004f, kThigh + kShin - 0.003f);
+            ankle = hip + to * far;
+            glm::vec3 pole = glm::normalize(kUp * pose.pole + out * 0.55f);
+            pole -= to * glm::dot(pole, to);
+            pole = glm::dot(pole, pole) > 1.0e-6f ? glm::normalize(pole) : out;
+            const float reach = (kThigh * kThigh - kShin * kShin + far * far) / (2.0f * far);
+            const float lift = std::sqrt(std::max(kThigh * kThigh - reach * reach, 0.0f));
+            knee = hip + to * reach + pole * lift;
+
+            // Every joint of a leg turns about the one way across it
+            across = glm::cross(pole, to);
+            // Told apart from its opposite by the way each leg goes out, so it never swaps ends as the leg moves
+            const glm::vec3 crosswise = glm::normalize(glm::vec3(std::abs(out.z), 0.0f, -out.x * glm::sign(out.z)));
+            const glm::vec3 usual = glm::mix(glm::vec3(1.0f, 0.0f, 0.0f), crosswise, crawling);
+            across = glm::normalize(glm::dot(across, usual) < 0.0f ? -across : across);
+            thigh = Hung(hip, knee, across);
+            shin = Hung(knee, ankle, across);
+            const glm::quat tucked = shin * glm::angleAxis(glm::radians((leg & 2) ? 118.0f : -118.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            fork = glm::normalize(glm::slerp(upright, tucked, pose.fork));
+        }
 
         const size_t first = static_cast<size_t>(FirstLeg + leg * kPerLeg);
         const glm::vec3 upwards = glm::normalize(kUp - across * across.y);

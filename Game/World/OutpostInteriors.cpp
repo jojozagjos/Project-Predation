@@ -4,11 +4,14 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/World/FacilityMall.h"
+#include "Game/World/SiteMap.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <string>
 
 namespace pred
@@ -117,10 +120,120 @@ bool OutpostInteriors::BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld
     entry.map->Build(entry.plan.layout, entry.plan.layout.seed, scene, meshes, physics, lights, "outpost_b" + std::to_string(index) + "_", m_structure,
                      m_prepared.valid() ? m_prepared.get() : FacilityMap::Prepare(entry.plan.layout));
     PrepareNext();
-    // Only its doors
+    // Nothing lying about in it to be had for nothing
     doors = WorldObjects::Placements{};
     doors.doors = entry.map->Placements().doors;
+    m_ladders.insert(m_ladders.end(), entry.map->Ladders().begin(), entry.map->Ladders().end());
+    m_seats.insert(m_seats.end(), entry.map->Seats().begin(), entry.map->Seats().end());
+    for (FacilityMap::Lift shaft : entry.map->Lifts())
+    {
+        shaft.building = -1;
+        shaft.lamp = SiteMap::AddLiftLamp(shaft, lights);
+        m_lifts.push_back(shaft);
+    }
     return true;
+}
+
+void OutpostInteriors::SetClocks(Scene& scene, float hour) const
+{
+    for (const Entry& entry : m_entries)
+    {
+        if (entry.map != nullptr)
+        {
+            entry.map->SetClocks(scene, hour);
+        }
+    }
+}
+
+// The building a window is in, `window` then its number there
+FacilityMap* OutpostInteriors::MapOf(int& window) const
+{
+    for (const Entry& entry : m_entries)
+    {
+        const int here = entry.map != nullptr ? static_cast<int>(entry.map->Windows().size()) : 0;
+        if (window >= 0 && window < here)
+        {
+            return entry.map.get();
+        }
+        window -= here;
+    }
+    return nullptr;
+}
+
+int OutpostInteriors::WindowCount() const
+{
+    int count = 0;
+    for (const Entry& entry : m_entries)
+    {
+        count += entry.map != nullptr ? static_cast<int>(entry.map->Windows().size()) : 0;
+    }
+    return count;
+}
+
+const FacilityMap::Glass* OutpostInteriors::Window(int window) const
+{
+    const FacilityMap* in = MapOf(window);
+    return in != nullptr ? &in->Windows()[static_cast<size_t>(window)] : nullptr;
+}
+
+int OutpostInteriors::WindowOf(BodyHandle body) const
+{
+    int before = 0;
+    for (const Entry& entry : m_entries)
+    {
+        if (entry.map == nullptr || !body.IsValid())
+        {
+            continue;
+        }
+        if (const int found = entry.map->WindowOf(body); found >= 0)
+        {
+            return before + found;
+        }
+        before += static_cast<int>(entry.map->Windows().size());
+    }
+    return -1;
+}
+
+bool OutpostInteriors::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push)
+{
+    FacilityMap* in = MapOf(window);
+    return in != nullptr && in->BreakWindow(scene, physics, window, push);
+}
+
+void OutpostInteriors::ShowGlassDown(Scene& scene, int window, float share)
+{
+    if (FacilityMap* in = MapOf(window))
+    {
+        in->ShowGlassDown(scene, window, share);
+    }
+}
+
+void OutpostInteriors::FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const
+{
+    std::vector<const FacilityMap*> built;
+    for (const Entry& entry : m_entries)
+    {
+        if (entry.map != nullptr)
+        {
+            built.push_back(entry.map.get());
+        }
+    }
+    SiteMap::FillOccludersOf(built, into, view, projection, eye);
+}
+
+bool OutpostInteriors::Indoors(const glm::vec3& at) const
+{
+    return std::any_of(m_entries.begin(), m_entries.end(), [&](const Entry& entry)
+                       {
+                           if (at.x <= entry.plan.box.x || at.x >= entry.plan.box.z || at.z <= entry.plan.box.y || at.z >= entry.plan.box.w || at.y < entry.plan.floor - 0.5f || at.y > entry.plan.roof)
+                           {
+                               return false;
+                           }
+                           const FacilityLayout& layout = entry.plan.layout;
+                           const glm::ivec2 cell(glm::floor(glm::vec2(at.x - layout.origin.x, at.z - layout.origin.z) / FacilityLayout::kCell));
+                           const FacilityLayout::Cell here = layout.At(std::clamp(static_cast<int>(std::floor((at.y - layout.origin.y + 0.3f) / FacilityLayout::kStorey)), 0, layout.floors - 1), cell.x, cell.y);
+                           return here != FacilityLayout::Cell::Solid && here != FacilityLayout::Cell::Outside;
+                       });
 }
 
 void OutpostInteriors::RemoveStandIn(Scene& scene, PhysicsWorld& physics, Entry& entry)
@@ -173,6 +286,9 @@ void OutpostInteriors::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* l
         }
     }
     m_meshHandles.clear();
+    m_ladders.clear();
+    m_lifts.clear();
+    m_seats.clear();
     m_next = 0;
     m_planned = false;
 }

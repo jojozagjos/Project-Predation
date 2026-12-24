@@ -279,6 +279,13 @@ void PredationGame::RegisterSiteCommands()
                                     std::snprintf(where, sizeof(where), "Building %zu: ruin %.1f %.1f %.1f to %.1f %.1f; building middle %.1f %.1f", b, lo.x, lo.y, lo.z, hi.x, hi.z, mid.x, mid.z);
                                     m_app->GetConsole().Print(where);
                                     PRED_LOG_INFO(Gameplay, "site_ruin: {}", where);
+                                    for (const glm::ivec3& down : building.ruin.blocked)
+                                    {
+                                        const glm::vec3 at = FacilityMap::ToWorld(building, down.y, glm::vec2(down.x, down.z) + glm::vec2(0.5f));
+                                        std::snprintf(where, sizeof(where), "Building %zu: corridor down at %.1f %.1f %.1f", b, at.x, at.y, at.z);
+                                        m_app->GetConsole().Print(where);
+                                        PRED_LOG_INFO(Gameplay, "site_ruin: {}", where);
+                                    }
                                     any = true;
                                 }
                                 if (!any)

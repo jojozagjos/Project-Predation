@@ -275,6 +275,10 @@ public:
     // Its skin at rest, and as last posed
     const MeshData& RestSkin() const { return m_rest; }
     const std::vector<MeshVertex>& PosedSkin() const { return m_skinned; }
+    const std::vector<uint32_t>& SkinTriangles() const { return m_rest.indices; }
+    Entity SkinEntity() const { return m_skinEntity; }
+    // How far round its ankle a foot goes
+    float FootReach() const { return m_legThick * 5.0f; }
     // Who it has its mind on (-1 nobody)
     int Target() const { return m_target; }
     const std::vector<std::pair<int, float>>& Awareness() const { return m_aware; }
@@ -285,7 +289,10 @@ public:
     // The word for the kind of body a seed makes, and whether it is one
     static std::string ShapeOf(GiantKind kind, uint32_t seed);
     static bool IsShape(const std::string& word);
+    static std::vector<std::string> Shapes(GiantKind kind);
 
+    // How much of what falls has settled on it (Material::weathering)
+    void SetSettled(float settled);
 private:
     struct BoneBox
     {

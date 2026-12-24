@@ -243,6 +243,7 @@ TEST_CASE("A campaign begins with the ship landed at home's hub, home's records 
     CampaignState back;
     REQUIRE(CampaignState::FromJson(state.ToJson(), back));
     CHECK(back.landed);
+    CHECK(back.pad == state.pad);
     // Is a course plotted and not yet flown
     CampaignState planned = state;
     planned.plan = {true, false, 0, 3, 1};

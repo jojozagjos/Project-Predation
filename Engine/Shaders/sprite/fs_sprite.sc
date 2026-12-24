@@ -147,6 +147,18 @@ void main()
 		added = colour * core * alpha;
 		alpha = 0.0;
 	}
+	else if (look > 8.5)
+	{
+		// A bubble: nearly nothing but its rim, and the light caught high on one side and thrown on the other
+		float soft = max(fwidth(r), 0.02);
+		float inside = 1.0 - smoothstep(1.0 - soft * 2.0, 1.0, r);
+		float rim = smoothstep(0.45, 0.97, r);
+		float over = 0.55 + 0.45 * clamp(-p.y, 0.0, 1.0);
+		float shine = 1.0 - smoothstep(0.08, 0.26, length(p - vec2(-0.32, -0.42)));
+		float thrown = (1.0 - smoothstep(0.1, 0.4, length(p - vec2(0.3, 0.45)))) * 0.35;
+		added = colour * (rim * rim * over + shine * 1.6 + thrown) * inside * alpha;
+		alpha *= inside * 0.12;
+	}
 	else
 	{
 		// A chip broken off something, a facet to each edge

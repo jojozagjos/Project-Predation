@@ -203,7 +203,7 @@ nlohmann::json CampaignState::ToJson() const
     out["studied"] = studied;
     out["upgrades"] = upgrades;
     out["colors"] = {{"primary", Vec3(colors.primary)}, {"secondary", Vec3(colors.secondary)}, {"accent", Vec3(colors.accent)}, {"shuttleHull", Vec3(colors.shuttleHull)}, {"shuttleTrim", Vec3(colors.shuttleTrim)}};
-    out["location"] = {{"system", system}, {"body", body}, {"region", region}, {"landed", landed}, {"doorOpen", doorOpen}};
+    out["location"] = {{"system", system}, {"body", body}, {"region", region}, {"landed", landed}, {"pad", pad}, {"doorOpen", doorOpen}};
     out["plan"] = {{"set", plan.set}, {"toSystem", plan.toSystem}, {"system", plan.system}, {"body", plan.body}, {"region", plan.region}};
     out["travel"] = {{"underway", travel.underway}, {"position", Vec3D(travel.position)}, {"velocity", Vec3(travel.velocity)},
                      {"target", travel.target}, {"region", travel.region},
@@ -389,6 +389,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             state.body = location->value("body", -1);
             state.region = location->value("region", -1);
             state.landed = location->value("landed", false);
+            state.pad = std::clamp(location->value("pad", 0), 0, 63);
             state.doorOpen = location->value("doorOpen", false);
         }
         if (const auto travel = json.find("travel"); travel != json.end() && travel->is_object())
@@ -609,6 +610,7 @@ CampaignState CampaignState::Begin(const std::string& campaignName, uint64_t see
     state.region = -1;
     state.travel.region = home->hubRegion;
     state.landed = home->hubRegion >= 0;
+    state.pad = static_cast<int>((state.universeSeed ^ state.universeSeed >> 17) % 12u);
     // Its door open
     state.doorOpen = state.landed;
     // It is morning there

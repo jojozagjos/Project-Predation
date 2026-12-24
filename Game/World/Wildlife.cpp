@@ -710,11 +710,11 @@ void Wildlife::UpdateBirds(MeshLibrary& meshes, double clock, float dt, float da
             glm::vec3 c{drift.x + Wave(when, turnRate, flock.phase + 1.5707963) * flock.radius, 0.0f, drift.y + Wave(when, turnRate, flock.phase) * flock.radius};
             // Over the land's rise and fall, not every bump of it
             float ground = 0.0f;
-            if (m_setup.ground)
+            if (m_setup.top)
             {
                 for (const glm::vec2& off : {glm::vec2(0.0f), glm::vec2(14.0f, 0.0f), glm::vec2(-14.0f, 0.0f), glm::vec2(0.0f, 14.0f), glm::vec2(0.0f, -14.0f)})
                 {
-                    ground += 0.2f * m_setup.ground(c.x + off.x, c.z + off.y);
+                    ground += 0.2f * m_setup.top(c.x + off.x, c.z + off.y);
                 }
             }
             c.y = ground + flock.height + 5.0f * Wave(when, 0.05, flock.phase);
@@ -767,7 +767,11 @@ void Wildlife::UpdateBirds(MeshLibrary& meshes, double clock, float dt, float da
                 const glm::vec3 wander{Wave(clock, 0.3, i * 1.3), 0.5f * Wave(clock, 0.4, i * 2.1), Wave(clock, 0.35, i * 0.7 + 1.5707963)};
                 const float loose = std::clamp((scared - bird.late * 0.3f) / (1.0f - bird.late * 0.3f), 0.0f, 1.0f);
                 const glm::vec3 offset = (bird.offset + wander * 0.3f) * (flock.spread * (1.0f + 0.8f * loose)) + bird.burst * (flock.spread * 1.6f * loose);
-                const glm::vec3 now = flock.centre + facing * offset;
+                glm::vec3 now = flock.centre + facing * offset;
+                if (m_setup.top)
+                {
+                    now.y = std::max(now.y, m_setup.top(now.x, now.z) + 1.5f);
+                }
                 bird.velocity = seen && dt > 1.0e-4f ? glm::mix(bird.velocity, glm::clamp((now - bird.at) / dt, glm::vec3(-40.0f), glm::vec3(40.0f)), 0.2f) : going;
                 bird.at = now;
                 const auto beat = [&](double rate, float& arm, float& hand)
@@ -845,7 +849,7 @@ void Wildlife::MakeSchools(const glm::vec3& eye)
             for (int x = -3; x <= 3; ++x)
             {
                 const glm::ivec3 cell = middle + glm::ivec3(x, y, z);
-                if (Hash(cell.x, cell.y, cell.z, 1u) > 0.25f || std::any_of(m_schools.begin(), m_schools.end(), [&](const School& school) { return school.cell == cell; }))
+                if (Hash(cell.x, cell.y, cell.z, 1u) > 0.36f || std::any_of(m_schools.begin(), m_schools.end(), [&](const School& school) { return school.cell == cell; }))
                 {
                     continue;
                 }
@@ -880,7 +884,10 @@ void Wildlife::MakeSchools(const glm::vec3& eye)
             const float floor = m_setup.ground ? m_setup.ground(p.x, p.z) : p.y - 10.0f;
             open = depth >= 1.5f && p.y > floor + 0.9f;
         }
-        if (!open)
+        // Most of them well down, where the water is deep
+        const float depth = school.surface - school.home.y;
+        const float column = m_setup.ground ? school.surface - m_setup.ground(school.home.x, school.home.z) : depth + 10.0f;
+        if (!open || depth < std::min(6.0f, column * 0.4f) || depth < column * 0.7f * roll(13u))
         {
             continue;
         }
@@ -914,7 +921,7 @@ void Wildlife::MakeSchools(const glm::vec3& eye)
 
 glm::vec3 Wildlife::FishWay(const glm::vec3& velocity, const glm::vec3& was)
 {
-    constexpr float kSteepest = 0.36f;
+    constexpr float kSteepest = 0.24f;
     glm::vec3 flat{velocity.x, 0.0f, velocity.z};
     const float along = glm::length(flat);
     if (along < 0.12f)
@@ -958,6 +965,8 @@ void Wildlife::UpdateFish(MeshLibrary& meshes, float dt, const glm::vec3& eye, c
                 fish.floor = m_setup.ground ? m_setup.ground(fish.at.x, fish.at.z) : -1.0e8f;
             }
             const float top = school.surface - fish.size * 0.4f;
+            // Alive, it keeps down from the surface
+            const float under = school.surface - std::max(fish.size * 0.4f, std::min(3.5f, (school.surface - fish.floor) * 0.3f));
             float roll = 0.0f;
             if (fish.dead < 0.0f)
             {
@@ -1006,6 +1015,8 @@ void Wildlife::UpdateFish(MeshLibrary& meshes, float dt, const glm::vec3& eye, c
                 // Away to the side more than up
                 push.y *= 0.3f;
                 want += push;
+                want.y -= std::max(fish.at.y - under, 0.0f) * 1.5f;
+                want.y = fish.at.y > under - 0.5f ? std::min(want.y, 0.0f) : want.y;
                 fish.velocity += (want - fish.velocity) * (1.0f - std::exp(-dt * (1.8f + 3.0f * fish.fear)));
                 fish.fear = std::max(fish.fear - dt / 4.0f, 0.0f);
             }

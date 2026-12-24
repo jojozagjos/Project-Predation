@@ -8,6 +8,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -278,13 +280,33 @@ struct SitePlan
         std::vector<ModelPart> dressing;
     };
     std::vector<Outlying> outlying;
+    // Fences across the land, a post at each point of the line
+    struct Fence
+    {
+        std::vector<glm::vec2> line;
+        std::string kind = "fence_tall_";
+    };
+    std::vector<Fence> fences;
+    // The lowest ground under one of those, where its foot is
+    template <typename Height> static float Foot(const Height& height, const glm::vec2& at, float reach)
+    {
+        float low = height(at.x, at.y);
+        for (int k = 0; k < 16; ++k)
+        {
+            // Its edges and corners, then halfway
+            const float a = 0.7853982f * static_cast<float>(k);
+            const float out = reach * (k % 2 == 1 ? 1.4142f : 1.0f) * (k < 8 ? 1.0f : 0.5f);
+            low = std::min(low, height(at.x + std::cos(a) * out, at.y + std::sin(a) * out));
+        }
+        return low;
+    }
     // Roads out across the land (an outpost's road in, a site's: SiteRoad)
     struct Road
     {
         std::vector<glm::vec2> line;
         float width = 8.0f;
         float made = 0.9f; // how much of the ground is laid gravel
-        float worn = 0.0f; // how plain the ruts in it are
+        bool rutted = false; // worn in two by what drives along it
     };
     std::vector<Road> roads;
     // No cliffs or ravines round where anybody may go, only the soft limit

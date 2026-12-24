@@ -342,7 +342,8 @@ void PredationGame::DrawPictureTools()
     Row("r.flare", "Sun's flare", 0.0f, 1.5f);
     Row("r.vignette", "Dark edges", 0.0f, 1.0f);
     Row("r.film_grain", "Grain");
-    Row("r.fxaa", "Smooth edges (FXAA)");
+    Row("r.taa", "Smooth edges over frames");
+    Row("r.fxaa", "Smooth edges in one frame (without that)");
     Row("r.ao", "Dark corners (AO)", 0.0f, 1.5f);
     ImGui::SeparatorText("Detail");
     Row("r.grass", "Grass", 0.0f, 1.5f);
@@ -358,7 +359,7 @@ void PredationGame::DrawPictureTools()
     Row("ui.scale", "Interface size", 0.5f, 2.0f);
     PutBack("Put the whole picture back",
             {"r.fov", "cam.third_distance", "cam.fly_speed", "cam.shake", "cam.head_bob", "r.post", "r.exposure", "r.contrast", "r.adapt", "r.adapt_reference", "r.bloom",
-             "r.flare", "r.vignette", "r.film_grain", "r.fxaa", "r.ao", "r.grass", "r.weather", "r.weather_air", "r.reflections"});
+             "r.flare", "r.vignette", "r.film_grain", "r.taa", "r.fxaa", "r.ao", "r.grass", "r.weather", "r.weather_air", "r.reflections"});
 }
 
 void PredationGame::DrawWorldTools()

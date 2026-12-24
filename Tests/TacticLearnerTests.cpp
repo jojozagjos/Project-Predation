@@ -98,3 +98,20 @@ TEST_CASE("The creatures learn what people do, and it is kept", "[creature][lear
     again.Reset();
     CHECK(again.Suits(Behavior::Hunt) == 1.0f);
 }
+
+TEST_CASE("A crew that keeps hiding in lockers finds more of them opened at the next place", "[creature]")
+{
+    TacticLearner learned;
+    CHECK(TacticLearner::LockersOpened(learned.Crew().hides) == 0.0f);
+    float was = 0.0f;
+    for (int i = 0; i < 8; ++i)
+    {
+        learned.SawHide();
+        const float share = TacticLearner::LockersOpened(learned.Crew().hides);
+        CHECK(share >= was);
+        was = share;
+    }
+    // Most of them, never all
+    CHECK(was > 0.5f);
+    CHECK(was <= 0.8f);
+}

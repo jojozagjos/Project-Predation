@@ -1938,7 +1938,7 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
         placed.position = FacilityMap::ToWorld(lamp.floor, lamp.at) + glm::vec3(0.0f, kClear - 0.04f, 0.0f);
         placed.circuit = lamp.circuit;
         placed.range = kCeilingLampRange;
-        const bool outpost = !layout.outside.standalone || !layout.concourse.empty();
+        const bool outpost = layout.outside.outpost;
         const bool hung = lamp.floor + 1 == layout.floors && layout.Skylit(static_cast<int>(std::floor(lamp.at.x)), static_cast<int>(std::floor(lamp.at.y)));
         if (outpost)
         {

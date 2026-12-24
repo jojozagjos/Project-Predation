@@ -484,6 +484,14 @@ void PredationGame::UpdateGiant(float dt)
     {
         return;
     }
+    if (IsAuthority() && CreaturesFrozen() && !m_giant->Dead() && !m_giant->PosedSkin().empty())
+    {
+        if (m_giantHeld >= 0)
+        {
+            ReleaseGiantHold("frozen");
+        }
+        return;
+    }
     const GiantWorld world = GiantWorldHere();
     if (IsAuthority())
     {
@@ -661,6 +669,14 @@ void PredationGame::GiantStep(const glm::vec3& at, float hard)
     {
         m_splashes.Heave(glm::vec3(at.x, surface, at.z), size * 0.09f * (0.6f + hard), 0.4f + 0.6f * hard, {0.8f, 0.86f, 0.9f});
         return;
+    }
+    if (hard > 0.6f)
+    {
+        PressBlow(at, size * 0.07f, 0.16f);
+    }
+    else
+    {
+        m_landings.push_back({-1, at, 0.28f, m_giant->FootReach(), 4.5f});
     }
     // The ground thrown out from under it, low and all round, and what was loose on it
     const glm::vec3 ground = m_facility.GroundTint(at.x, at.z);

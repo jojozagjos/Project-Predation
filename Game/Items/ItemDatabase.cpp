@@ -240,7 +240,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         ItemDefinition definition;
         definition.key = entry["key"].get<std::string>();
         for (const std::string& key :
-             UnknownKeys(entry, {"key", "name", "max_stack", "mass", "shape", "size", "color", "roughness", "metallic",
+             UnknownKeys(entry, {"key", "handle", "name", "max_stack", "mass", "shape", "size", "color", "roughness", "metallic",
                                  "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "hold_at", "hold_grip", "use", "bench_count", "device", "body", "loadout", "blurb", "two_handed", "water"}))
         {
             m_warnings.push_back(definition.key + ": " + key);
@@ -287,6 +287,10 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         if (entry.contains("hold_support"))
         {
             definition.holdSupport = ReadVec3(entry["hold_support"], glm::vec3(0.0f));
+        }
+        if (entry.contains("handle"))
+        {
+            definition.handle = ReadVec3(entry["handle"], glm::vec3(0.0f));
         }
         if (entry.contains("hold_at"))
         {

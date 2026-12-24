@@ -23,6 +23,8 @@ lab                           (the creature lab: a flat, lit test ground with do
 | `giant_mind` | What the giant is doing, where its head is, how many feet are on roofs. |
 | `creature_hurt [amount]` / `giant_hurt [amount]` | As if you shot it (all its health kills it). |
 | `grab_me` | The nearest creature takes hold of you. |
+| `creature_take [item]` | The nearest creature picks that up and keeps it (`creature_take medkit`); on its own, it puts it down. |
+| `ai.freeze 1` | Stops them all where they are: creatures, giants and leviathans. `ai.freeze 0` lets them go. |
 | `creature_clear` | Removes every creature. |
 | `voice_show [seconds]` | As if you were talking, with no microphone. |
 | `bring <player id> [metres]` | Host: puts another player in front of you. |
@@ -95,6 +97,8 @@ lab                           (the creature lab: a flat, lit test ground with do
 - **dead**: floats up along the surface (an armoured one sinks).
 
 ## Things worth trying
+- Drop something near a curious creature that has not seen you: it comes over, noses at it, sometimes carries it off.
+- Watch a four-legged one run flat out: its front feet land as a pair, then its back ones, and it leans into turns.
 - Shoot a creature from out of its sight, then hide: does it come for the shooter, search, give up sensibly?
 - Stand in an airlock: does it wait beside the door rather than at the port, and not loop back for ever?
 - Watch a strider from far off, then shoot it.

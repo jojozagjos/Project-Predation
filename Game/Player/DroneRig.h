@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace pred
 {
@@ -60,6 +61,8 @@ public:
         glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
         DroneForm form = DroneForm::Drive;
         bool dead = false;
+        // On the tray of a dock, no wider than it
+        bool perched = false;
     };
 
     // Straight into a form
@@ -82,6 +85,9 @@ public:
     static Material Paint();
 
     static constexpr float kHeadForward = -0.1f;
+    static constexpr float kWheelRadius = 0.05f;
+    // Points round the outside of a model, for a drawing of it
+    static std::vector<glm::vec3> Outline(const char* model);
 
 private:
     void Pose(const PhysicsWorld* physics, const Doing& doing, float dt);
@@ -90,6 +96,7 @@ private:
     std::array<glm::mat4, kPieces> m_pieces{};
     std::array<float, kDroneForms> m_share{};
     float m_neck = 0.27f;
+    float m_perch = 0.0f;
     float m_lids = 0.0f; // 0 shut, 1 open and the fans up
     float m_screwSpin = 0.0f;
     std::array<float, 2> m_wheelSpin{};

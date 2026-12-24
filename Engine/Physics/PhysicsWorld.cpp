@@ -886,6 +886,45 @@ bool PhysicsWorld::IsActive(BodyHandle body) const
     return IsValid(body) && m_impl->Bodies().IsActive(JPH::BodyID(body.id));
 }
 
+void PhysicsWorld::ActiveBodies(std::vector<Moving>& out) const
+{
+    out.clear();
+    if (!m_impl->initialized)
+    {
+        return;
+    }
+    JPH::BodyIDVector ids;
+    m_impl->system->GetActiveBodies(JPH::EBodyType::RigidBody, ids);
+    for (const JPH::BodyID& id : ids)
+    {
+        const auto record = m_impl->records.find(id.GetIndexAndSequenceNumber());
+        if (record == m_impl->records.end() || record->second.motion != BodyMotion::Dynamic)
+        {
+            continue;
+        }
+        const JPH::BodyLockRead lock(m_impl->system->GetBodyLockInterface(), id);
+        if (!lock.Succeeded() || !lock.GetBody().IsDynamic())
+        {
+            continue;
+        }
+        const JPH::Body& body = lock.GetBody();
+        const JPH::AABox all = body.GetWorldSpaceBounds();
+        const JPH::AABox own = body.GetShape()->GetLocalBounds();
+        Moving moving;
+        moving.body.id = id.GetIndexAndSequenceNumber();
+        moving.at.position = FromJolt(JPH::Vec3(body.GetPosition()));
+        moving.at.rotation = FromJolt(body.GetRotation());
+        moving.low = FromJolt(all.mMin);
+        moving.high = FromJolt(all.mMax);
+        moving.half = FromJolt(own.GetExtent());
+        moving.velocity = FromJolt(body.GetLinearVelocity());
+        const float inverse = body.GetMotionProperties()->GetInverseMass();
+        moving.mass = inverse > 0.0f ? 1.0f / inverse : 0.0f;
+        moving.boxy = record->second.kind == Impl::ShapeKind::Box;
+        out.push_back(moving);
+    }
+}
+
 RayHit PhysicsWorld::RayCast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance) const
 {
     return RayCast(origin, direction, maxDistance, BodyHandle{});

@@ -299,6 +299,8 @@ constexpr float kPortSkin = -(kHalf + kWallT + 0.25f);
 constexpr int kFieldCircuit = 9001;
 constexpr int kSpareFieldCircuit = 9003;
 constexpr size_t kFieldLamps = Outpost::kMaxLamps;
+// What is planted at an outpost
+const glm::vec3 kOutpostGreen{0.20f, 0.29f, 0.12f};
 // The cockpit's side windows
 constexpr Opening kSideWindow{-16.3f, -13.0f, 1.0f, 2.1f};
 // The briefing screen
@@ -1207,27 +1209,6 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
 
 namespace
 {
-// Kestrel, or the outpost planned from its seed
-void FieldModels(const FieldLook& look, ModelAsset& solid, ModelAsset& dressing, std::vector<KestrelStation::Lamp>& lamps,
-                 std::vector<glm::vec3>* beacons = nullptr)
-{
-    if (look.kestrel)
-    {
-        solid = KestrelStation::Solid();
-        dressing = KestrelStation::Dressing();
-        lamps = KestrelStation::Lamps();
-        return;
-    }
-    Outpost::Layout layout = Outpost::Generate(look.seed, look.ground, look.rock, look.style);
-    solid = std::move(layout.solid);
-    dressing = std::move(layout.dressing);
-    lamps = std::move(layout.lamps);
-    if (beacons != nullptr)
-    {
-        *beacons = std::move(layout.beacons);
-    }
-}
-
 // Each of the outpost's lamps from one kept ready (Build)
 void AimFieldLamps(LevelLights* lights, const std::vector<int>& pool, const glm::vec3& origin, const std::vector<KestrelStation::Lamp>& lamps, int circuit)
 {
@@ -1268,11 +1249,9 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
         m_fieldLook = look;
         m_field.Clear(scene, m_physics);
         m_fieldDressing.Clear(scene, nullptr);
-        ModelAsset solid;
-        ModelAsset dressing;
-        std::vector<KestrelStation::Lamp> lamps;
-        std::vector<glm::vec3> beacons;
-        FieldModels(look, solid, dressing, lamps, &beacons);
+        m_fieldThings.Clear(scene, m_physics);
+        const std::shared_ptr<const Outpost::Layout> layout = Outpost::Generate(look.seed, look.ground, look.rock, look.style, look.berth);
+        const std::vector<glm::vec3>& beacons = layout->beacons;
         // A light in each beacon
         ClearBeacons(scene);
         if (!beacons.empty())
@@ -1295,17 +1274,19 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
         // Drawn merged
         m_field.SetMerged(true);
         m_fieldDressing.SetMerged(true);
-        m_field.Build(scene, meshes, m_physics, std::make_shared<ModelAsset>(std::move(solid)), Pose(glm::vec3(0.0f)), m_fieldGroup, "outpost_");
-        m_fieldDressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(dressing)), Pose(glm::vec3(0.0f)), 0, "outpost_dressing_");
+        m_field.Build(scene, meshes, m_physics, std::make_shared<ModelAsset>(layout->solid), Pose(glm::vec3(0.0f)), m_fieldGroup, "outpost_");
+        m_fieldDressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(layout->dressing), Pose(glm::vec3(0.0f)), 0, "outpost_dressing_");
         FarVisible(scene, m_field);
         FarVisible(scene, m_fieldDressing);
-        AimFieldLamps(m_lights, m_fieldLamps, kOrigin, lamps, kFieldCircuit);
+        m_fieldThings.Build(scene, meshes, m_physics, layout->props, kOutpostGreen, kOrigin, m_fieldGroup);
+        AimFieldLamps(m_lights, m_fieldLamps, kOrigin, layout->lamps, kFieldCircuit);
     }
     // Taken off: nothing of it left to stand on
     if (!shown && m_field.Built())
     {
         m_field.Clear(scene, m_physics);
         m_fieldDressing.Clear(scene, nullptr);
+        m_fieldThings.Clear(scene, m_physics);
         ClearBeacons(scene);
     }
     m_fieldShown = shown;
@@ -1313,6 +1294,7 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
     {
         m_field.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
         m_fieldDressing.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
+        m_fieldThings.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
     }
 }
 
@@ -2387,6 +2369,57 @@ float PodMiddle(int leg)
 
 } // namespace
 
+namespace
+{
+// Everything here made as for another kind of ship while it lasts
+struct AsKind
+{
+    explicit AsKind(const ShipKind& kind) : was(g_kind) { g_kind = &kind; }
+    ~AsKind() { g_kind = was; }
+    AsKind(const AsKind&) = delete;
+    AsKind& operator=(const AsKind&) = delete;
+    const ShipKind* was;
+};
+} // namespace
+
+ModelAsset ShipMap::VisitorHull(const ShipKind& kind, const ShipHullLook& look)
+{
+    const AsKind as(kind);
+    return HullModel(look, true);
+}
+
+ModelAsset ShipMap::VisitorLegs(const ShipKind& kind, const ShipHullLook& look)
+{
+    const AsKind as(kind);
+    ModelAsset legs;
+    legs.name = "visitor_legs";
+    const ModelAsset strut = GearStrutModel();
+    const ModelAsset piston = GearPistonModel();
+    ModelAsset foot = GearFootModel();
+    for (ModelPart& part : foot.parts)
+    {
+        part.color = part.color == kGearTrim ? look.secondary : part.color;
+    }
+    for (int leg = 0; leg < LegCount(); ++leg)
+    {
+        const glm::vec3 hinge = GearHinge(leg);
+        const glm::vec3 end = hinge - glm::vec3(0.0f, kStrut + kPiston, 0.0f);
+        const auto add = [&](const ModelAsset& piece, const glm::vec3& at)
+        {
+            for (ModelPart part : piece.parts)
+            {
+                part.position += at;
+                part.name += "_" + std::to_string(leg);
+                legs.parts.push_back(std::move(part));
+            }
+        };
+        add(strut, hinge);
+        add(piston, end);
+        add(foot, end);
+    }
+    return legs;
+}
+
 void ShipMap::PaintGear(Scene& scene)
 {
     // The gear in the ship's paint, whatever it was built in
@@ -3110,6 +3143,7 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
     {
         m_field.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
         m_fieldDressing.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
+        m_fieldThings.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
     }
     if (m_hatch.Built())
     {

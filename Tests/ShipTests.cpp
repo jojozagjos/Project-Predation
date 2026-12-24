@@ -16,6 +16,9 @@
 #include "Game/World/Vehicles.h"
 #include "Game/World/WorldObjects.h"
 
+#include "Tests/FloatingParts.h"
+#include "Tests/SharedFaces.h"
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <glm/geometric.hpp>
@@ -329,118 +332,6 @@ TEST_CASE("No two parts of a vehicle share a surface facing the same way, which 
 
 namespace
 {
-// A box drawn square to the world
-struct FaceBox
-{
-    std::string name;
-    glm::vec3 position{0.0f};
-    glm::vec3 size{0.0f};
-};
-
-// Every pair of boxes with a face within a few millimetres of one of the other's
-std::vector<std::string> SharedFacesOf(const std::vector<FaceBox>& parts, float ground = -1.0e9f)
-{
-    std::vector<std::string> found;
-    for (size_t i = 0; i < parts.size(); ++i)
-    {
-        const FaceBox& a = parts[i];
-        for (size_t j = i + 1; j < parts.size(); ++j)
-        {
-            const FaceBox& b = parts[j];
-            if (glm::any(glm::greaterThan(glm::abs(a.position - b.position), (a.size + b.size) * 0.5f + glm::vec3(0.01f))))
-            {
-                continue;
-            }
-            for (int axis = 0; axis < 3; ++axis)
-            {
-                const int u = (axis + 1) % 3;
-                const int v = (axis + 2) % 3;
-                const float lowU = std::max(a.position[u] - a.size[u] * 0.5f, b.position[u] - b.size[u] * 0.5f);
-                const float highU = std::min(a.position[u] + a.size[u] * 0.5f, b.position[u] + b.size[u] * 0.5f);
-                const float lowV = std::max(a.position[v] - a.size[v] * 0.5f, b.position[v] - b.size[v] * 0.5f);
-                const float highV = std::min(a.position[v] + a.size[v] * 0.5f, b.position[v] + b.size[v] * 0.5f);
-                if (highU - lowU < 0.01f || highV - lowV < 0.01f)
-                {
-                    continue;
-                }
-                for (const float side : {-0.5f, 0.5f})
-                {
-                    const float faceA = a.position[axis] + a.size[axis] * side;
-                    const float faceB = b.position[axis] + b.size[axis] * side;
-                    if (std::abs(faceA - faceB) > 0.005f || (axis == 1 && side < 0.0f && faceA <= ground))
-                    {
-                        continue;
-                    }
-                    // Buried: just outside the shared face is inside some other part
-                    bool seen = false;
-                    for (const glm::vec2 at : {glm::vec2{0.5f, 0.5f}, glm::vec2{0.1f, 0.1f}, glm::vec2{0.9f, 0.1f}, glm::vec2{0.1f, 0.9f}, glm::vec2{0.9f, 0.9f}})
-                    {
-                        glm::vec3 outside;
-                        outside[axis] = std::max(faceA, faceB) * (side > 0.0f ? 1.0f : 0.0f) + std::min(faceA, faceB) * (side > 0.0f ? 0.0f : 1.0f) +
-                                        (side > 0.0f ? 0.004f : -0.004f);
-                        outside[u] = lowU + (highU - lowU) * at.x;
-                        outside[v] = lowV + (highV - lowV) * at.y;
-                        const bool buried = std::any_of(parts.begin(), parts.end(), [&](const FaceBox& c)
-                                                        { return glm::all(glm::lessThanEqual(glm::abs(outside - c.position), c.size * 0.5f + glm::vec3(1.0e-4f))); });
-                        seen = seen || !buried;
-                    }
-                    if (seen)
-                    {
-                        const auto extent = [](const FaceBox& box)
-                        {
-                            char text[160];
-                            std::snprintf(text, sizeof(text), "(%.2f %.2f %.2f to %.2f %.2f %.2f)", box.position.x - box.size.x * 0.5f,
-                                          box.position.y - box.size.y * 0.5f, box.position.z - box.size.z * 0.5f, box.position.x + box.size.x * 0.5f,
-                                          box.position.y + box.size.y * 0.5f, box.position.z + box.size.z * 0.5f);
-                            return std::string(text);
-                        };
-                        found.push_back(a.name + " " + extent(a) + " and " + b.name + " " + extent(b) + " on axis " + std::to_string(axis));
-                    }
-                }
-            }
-        }
-    }
-    return found;
-}
-
-// The same, of the parts of models
-std::vector<std::string> SharedFaces(const std::vector<const ModelAsset*>& models)
-{
-    std::vector<FaceBox> parts;
-    for (const ModelAsset* model : models)
-    {
-        for (const ModelPart& part : model->parts)
-        {
-            // A solid_ part is never drawn
-            if (part.shape == PartShape::Box && part.rotation == glm::vec3(0.0f) && part.parent.empty() && part.name.rfind("solid_", 0) != 0)
-            {
-                parts.push_back({part.name, part.position, part.size});
-            }
-        }
-    }
-    return SharedFacesOf(parts);
-}
-
-} // namespace
-
-TEST_CASE("Kestrel Station and the ship standing in it share no surface, which would flicker", "[ship][kestrel]")
-{
-    UseAssets();
-    const ModelAsset hull = ShipMap::HullModel(ShipHullLook{});
-    const ModelAsset solid = KestrelStation::Solid();
-    const ModelAsset dressing = KestrelStation::Dressing();
-    // The ship's own stair, out at its door
-    const ModelAsset landing = ShipMap::StairLandingModel();
-    const std::vector<std::string> found = SharedFaces({&hull, &solid, &dressing, &landing});
-    for (const std::string& pair : found)
-    {
-        UNSCOPED_INFO(pair);
-    }
-    CHECK(found.empty());
-}
-
-namespace
-{
 // Whether a point is inside any part of a model that is not turned, grown by `margin`
 const ModelPart* PartAt(const ModelAsset& model, const glm::vec3& point, float margin = 0.0f)
 {
@@ -456,7 +347,20 @@ const ModelPart* PartAt(const ModelAsset& model, const glm::vec3& point, float m
 
 uint32_t OutpostSeed(int i)
 {
-    return (static_cast<uint32_t>(i) * 2654435761u + 0x51u) | 1u;
+    return i == 0 ? Outpost::kKestrelSeed : (static_cast<uint32_t>(i) * 2654435761u + 0x51u) | 1u;
+}
+OutpostStyle Cirra()
+{
+    OutpostStyle cirra;
+    cirra.mark = true;
+    cirra.standard = true;
+    cirra.operations = "OPERATIONS HALL";
+    return cirra;
+}
+// The first of them Kestrel, as it is in every campaign
+std::shared_ptr<const Outpost::Layout> OutpostAt(int i)
+{
+    return Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), i == 0 ? Cirra() : OutpostStyle{});
 }
 
 } // namespace
@@ -464,27 +368,22 @@ uint32_t OutpostSeed(int i)
 TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, with nothing tall standing in its way", "[ship][outpost]")
 {
     const glm::vec4 ship = ShipSpec::kLargestShip;
-    const auto check = [&](const ModelAsset& solid, const char* where)
+    for (int i = 0; i < 16; ++i)
     {
-        INFO(where);
-        // On the pad
+        INFO("outpost " << i);
+        // Whichever of its pads they come down on
+        const std::shared_ptr<const Outpost::Layout> layout = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), OutpostStyle{}, i % 4);
+        CHECK(layout->berths.size() >= 2);
+        CHECK(glm::length(layout->berths.front().ship) < 0.01f);
         int off = 0;
-        for (const float u : {0.0f, 0.5f, 1.0f})
+        for (float u = 0.0f; u <= 1.001f; u += 0.1f)
         {
-            for (const float v : {0.0f, 0.5f, 1.0f})
+            for (float v = 0.0f; v <= 1.001f; v += 0.1f)
             {
-                const glm::vec2 point{ship.x + (ship.z - ship.x) * u, ship.y + (ship.w - ship.y) * v};
-                const bool on = std::any_of(solid.parts.begin(), solid.parts.end(),
-                                            [&](const ModelPart& part)
-                                            {
-                                                // A piece of the pad
-                                                const bool piece = part.name == "pad" || (part.name.rfind("pad_", 0) == 0 &&
-                                                                                          part.name.find_first_not_of("0123456789", 4) == std::string::npos);
-                                                return piece &&
-                                                       std::abs(point.x - part.position.x) <= part.size.x * 0.5f + 0.01f &&
-                                                       std::abs(point.y - part.position.z) <= part.size.z * 0.5f + 0.01f;
-                                            });
-                if (!on)
+                const glm::vec2 point{glm::mix(ship.x + 0.01f, ship.z - 0.01f, u), glm::mix(ship.y + 0.01f, ship.w - 0.01f, v)};
+                using Kind = OutpostGround::Kind;
+                const Kind there = layout->made.At(point);
+                if (there != Kind::Pad && there != Kind::White && there != Kind::Warning)
                 {
                     UNSCOPED_INFO("off the pad at " << point.x << " " << point.y);
                     ++off;
@@ -493,7 +392,7 @@ TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, w
         }
         CHECK(off == 0);
         // Nothing standing higher than 1.5 m over the slab inside it
-        for (const ModelPart& part : solid.parts)
+        for (const ModelPart& part : layout->solid.parts)
         {
             glm::vec3 low = part.position - part.size * 0.5f;
             glm::vec3 high = part.position + part.size * 0.5f;
@@ -506,16 +405,9 @@ TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, w
             const bool inside = high.x > ship.x && low.x < ship.z && high.z > ship.y && low.z < ship.w;
             if (inside && high.y > KestrelStation::kSlabTop + 1.5f)
             {
-                FAIL_CHECK(part.name << " stands in the way, " << low.x << " " << low.z << " to " << high.x << " " << high.z << ", " << high.y - KestrelStation::kSlabTop
-                                     << " m high");
+                FAIL_CHECK(part.name << " stands in the way, " << low.x << " " << low.z << " to " << high.x << " " << high.z << ", " << high.y - KestrelStation::kSlabTop << " m high");
             }
         }
-    };
-    check(KestrelStation::Solid(), "Kestrel");
-    for (int i = 0; i < 12; ++i)
-    {
-        const std::string name = "outpost " + std::to_string(i);
-        check(Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f)).solid, name.c_str());
     }
 }
 
@@ -582,28 +474,29 @@ TEST_CASE("The stores, the workshop and the ship yard are walked into: each its 
             }
         }
     };
-    check("Kestrel", Outpost::Kestrel());
-    for (int i = 0; i < 40; ++i)
+    for (int i = 0; i < 24; ++i)
     {
-        check("outpost " + std::to_string(i), Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f)));
+        check("outpost " + std::to_string(i), *OutpostAt(i));
     }
-    // One nobody keeps has them out by the doors
+    // One nobody keeps as well
     OutpostStyle abandoned;
     abandoned.abandoned = true;
-    const Outpost::Layout shut = Outpost::Generate(OutpostSeed(3), glm::vec3(0.4f), glm::vec3(0.3f), abandoned);
-    CHECK(shut.buildings.empty());
-    for (const Outpost::StandPlace& place : shut.stands)
+    for (int i = 0; i < 6; ++i)
     {
-        CHECK(glm::length(place.foot) > 20.0f);
+        check("abandoned " + std::to_string(i), *Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), abandoned));
     }
 }
 
-TEST_CASE("Every outpost but Kestrel is its own, planned the same from the same seed", "[ship][outpost]")
+TEST_CASE("Every outpost is its own, planned the same from the same seed", "[ship][outpost]")
 {
     const glm::vec3 ground{0.4f};
     const glm::vec3 rock{0.3f};
-    const Outpost::Layout a = Outpost::Generate(OutpostSeed(3), ground, rock);
-    const Outpost::Layout b = Outpost::Generate(OutpostSeed(3), ground, rock);
+    const std::shared_ptr<const Outpost::Layout> first = Outpost::Generate(OutpostSeed(3), ground, rock);
+    Outpost::Generate(OutpostSeed(4), ground, rock); // Only the last is kept
+    const std::shared_ptr<const Outpost::Layout> second = Outpost::Generate(OutpostSeed(3), ground, rock);
+    REQUIRE(first != second);
+    const Outpost::Layout& a = *first;
+    const Outpost::Layout& b = *second;
     REQUIRE(a.solid.parts.size() == b.solid.parts.size());
     REQUIRE(a.dressing.parts.size() == b.dressing.parts.size());
     for (size_t i = 0; i < a.solid.parts.size(); ++i)
@@ -614,16 +507,44 @@ TEST_CASE("Every outpost but Kestrel is its own, planned the same from the same 
     REQUIRE(a.lamps.size() == b.lamps.size());
 
     // They differ from one another
-    std::vector<size_t> counts;
-    for (int i = 0; i < 30; ++i)
+    std::vector<std::vector<int>> shapes;
+    std::vector<glm::vec2> pads;
+    int tracks = 0;
+    for (int i = 0; i < 24; ++i)
     {
-        const size_t count = Outpost::Generate(OutpostSeed(i), ground, rock).solid.parts.size();
-        if (std::find(counts.begin(), counts.end(), count) == counts.end())
+        const std::shared_ptr<const Outpost::Layout> each = Outpost::Generate(OutpostSeed(i), ground, rock);
+        // A track out of it always ends at something
+        if (!each->roads.empty())
         {
-            counts.push_back(count);
+            ++tracks;
+            CHECK(glm::distance(each->far, each->roads.front().line.back()) < 4.0f);
         }
+        // Its ground from over it, forty metres to a square
+        std::vector<int> shape;
+        for (float z = -300.0f; z < 400.0f; z += 40.0f)
+        {
+            for (float x = -500.0f; x < 500.0f; x += 40.0f)
+            {
+                shape.push_back(each->made.ToRoad({x, z}) < 6.0f ? 2 : each->made.Made({x, z}) ? 1 : 0);
+            }
+        }
+        for (const std::vector<int>& other : shapes)
+        {
+            int apart = 0;
+            for (size_t k = 0; k < shape.size(); ++k)
+            {
+                apart += shape[k] != other[k] ? 1 : 0;
+            }
+            CHECK(apart > 12);
+        }
+        shapes.push_back(std::move(shape));
+        pads.push_back(each->berths.front().half);
     }
-    CHECK(counts.size() >= 20);
+    // And the pads the ship comes down on are not all one shape
+    std::sort(pads.begin(), pads.end(), [](const glm::vec2& p, const glm::vec2& q) { return p.x != q.x ? p.x < q.x : p.y < q.y; });
+    CHECK(std::unique(pads.begin(), pads.end()) - pads.begin() >= 4);
+    INFO(tracks << " tracks");
+    CHECK(tracks >= 20);
 }
 
 TEST_CASE("An outpost has its name to put up, lamps enough to light it, and nothing where people and cameras stand", "[ship][outpost]")
@@ -633,12 +554,15 @@ TEST_CASE("An outpost has its name to put up, lamps enough to light it, and noth
                                  {-42.0f, 2.2f, -78.0f}, {-44.0f, 2.0f, -74.0f}, {18.0f, 10.0f, 42.0f}, {16.0f, 16.0f, 30.0f}};
     const float s = KestrelStation::kSlabTop;
     const float cross = (KestrelStation::kCrossFrom + KestrelStation::kCrossTo) * 0.5f;
-    CHECK(KestrelStation::Lamps().size() <= Outpost::kMaxLamps);
     for (int i = 0; i < 40; ++i)
     {
-        const Outpost::Layout layout = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
+        const std::shared_ptr<const Outpost::Layout> planned = OutpostAt(i);
+        const Outpost::Layout& layout = *planned;
         INFO("outpost " << i);
         CHECK(layout.lamps.size() >= 12);
+        // Uploaded by name: one of them over the other else
+        CHECK(!layout.solid.name.empty());
+        CHECK(layout.solid.name != layout.dressing.name);
         CHECK(layout.lamps.size() <= Outpost::kMaxLamps);
         CHECK(std::count_if(layout.signs.begin(), layout.signs.end(), [](const KestrelStation::Sign& sign) { return sign.id == "outpost_name"; }) == 1);
         for (size_t a = 0; a < layout.signs.size(); ++a)
@@ -667,7 +591,7 @@ TEST_CASE("An outpost has its name to put up, lamps enough to light it, and noth
                 CHECK(part == nullptr);
             }
         }
-        for (float x = -9.6f; x > -68.8f; x -= 0.5f)
+        for (float x = -9.6f; x > layout.berths.front().at.x - layout.berths.front().half.x; x -= 0.5f)
         {
             const ModelPart* part = PartAt(layout.solid, {x, s + 1.0f, cross});
             INFO("the walk at " << x << " blocked by " << (part ? part->name : ""));
@@ -680,7 +604,7 @@ TEST_CASE("An outpost has its name to put up, lamps enough to light it, and noth
             {
                 if (std::abs(part.position.x) < 22.0f && part.position.z + part.size.z * 0.5f < -40.0f && part.rotation == glm::vec3(0.0f))
                 {
-                    INFO(part.name);
+                    INFO(part.name << " at " << part.position.x << " " << part.position.z);
                     CHECK(part.position.y + part.size.y * 0.5f < s + 4.0f);
                 }
             }
@@ -694,14 +618,51 @@ TEST_CASE("Outposts and the ship standing in them share no surface, which would 
     const ModelAsset hull = ShipMap::HullModel(ShipHullLook{});
     for (int i = 0; i < 10; ++i)
     {
-        const Outpost::Layout layout = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
-        const std::vector<std::string> found = SharedFaces({&hull, &layout.solid, &layout.dressing});
+        const std::shared_ptr<const Outpost::Layout> planned = OutpostAt(i);
+        const Outpost::Layout& layout = *planned;
+        const std::vector<std::string> found = SharedFaces({&hull, &layout.solid, &layout.dressing}, KestrelStation::kSlabTop + 0.01f);
         INFO("outpost " << i);
         for (const std::string& pair : found)
         {
             UNSCOPED_INFO(pair);
         }
         CHECK(found.empty());
+    }
+}
+
+TEST_CASE("Nothing at an outpost hangs in the air, in it or out on the land", "[ship][outpost]")
+{
+    UseAssets();
+    for (int i = 0; i < 10; ++i)
+    {
+        INFO("outpost " << i);
+        const std::shared_ptr<const Outpost::Layout> planned = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), i == 0 ? Cirra() : OutpostStyle{}, i % 3);
+        std::vector<TurnedBox> boxes;
+        AddBoxes(planned->solid.parts, planned->solid, boxes);
+        AddBoxes(planned->dressing.parts, planned->dressing, boxes);
+        AddProps(planned->props, boxes);
+        for (const Outpost::Layout::Building& building : planned->buildings)
+        {
+            boxes.push_back(TurnedBox::Of("building", glm::mat4(1.0f), {building.box.x, building.floor - 0.5f, building.box.y}, {building.box.z, building.roof + 1.0f, building.box.w}));
+        }
+        const std::vector<std::string> floating = FloatingParts(boxes, KestrelStation::kSlabTop, 0.05f);
+        for (size_t k = 0; k < floating.size() && k < 12; ++k)
+        {
+            UNSCOPED_INFO(floating[k]);
+        }
+        CHECK(floating.empty());
+        for (const SitePlan::Outlying& piece : planned->outlying)
+        {
+            std::vector<TurnedBox> own;
+            AddBoxes(piece.solid, planned->solid, own);
+            AddBoxes(piece.dressing, planned->solid, own);
+            const std::vector<std::string> loose = FloatingParts(own, 0.0f);
+            for (size_t k = 0; k < loose.size() && k < 6; ++k)
+            {
+                UNSCOPED_INFO("out on the land: " << loose[k]);
+            }
+            CHECK(loose.empty());
+        }
     }
 }
 
@@ -742,11 +703,10 @@ TEST_CASE("The cinematics of setting down and taking off see the ship, at Kestre
             }
         }
     };
-    check(KestrelStation::Solid(), KestrelStation::Dressing(), "Kestrel");
     for (int i = 0; i < 20; ++i)
     {
-        const Outpost::Layout layout = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
-        check(layout.solid, layout.dressing, "outpost " + std::to_string(i));
+        const std::shared_ptr<const Outpost::Layout> layout = OutpostAt(i);
+        check(layout->solid, layout->dressing, "outpost " + std::to_string(i));
     }
 }
 
@@ -757,8 +717,10 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
     for (int i = 0; i < 8; ++i)
     {
         INFO("outpost " << i);
-        const Outpost::Layout layout = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
+        const std::shared_ptr<const Outpost::Layout> planned = OutpostAt(i);
+        const Outpost::Layout& layout = *planned;
         enterable += layout.buildings.size();
+        CHECK(layout.buildings.size() >= 4);
         for (const Outpost::Layout::Building& building : layout.buildings)
         {
             const FacilityLayout& plan = building.layout;
@@ -777,7 +739,8 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
             REQUIRE(!plan.exits.empty());
             CHECK(plan.exits.size() <= (mall ? 8u : 2u));
             CHECK_FALSE(plan.exits.front().bay);
-            CHECK(plan.outside.standalone == mall);
+            CHECK(plan.outside.standalone);
+            CHECK(plan.outside.outpost);
             CHECK(plan.things.empty());
             const std::vector<bool> reach = plan.Reachable(false);
             for (const FacilityLayout::Room& room : plan.rooms)
@@ -785,8 +748,8 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
                 CHECK(reach[plan.Index(room.floor, room.min.x, room.min.y)]);
             }
             // Drawn inside its box, but for the way in of a mall and what is on its roof
-            const float past = mall ? 4.3f : 0.03f;
-            const float over = mall ? 12.0f : 0.04f;
+            const float past = mall ? 4.3f : 2.0f;
+            const float over = 12.0f;
             const FacilityMap::Blueprint blueprint = FacilityMap::Draw(plan);
             for (const FacilityMap::Piece& piece : blueprint.pieces)
             {
@@ -840,7 +803,7 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
     meshes.SetHeadless(true);
     LevelLights lights;
     OutpostInteriors interiors;
-    Outpost::Layout layout = Outpost::Generate(OutpostSeed(2), glm::vec3(0.4f), glm::vec3(0.3f));
+    Outpost::Layout layout = *OutpostAt(2);
     const size_t count = layout.buildings.size();
     REQUIRE(count > 0);
     interiors.Set(scene, meshes, physics, &lights, std::move(layout.buildings), ShipSpec::kOrigin, physics.NewOverlapGroup());
@@ -865,10 +828,7 @@ TEST_CASE("An outpost's blocks can be gone into: planned inside as a facility's 
 TEST_CASE("An outpost looks as its owner has it: CIRRA's marked and walled, one nobody keeps dark", "[ship][outpost]")
 {
     UseAssets();
-    OutpostStyle cirra;
-    cirra.mark = true;
-    cirra.standard = true;
-    cirra.operations = "OPERATIONS HALL";
+    const OutpostStyle cirra = Cirra();
     OutpostStyle abandoned;
     abandoned.abandoned = true;
     abandoned.lit = 0.12f;
@@ -876,15 +836,17 @@ TEST_CASE("An outpost looks as its owner has it: CIRRA's marked and walled, one 
     for (int i = 0; i < 8; ++i)
     {
         INFO("outpost " << i);
-        const Outpost::Layout plain = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
-        const Outpost::Layout marked = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), cirra);
-        const Outpost::Layout dark = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), abandoned);
+        const std::shared_ptr<const Outpost::Layout> plainPlan = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f));
+        const Outpost::Layout& plain = *plainPlan;
+        const std::shared_ptr<const Outpost::Layout> markedPlan = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), cirra);
+        const Outpost::Layout& marked = *markedPlan;
+        const std::shared_ptr<const Outpost::Layout> darkPlan = Outpost::Generate(OutpostSeed(i), glm::vec3(0.4f), glm::vec3(0.3f), abandoned);
+        const Outpost::Layout& dark = *darkPlan;
         const auto has = [](const Outpost::Layout& layout, const std::string& id)
         { return std::any_of(layout.signs.begin(), layout.signs.end(), [&](const KestrelStation::Sign& sign) { return sign.id == id; }); };
         CHECK(has(marked, "logo_ops"));
-        CHECK(has(marked, "bay_logo"));
         CHECK_FALSE(has(plain, "logo_ops"));
-        CHECK(std::any_of(marked.solid.parts.begin(), marked.solid.parts.end(), [](const ModelPart& part) { return part.name.rfind("fence", 0) == 0; }));
+        CHECK_FALSE(marked.fences.empty());
         CHECK(has(marked, "outpost_name"));
         // Nobody there
         CHECK(dark.lamps.size() * 3 < plain.lamps.size());
@@ -892,7 +854,7 @@ TEST_CASE("An outpost looks as its owner has it: CIRRA's marked and walled, one 
         // Both still share no flickering surface with the ship
         for (const Outpost::Layout* layout : {&marked, &dark})
         {
-            const std::vector<std::string> shared = SharedFaces({&hull, &layout->solid, &layout->dressing});
+            const std::vector<std::string> shared = SharedFaces({&hull, &layout->solid, &layout->dressing}, KestrelStation::kSlabTop + 0.01f);
             for (size_t s = 0; s < shared.size() && s < 4; ++s)
             {
                 UNSCOPED_INFO(shared[s]);

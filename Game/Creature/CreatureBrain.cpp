@@ -2443,6 +2443,8 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     m_openStarted = -1.0f;
     m_searchPlan.clear();
     m_searchStep = 0;
+    m_trailOf = -1;
+    m_onTrail = false;
     m_lookAroundUntil = 0.0f;
     m_attack = AttackKind::None;
     m_lookBaseSet = false;
@@ -2524,6 +2526,7 @@ void CreatureBrain::Switch(Behavior behavior, int target, const std::string& rea
     {
         m_fetching = -1;
         m_haveLeaveSpot = false;
+        m_laying = false;
     }
     if ((previous == Behavior::Darken || previous == Behavior::Bait) && behavior != previous)
     {
@@ -3002,6 +3005,66 @@ void CreatureBrain::PerceivePlaces(const CreatureSenses& senses, float dt)
     }
 }
 
+bool CreatureBrain::FollowTrail(const CreatureSenses& senses, Track& track)
+{
+    if (!senses.trail)
+    {
+        return false;
+    }
+    if (m_trailOf != track.id)
+    {
+        // Only what they have trodden since it last had them
+        m_trailOf = track.id;
+        m_trailMade = std::max(track.lastSeen, track.lastHeard) - 1.0f;
+        m_trailSince = senses.time;
+        m_onTrail = false;
+    }
+    // It tires of it in the end
+    if (senses.time - m_trailSince > 25.0f + m_traits.persistence)
+    {
+        m_onTrail = false;
+        return false;
+    }
+    if (!m_onTrail || Horizontal(senses.position, m_trailAt) < 1.3f)
+    {
+        glm::vec3 print;
+        float age = 0.0f;
+        if (!senses.trail(track.id, m_onTrail ? m_trailAt : senses.position, senses.time - m_trailMade - 0.05f, print, age))
+        {
+            if (m_onTrail)
+            {
+                Log(senses.time, "the prints give out");
+                m_searchPlan.clear();
+                m_searchStep = 0;
+            }
+            m_onTrail = false;
+            return false;
+        }
+        if (!m_onTrail)
+        {
+            Log(senses.time, "finds the prints " + track.name + " left, and follows them");
+        }
+        m_onTrail = true;
+        m_trailAt = print;
+        m_trailMade = senses.time - age;
+        track.lastKnown = print;
+    }
+    if (!m_arrived && senses.time - m_trailSince > 3.0f && !senses.routeReached)
+    {
+        m_onTrail = false;
+        m_trailSince = -1.0e6f;
+        return false;
+    }
+    m_goal = "following the prints " + track.name + " left";
+    m_intent.move = true;
+    m_intent.destination = m_trailAt;
+    m_intent.speed = std::min(m_traits.walkSpeed * 1.7f, m_traits.runSpeed);
+    // Its head down over them
+    m_intent.look = true;
+    m_intent.lookAt = m_trailAt;
+    return true;
+}
+
 void CreatureBrain::PlanSearch(const CreatureSenses& senses, const Track& track)
 {
     m_searchPlan.clear();
@@ -3393,6 +3456,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     m_intent.echo.clear();
     m_intent.putOut = -1;
     m_intent.take = -1;
+    m_intent.keep = false;
     m_intent.putDown = false;
     m_intent.leap = false;
     m_intent.eat = -1;
@@ -3438,6 +3502,10 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 m_nextMutterAt = now + m_random.Range(240.0f, 540.0f);
                 m_intent.mimic = AnyVoice(senses);
             }
+        }
+        if (PlayWith(senses))
+        {
+            break;
         }
         if (!m_haveRoamPoint && now >= m_pauseUntil && senses.nav != nullptr)
         {
@@ -5223,6 +5291,10 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
     {
         Track* track = FindTrack(m_target);
         if (track == nullptr)
+        {
+            break;
+        }
+        if (FollowTrail(senses, *track))
         {
             break;
         }

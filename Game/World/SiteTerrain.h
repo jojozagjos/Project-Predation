@@ -86,6 +86,8 @@ public:
     };
     const Ravine& GetRavine() const { return m_ravine; }
     MeshData SpanMesh(size_t span) const;
+    // A rutted road lying on the land
+    MeshData RoadMesh(const SitePlan::Road& road, const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown) const;
     // The cave the site stands in, where it does
     const SiteCavern& Cavern() const { return m_cavern; }
     // How high the land is over it, in the world

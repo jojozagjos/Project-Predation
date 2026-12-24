@@ -168,6 +168,117 @@ TEST_CASE("Walking and running, a creature never has every foot off the ground a
     }
 }
 
+TEST_CASE("Running, its feet land as far ahead of its hips as they are left behind them", "[creature][rig]")
+{
+    for (const uint32_t seed : {4u, 7u, 11u, 23u, 31u, 37u, 58u})
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        const CreatureSkin skin = CreatureSkin::Build(anatomy);
+        const CreatureAnatomy::RestPose pose = anatomy.Rest();
+        for (const float speed : {1.5f, 3.5f, 6.0f})
+        {
+            CreatureRig rig;
+            rig.Init(anatomy, skin, glm::vec3(0.0f), 0.0f);
+            RigInput input;
+            input.dt = 1.0f / 60.0f;
+            input.velocity = glm::vec3(0.0f, 0.0f, -speed);
+            float behind = 0.0f;
+            float legs = 0.0f;
+            int counted = 0;
+            for (int i = 0; i < 480; ++i)
+            {
+                input.position += input.velocity * input.dt;
+                input.time += input.dt;
+                rig.Update(input);
+                for (size_t f = 0; i > 120 && f < rig.Feet().size(); ++f)
+                {
+                    const CreatureRig::Foot& foot = rig.Feet()[f];
+                    if (!foot.stepping && !foot.reaching)
+                    {
+                        behind += foot.planted.z - (input.position.z + pose.legs[f].foot.z);
+                        legs += pose.legs[f].pair->upper + pose.legs[f].pair->lower;
+                        ++counted;
+                    }
+                }
+            }
+            REQUIRE(counted > 0);
+            INFO("seed " << seed << " at " << speed << " m/s: " << behind / static_cast<float>(counted) << " m behind, legs " << legs / static_cast<float>(counted));
+            CHECK(std::abs(behind) < 0.16f * legs);
+        }
+    }
+}
+
+TEST_CASE("Badly hurt, it spares one leg, and that one only", "[creature][rig]")
+{
+    for (const uint32_t seed : {4u, 7u, 11u, 23u, 31u, 58u})
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        const CreatureSkin skin = CreatureSkin::Build(anatomy);
+        const auto shareDown = [&](float hurt)
+        {
+            CreatureRig rig;
+            rig.Init(anatomy, skin, glm::vec3(0.0f), 0.0f);
+            RigInput input;
+            input.dt = 1.0f / 60.0f;
+            input.hurt = hurt;
+            input.velocity = glm::vec3(0.0f, 0.0f, -1.5f);
+            std::vector<float> down;
+            for (int i = 0; i < 900; ++i)
+            {
+                input.position += input.velocity * input.dt;
+                input.time += input.dt;
+                rig.Update(input);
+                down.resize(rig.Feet().size(), 0.0f);
+                for (size_t f = 0; i >= 300 && f < down.size(); ++f)
+                {
+                    down[f] += rig.Feet()[f].stepping || rig.Feet()[f].reaching ? 0.0f : 1.0f / 600.0f;
+                }
+            }
+            return down;
+        };
+        const std::vector<float> well = shareDown(0.0f);
+        const std::vector<float> hurt = shareDown(1.0f);
+        int spared = 0;
+        std::string shares;
+        for (size_t f = 0; f < well.size(); ++f)
+        {
+            shares += " foot " + std::to_string(f) + ": down " + std::to_string(well[f]) + " of the time well, " + std::to_string(hurt[f]) + " hurt;";
+            spared += hurt[f] < well[f] - 0.1f ? 1 : 0;
+        }
+        INFO("seed " << seed << shares);
+        CHECK(spared == 1);
+    }
+}
+
+TEST_CASE("Badly hurt and out of the way, it turns its mouth to one of its own legs", "[creature][rig]")
+{
+    for (const uint32_t seed : {4u, 7u, 11u, 23u, 31u, 58u})
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        const CreatureSkin skin = CreatureSkin::Build(anatomy);
+        const auto nearest = [&](RigAction action)
+        {
+            CreatureRig rig;
+            rig.Init(anatomy, skin, glm::vec3(0.0f), 0.0f);
+            RigInput input;
+            input.dt = 1.0f / 60.0f;
+            input.hurt = 1.0f;
+            input.action = action;
+            float side = 0.0f;
+            for (int i = 0; i < 300; ++i)
+            {
+                input.time += input.dt;
+                input.actionPhase = 0.5f;
+                rig.Update(input);
+                side = i < 200 ? 0.0f : side + rig.Bite()[3].x / 100.0f;
+            }
+            return std::abs(side);
+        };
+        INFO("seed " << seed);
+        CHECK(nearest(RigAction::Tend) > nearest(RigAction::None) + 0.03f);
+    }
+}
+
 TEST_CASE("Walking, feet stay on the ground while planted and keep up with the body", "[creature][rig]")
 {
     const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(4);

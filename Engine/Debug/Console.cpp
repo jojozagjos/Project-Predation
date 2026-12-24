@@ -345,6 +345,11 @@ void Console::Draw(int displayWidth, int displayHeight)
     DrawSuggestions(consolePos.x, consolePos.y + consoleSize.y, consoleSize.x);
 }
 
+void Console::SetWordCompleter(const std::string& command, WordCompleter completer)
+{
+    m_wordCompleters[command] = std::move(completer);
+}
+
 void Console::SetCompleter(const std::string& command, Completer completer)
 {
     m_completers[command] = std::move(completer);
@@ -359,6 +364,7 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
     // Those that start with what is typed, then those with it anywhere
     std::vector<CommandInfo> starting;
     std::vector<CommandInfo> within;
+    bool ordered = false;
     const auto offer = [&](const std::string& name, const std::string& description, const std::string& help)
     {
         if (typed.empty() || name.compare(0, typed.size(), typed) == 0)
@@ -409,6 +415,14 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
                 offer(value, std::string(), std::string());
             }
         }
+        if (const auto completer = m_wordCompleters.find(words[0]); completer != m_wordCompleters.end())
+        {
+            ordered = true;
+            for (const CommandInfo& value : completer->second(words))
+            {
+                offer(value.name, value.description, value.usage);
+            }
+        }
         // Help, about any command
         if (words[0] == "help" && words.size() == 1)
         {
@@ -419,8 +433,11 @@ std::vector<Console::CommandInfo> Console::Suggestions(size_t& wordStart, std::s
         }
     }
     const auto byName = [](const CommandInfo& a, const CommandInfo& b) { return a.name < b.name; };
-    std::sort(starting.begin(), starting.end(), byName);
-    std::sort(within.begin(), within.end(), byName);
+    if (!ordered)
+    {
+        std::sort(starting.begin(), starting.end(), byName);
+        std::sort(within.begin(), within.end(), byName);
+    }
     starting.insert(starting.end(), within.begin(), within.end());
     // Nothing to offer once it is typed out in full
     if (starting.size() == 1 && starting[0].name == typed)
@@ -445,11 +462,13 @@ void Console::DrawSuggestions(float x, float y, float width)
 
     constexpr size_t kMostShown = 10;
     const size_t shown = std::min(matches.size(), kMostShown);
-    for (size_t i = 0; i < shown; ++i)
+    for (const CommandInfo& match : matches)
     {
-        m_shown.push_back(matches[i].name);
+        m_shown.push_back(match.name);
     }
-    m_picked = std::min(m_picked, static_cast<int>(shown) - 1);
+    m_picked = std::min(m_picked, static_cast<int>(matches.size()) - 1);
+    // The rows round the one picked
+    const size_t first = m_picked < static_cast<int>(shown) ? 0 : static_cast<size_t>(m_picked) + 1 - shown;
     const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
     const float rows = static_cast<float>(shown + (matches.size() > shown ? 1 : 0) + (usage.empty() ? 0 : 1));
     const float height = rowHeight * rows + ImGui::GetStyle().WindowPadding.y * 2.0f;
@@ -469,7 +488,7 @@ void Console::DrawSuggestions(float x, float y, float width)
             ImGui::TextUnformatted(usage.c_str());
             ImGui::PopStyleColor();
         }
-        for (size_t i = 0; i < shown; ++i)
+        for (size_t i = first; i < first + shown; ++i)
         {
             const CommandInfo& match = matches[i];
             ImGui::PushID(static_cast<int>(i));
@@ -494,7 +513,7 @@ void Console::DrawSuggestions(float x, float y, float width)
         if (matches.size() > shown)
         {
             ImGui::PushStyleColor(ImGuiCol_Text, kColorMuted);
-            ImGui::Text("and %zu more", matches.size() - shown);
+            ImGui::Text("%zu to %zu of %zu", first + 1, first + shown, matches.size());
             ImGui::PopStyleColor();
         }
     }

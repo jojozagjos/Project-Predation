@@ -33,6 +33,7 @@ set(PRED_GAME_SOURCES
     PredationGameIce.cpp
     PredationGameGeysers.cpp
     PredationGameGas.cpp
+    PredationGameGround.cpp
     PredationGamePower.cpp
     PredationGameImpacts.cpp
     PredationGameSiteKept.cpp
@@ -163,6 +164,7 @@ set(PRED_GAME_SOURCES
     Creature/CreatureRagdoll.cpp
     Creature/Giant.h
     Creature/Giant.cpp
+    Creature/SpawnWords.cpp
     Creature/GiantShape.cpp
     Creature/GiantStrands.cpp
     Creature/GiantRagdoll.cpp
@@ -225,8 +227,8 @@ set(PRED_GAME_SOURCES
     World/Weather.cpp
     World/WeatherField.h
     World/WeatherField.cpp
-    World/Footprints.h
-    World/Footprints.cpp
+    World/GroundMarks.h
+    World/GroundMarks.cpp
     World/PaneBreak.cpp
     World/Wound.cpp
     World/Particles.cpp
@@ -249,8 +251,15 @@ set(PRED_GAME_SOURCES
     World/WayIn.cpp
     World/KestrelStation.cpp
     World/Outpost.cpp
+    World/OutpostAreas.cpp
+    World/OutpostGround.cpp
+    World/OutpostHalls.cpp
+    World/OutpostKit.cpp
+    World/OutpostProps.cpp
     World/OutpostInteriors.h
     World/OutpostInteriors.cpp
+    World/OutpostLife.h
+    World/OutpostLife.cpp
     World/Suspension.h
     World/Vehicles.h
     World/PropKit.cpp

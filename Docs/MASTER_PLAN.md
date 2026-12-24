@@ -647,7 +647,7 @@ leaving must never open the ship to space); the shuttle's flights stay automatic
   block, a self-levelling boarding ladder out of her side, ~44 m), the Long Watch (three hulls on one deck, a gangway out of the port hull's bow), the Atlas Benedict (two decks, a wide side ramp into the fore hall, the bridge up a stair, eight module rooms round the bay, stepped tiers over it); each
   has a room per module slot (slot_1..n) and a bunk room. Ramps and stairs are solid shut, as they move and down. **Finished 2026-12-13 (FIX 960-968):** their hulls reshaped and plated, the rooms lived in, every module's room fitted out with its part on the hull outside, each ship's way in its own machinery (WayIn), every seat sat in; and a checker for anything floating, flickering, standing in a room or showing the inside from outside (Assets/Models/Source/Ships/check.py). The refit-tier parts on the later hulls
   (dishes, fins, rings) are gone: on a frame, what is on her outside comes from her modules; only the starter still shows her
-  refits. The pads grow with her (ShipSpec::kLargestShip), Kestrel's too.
+  refits. Outposts' pads take the largest ship (ShipSpec::kLargestShip).
 - **Big ships, never inconvenient (you, 2026-12-07):** later ships get very big, but never tiresome to live in -- short routes
   between the rooms used most (cockpit, gear room, bay), lifts and ladders where there are decks, the contract terminal and
   the gear locker near the boarding hatch, nothing that needs a long walk every trip.
@@ -707,8 +707,19 @@ expedition support vessel, CHV contract heavy vessel. All of it changeable: name
 
 Proposed: ideas to add, and what would need improving for each when we get there. Yours to keep, change or drop.
 
-Done so far (2026-12-15, FIX 1042-1073): 3 (modelled furniture and clutter), 8 (windows and mirrors indoors), 9 (signposts and room
-signs) and 16 (pads). Still to do: 1, 2, 4 to 7, and 10 to 15.
+Gone through again against the game on 2026-12-23. *Done:*
+- 1: halls two storeys high with catwalks, malls with galleries round a concourse, warehouses in aisles, ladders and lifts. Not made:
+  rooms three storeys high, spiral stairs, ramps.
+- 2: every kind of place a set of rooms that belong together, near what they belong to, labs with an airlock and a clean room. The
+  sets are in FacilityLayout, not in a data file.
+- 3, 8, 9 and 16. 4: barricades, camps, sickbeds, spills, luggage, what fell and what burnt, by the building's condition.
+- 5: crawlspaces and ceiling vents, used by players and creatures. 6: trays, pipes and hangers along every corridor, lamps on
+  circuits of their own, emergency lamps.
+- 7: breaches, fallen floors, broken walls, flooding, and corridors that have come down with another way round (FIX 1585).
+- 10: roads, fences, yards, covered ways and tubes between buildings. 11: towers, stepped, crossed and courtyard blocks, bunkers, caverns, ruins, sea-floor halls, and domes at outposts.
+- 12: soot, rust, broken glass, snow and growth outside to match inside. 13: buildings made ahead on other threads, rooms out of
+  sight not drawn. 15: jobs read the site's breakers, circuits, doors and rooms.
+- 14: the tests go through dozens of seeds of each kind; pictures of them are taken by script, with no command in the game for it.
 
 **Inside the buildings**
 1. **Big spaces, not corridor-room-stairs:** atriums open through several floors, mezzanines and galleries over a hall,
@@ -796,6 +807,16 @@ Suggested order when we reach it: 13 and 14 first (they make the rest safe), the
 - An outpost becomes an **industrial-looking mall**: a tall atrium several floors high under a glazed roof, open walkways
   down its sides with the shops along them, bridges across, and a big glazed front with a canopy and a sign.
 - **Many overall shapes**, not only rectangles, with lots of variation from one outpost to the next.
+
+### Outposts made again (you, 2026-12-23) -- DONE 2026-12-23 (FIX 1545-1605)
+
+- **A new generator** for all of them, Kestrel too: streets that bend, fork and ring, two to four landing pads sized to the
+  ships, separate buildings all to be gone into, yards between them and far places at the end of a track.
+- **Only one building or two is a mall**; the others differ in outline, roof, windows and paint.
+- **Alive**: ships come, stand and leave, turbines and the radar turn, birds over the land, vehicles of this world's own make.
+- **The crew lands on a free pad**, not the same one each time.
+- **Nothing floats**: tests look over every outpost and every prop for parts held up by nothing.
+- Not made: rooms three storeys high, spiral stairs, ramps between floors.
 
 ---
 

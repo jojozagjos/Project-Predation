@@ -7,6 +7,7 @@
 #include "Engine/Render/TextureLibrary.h"
 #include "Game/World/KestrelStation.h"
 #include "Game/World/Outpost.h"
+#include "Game/World/PropKit.h"
 #include "Game/World/ScreenCanvas.h"
 #include "Game/World/ScreenHousing.h"
 
@@ -120,8 +121,6 @@ bool BenchPlace(const ShipHullLook& look, const std::string& module, CinePose& p
 void PredationGame::BuildStands()
 {
     MeshLibrary& meshes = m_app->GetMeshes();
-    const Material casing = Material::Metal({0.16f, 0.17f, 0.18f}, 0.45f);
-    const Material accent = Material::Diffuse({0.78f, 0.52f, 0.14f}, 0.6f);
     m_stands.resize(Kinds().size());
     for (size_t i = 0; i < m_stands.size(); ++i)
     {
@@ -158,13 +157,18 @@ void PredationGame::BuildStands()
         };
         if (!bench)
         {
-            // Its post, standing on the ground, a band round it
-            add("post", {0.0f, 0.5f - kStandEye, -0.12f}, false, Primitives::Box({0.34f, 1.0f, 0.26f}), casing);
-            add("stripe", {0.0f, 0.82f - kStandEye, -0.12f}, false, Primitives::Box({0.35f, 0.06f, 0.27f}), accent);
-            add("head", {0.0f, 0.0f, -0.056f}, false, Primitives::Box({wide + 0.1f, High(wide) + 0.1f, 0.1f}), casing);
+            // The counter it is set into, from the ground up
+            const std::vector<PropKit::Part>& counter = PropKit::Find(name);
+            for (size_t k = 0; k < counter.size(); ++k)
+            {
+                add(("counter_" + std::to_string(k)).c_str(), {0.0f, -kStandEye, 0.0f}, true, counter[k].mesh, FacilityMap::PartMaterial(counter[k].kind));
+                if (MeshRenderer* renderer = m_scene.GetMeshRenderer(stand.parts.back().entity))
+                {
+                    renderer->castsShadow = counter[k].kind != FacilityMap::Piece::Kind::Glass;
+                }
+            }
             constexpr float kBoardWide = 1.02f;
             constexpr float kBoardHigh = 0.2f;
-            add("board", {0.0f, High(wide) * 0.5f + 0.05f + kBoardHigh * 0.5f + 0.01f, -0.056f}, false, Primitives::Box({kBoardWide, kBoardHigh + 0.02f, 0.1f}), casing);
             KestrelStation::Sign sign;
             sign.lines = {kind.title};
             sign.width = kBoardWide - 0.04f;
@@ -253,6 +257,24 @@ void PredationGame::PlaceStand(Stand& stand, bool here, const CinePose& at)
         }
     }
     m_interactions.SetEnabled(stand.face, here);
+    PhysicsWorld& physics = m_app->GetPhysics();
+    for (const BodyHandle body : stand.bodies)
+    {
+        physics.DestroyBody(body);
+    }
+    stand.bodies.clear();
+    if (here && Kinds()[static_cast<size_t>(&stand - m_stands.data())].module == nullptr)
+    {
+        // Its counter, and the case the screen is in
+        const std::pair<glm::vec3, glm::vec3> solids[]{{{0.375f, 0.49f - kStandEye, -0.35f}, {1.03f, 0.49f, 0.4f}}, {{0.0f, 0.1f, -0.05f}, {0.51f, 0.44f, 0.05f}}};
+        for (const auto& [middle, half] : solids)
+        {
+            Transform where;
+            where.position = at.position + at.rotation * middle;
+            where.rotation = at.rotation;
+            stand.bodies.push_back(physics.CreateBox(half, where, BodyMotion::Static));
+        }
+    }
 }
 
 void PredationGame::UpdateStands(float dt)
@@ -271,7 +293,7 @@ void PredationGame::UpdateStands(float dt)
     if (landed && (!m_standPlacesKnown || !(m_standPlacesLook == m_ship.Field())))
     {
         const FieldLook& field = m_ship.Field();
-        m_standPlaces = field.kestrel ? Outpost::Kestrel().stands : Outpost::Generate(field.seed, field.ground, field.rock, field.style).stands;
+        m_standPlaces = Outpost::Generate(field.seed, field.ground, field.rock, field.style, field.berth)->stands;
         m_standPlacesLook = field;
         m_standPlacesKnown = true;
         for (const Outpost::StandPlace& place : m_standPlaces)

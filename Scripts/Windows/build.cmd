@@ -51,8 +51,16 @@ popd
 exit /b %RC%
 
 :aside
+rem The linker only ever adds to the debug symbols, and stops at a few gigabytes. Past one it starts them afresh.
+for %%f in ("%~1.pdb") do call :afresh "%%~f" "%%~zf"
 del /q "%~1.running-*.exe" 2>nul
 if not exist "%~1.exe" exit /b 0
 ( (call ) 9>>"%~1.exe" ) 2>nul && exit /b 0
 move /y "%~1.exe" "%~1.running-%RANDOM%.exe" >nul 2>&1
+exit /b 0
+
+:afresh
+set "SIZE=%~2"
+if not defined SIZE exit /b 0
+if not "%SIZE:~9,1%"=="" del /q "%~1" 2>nul
 exit /b 0

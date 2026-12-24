@@ -4,6 +4,7 @@
 #include "Game/PredationGameShared.h"
 
 #include "Game/World/Wound.h"
+#include "Game/Creature/SpawnWords.h"
 
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/Sdf.h"
@@ -55,7 +56,7 @@ CVar<float> cv_aiArriveIndoors{"ai.arrive_indoors", 0.75f,
 CVar<float> cv_aiHealthScale{"ai.health_scale", 1.0f,
                              "Multiplies how much health a creature's body gives it, for tuning"};
 CVar<bool> cv_aiFreeze{"ai.freeze", false,
-                        "Creatures stand where they are and do nothing, for looking at them: ai.freeze 1"};
+                        "Creatures stand where they are and do nothing, for looking at them, giants and leviathans too: ai.freeze 1"};
 CVar<bool> cv_debugGod{"debug.god", false, "Creatures cannot hurt the players, for watching them at length"};
 CVar<float> cv_aiReportStill{"ai.report_still", 10.0f,
                              "Log a creature that has stood in one place this many seconds, with what it was doing (0: never)"};
@@ -229,6 +230,7 @@ void PredationGame::ClearCreatures()
     m_callsHeard.clear();
     m_doorBlows.clear();
     m_creatures.clear();
+    m_bleeding.clear();
     m_faunaPlaced = false;
     ClearGiant();
     m_scentTrails.clear();
@@ -683,6 +685,37 @@ void PredationGame::PlaceSiteFauna()
     m_faunaPlaced = true;
     m_skinsAhead.clear();
     PRED_LOG_INFO(AI, "What lives here: {}", fauna.Describe());
+    OpenKnownLockers(fauna.seed);
+}
+
+void PredationGame::OpenKnownLockers(uint32_t seed)
+{
+    const float share = TacticLearner::LockersOpened(m_learned.Crew().hides);
+    int opened = 0;
+    for (size_t i = 0; share > 0.0f && i < m_world.HidingSpots().size(); ++i)
+    {
+        const WorldObjects::HidingSpot& spot = m_world.HidingSpots()[i];
+        SeededRandom random(static_cast<uint64_t>(seed) * 131u + static_cast<uint64_t>(i) * 7919u);
+        if (spot.occupied || spot.doorIndex < 0 || random.Unit() >= share)
+        {
+            continue;
+        }
+        m_world.SetDoorOpen(spot.doorIndex, true, m_interactions);
+        ++opened;
+        if (m_sessionMode == SessionMode::Host)
+        {
+            WorldEventMessage event;
+            event.kind = WorldEventKind::DoorMoved;
+            event.index = static_cast<uint16_t>(spot.doorIndex);
+            event.flag = true;
+            event.quiet = true;
+            m_host.Broadcast(event);
+        }
+    }
+    if (opened > 0)
+    {
+        PRED_LOG_INFO(AI, "{} of {} lockers here were opened before anybody came", opened, m_world.HidingSpots().size());
+    }
 }
 
 void PredationGame::UpdateArrivals()
@@ -1150,6 +1183,19 @@ void PredationGame::UpdateCreatures(float dt)
             senses.overheard = m_overheard;
         }
         senses.shelterAt = [&physics](const glm::vec3& at) { return ShelterAt(physics, at); };
+        senses.trail = [this](int player, const glm::vec3& near, float within, glm::vec3& print, float& age)
+        {
+            const double now = m_campaign.clock;
+            const GroundMarks::Mark* mark = m_groundMarks.Newest({near.x, near.z}, 6.0f, now - within,
+                                                                   [this, player](const GroundMarks::Mark& each) { return each.owner == player && GroundMarks::Fresh(each, m_groundAge) > 0.25f; });
+            if (mark == nullptr)
+            {
+                return false;
+            }
+            print = {mark->at.x, m_facility.Terrain().Height(mark->at.x, mark->at.y), mark->at.y};
+            age = static_cast<float>(now - mark->when);
+            return true;
+        };
         senses.storm = m_stormNow;
         // Left alone a while and a long way from everybody
         if (m_map == MapChoice::Facility && m_creatureClock - m_lastContact > 20.0f && !creature->Brain().Withdrawing(m_creatureClock))
@@ -1752,7 +1798,7 @@ void PredationGame::MarkBite(Corpse& corpse, const glm::vec3& near)
     if (const RayHit ground = m_app->GetPhysics().RayCastStatic(spot + way * (0.5f + 0.5f * Random01()) + glm::vec3(0.0f, 0.3f, 0.0f), {0.0f, -1.0f, 0.0f}, 2.5f);
         ground && Random01() < 0.4f)
     {
-        Stain(ground.position, ground.normal, way, 0.45f + 0.55f * Random01(), false);
+        Stain(ground.position, ground.normal, way, 0.45f + 0.55f * Random01(), Splash::Splat);
     }
 }
 
@@ -1962,10 +2008,56 @@ void PredationGame::UpdateCorpses(float dt)
     }
 }
 
+void PredationGame::UpdateBleeding(float dt)
+{
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        Bleeding& wound = m_bleeding[creature->NetId()];
+        const float health = creature->Health();
+        const float hurt = creature->Hurt();
+        if (wound.health >= 0.0f && health < wound.health - creature->MaxHealth() * 0.01f && hurt > 0.0f)
+        {
+            wound.left = 45.0f + 75.0f * hurt;
+        }
+        wound.health = health;
+        const glm::vec3 at = creature->Position();
+        const float gone = glm::distance(at, wound.at);
+        wound.at = at;
+        if (hurt <= 0.0f || wound.left <= 0.0f || gone > 4.0f)
+        {
+            continue;
+        }
+        wound.left -= dt;
+        wound.next -= gone;
+        wound.still += dt;
+        const bool standing = gone < 0.3f * dt;
+        if (wound.next > 0.0f && !(standing && wound.still > 3.5f))
+        {
+            continue;
+        }
+        // Closer together the worse it is, and thinning out as it dries
+        const float runs = std::clamp(wound.left / 40.0f, 0.25f, 1.0f);
+        wound.next = glm::mix(2.6f, 1.0f, hurt * runs) * (0.7f + 0.6f * Random01());
+        wound.still = 0.0f;
+        float surface = 0.0f;
+        const glm::vec3 up{0.0f, 1.0f, 0.0f};
+        const RayHit ground = m_app->GetPhysics().RayCastStatic(at + up * 0.5f, -up, 1.4f);
+        if (!ground || m_facility.WaterAt(ground.position, surface) > 0.02f)
+        {
+            continue;
+        }
+        const float size = std::clamp(creature->Anatomy().hipHeight, 0.4f, 1.6f);
+        Stain(ground.position, ground.normal, creature->Forward(), size * (0.45f + 0.45f * runs * hurt) * (standing ? 0.5f : 1.0f), Splash::Drips);
+    }
+}
+
+bool PredationGame::CreaturesFrozen() { return cv_aiFreeze.Get(); }
+
 void PredationGame::UpdateCreatureVisuals(float dt)
 {
     UpdateCorpses(dt);
     UpdateMorsels(dt);
+    UpdateBleeding(dt);
     if (!(m_paused && m_sessionMode == SessionMode::Offline))
     {
         UpdateGiant(dt);
@@ -1987,6 +2079,7 @@ void PredationGame::UpdateCreatureVisuals(float dt)
         }
         creature->UpdateVisual(dt);
     }
+    PlaceTaken(dt);
 }
 
 void PredationGame::SendCreatureState()
@@ -2024,6 +2117,11 @@ void PredationGame::SendCreatureState()
         entry.cling = static_cast<uint8_t>(creature->Clinging());
         entry.wallYaw = creature->WallYaw();
         entry.stand = creature->StandWanted();
+        if (const auto taken = m_taken.find(creature->NetId()); taken != m_taken.end())
+        {
+            entry.holds = static_cast<int16_t>(taken->second.pickup);
+            entry.has = taken->second.has;
+        }
     }
     m_host.SendCreatureState(state);
 }
@@ -2071,13 +2169,28 @@ void PredationGame::ApplyCreatureState(const CreatureStateMessage& state)
         creature->Receive(shown.position, shown.yaw, shown.speed, shown.windup, shown.health, shown.alive,
                           shown.down, shown.crouch);
         Creature::Action action;
-        action.kind = shown.action <= static_cast<uint8_t>(RigAction::Stretch) ? static_cast<RigAction>(shown.action) : RigAction::None;
+        action.kind = shown.action < static_cast<uint8_t>(RigAction::Count) ? static_cast<RigAction>(shown.action) : RigAction::None;
         action.phase = shown.actionPhase;
         action.side = shown.actionSide;
         action.target = shown.actionTarget;
         creature->SetShownAction(action, shown.airborne, shown.look, shown.lookAt);
         creature->SetShownCling(static_cast<Creature::Cling>(std::min<uint8_t>(shown.cling, 3)), shown.wallYaw);
         creature->SetShownStand(shown.stand);
+        if (shown.holds < 0)
+        {
+            m_taken.erase(shown.id);
+        }
+        else
+        {
+            Taken& taken = m_taken[shown.id];
+            if (const WorldObjects::Pickup* pickup = m_world.GetPickup(shown.holds); pickup != nullptr && shown.has && !taken.has)
+            {
+                taken.eased = 0.0f;
+                taken.from = m_app->GetPhysics().GetTransform(pickup->body);
+            }
+            taken.pickup = shown.holds;
+            taken.has = shown.has;
+        }
         creature->SetShownBehavior(shown.behavior <= static_cast<uint8_t>(Behavior::Bait) ? static_cast<Behavior>(shown.behavior)
                                                                                          : Behavior::Roam);
         creature->SetShownQuiet(shown.quiet);
@@ -3821,6 +3934,7 @@ void PredationGame::RegisterCreatureCommands()
             m_app->GetConsole().PrintError("No such mode: " + args[1]);
         },
         "giant_do <roam|notice|approach|hunt|strike|linger|surface> [player]");
+    console.SetWordCompleter("spawn_creature", SpawnWords);
     console.SetCompleter("creature_do", [](size_t argument)
                          {
                              return argument == 1 ? std::vector<std::string>{"hunt", "attack", "stalk", "ambush", "flank", "lure", "retreat", "search", "observe", "avoid",

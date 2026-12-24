@@ -124,7 +124,7 @@ def turbine():
             p.sheet("Steel", 2, 9, vane, thick=0.004)
     p.lathe("Steel", [(0.0, 1.0), (0.08, 0.995), (0.17, 0.965), (0.19, 0.94), (0.17, 0.945), (0.0, 0.97)], (0, 0, 0), "y", 28)
     p.lathe("Steel", [(0.2, 0.5), (0.22, 0.5), (0.22, 0.53), (0.19, 0.535), (0.19, 0.5), (0.2, 0.5)], (0, 0, 0), "y", 28)
-    p.cyl("Steel", (0, 0.72, 0), 0.012, 0.52, "y", 8)
+    p.cyl("Steel", (0, 0.71, 0), 0.012, 0.56, "y", 8)
     return p
 
 def gooseneck():
@@ -320,8 +320,8 @@ def dome():
             with p.at((s * 0.98, 1.62 + (r + 0.12) * 0.95 * math.sin(a), -(r + 0.12) * math.cos(a)), pitch=math.degrees(a)):
                 p.box("DarkSteel", (-0.12, -0.08, -0.08), (0.12, 0.08, 0.08), 0.01)
     for a in (0.06, 1.84):
-        with p.at((0, 1.62 + (r + 0.1) * 0.95 * math.sin(a), -(r + 0.1) * math.cos(a)), pitch=math.degrees(a)):
-            p.box("DarkSteel", (-1.1, -0.09, -0.06), (1.1, 0.0, 0.06), 0.01)
+        with p.at((0, 1.62 + (r + 0.15) * 0.95 * math.sin(a), -(r + 0.15) * math.cos(a)), pitch=math.degrees(a)):
+            p.box("DarkSteel", (-1.1, -0.06, -0.05), (1.1, 0.06, 0.2), 0.01)
     return p
 
 export([lambda: [unit("roof_unit_a", 2.2, 1.35, 1.5, 1, 401), unit("roof_unit_b", 4.4, 1.45, 1.7, 2, 402)], lambda: [vent(), turbine(), gooseneck(), stack(), mast(), dish(), dome()]], "roof")

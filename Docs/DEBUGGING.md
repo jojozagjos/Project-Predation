@@ -68,7 +68,7 @@ The creature (developer builds only):
 | Command | Does |
 | --- | --- |
 | `spawn_creature [seed] [ahead [metres [degrees]]]` | Make one far from you, or with `ahead` in front of you and facing you (seven metres unless given), turned by `degrees` for a side view; no seed picks one at random |
-| `ai.freeze 1` | Every creature stands where it is and does nothing, for looking at bodies |
+| `ai.freeze 1` | Every creature, giant and leviathan stands where it is and does nothing, for looking at bodies |
 | `lab` / `testmap` | Take everybody to the creature lab, with creatures coming out of its nest, or back to the test map |
 | `debug.navigation 1` | The walkable surface, with the jumps across ledges drawn as orange arcs |
 | `creature_clear` | Remove every creature |
@@ -135,6 +135,12 @@ at 1.00 throughout:
 
 Still planned from the brief: `spawn_player`, `freeze_ai`, `show_animation`, `god`, `noclip`,
 `reload_assets`. They arrive with the systems they control.
+
+- `ground_marks`: press one of everything into the ground ahead (boots, tyres, paws, a drag, a box, a crater), and say how
+  deep a boot goes there. `site_weather snow 1` fills them in within a minute.
+- `audio_voices`: every sound playing, how loud it is heard, and how often the sound has run short.
+- `audio_capture <seconds> [name]`: record what is heard into wavs in `Captures`, in the game's own data folder. The log also
+  says, under AUDIO, whenever the sound runs short, is cut or is limited.
 
 ## CVars
 

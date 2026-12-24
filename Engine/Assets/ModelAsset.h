@@ -45,6 +45,8 @@ struct ModelPart
 
     // Only for PartShape::Mesh
     MeshData mesh;
+    // Stood on and bumped into as it is shaped (VehicleProp), not kept in a file
+    bool solidMesh = false;
     std::string sourceFile;
     // Where its own origin stood in the file, on the model
     glm::vec3 origin{0.0f};

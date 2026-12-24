@@ -47,8 +47,8 @@ def stored():
 def bin_():
     p = Prop("bin", 200)
     p.lathe("DarkPlastic", [(0.0, 0.0), (0.11, 0.0), (0.115, 0.005), (0.145, 0.3), (0.15, 0.305), (0.15, 0.315), (0.14, 0.315), (0.108, 0.012), (0.0, 0.012)], seg=22)
-    for k in range(5):
-        p.cushion("Paper", (0.06 * math.cos(k * 1.3), 0.17 + 0.03 * k, 0.06 * math.sin(k * 1.3)), (0.09, 0.08, 0.085), k=2.1, cuts=2, wrinkle=0.06, seed=k * 2.0, yaw=k * 40)
+    for k in range(8):
+        p.cushion("Paper", (0.06 * math.cos(k * 1.3), 0.05 + 0.026 * k, 0.06 * math.sin(k * 1.3)), (0.09, 0.08, 0.085), k=2.1, cuts=2, wrinkle=0.06, seed=k * 2.0, yaw=k * 40)
     return p
 
 def extinguisher():
@@ -108,9 +108,9 @@ def mop_bucket():
         for z in (-0.07, 0.07):
             p.cyl("DarkPlastic", (x, 0.026, z), 0.025, 0.02, axis="x", seg=10)
     p.tube("Wood", [(0.05, 0.12, 0.0), (0.22, 1.35, 0.12)], 0.011, 8)
-    for k in range(14):
+    for k in range(1, 15):
         a = k * 0.45
-        p.tube("Bedding", [(0.06, 0.2, 0.0), (0.05 + 0.05 * math.cos(a), 0.13, 0.05 * math.sin(a)), (0.04 + 0.09 * math.cos(a), 0.085, 0.07 * math.sin(a))], 0.008, 4)
+        p.tube("Bedding", [(0.055, 0.165 + 0.002 * k, 0.004), (0.05 + 0.05 * math.cos(a), 0.13, 0.05 * math.sin(a)), (0.04 + 0.09 * math.cos(a), 0.074, 0.07 * math.sin(a))], 0.008, 4)
     return p
 
 def gas_bottles():
@@ -335,7 +335,7 @@ def blinds():
             with p.at((0, y, -0.026), pitch=-38, roll=hang * 0.35):
                 p.box("Plastic", (-w / 2 + 0.01, -0.0008, -0.016), (w / 2 - 0.01, 0.0008, 0.016), 0, tint=(0.84, 0.83, 0.79))
         for x in (-0.8, 0.0, 0.8):
-            p.cyl("Plastic", (x, -0.045 - n * 0.017, -0.044), 0.0012, n * 0.034, seg=4, tint=(0.7, 0.7, 0.68))
+            p.cyl("Plastic", (x, -0.053 - n * 0.017, -0.026), 0.0012, n * 0.034 + 0.02, seg=4, tint=(0.7, 0.7, 0.68))
         p.box("Plastic", (-w / 2 + 0.01, -0.075 - n * 0.034, -0.038), (w / 2 - 0.01, -0.058 - n * 0.034, -0.014), 0.003, tint=(0.8, 0.8, 0.77))
         p.tube("Plastic", [(-w / 2 + 0.08, -0.04, -0.048), (-w / 2 + 0.085, -0.5, -0.05), (-w / 2 + 0.08, -0.9, -0.047)], 0.0016, 5)
         out.append(p)

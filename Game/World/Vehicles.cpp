@@ -437,11 +437,32 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
             }
         }
         // Solid where it rests, all but its glass, its lamps and its glow
-        if (physics == nullptr || part.name.rfind("fx_", 0) == 0 || !part.visible || part.shape == PartShape::Mesh)
+        if (physics == nullptr || part.name.rfind("fx_", 0) == 0 || !part.visible || (part.shape == PartShape::Mesh && !part.solidMesh))
         {
             continue;
         }
         const glm::mat4 world = Matrix(home) * m_model->PartMatrixAt(part, nullptr, 0.0f);
+        if (part.shape == PartShape::Mesh)
+        {
+            Transform where;
+            where.position = glm::vec3(world[3]);
+            where.rotation = glm::normalize(glm::quat_cast(glm::mat3(world)));
+            const BodyHandle shell = physics->CreateMeshBody(m_model->BuildPartMesh(part), where);
+            if (!shell.IsValid())
+            {
+                continue;
+            }
+            physics->SetTag(shell, Surfaces::StepOfSet(part.surface, part.metallic > 0.3f));
+            if (overlapGroup != 0)
+            {
+                physics->SetOverlapGroup(shell, overlapGroup);
+            }
+            m_bodies.push_back(shell);
+            m_bodyParts.push_back(static_cast<size_t>(&part - m_model->parts.data()));
+            m_bodyAt.push_back(where);
+            m_bodyOff.push_back(0);
+            continue;
+        }
         Transform transform;
         transform.position = glm::vec3(world[3]);
         transform.rotation = glm::normalize(glm::quat_cast(glm::mat3(world)));
@@ -512,6 +533,7 @@ void VehicleProp::Clear(Scene& scene, PhysicsWorld* physics)
         scene.Destroy(part);
     }
     m_parts.clear();
+    m_painted.clear();
     if (physics != nullptr)
     {
         for (const BodyHandle body : m_bodies)
@@ -729,6 +751,19 @@ void VehicleProp::Repaint(Scene& scene, const glm::vec3& from, const glm::vec3& 
     if (m_model == nullptr || m_merged)
     {
         return;
+    }
+    const auto was = std::find_if(m_painted.begin(), m_painted.end(), [&](const auto& each) { return each.first == from; });
+    if (was != m_painted.end() && was->second == to)
+    {
+        return;
+    }
+    if (was != m_painted.end())
+    {
+        was->second = to;
+    }
+    else
+    {
+        m_painted.emplace_back(from, to);
     }
     for (size_t i = 0; i < m_parts.size() && i < m_model->parts.size(); ++i)
     {

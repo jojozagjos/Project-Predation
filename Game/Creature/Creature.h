@@ -14,6 +14,7 @@
 
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -70,6 +71,7 @@ public:
     void EndLift(bool arrived, float now);
     float Yaw() const { return m_yaw; }
     glm::vec3 Forward() const;
+    const glm::vec3& Velocity() const { return m_velocity; }
     glm::vec3 Eye() const;
     // The highest its hips, its shoulders and its head come, as it is drawn
     const std::array<glm::vec3, 3>& Tops() const { return m_rig.Tops(); }
@@ -77,7 +79,21 @@ public:
     glm::vec3 HeadAt() const { return m_headAt; }
     // What it carries sits here, held in its jaws
     glm::vec3 MouthAt() const { return m_mouthAt; }
-    void Bear(bool something) { m_bears = something; }
+    // Going down to take something at a place, or to put it down there
+    void Reach(const glm::vec3& at);
+    void StopReaching() { m_reach = Reaching::No; }
+    // How far through that it is, 0 until it stands right for it: at a half it has hold of it, or lets go
+    float Reached() const;
+    float ReachSeconds() const { return Handed() ? 1.7f : 1.15f; }
+    // What it is taking, that thick, and whether it has it
+    void Bear(float thick, bool has);
+    bool Handed() const { return m_anatomy.person; }
+    // Where a thing is held, in its jaws or its hand: by its handle, where it has one (`handle`, in its own frame)
+    Transform Held(const glm::vec3& size, const std::optional<glm::vec3>& handle) const;
+    // The thickest its jaws close on
+    float Mouthful() const;
+    // On the ground, where its head comes down to
+    glm::vec3 Before() const;
     // It is saying something this loud (0 to 1) just now, to somebody there
     void Speak(float loud, const glm::vec3& to);
     BodyHandle Body() const { return m_body; }
@@ -86,6 +102,10 @@ public:
     float Health() const { return m_health; }
     float MaxHealth() const { return m_maxHealth; }
     bool Alive() const { return m_health > 0.0f; }
+    // 0 to 1, how badly, from about half its health down
+    float Hurt() const { return Alive() ? std::clamp((0.55f - m_health / std::max(m_maxHealth, 1.0f)) / 0.35f, 0.0f, 1.0f) : 0.0f; }
+    // How much of what falls has settled on it (Material::weathering)
+    void SetSettled(float settled);
     // As it was left, for one met again
     void SetHealth(float health) { m_health = std::clamp(health, 0.0f, m_maxHealth); }
     // Once as it comes to a window it is going through: where, and which way
@@ -101,6 +121,10 @@ public:
     const CreatureSkin& Skin() const { return *m_skin; }
     const CreatureRig& Rig() const { return m_rig; }
     std::vector<glm::vec3> TakeFootfalls() { return m_rig.TakeFootfalls(); }
+    // Its skin as it stands now, in its drawn thing's frame
+    const std::vector<MeshVertex>& PosedSkin() const { return m_skinned; }
+    const std::vector<uint32_t>& SkinTriangles() const { return m_skin->mesh.indices; }
+    Entity SkinEntity() const { return m_skinEntity; }
     bool Ragdolled() const { return m_ragdoll.Active(); }
     // Where a bone is in the world right now, drawn or lying
     glm::mat4 BoneWorld(int bone) const;
@@ -199,7 +223,19 @@ private:
     glm::vec3 m_spokenTo{0.0f};
     glm::vec3 m_headAt{0.0f};
     glm::vec3 m_mouthAt{0.0f};
-    bool m_bears = false;
+    float m_bears = 0.0f;
+    bool m_has = false;
+    enum class Reaching
+    {
+        No,
+        Coming, // still getting to where it can
+        Down
+    };
+    Reaching m_reach = Reaching::No;
+    float m_reachFrom = 0.0f;
+    float ReachOut() const;
+    void StandToReach(CreatureIntent& intent, float dt);
+    glm::vec3 m_reachAt{0.0f};
     // Stooping under a doorway or a low ceiling
     void Duck(float dt);
     float m_eyeRoof = 100.0f; // as high as its eyes come under what is over it

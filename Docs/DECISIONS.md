@@ -2973,7 +2973,10 @@ ship of their own that starts small and grows (REWORK_DESIGN.md), and keeps a sh
   (LevelLights::Retune, which also forgets the old shadows); those not wanted go on a circuit never lit.
 - **Signs at outposts** are drawn into a texture kept for each place in the list, as wide as any sign, so travelling from
   outpost to outpost makes no more of them; the quad shows only the part drawn into.
-- **outpost_preview <seed>** (developers) shows any outpost round the landed ship without crossing to it.
+- **test_outpost [kind of world] [owner] [seed] [pad]** (developers) puts the ship down at any outpost, from the title screen too, as test_site does a site.
+- **Ships calling (OutpostLife)**: which ship is at which spare pad, and how far through its landing it is, is
+  worked out from the outpost's seed and the campaign's clock, so nothing about it is sent between machines.
+  `outpost_visit <coming|leaving>` (developers) skips to the next one.
 
 ## ADR-134: No public lobbies
 

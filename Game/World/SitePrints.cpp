@@ -364,7 +364,7 @@ struct Facts
             rooms.push_back(static_cast<int>(r));
         }
         lift = std::any_of(layout.stairwells.begin(), layout.stairwells.end(), [](const FacilityLayout::Stairwell& well) { return well.way == FacilityLayout::Stairwell::Way::Lift; });
-        outpost = !layout.outside.standalone;
+        outpost = layout.outside.outpost;
         Draws draw{layout.seed ^ 0xFAC7u};
         water = draw.Between(41, 88);
         fuel = draw.Between(18, 76);

@@ -294,6 +294,8 @@ public:
 
     // Shown or hidden by the game (in a cinematic, say)
     void SetVisible(Scene& scene, bool visible);
+    // How much of what falls has settled on it (Material::weathering), its visor kept clear
+    void SetSettled(Scene& scene, float settled);
     // Its tuning's `visible` changed
     void RefreshVisible(Scene& scene) { SetVisible(scene, m_shown); }
 

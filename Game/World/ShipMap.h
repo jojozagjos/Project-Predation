@@ -5,6 +5,7 @@
 #include "Game/Cinematic/Cinematic.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/LevelLights.h"
+#include "Game/World/OutpostProps.h"
 #include "Game/World/OutpostStyle.h"
 #include "Game/World/ShipLayout.h"
 #include "Game/World/Vehicles.h"
@@ -42,8 +43,8 @@ inline constexpr glm::vec3 kTravelHeading{0.0f, -0.08f, -1.0f};
 // The shuttle's cabin, from its lamp
 inline constexpr glm::vec3 kShuttleCabinMin{-2.25f, -2.7f, -5.6f};
 inline constexpr glm::vec3 kShuttleCabinMax{2.25f, 0.08f, 4.3f};
-// The biggest ship there will be, as it stands at a pad
-inline constexpr glm::vec4 kLargestShip{-28.0f, -70.0f, 28.0f, 48.0f};
+// Round the biggest ship there is, as it stands at a pad
+inline constexpr glm::vec4 kLargestShip{-19.0f, -25.0f, 19.0f, 40.0f};
 // The light of the shuttle's cabin lamp
 inline int AddShuttleLamp(LevelLights& lights, const glm::vec3& at)
 {
@@ -121,11 +122,11 @@ struct ShipHullLook
 // Which outpost the ship stands at
 struct FieldLook
 {
-    bool kestrel = true;
     uint32_t seed = 0;
     glm::vec3 ground{0.4f};
     glm::vec3 rock{0.3f};
     OutpostStyle style;
+    int berth = 0; // on which of its pads
     bool operator==(const FieldLook& other) const = default;
 };
 
@@ -149,6 +150,9 @@ public:
     const ShipHullLook& Look() const { return m_look; }
     // The outside for a look, in the ship's frame
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
+    // Another of these ships, its outside shut up, and its legs down
+    static ModelAsset VisitorHull(const ShipKind& kind, const ShipHullLook& look);
+    static ModelAsset VisitorLegs(const ShipKind& kind, const ShipHullLook& look);
     // A hull seen from right over it, its bow at the top: `size` square, four bytes a point. Any thread
     static std::vector<uint8_t> TopView(const ModelAsset& hull, int size);
     // Whether a part of a hull's model (or the rooms') is on a ship with this look
@@ -433,6 +437,7 @@ private:
     float m_beaconClock = 0.0f;
     void ClearBeacons(Scene& scene);
     VehicleProp m_field;
+    OutpostProps m_fieldThings;
     bool m_fieldShown = false;
     FieldLook m_fieldLook;
     // The lamps kept ready for whichever outpost it is, round the rooms

@@ -49,6 +49,8 @@ public:
     // Somebody moving about, so many seconds of it, with something near enough to notice
     void SawMoving(bool lit, bool running, float seconds);
     void SawHide();
+    // The share of a new site's lockers found standing open, for a crew that hides so often
+    static float LockersOpened(float hides);
     void SawShoot(float metres);
     // How much what they do makes a behaviour the better or the worse idea
     float Suits(Behavior behavior) const;

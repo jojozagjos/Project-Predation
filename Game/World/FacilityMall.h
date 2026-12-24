@@ -37,6 +37,14 @@ struct Board
     glm::vec3 facing{0.0f, 0.0f, 1.0f};
 };
 Board NameBoard(const FacilityLayout& layout);
+// What is out over the way in under it: its rectangle on the ground and how high its underside is. Not there with none
+struct Canopy
+{
+    bool there = false;
+    glm::vec4 rect{0.0f};
+    float under = 0.0f;
+};
+Canopy FrontCanopy(const FacilityLayout& layout);
 
 // The parts of it at one height each, as rectangles in cells (x0, z0, x1, z1), the far edges past the last cell
 struct Part

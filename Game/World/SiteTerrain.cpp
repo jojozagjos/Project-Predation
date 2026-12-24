@@ -1772,6 +1772,97 @@ float SiteTerrain::FromRavine(const glm::vec2& p, float& wide, float& down) cons
     return nearest;
 }
 
+MeshData SiteTerrain::RoadMesh(const SitePlan::Road& road, const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown) const
+{
+    MeshData mesh;
+    if (road.line.size() < 2)
+    {
+        return mesh;
+    }
+    struct Across
+    {
+        float out;   // of its half
+        float over;  // the land
+        float tone;
+        float green;
+    };
+    static constexpr Across kAcross[] = {{-1.28f, -0.14f, 0.95f, 0.6f}, {-1.0f, 0.03f, 0.95f, 0.3f}, {-0.72f, 0.10f, 1.05f, 0.05f}, {-0.52f, 0.085f, 0.95f, 0.0f}, {-0.45f, 0.03f, 0.66f, 0.0f},
+                                         {-0.25f, 0.03f, 0.66f, 0.0f}, {-0.18f, 0.09f, 0.95f, 0.1f}, {0.0f, 0.115f, 1.0f, 0.55f},  {0.18f, 0.09f, 0.95f, 0.1f},  {0.25f, 0.03f, 0.66f, 0.0f},
+                                         {0.45f, 0.03f, 0.66f, 0.0f},  {0.52f, 0.085f, 0.95f, 0.0f}, {0.72f, 0.10f, 1.05f, 0.05f}, {1.0f, 0.03f, 0.95f, 0.3f},   {1.28f, -0.14f, 0.95f, 0.6f}};
+    constexpr auto kSides = static_cast<uint32_t>(std::size(kAcross));
+    const glm::vec3 gravel = glm::mix(ground * 0.8f, rock * 0.9f, 0.45f) + glm::vec3(0.03f);
+    const float half = road.width * 0.5f;
+    uint32_t rings = 0;
+    for (size_t k = 0; k + 1 < road.line.size(); ++k)
+    {
+        const glm::vec2 a = road.line[k];
+        const glm::vec2 b = road.line[k + 1];
+        const glm::vec2 way0 = glm::normalize(b - road.line[k > 0 ? k - 1 : 0]);
+        const glm::vec2 way1 = glm::normalize(road.line[std::min(k + 2, road.line.size() - 1)] - a);
+        const int steps = std::max(1, static_cast<int>(glm::distance(a, b) / 0.7f));
+        for (int i = 0; i < steps + (k + 2 == road.line.size() ? 1 : 0); ++i)
+        {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            const glm::vec2 on = glm::mix(a, b, t);
+            const glm::vec2 way = glm::normalize(glm::mix(way0, way1, t));
+            const glm::vec2 side{-way.y, way.x};
+            // Nobody drives quite the same line twice
+            const float drift = 0.35f * (Noise(on.x / 9.0f, on.y / 9.0f, m_seed + 501u) - 0.5f);
+            for (const Across& each : kAcross)
+            {
+                const bool edge = std::abs(each.out) > 0.9f;
+                const float ragged = edge ? 0.9f * (Noise(on.x / 1.7f, on.y / 1.7f, m_seed + (each.out < 0.0f ? 502u : 503u)) - 0.5f) * (each.out < 0.0f ? -1.0f : 1.0f) : 0.0f;
+                const glm::vec2 at = on + side * (each.out * half + ragged + (edge ? 0.0f : drift));
+                const float rough = Noise(at.x / 0.9f, at.y / 0.9f, m_seed + 504u) - 0.5f;
+                MeshVertex vertex;
+                vertex.position = {at.x, Height(at.x, at.y) + each.over + (each.over > 0.05f ? 0.03f * rough : 0.0f), at.y};
+                glm::vec3 colour = gravel * each.tone * (1.0f + 0.22f * rough) * (0.9f + 0.2f * Noise(at.x / 6.0f, at.y / 6.0f, m_seed + 505u));
+                if (grown != nullptr)
+                {
+                    colour = glm::mix(colour, *grown, each.green * std::clamp(0.3f + 1.4f * Noise(at.x / 2.3f, at.y / 2.3f, m_seed + 506u), 0.0f, 1.0f));
+                }
+                else
+                {
+                    colour = glm::mix(colour, ground, each.green * 0.6f);
+                }
+                const glm::vec3 c = glm::clamp(colour, glm::vec3(0.0f), glm::vec3(1.0f));
+                const auto channel = [](float v) { return static_cast<uint32_t>(v * 255.0f + 0.5f); };
+                vertex.color = channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (255u << 24);
+                mesh.vertices.push_back(vertex);
+            }
+            ++rings;
+        }
+    }
+    for (uint32_t k = 0; k + 1 < rings; ++k)
+    {
+        for (uint32_t s = 0; s + 1 < kSides; ++s)
+        {
+            const uint32_t a = k * kSides + s;
+            const uint32_t c = a + kSides;
+            mesh.indices.insert(mesh.indices.end(), {a, a + 1, c, a + 1, c + 1, c});
+        }
+    }
+    for (MeshVertex& vertex : mesh.vertices)
+    {
+        vertex.normal = glm::vec3(0.0f);
+    }
+    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+    {
+        MeshVertex& a = mesh.vertices[mesh.indices[t]];
+        MeshVertex& b = mesh.vertices[mesh.indices[t + 1]];
+        MeshVertex& c = mesh.vertices[mesh.indices[t + 2]];
+        const glm::vec3 n = glm::cross(b.position - a.position, c.position - a.position);
+        a.normal += n;
+        b.normal += n;
+        c.normal += n;
+    }
+    for (MeshVertex& vertex : mesh.vertices)
+    {
+        vertex.normal = glm::normalize(vertex.normal + glm::vec3(0.0f, 1.0e-5f, 0.0f));
+    }
+    return mesh;
+}
+
 MeshData SiteTerrain::SpanMesh(size_t index) const
 {
     const Span& span = m_ravine.spans[index];

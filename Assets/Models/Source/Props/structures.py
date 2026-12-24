@@ -718,7 +718,7 @@ def tank(name, across, high):
     bolted(p, (0, y + 0.036, 0), "y", 0.185, 0.014, 8)
     for k in range(4):
         a = math.pi * (k + 0.5) / 2
-        p.box("Steel", (math.cos(a) * 0.12 - 0.012, y + 0.3, math.sin(a) * 0.12 - 0.012), (math.cos(a) * 0.12 + 0.012, y + 0.42, math.sin(a) * 0.12 + 0.012), 0.0)
+        p.box("Steel", (math.cos(a) * 0.12 - 0.012, y + 0.3, math.sin(a) * 0.12 - 0.012), (math.cos(a) * 0.12 + 0.012, y + 0.452, math.sin(a) * 0.12 + 0.012), 0.0)
     p.lathe("Enamel", [(0.255, y + 0.33), (0.262, y + 0.33), (0.262, y + 0.4), (0.03, y + 0.5), (0.0, y + 0.5)], seg=24, tint=skin, sharp=30.0)
     p.lathe("Enamel", [(0.0, y + 0.485), (0.03, y + 0.485), (0.252, y + 0.392), (0.255, y + 0.33)], seg=24, tint=skin, sharp=30.0)
     # The roof hatch, a step in from the ladder

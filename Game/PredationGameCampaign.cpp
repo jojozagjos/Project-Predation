@@ -308,7 +308,8 @@ void PredationGame::SendSiteChoices(int player)
     {
         return;
     }
-    m_host.SendDocument(player, DocumentKind::SiteChoices, m_siteBiomePreview + "\n" + m_siteTerrainPreview + "\n" + m_siteWaterPreview);
+    m_host.SendDocument(player, DocumentKind::SiteChoices, m_siteBiomePreview + "\n" + m_siteTerrainPreview + "\n" + m_siteWaterPreview +
+                                                            "\n" + (m_outpostTest.seed == 0 ? std::string() : std::to_string(m_outpostTest.seed)) + "\n" + std::to_string(m_outpostTest.pad) + "\n" + m_outpostTest.owner);
 }
 
 void PredationGame::HoldSiteWeather(const std::string& kind, float amount)
@@ -368,7 +369,7 @@ void PredationGame::ApplyDocument(DocumentKind kind, const std::string& text)
     }
     if (kind == DocumentKind::SiteChoices)
     {
-        std::vector<std::string> parts{std::string(), std::string(), std::string()};
+        std::vector<std::string> parts(6);
         size_t at = 0;
         for (size_t i = 0; i < parts.size(); ++i)
         {
@@ -383,6 +384,9 @@ void PredationGame::ApplyDocument(DocumentKind kind, const std::string& text)
         m_siteBiomePreview = parts[0];
         m_siteTerrainPreview = parts[1];
         m_siteWaterPreview = parts[2];
+        m_outpostTest.seed = static_cast<uint32_t>(std::strtoul(parts[3].c_str(), nullptr, 10));
+        m_outpostTest.pad = std::clamp(std::atoi(parts[4].c_str()), 0, 63);
+        m_outpostTest.owner = parts[5];
     }
 }
 
@@ -646,12 +650,15 @@ void PredationGame::RegisterCampaignCommands()
                                 m_campaign.credits = std::stoll(args[1]);
                                 CampaignChanged();
                             });
-    // Another world's outpost round the ship where it stands
-    console.RegisterCommand("outpost_preview", "Show the outpost planned from a seed round the landed ship: outpost_preview [seed] [owner]",
+    console.RegisterCommand("outpost_visit", "Skip to a ship coming in at the outpost's second pad, or leaving: outpost_visit <coming|leaving> [seconds before]",
                             [this](const std::vector<std::string>& args)
                             {
-                                m_outpostPreview = args.size() >= 2 ? static_cast<uint32_t>(std::stoul(args[1])) : 0u;
-                                m_outpostPreviewOwner = args.size() >= 3 ? args[2] : std::string();
+                                const bool leaving = args.size() > 1 && args[1] == "leaving";
+                                const double before = args.size() > 2 ? std::atof(args[2].c_str()) : 0.0;
+                                if (!m_outpostLife.Skip(leaving, m_campaign.clock, before, m_outpostLifeShift))
+                                {
+                                    m_app->GetConsole().Print("No ships call here.");
+                                }
                             });
     // The site test commands change only the site this machine builds
     const auto soloOnly = [this]
@@ -786,6 +793,7 @@ void PredationGame::RegisterCampaignCommands()
                 m_app->GetConsole().PrintError("A test site is the host's to make: everybody goes to it together.");
                 return;
             }
+            m_outpostTest = {};
             m_siteBiomePreview = args[1];
             m_siteTerrainPreview = args.size() >= 3 && args[2] != "any" ? args[2] : std::string();
             m_siteWaterPreview = args.size() >= 4 && args[3] != "any" ? args[3] : std::string();
@@ -864,6 +872,106 @@ void PredationGame::RegisterCampaignCommands()
                                       ". site_weather and day_hour set the weather and the time; test_site again for another.");
             PRED_LOG_INFO(Gameplay, "test_site: seed {} {} {}; {}", seed, TestSiteKindName(siteKind), SitePlan::TypeName(siteType), has);
         });
+    // Straight to any outpost, the ship down at it
+    console.RegisterCommand(
+        "test_outpost",
+        "Go straight to an outpost on any kind of world, no world needed: test_outpost <biome|any> [owner|any|abandoned] [seed] [pad], or test_outpost off for the one that is there",
+        [this](const std::vector<std::string>& args)
+        {
+            const auto refuse = [this](const std::string& why) { m_app->GetConsole().PrintError(why); };
+            if (m_sessionMode == SessionMode::Client)
+            {
+                refuse("A test outpost is the host's to make: everybody goes to it together.");
+                return;
+            }
+            std::vector<std::string> biomes;
+            std::string all;
+            for (const BiomeDef& biome : m_universeData.biomes)
+            {
+                // None stand on the sea's floor
+                if (!biome.surface.empty() && biome.id != "oceanic")
+                {
+                    biomes.push_back(biome.id);
+                    all += " " + biome.id;
+                }
+            }
+            const std::string biome = args.size() >= 2 ? args[1] : std::string("any");
+            const bool off = biome == "off";
+            if (!off && biome != "any" && std::find(biomes.begin(), biomes.end(), biome) == biomes.end())
+            {
+                refuse("Usage: test_outpost <biome|any> [owner|any|abandoned] [seed] [pad]. Biomes:" + all);
+                return;
+            }
+            if (m_campaignOpen && m_screen != Screen::Title && !m_campaign.landed)
+            {
+                refuse("The ship is in space. Land it at an outpost first, or use this from the title screen.");
+                return;
+            }
+            const auto draw = static_cast<uint32_t>(ClockDraw());
+            OutpostTest test;
+            std::string world;
+            if (!off)
+            {
+                const uint32_t seed = args.size() >= 4 ? static_cast<uint32_t>(std::strtoul(args[3].c_str(), nullptr, 10)) : 0u;
+                test.seed = seed != 0 ? seed : 1u + draw % 99999u;
+                world = biome != "any" ? biome : biomes[(test.seed * 2654435761u >> 9) % biomes.size()];
+                std::vector<std::string> owners;
+                std::string owner = args.size() >= 3 ? args[2] : std::string("any");
+                std::string known;
+                for (const OwnerDef& each : m_universeData.owners)
+                {
+                    known += " " + each.id;
+                    if (owner == "any" ? !each.abandoned : owner == "abandoned" ? each.abandoned : each.id == owner)
+                    {
+                        owners.push_back(each.id);
+                    }
+                }
+                if (owners.empty())
+                {
+                    refuse("No such owner: " + owner + ". Owners: any abandoned" + known);
+                    return;
+                }
+                test.owner = owners[(test.seed * 2246822519u >> 7) % owners.size()];
+                test.pad = args.size() >= 5 ? std::clamp(std::atoi(args[4].c_str()) - 1, 0, 63) : static_cast<int>(draw >> 9 & 31u);
+            }
+            if (m_screen == Screen::Title)
+            {
+                StopSession();
+                EnterWorld();
+            }
+            const bool scratch = !m_campaignOpen;
+            if (scratch)
+            {
+                const uint64_t universe = 0x5173u;
+                m_universe.Reset(universe, &m_universeData);
+                m_campaign = CampaignState::Begin("Outpost test", universe, m_universe);
+                m_campaignFolder.clear();
+                m_campaignOpen = true;
+            }
+            m_outpostTest = test;
+            m_siteBiomePreview = world;
+            m_siteTerrainPreview.clear();
+            m_siteWaterPreview.clear();
+            SendSiteChoices();
+            CampaignChanged();
+            GoToMap(MapChoice::Ship);
+            if (scratch)
+            {
+                m_app->GetConsole().Execute("day_hour 11");
+            }
+            if (off)
+            {
+                m_app->GetConsole().Print("Back to the outpost that is there.");
+                return;
+            }
+            const StarSystem* system = CurrentSystem();
+            const FieldLook field = FieldAt(system, m_campaign.body, m_campaign.travel.region);
+            const auto layout = Outpost::Generate(field.seed, field.ground, field.rock, field.style, field.berth);
+            const std::string line = "test_outpost " + world + " " + test.owner + " " + std::to_string(test.seed) + " " + std::to_string(layout->berths.front().index + 1);
+            m_app->GetConsole().Print("Outpost " + std::to_string(test.seed) + ": " + world + ", owner " + test.owner + ", " + std::to_string(layout->buildings.size()) + " buildings, on pad " +
+                                      std::to_string(layout->berths.front().index + 1) + " of " + std::to_string(layout->berths.size()) + ". Made again by: " + line);
+            PRED_LOG_INFO(Gameplay, "test_outpost: {}", line);
+        });
     // Where you are, as test_site would make it again
     console.RegisterCommand(
         "site_seed", "The site you are on: its seed, biome, ground and water, and the test_site line that makes it again",
@@ -927,6 +1035,31 @@ void PredationGame::RegisterCampaignCommands()
                                         : argument == 4 ? TestSiteWords()
                                                         : std::vector<std::string>{};
                              });
+        console.SetCompleter("test_outpost",
+                             [this, biomes](size_t argument)
+                             {
+                                 std::vector<std::string> words;
+                                 if (argument == 1)
+                                 {
+                                     words = biomes();
+                                     std::erase(words, "oceanic");
+                                     words.insert(words.end(), {"any", "off"});
+                                 }
+                                 else if (argument == 2)
+                                 {
+                                     words = {"any", "abandoned"};
+                                     for (const OwnerDef& owner : m_universeData.owners)
+                                     {
+                                         words.push_back(owner.id);
+                                     }
+                                 }
+                                 else if (argument == 4)
+                                 {
+                                     words = {"1", "2", "3", "4"};
+                                 }
+                                 return words;
+                             });
+        console.SetCompleter("outpost_visit", [](size_t argument) { return argument == 1 ? std::vector<std::string>{"coming", "leaving"} : std::vector<std::string>{}; });
         console.SetCompleter("site_biome", [=](size_t argument) { return argument == 1 ? with(biomes(), "none") : std::vector<std::string>{}; });
         console.SetCompleter("site_terrain", [=](size_t argument) { return argument == 1 ? with(grounds, "none") : std::vector<std::string>{}; });
         console.SetCompleter("site_water", [=](size_t argument) { return argument == 1 ? with(waters, "world") : std::vector<std::string>{}; });
@@ -986,25 +1119,53 @@ void PredationGame::RegisterCampaignCommands()
                                 m_lookPitch = 0.05f;
                                 PRED_LOG_INFO(Gameplay, "site_storm: here in {:.0f} s, from {:.0f} degrees", in, glm::degrees(m_lookYaw));
                             });
-    console.RegisterCommand("footprint_trail", "Lay a few steps' prints on the ground ahead, as if walked there: footprint_trail [steps]",
-                            [this](const std::vector<std::string>& args)
+    console.RegisterCommand("ground_marks", "Press one of everything into the ground ahead: boots, a tyre, paws, a drag, a box and a crater",
+                            [this](const std::vector<std::string>&)
                             {
-                                if (!m_facility.Built())
+                                const glm::vec3 ahead{std::sin(m_lookYaw), 0.0f, -std::cos(m_lookYaw)};
+                                const glm::vec3 right{std::cos(m_lookYaw), 0.0f, std::sin(m_lookYaw)};
+                                const auto at = [&](float along, float across)
                                 {
-                                    return;
-                                }
-                                const int steps = args.size() >= 2 ? std::clamp(std::atoi(args[1].c_str()), 1, 40) : 10;
-                                const glm::vec3 ahead = glm::normalize(glm::vec3(std::sin(m_lookYaw), 0.0f, -std::cos(m_lookYaw)));
-                                for (int i = 0; i < steps; ++i)
+                                    glm::vec3 place = m_player.State().position + ahead * along + right * across;
+                                    const SiteMap* ground = GroundHere(place);
+                                    place.y = ground != nullptr ? ground->Terrain().Height(place.x, place.z) : place.y;
+                                    return place;
+                                };
+                                for (int i = 0; i < 9; ++i)
                                 {
-                                    const glm::vec3 at = m_player.State().position + ahead * (1.0f + 0.7f * static_cast<float>(i));
-                                    m_footprints.Leave(m_facility, at, m_lookYaw, i % 2 == 0, m_campaign.clock);
-                                    if (i == 0)
-                                    {
-                                        PRED_LOG_INFO(Gameplay, "footprint_trail: from {:.1f} {:.2f} {:.1f}, the ground there {:.2f}", at.x, at.y, at.z,
-                                                      m_facility.Terrain().Height(at.x, at.z));
-                                    }
+                                    PressFoot(at(1.0f + 0.66f * static_cast<float>(i), i % 2 == 0 ? -0.1f : 0.1f), m_lookYaw, i % 2 == 0, 1.0f);
+                                    PressPaw(at(1.2f + 0.8f * static_cast<float>(i), 1.9f + (i % 2 == 0 ? -0.2f : 0.2f)), m_lookYaw, 0.1f, 4, 1.3f);
                                 }
+                                const glm::vec3 middle = at(3.0f, -0.9f);
+                                const Soft soft = SoftAt(middle);
+                                GroundMarks::Mark mark;
+                                mark.made = m_groundAge;
+                                mark.when = m_campaign.clock;
+                                soft.Give(mark);
+                                mark.way = {ahead.x, ahead.z};
+                                for (const float side : {-0.17f, 0.17f})
+                                {
+                                    const glm::vec3 place = at(3.6f, -0.9f + side);
+                                    mark.shape = GroundMarks::Shape::Tyre;
+                                    mark.at = {place.x, place.z};
+                                    mark.half = {0.021f, 2.6f};
+                                    mark.depth = soft.depth * 0.55f;
+                                    m_groundMarks.Leave(mark);
+                                }
+                                const glm::vec3 dragged = at(3.4f, 0.9f);
+                                mark.shape = GroundMarks::Shape::Drag;
+                                mark.at = {dragged.x, dragged.z};
+                                mark.half = {0.2f, 1.2f};
+                                mark.depth = soft.depth * 0.7f;
+                                m_groundMarks.Leave(mark);
+                                const glm::vec3 laid = at(2.4f, -1.7f);
+                                mark.shape = GroundMarks::Shape::Block;
+                                mark.at = {laid.x, laid.z};
+                                mark.half = {0.2f, 0.3f};
+                                mark.depth = soft.depth * 0.6f;
+                                m_groundMarks.Leave(mark);
+                                PressBlow(at(4.6f, -1.9f), 0.5f, 0.11f);
+                                PRED_LOG_INFO(Gameplay, "ground_marks: a boot goes {:.3f} m in here; {} marks", soft.depth, m_groundMarks.Count());
                             });
     console.RegisterCommand("ripple_trail", "Leave rings on the water ahead of the eye, as if somebody had just waded across it: ripple_trail [steps]",
                             [this](const std::vector<std::string>& args)

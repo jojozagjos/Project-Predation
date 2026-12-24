@@ -180,7 +180,7 @@ void PredationGame::LoadFootsteps(AudioEngine& audio)
                   static_cast<double>(trimmed) / 48000.0);
 }
 
-bool PredationGame::UnderOutpostRoof(const glm::vec3& at, float margin) const
+bool PredationGame::UnderOutpostRoof(const glm::vec3& at, float margin, bool open) const
 {
     if (ShipMap::Aboard(at) || m_ship.InHangar(at))
     {
@@ -188,7 +188,7 @@ bool PredationGame::UnderOutpostRoof(const glm::vec3& at, float margin) const
     }
     return std::any_of(m_outpostRoofs.begin(), m_outpostRoofs.end(), [&](const Outpost::Layout::Roof& roof)
                        {
-                           return at.x > roof.rect.x - margin && at.x < roof.rect.z + margin && at.z > roof.rect.y - margin && at.z < roof.rect.w + margin &&
+                           return (open || !roof.open) && at.x > roof.rect.x - margin && at.x < roof.rect.z + margin && at.z > roof.rect.y - margin && at.z < roof.rect.w + margin &&
                                   at.y < roof.top + margin;
                        });
 }
@@ -215,10 +215,11 @@ int PredationGame::SurfaceIndexAt(const glm::vec3& position) const
         const RayHit under = m_app->GetPhysics().RayCastStatic(position + glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f);
         name = under ? Surfaces::StepName(m_app->GetPhysics().Tag(under.body)) : nullptr;
         // On a site's own ground, where its rock shows through it
-        if (under && m_facility.Built() && m_facility.Contains(position) && !m_facility.GetLook().steep.empty() && !m_facility.Plan().Indoors(position))
+        const SiteMap* place = under ? GroundHere(position) : nullptr;
+        if (place != nullptr && !place->GetLook().steep.empty() && !place->Plan().Indoors(position))
         {
-            const SiteTerrain& ground = m_facility.Terrain();
-            const SiteMap::Look& look = m_facility.GetLook();
+            const SiteTerrain& ground = place->Terrain();
+            const SiteMap::Look& look = place->GetLook();
             const bool onGround = std::abs(under.position.y - ground.Height(position.x, position.z)) < 0.15f &&
                                   m_app->GetPhysics().Tag(under.body) == Surfaces::StepOfSet(look.surface, false);
             if (onGround && Surfaces::OutcropAt(position.x, position.z, ground.Normal(position.x, position.z).y))
@@ -470,43 +471,20 @@ void PredationGame::UpdateSounds(float dt)
             const SiteMap* ground = GroundHere(where);
             if (surface >= 0 && surface < static_cast<int>(m_footsteps.size()) && ground != nullptr)
             {
-                const std::string& underfoot = m_footsteps[static_cast<size_t>(surface)].name;
-                // Out under the sky
-                const bool onGround = std::abs(where.y - ground->Terrain().Height(where.x, where.z)) < 0.25f &&
-                                      !ground->Plan().Indoors(where) && !(ground == &m_facility && m_facility.Shuttle().Aboard(where));
-                const bool soft = underfoot == "sand" || underfoot == "snow" || underfoot == "dirt";
-                const bool natural = underfoot != "metal" && underfoot != "concrete" && underfoot != "wood";
-                const bool snowedOver = natural && m_surfaceSnow > 0.3f;
-                const bool muddy = m_surfaceWet > 0.5f && (underfoot == "grass" || underfoot == "dirt");
                 // Not lying down
-                if (onGround && depth < 0.02f && (soft || snowedOver || muddy) && stance != PlayerStance::Prone)
+                if (depth < 0.02f && stance != PlayerStance::Prone)
                 {
-                    const SiteMap::Look& look = ground->GetLook();
-                    const Weather::Kind kind = Weather::KindOf(look.weather);
-                    const float amount = std::clamp(look.weatherAmount, 0.0f, 1.0f);
-                    double last = Footprints::kLast;
-                    if (kind == Weather::Kind::Snow)
-                    {
-                        last = glm::mix(Footprints::kLast, 30.0, static_cast<double>(glm::smoothstep(0.1f, 0.8f, amount)));
-                    }
-                    else if (kind == Weather::Kind::Dust)
-                    {
-                        last = glm::mix(Footprints::kLast, 25.0, static_cast<double>(glm::smoothstep(0.2f, 0.9f, amount)));
-                    }
-                    else if (kind == Weather::Kind::Rain)
-                    {
-                        last = glm::mix(Footprints::kLast, 70.0, static_cast<double>(amount));
-                    }
                     const bool left = crossed(0.0f);
-                    glm::vec3 at = where;
-                    float turned = facing;
+                    const float turned = body != nullptr ? body->BodyYaw() : facing;
+                    const glm::vec3 across{std::cos(turned), 0.0f, std::sin(turned)};
+                    glm::vec3 at = where + across * (left ? -0.1f : 0.1f);
                     if (body != nullptr)
                     {
-                        turned = body->BodyYaw();
-                        const glm::vec3 across{std::cos(turned), 0.0f, std::sin(turned)};
-                        at = body->GetPose().GlobalPosition(body->Rig().foot[left ? 0 : 1]) + across * (left ? 0.09f : -0.09f);
+                        // The sole reaches on ahead of the ankle
+                        at = body->GetPose().GlobalPosition(body->Rig().foot[left ? 0 : 1]) + glm::vec3(std::sin(turned), 0.0f, -std::cos(turned)) * 0.06f;
                     }
-                    m_footprints.Leave(*ground, at, turned, left, m_campaign.clock, last);
+                    at.y = ground->Terrain().Height(at.x, at.z);
+                    PressFoot(at, turned, left, std::abs(where.y - at.y) > 0.25f ? 0.0f : glm::length(glm::vec2(velocity.x, velocity.z)) > 3.6f ? 1.2f : 1.0f, static_cast<uint8_t>(player));
                 }
             }
         }

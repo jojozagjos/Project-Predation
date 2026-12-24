@@ -30,6 +30,7 @@ struct Outdoors
         setup.biome = biome;
         setup.water = sea;
         setup.ground = [sea](float, float) { return sea ? -40.0f : 0.0f; };
+        setup.top = [](float, float) { return 0.0f; };
         setup.depth = [sea](const glm::vec3& at, float& surface)
         {
             surface = 0.0f;
@@ -78,6 +79,43 @@ TEST_CASE("Fish swim smoothly and none is lost from sight while somebody swims a
         before = std::move(now);
     }
     CHECK(seen > 1000);
+}
+
+TEST_CASE("Birds stay over the sea however deep it is, and fish keep down from the top of it", "[wildlife]")
+{
+    int schools = 0;
+    int birds = 0;
+    for (uint32_t seed = 1; seed <= 6; ++seed)
+    {
+        Outdoors sea("oceanic", true, seed);
+        const float dt = 1.0f / 30.0f;
+        for (int frame = 0; frame < 30 * 30; ++frame)
+        {
+            // Somebody swimming about just under the surface
+            const float t = static_cast<float>(frame) * dt;
+            const glm::vec3 eye{t * 2.0f, -2.0f, 0.0f};
+            const std::vector<Wildlife::Shot> shots = frame == 300 ? std::vector<Wildlife::Shot>{{eye, eye + glm::vec3(0.0f, 0.0f, 4.0f)}} : std::vector<Wildlife::Shot>{};
+            sea.wildlife.Update(sea.scene, sea.meshes, 4000.0 * seed + t, dt, eye, 1.0f, 0.0f, shots, {glm::vec4(eye, 3.6f)});
+            for (size_t f = 0; f < sea.wildlife.FlockCentres().size(); ++f)
+            {
+                for (const glm::vec3& bird : sea.wildlife.BirdsOf(f))
+                {
+                    REQUIRE(bird.y > 1.0f);
+                    ++birds;
+                }
+            }
+            for (size_t s = 0; s < sea.wildlife.Schools(); ++s)
+            {
+                for (const glm::vec3& fish : sea.wildlife.FishOf(s))
+                {
+                    REQUIRE(fish.y < -2.5f);
+                }
+            }
+        }
+        schools += static_cast<int>(sea.wildlife.Schools());
+    }
+    CHECK(birds > 1000);
+    CHECK(schools > 6);
 }
 
 TEST_CASE("A fish that is shot dies, and the rest of its school goes off from it", "[wildlife]")
@@ -161,7 +199,7 @@ TEST_CASE("What grows on the sea's floor stands on it, in no more than can be dr
     SeaFloor::Ground ground;
     ground.reach = 170.0f;
     ground.surface = 0.0f;
-    ground.clear = [](const glm::vec2&) { return true; };
+    ground.clear = [](const glm::vec2&, float) { return true; };
     ground.height = [](float x, float z) { return -20.0f + 0.5f * std::sin(x * 0.05f) * std::cos(z * 0.05f); };
     size_t vertices = 0;
     std::array<size_t, SeaFloor::kStuffs> each{};

@@ -1,5 +1,6 @@
 #include "Engine/Net/BitStream.h"
 #include "Engine/Net/Transport.h"
+#include "Game/Creature/CreatureRig.h"
 #include "Game/Interaction/Interactable.h"
 #include "Game/Net/Protocol.h"
 
@@ -975,8 +976,8 @@ TEST_CASE("Creatures are sent as state: what they are, where, and what their bod
     BitWriter writer;
     WriteCreatureState(writer, sent);
     const std::vector<uint8_t>& bytes = writer.Finish();
-    // Eight creatures in 172 bytes
-    CHECK(bytes.size() <= 175);
+    // Eight creatures in 177 bytes
+    CHECK(bytes.size() <= 180);
 
     BitReader reader(bytes.data(), bytes.size());
     CreatureStateMessage received;
@@ -1284,6 +1285,9 @@ TEST_CASE("What a creature is doing, and who it has hold of, go across with it",
     CreatureSnapshot& leaping = sent.creatures[1];
     leaping.id = 2;
     leaping.airborne = 0.5f;
+    leaping.action = static_cast<uint8_t>(RigAction::Take);
+    leaping.holds = 211;
+    leaping.has = true;
 
     BitWriter writer;
     WriteCreatureState(writer, sent);
@@ -1292,13 +1296,16 @@ TEST_CASE("What a creature is doing, and who it has hold of, go across with it",
     CreatureStateMessage received;
     REQUIRE(ReadCreatureState(reader, received));
     REQUIRE(received.count == 2);
+    CHECK(received.creatures[0].holds == -1);
+    CHECK(received.creatures[1].action == static_cast<uint8_t>(RigAction::Take));
+    CHECK(received.creatures[1].holds == 211);
+    CHECK(received.creatures[1].has);
     CHECK(received.creatures[0].action == 1);
     CHECK(received.creatures[0].actionPhase == Catch::Approx(0.4f).margin(0.02));
     CHECK(received.creatures[0].actionSide == -1);
     CHECK(glm::distance(received.creatures[0].actionTarget, swiping.actionTarget) < 0.01f);
     CHECK(received.creatures[0].look);
     CHECK(glm::distance(received.creatures[0].lookAt, swiping.lookAt) < 0.01f);
-    CHECK(received.creatures[1].action == 0);
     CHECK_FALSE(received.creatures[1].look);
     CHECK(received.creatures[1].airborne == Catch::Approx(0.5f).margin(0.02));
 
@@ -1422,6 +1429,7 @@ TEST_CASE("The ship's travel round-trips exactly, setting out and the orbit with
     travel.clock = 12345.678901234;
     travel.system = 0x0123456789ABCDEFull;
     travel.underway = true;
+    travel.pad = 3;
     travel.target = 5;
     travel.body = -1;
     travel.region = 2;
@@ -1442,6 +1450,7 @@ TEST_CASE("The ship's travel round-trips exactly, setting out and the orbit with
     CHECK(received.clock == travel.clock);
     CHECK(received.position == travel.position);
     CHECK(received.velocity == travel.velocity);
+    CHECK(received.pad == 3);
     CHECK(received.target == 5);
     CHECK(received.from == 4);
     CHECK(received.setOut == travel.setOut);

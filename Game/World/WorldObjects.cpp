@@ -569,6 +569,21 @@ int WorldObjects::ChooseSlot(const std::vector<Pickup>& existing, int requested)
     return static_cast<int>(existing.size());
 }
 
+void WorldObjects::ShowPickup(Scene& scene, int index, const Transform& at) const
+{
+    const Pickup& pickup = m_pickups[static_cast<size_t>(index)];
+    for (size_t part = 0; part < pickup.parts.size() && part < pickup.partRest.size(); ++part)
+    {
+        if (Transform* transform = scene.GetTransform(pickup.parts[part]))
+        {
+            const glm::mat4 world = glm::translate(glm::mat4(1.0f), at.position) * glm::mat4_cast(at.rotation) * pickup.partRest[part];
+            transform->position = glm::vec3(world[3]);
+            transform->rotation = glm::quat_cast(glm::mat3(world));
+            transform->scale = glm::vec3(1.0f);
+        }
+    }
+}
+
 int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                               InteractionSystem& interactions, const ItemDatabase& items, ItemId item,
                               int count, const glm::vec3& position, const glm::vec3& velocity,
@@ -874,19 +889,7 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
             physics.SetTransform(pickup.body, slid);
         }
         const Transform body = physics.GetTransform(pickup.body);
-        for (size_t part = 0; part < pickup.parts.size() && part < pickup.partRest.size(); ++part)
-        {
-            Transform* transform = scene.GetTransform(pickup.parts[part]);
-            if (transform == nullptr)
-            {
-                continue;
-            }
-            const glm::mat4 world = glm::translate(glm::mat4(1.0f), body.position) *
-                                    glm::mat4_cast(body.rotation) * pickup.partRest[part];
-            transform->position = glm::vec3(world[3]);
-            transform->rotation = glm::quat_cast(glm::mat3(world));
-            transform->scale = glm::vec3(1.0f);
-        }
+        ShowPickup(scene, static_cast<int>(&pickup - m_pickups.data()), body);
 
         // Anything that has fallen out of the level is gone
         if (body.position.y < -25.0f)

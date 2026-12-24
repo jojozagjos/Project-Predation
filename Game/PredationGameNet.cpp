@@ -719,6 +719,11 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::WindowBroken:
+        if (GlassAtOutpost() && event.index >= PaneCount() && !m_outpostInteriors.Done())
+        {
+            m_panesToBreak.push_back(event);
+            break;
+        }
         ShowWindowBroken(event.index, event.position, event.direction, event.quiet);
         break;
 
@@ -1509,7 +1514,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         avatar->state.mantling = remote.mantling;
         avatar->state.swimming = remote.swimming;
         // On a ladder
-        const std::vector<Ladder>& ladders = m_facility.Ladders();
+        const std::vector<Ladder>& ladders = m_ladders;
         avatar->state.climbing = remote.climbing && remote.ladder < ladders.size();
         if (avatar->state.climbing)
         {

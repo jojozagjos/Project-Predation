@@ -9,6 +9,9 @@ uniform vec4 u_materialParams; // w = 1 cut out (Material::cutout)
 uniform vec4 u_wind;           // xy = the wind, metres a second along x and z
 uniform vec4 u_viewOrigin;     // where the view is drawn from; u_model is from there
 uniform vec4 u_surfaceWeather;
+uniform vec4 u_groundParams;   // x = 1 with anything pressed into the ground
+uniform vec4 u_marks[3];
+SAMPLER2D(s_reflection, 4);    // on soft ground, what is pressed into it
 uniform vec4 u_surfaceParams;  // w = 2 laid on a body as it is at rest (Material::surfaceOnRest)
 
 // A squeeze going by: quick to fill, slow to ease
@@ -69,6 +72,14 @@ void main()
 		// A little sunk where snow lies, the snow round its foot
 		worldPosition.y -= u_surfaceWeather.y * 0.1;
 		float up = 1.0 - fract(a_texcoord0.y * 2.0);
+		// Trodden flat
+		if (u_groundParams.x > 0.5 && u_materialParams.z < -0.5 && far < 47.0)
+		{
+			vec2 trodden = texture2DLod(s_reflection, worldPosition.xz * u_marks[0].y, 0.0).zw;
+			float flat_ = clamp(trodden.y * 1.6, 0.0, 1.0) * (1.0 - smoothstep(38.0, 47.0, far));
+			worldPosition.y -= flat_ * (0.03 + 0.16 * up);
+			worldPosition.xz += vec2(a_color0.b - 0.5, a_color0.r * 0.3 - 0.1) * flat_ * up * 0.35;
+		}
 		// Further off, all of a shade
 		float shade = mix(mix(0.5, 1.0, smoothstep(0.0, 0.7, up)) * (0.6 + 0.8 * a_color0.b), 0.82, smoothstep(25.0, 70.0, far));
 		colour = vec4(vec3_splat(shade), grown);

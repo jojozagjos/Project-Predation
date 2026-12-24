@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 82;
+inline constexpr uint16_t kProtocolVersion = 84;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -237,6 +237,7 @@ struct TravelMessage
     uint64_t system = 0;
     bool underway = false;
     bool landed = false; // the ship itself on the ground at a hub
+    uint8_t pad = 0;     // on which of its pads
     int8_t target = -1;
     int8_t body = -1;
     int8_t region = -1;
@@ -384,6 +385,9 @@ struct CreatureSnapshot
     float wallYaw = 0.0f;
     // Up on its back legs (Creature::StandWanted)
     bool stand = false;
+    // Which of the things lying about it is taking, and whether it has it yet
+    int16_t holds = -1;
+    bool has = false;
 };
 
 // The giant at a site, when there is one (Giant)
