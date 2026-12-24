@@ -2279,6 +2279,9 @@ private:
         // Where on the giant
         glm::vec3 at{0.0f};
         BodyHandle body;
+        // Where the creature was last, once it has been anywhere
+        glm::vec3 was{0.0f};
+        bool placed = false;
     };
     static constexpr uint16_t kGiantAlight = 0xFFFF;
     Flames m_flames;

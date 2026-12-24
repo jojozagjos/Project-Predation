@@ -78,7 +78,7 @@ void Flames::Light(const glm::vec3& at, const glm::vec3& normal, float seconds)
     m_patches.push_back(patch);
 }
 
-void Flames::Lick(const glm::vec3& at, float size)
+void Flames::Lick(const glm::vec3& at, float size, const glm::vec3& carried, uint32_t burning)
 {
     if (m_gouts.size() >= kMostGouts)
     {
@@ -86,12 +86,26 @@ void Flames::Lick(const glm::vec3& at, float size)
     }
     Gout gout;
     gout.at = at;
-    gout.velocity = {(Random() - 0.5f) * 0.6f, 1.1f + 1.1f * Random(), (Random() - 0.5f) * 0.6f};
+    // Held to what burns, and torn off it only at the end
+    gout.velocity = glm::vec3((Random() - 0.5f) * 0.4f, 0.35f + 0.5f * Random(), (Random() - 0.5f) * 0.4f);
+    gout.carried = carried;
+    gout.burning = burning;
     gout.reach = 1000.0f;
-    gout.life = 0.35f + 0.3f * Random();
+    gout.life = 0.28f + 0.22f * Random();
     gout.size = size;
     gout.seed = Random() * 40.0f;
     m_gouts.push_back(gout);
+}
+
+void Flames::Carry(uint32_t burning, const glm::vec3& moved)
+{
+    for (Gout& gout : m_gouts)
+    {
+        if (gout.burning == burning)
+        {
+            gout.at += moved * (1.0f - 0.35f * std::clamp(gout.age / gout.life, 0.0f, 1.0f));
+        }
+    }
 }
 
 void Flames::Update(float dt)
@@ -184,12 +198,12 @@ void Flames::Sprites(std::vector<Sprite>& out) const
         {
             sprite.look = Sprite::Look::Flame;
             sprite.frame = gout.seed * 0.618f + gout.age / kFlameLoop;
-            sprite.along = glm::normalize(glm::vec3(gout.velocity.x * 0.25f, 1.0f, gout.velocity.z * 0.25f));
-            sprite.size = gout.size * 2.6f * (1.0f - 0.35f * t);
+            sprite.along = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - glm::vec3(gout.carried.x, 0.0f, gout.carried.z) * 0.22f);
+            sprite.size = gout.size * 2.6f * (1.0f - 0.55f * t);
             sprite.length = sprite.size * 1.25f;
             sprite.at += sprite.along * (sprite.length * (0.5f - kFlameFoot));
             sprite.colour = glm::vec3(0.5f);
-            sprite.alpha = 0.85f * glm::smoothstep(0.0f, 0.2f, t) * (1.0f - glm::smoothstep(0.55f, 1.0f, t));
+            sprite.alpha = 0.85f * glm::smoothstep(0.0f, 0.2f, t) * (1.0f - glm::smoothstep(0.4f, 1.0f, t));
         }
         out.push_back(sprite);
     }

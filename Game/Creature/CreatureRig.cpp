@@ -37,6 +37,33 @@ glm::vec3 Apply(const glm::mat4& m, const glm::vec3& p)
     return glm::vec3(m * glm::vec4(p, 1.0f));
 }
 
+// How far each joint of a tail bends from how it is held, in radians
+constexpr float kTailBend = 0.4f;
+
+// The turn from one direction to another
+glm::quat Turned(const glm::vec3& from, const glm::vec3& to)
+{
+    const glm::vec3 axis = glm::cross(from, to);
+    const float w = 1.0f + glm::dot(from, to);
+    return w < 1.0e-4f ? glm::quat(1.0f, 0.0f, 0.0f, 0.0f) : glm::normalize(glm::quat(w, axis.x, axis.y, axis.z));
+}
+
+// A direction brought to within `most` of another
+glm::vec3 Within(const glm::vec3& of, const glm::vec3& way, float most)
+{
+    const float cosine = std::clamp(glm::dot(of, way), -1.0f, 1.0f);
+    if (std::acos(cosine) <= most)
+    {
+        return way;
+    }
+    glm::vec3 side = way - of * cosine;
+    if (glm::length(side) < 1.0e-4f)
+    {
+        side = glm::cross(of, std::abs(of.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f));
+    }
+    return of * std::cos(most) + glm::normalize(side) * std::sin(most);
+}
+
 // A rotation about a point
 glm::mat4 RotateAbout(const glm::vec3& pivot, const glm::quat& turn)
 {
@@ -139,6 +166,19 @@ void CreatureRig::Init(const CreatureAnatomy& anatomy, const CreatureSkin& skin,
         foot.planted = Apply(m_root, leg.foot);
         foot.yaw = yaw;
         foot.group = (static_cast<int>(i / 2) + (leg.side > 0.0f ? 1 : 0)) % 2;
+    }
+    m_trunk.clear();
+    for (size_t v = 0; v < skin.weights.size(); v += 13)
+    {
+        float held = 0.0f;
+        for (size_t k = 0; k < 4; ++k)
+        {
+            held += std::find(skin.spine.begin(), skin.spine.end(), static_cast<int>(skin.weights[v].bone[k])) != skin.spine.end() ? skin.weights[v].weight[k] : 0.0f;
+        }
+        if (held > 0.6f)
+        {
+            m_trunk.push_back(static_cast<uint32_t>(v));
+        }
     }
     m_tailPoints.clear();
     m_tailVelocity.clear();
@@ -411,6 +451,7 @@ void CreatureRig::Update(const RigInput& input)
     const bool lying = input.action == RigAction::Sleep && input.actionPhase >= 1.0f;
     m_sleep += ((lying ? 1.0f : 0.0f) - m_sleep) * Ease(lying ? 1.3f : 4.5f, dt);
     const float sleep = Smooth(m_sleep);
+    m_upright *= 1.0f - sleep;
     const float sleepSide = (a.seed & 1u) != 0u ? 1.0f : -1.0f;
     const glm::vec3 flatVelocity = input.velocity - surfaceUp * glm::dot(input.velocity, surfaceUp);
     const float speed = glm::length(flatVelocity);
@@ -667,10 +708,12 @@ void CreatureRig::Update(const RigInput& input)
     const glm::vec3 pivot{0.0f, a.hipHeight * 0.6f, 0.0f};
     // Up on its back legs
     const float restSlope = std::atan2(m_rest.shoulders.y - m_rest.rump.y, std::max(m_rest.rump.z - m_rest.shoulders.z, 0.1f));
-    // One built as a person bends at the hips to get down to the ground
-    const float stoop = std::max(Smooth(std::min(duck * 1.3f, 1.0f)), a.person ? Smooth(m_feed) : 0.0f);
+    // One built as a person bends at the hips to get down to the ground, and any lies flat
+    const float stoop = std::max(Smooth(std::min(duck * 1.3f, 1.0f)), std::max(a.person ? Smooth(m_feed) : 0.0f, sleep));
     const float uprightAngle = glm::mix(std::max(Smooth(m_upright) * std::max(a.uprightLean - restSlope, 0.0f), rearing), std::min(-restSlope * 0.85f, 0.0f), stoop);
     glm::mat4 standUp(1.0f);
+    // One built as a person lies on its side
+    glm::mat4 onSide(1.0f);
     if (std::abs(uprightAngle) > 1e-4f)
     {
         float hindmost = 0.0f;
@@ -680,9 +723,13 @@ void CreatureRig::Update(const RigInput& input)
         }
         const glm::vec3 hips{0.0f, a.HipY(hindmost), -a.length * 0.5f + a.length * hindmost};
         standUp = RotateAbout(hips, glm::angleAxis(uprightAngle, glm::vec3(1.0f, 0.0f, 0.0f)));
+        if (a.person && sleep > 0.0f)
+        {
+            onSide = RotateAbout(hips, glm::angleAxis(1.3f * sleepSide * sleep, glm::vec3(0.0f, 0.0f, 1.0f)));
+        }
         rise += 0.08f * a.hipHeight * std::max(Smooth(m_upright), held * (rearing > 0.0f ? 1.0f : 0.0f)) * (1.0f - duck);
     }
-    const glm::mat4 body = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, m_lift + bob - crouchDrop - lieDrop + rise, -forward) + jitter) * standUp *
+    const glm::mat4 body = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, m_lift + bob - crouchDrop - lieDrop - m_restDown + rise, -forward) + jitter) * RotateAbout(pivot, glm::angleAxis(m_restTip, glm::vec3(1.0f, 0.0f, 0.0f))) * onSide * standUp *
                            RotateAbout(pivot, glm::angleAxis(m_pitch + 0.11f * m_rock * room, glm::vec3(1.0f, 0.0f, 0.0f)) *
                                                   glm::angleAxis(roll, glm::vec3(0.0f, 0.0f, 1.0f)));
 
@@ -706,7 +753,12 @@ void CreatureRig::Update(const RigInput& input)
     {
         glm::vec3 p = joints[k];
         // Curled round to one side, asleep
-        p = Apply(RotateAbout(glm::vec3(0.0f, p.y, middle), glm::angleAxis(-(m_bend + 0.42f * sleepSide * sleep) * bendShare[k], up)), p);
+        p = Apply(RotateAbout(glm::vec3(0.0f, p.y, middle), glm::angleAxis(-(m_bend + (a.person ? 0.0f : 0.42f) * sleepSide * sleep) * bendShare[k], up)), p);
+        if (a.person && k > 1)
+        {
+            // Its back rounded, its chest drawn in towards its knees
+            p = Apply(RotateAbout(skin.bones[static_cast<size_t>(spine[1])].head, glm::angleAxis((k == 2 ? -0.35f : -0.55f) * sleep, glm::vec3(1.0f, 0.0f, 0.0f))), p);
+        }
         joints[k] = Apply(body, p);
     }
     joints[3] = joints[2] + flinch * (joints[3] - joints[2]);
@@ -783,8 +835,8 @@ void CreatureRig::Update(const RigInput& input)
     yawTarget += sniff * 0.12f * std::sin(t * 2.3f);
     yawTarget += 0.05f * std::sin(t * 17.0f) * shudder;
     // Asleep, its head laid down and round along its flank, the way it curls
-    yawTarget = glm::mix(yawTarget, 1.05f * sleepSide, sleep);
-    pitchTarget2 = glm::mix(pitchTarget2, -0.55f, sleep);
+    yawTarget = glm::mix(yawTarget, a.person ? 0.0f : 1.05f * sleepSide, sleep);
+    pitchTarget2 = glm::mix(pitchTarget2, a.person ? -0.45f : -0.55f, sleep);
     yawTarget = std::clamp(Wrap(yawTarget), -1.35f, 1.35f);
     pitchTarget2 = std::clamp(pitchTarget2, -0.8f - 0.65f * m_feed - uprightAngle, 0.85f);
     // Turned with weight
@@ -1028,13 +1080,29 @@ void CreatureRig::Update(const RigInput& input)
         for (size_t k = 1; k < m_tailPoints.size(); ++k)
         {
             const float stiffness = 60.0f - 30.0f * static_cast<float>(k) / static_cast<float>(m_tailPoints.size());
-            m_tailVelocity[k] += ((target[k] - m_tailPoints[k]) * stiffness - m_tailVelocity[k] * 7.0f) * dt;
+            m_tailVelocity[k] += ((target[k] - m_tailPoints[k]) * stiffness - (m_tailVelocity[k] - input.velocity * 0.92f) * 7.0f) * dt;
             m_tailPoints[k] += m_tailVelocity[k] * dt;
             const SkinBone& bone = skin.bones[static_cast<size_t>(skin.tail[k - 1])];
             const float length = glm::distance(bone.head, bone.tail);
             const glm::vec3 along = m_tailPoints[k] - m_tailPoints[k - 1];
             const float have = glm::length(along);
             m_tailPoints[k] = m_tailPoints[k - 1] + (have > 1e-5f ? along / have : glm::normalize(target[k] - target[k - 1])) * length;
+            // Each joint bends only so far
+            {
+                glm::vec3 straight = glm::normalize(target[k] - target[k - 1]);
+                if (k > 1)
+                {
+                    const glm::vec3 before = glm::normalize(m_tailPoints[k - 1] - m_tailPoints[k - 2]);
+                    straight = Turned(glm::normalize(target[k - 1] - target[k - 2]), before) * straight;
+                }
+                const glm::vec3 now = glm::normalize(m_tailPoints[k] - m_tailPoints[k - 1]);
+                const glm::vec3 kept = Within(straight, now, kTailBend);
+                if (glm::dot(kept, now) < 0.9999f)
+                {
+                    m_tailPoints[k] = m_tailPoints[k - 1] + kept * length;
+                    m_tailVelocity[k] *= std::exp(-20.0f * dt);
+                }
+            }
             // Dragged along whatever it is on
             const float above = glm::dot(m_tailPoints[k] - input.position, surfaceUp);
             if (above < bone.radius * 0.8f)
@@ -1300,9 +1368,33 @@ void CreatureRig::Update(const RigInput& input)
             m_feet[i].planted = Apply(m_root, glm::vec3(foot.x, foot.y - pair.thickness, foot.z));
         }
 
-        glm::vec3 ankleTarget = reach > 0.0f || input.airborne > 0.0f ? foot : foot + glm::vec3(0.0f, pair.thickness, 0.0f);
+        // Asleep: one built as a person with its knees and hands drawn up before it, one on two legs sat down on them
+        const bool folded = sleep > 0.001f && (a.person || (a.plan == BodyPlan::Biped && !pair.held && !pair.arm));
+        glm::vec3 foldedPole{0.0f};
+        if (folded && a.person)
+        {
+            const glm::vec3 belly = glm::normalize(glm::vec3(body * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
+            const glm::vec3 legsWay = glm::normalize(glm::vec3(body * glm::vec4(0.0f, -1.0f, 0.0f, 0.0f)));
+            const bool hand = pair.along < 0.5f;
+            glm::vec3 drawn = hand ? hip + belly * (0.62f * pair.upper) - legsWay * std::max(0.1f * pair.upper, 0.75f * (pair.lower - pair.upper))
+                                   : hip + belly * (0.8f * pair.upper - 0.55f * pair.lower) + legsWay * (0.55f * pair.upper + 0.8f * pair.lower);
+            // The upper of the two laid down in front of the lower
+            drawn += belly * (leg.side * sleepSide < 0.0f ? 0.0f : 0.3f * pair.upper);
+            drawn.y = pair.thickness;
+            foot = glm::mix(foot, drawn, sleep);
+            hanging *= 1.0f - sleep;
+            foldedPole = hand ? legsWay + belly * 0.4f : belly;
+            toeForward = glm::normalize(glm::mix(toeForward, hand ? belly * 0.4f - legsWay : belly * 0.6f + legsWay * 0.5f, sleep) + glm::vec3(1.0e-4f));
+        }
+        else if (folded)
+        {
+            foot = glm::mix(foot, glm::vec3(leg.side * std::max(std::abs(hip.x) + pair.thickness, a.width * 0.55f + pair.foot * 0.35f), std::min(foot.y, hip.y), hip.z - 0.15f * pair.lower), sleep);
+            foldedPole = glm::vec3(leg.side * 0.3f, -0.15f, 1.0f);
+        }
+
+        glm::vec3 ankleTarget = reach > 0.0f || input.airborne > 0.0f || (folded && a.person) ? foot : foot + glm::vec3(0.0f, pair.thickness, 0.0f);
         // Nothing through a wall
-        if (input.probe)
+        if (input.probe && !folded)
         {
             const glm::vec3 from = Apply(m_root, hip);
             const glm::vec3 to = Apply(m_root, ankleTarget);
@@ -1322,10 +1414,14 @@ void CreatureRig::Update(const RigInput& input)
         {
             pole = glm::normalize(glm::vec3(leg.side * glm::mix(0.7f, 0.3f, hanging), -0.25f, 0.7f));
         }
+        if (folded)
+        {
+            pole = glm::normalize(glm::mix(pole, glm::normalize(foldedPole), sleep) + glm::vec3(0.0f, 1.0e-4f, 0.0f));
+        }
         Foot& twistState = m_feet[i];
         const glm::vec3 limbAxis = glm::length(ankleTarget - hip) > 1e-4f ? glm::normalize(ankleTarget - hip) : glm::vec3(0.0f, -1.0f, 0.0f);
         const auto swungPole = [&](float angle) { return glm::angleAxis(angle, limbAxis) * pole; };
-        if (input.probe)
+        if (input.probe && !folded)
         {
             const auto intoWall = [&](float angle)
             {
@@ -1396,6 +1492,36 @@ void CreatureRig::Update(const RigInput& input)
     for (size_t b = 0; b < skin.bones.size(); ++b)
     {
         m_skinning[b] = m_bones[b] * skin.bones[b].restInverse;
+    }
+    // Its weight let down onto whatever of it is lowest
+    if (sleep > 0.0f && !m_trunk.empty())
+    {
+        float frontLow = 1.0e6f;
+        float rearLow = 1.0e6f;
+        for (const uint32_t v : m_trunk)
+        {
+            float height = 0.0f;
+            for (size_t k = 0; k < 4; ++k)
+            {
+                height += skin.weights[v].weight[k] * Apply(m_skinning[skin.weights[v].bone[k]], skin.mesh.vertices[v].position).y;
+            }
+            float& end = skin.mesh.vertices[v].position.z < middle ? frontLow : rearLow;
+            end = std::min(end, height);
+        }
+        const float lowest = std::min(frontLow, rearLow);
+        if (m_sleep < 0.01f)
+        {
+            m_bellyUp = lowest;
+            m_restDown = 0.0f;
+            m_restTip = 0.0f;
+        }
+        else
+        {
+            const float wanted = glm::mix(m_bellyUp, -0.015f * a.hipHeight, sleep);
+            m_restDown += (lowest - wanted) * Ease(14.0f, dt);
+            const float tip = m_restTip + std::clamp((rearLow - frontLow) / a.length, -0.5f, 0.5f);
+            m_restTip += (std::clamp(tip, -0.4f, 0.4f) * sleep - m_restTip) * Ease(5.0f, dt);
+        }
     }
 }
 

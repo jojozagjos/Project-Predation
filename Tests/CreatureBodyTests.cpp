@@ -13,8 +13,11 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
+#include <string>
+#include <vector>
 
 using namespace pred;
 
@@ -205,6 +208,140 @@ TEST_CASE("Running, its feet land as far ahead of its hips as they are left behi
             INFO("seed " << seed << " at " << speed << " m/s: " << behind / static_cast<float>(counted) << " m behind, legs " << legs / static_cast<float>(counted));
             CHECK(std::abs(behind) < 0.16f * legs);
         }
+    }
+}
+
+namespace
+{
+// The first few seeds whose bodies answer to `want`
+template <typename Want>
+std::vector<uint32_t> SeedsWith(size_t count, const Want& want)
+{
+    std::vector<uint32_t> seeds;
+    for (uint32_t seed = 1; seed < 4000 && seeds.size() < count; ++seed)
+    {
+        if (want(CreatureAnatomy::FromSeed(seed)))
+        {
+            seeds.push_back(seed);
+        }
+    }
+    return seeds;
+}
+} // namespace
+
+TEST_CASE("Asleep, a creature lies on the ground, not over it or in it", "[creature][rig]")
+{
+    std::vector<uint32_t> seeds = SeedsWith(2, [](const CreatureAnatomy& a) { return a.person; });
+    for (const uint32_t seed : SeedsWith(2, [](const CreatureAnatomy& a) { return a.plan == BodyPlan::Biped && !a.person; }))
+    {
+        seeds.push_back(seed);
+    }
+    for (const uint32_t seed : SeedsWith(2, [](const CreatureAnatomy& a) { return a.Rest().legs.size() >= 6; }))
+    {
+        seeds.push_back(seed);
+    }
+    REQUIRE(seeds.size() >= 5);
+    for (const uint32_t seed : seeds)
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        const CreatureSkin skin = CreatureSkin::Build(anatomy);
+        CreatureRig rig;
+        rig.Init(anatomy, skin, glm::vec3(0.0f), 0.0f);
+        RigInput input;
+        input.dt = 1.0f / 60.0f;
+        input.action = RigAction::Sleep;
+        input.actionPhase = 1.0f;
+        // Never sunk into it on the way down
+        float deepest = 0.0f;
+        for (int i = 0; i < 600; ++i)
+        {
+            input.time += input.dt;
+            rig.Update(input);
+            for (const int bone : skin.spine)
+            {
+                deepest = std::min(deepest, rig.Bones()[static_cast<size_t>(bone)][3].y);
+            }
+        }
+        CHECK(deepest >= 0.0f);
+        const float hips = rig.Bones()[static_cast<size_t>(skin.pelvis)][3].y;
+        const float chest = rig.Bones()[static_cast<size_t>(skin.chest)][3].y;
+        std::vector<float> heights;
+        float highest = 0.0f;
+        for (size_t v = 0; v < skin.weights.size(); v += 5)
+        {
+            glm::vec3 at(0.0f);
+            float onTrunk = 0.0f;
+            for (size_t k = 0; k < 4; ++k)
+            {
+                const int bone = skin.weights[v].bone[k];
+                at += skin.weights[v].weight[k] * glm::vec3(rig.Skinning()[static_cast<size_t>(bone)] * glm::vec4(skin.mesh.vertices[v].position, 1.0f));
+                onTrunk += std::find(skin.spine.begin(), skin.spine.end(), bone) != skin.spine.end() ? skin.weights[v].weight[k] : 0.0f;
+            }
+            if (onTrunk > 0.6f)
+            {
+                heights.push_back(at.y);
+            }
+            highest = std::max(highest, at.y);
+        }
+        // Not counting the odd lump on it
+        std::sort(heights.begin(), heights.end());
+        const float trunk = heights[heights.size() / 50];
+        INFO("seed " << seed << ": " << anatomy.Describe() << ", trunk " << trunk << " m off the ground, top " << highest << " m, hips stand at " << anatomy.hipHeight << ", lie at " << hips << " and chest at " << chest);
+        CHECK(std::abs(hips - chest) < 0.3f * anatomy.length);
+        CHECK(std::abs(trunk) < 0.06f * std::max(anatomy.hipHeight, 0.5f));
+        CHECK(highest < anatomy.hipHeight * 1.6f + anatomy.depth);
+    }
+}
+
+TEST_CASE("Running, turning and stopping, a tail bends in a curve and never folds", "[creature][rig]")
+{
+    std::vector<uint32_t> seeds = SeedsWith(4, [](const CreatureAnatomy& a) { return a.plan == BodyPlan::Biped && a.tailLength > 0.2f; });
+    for (const uint32_t seed : SeedsWith(4, [](const CreatureAnatomy& a) { return a.plan != BodyPlan::Biped && a.tailLength > 0.2f; }))
+    {
+        seeds.push_back(seed);
+    }
+    REQUIRE(seeds.size() == 8);
+    for (const uint32_t seed : seeds)
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        const CreatureSkin skin = CreatureSkin::Build(anatomy);
+        CreatureRig rig;
+        rig.Init(anatomy, skin, glm::vec3(0.0f), 0.0f);
+        RigInput input;
+        input.dt = 1.0f / 60.0f;
+        float sharpest = 0.0f;
+        int when = 0;
+        float low = 1.0e6f;
+        float high = -1.0e6f;
+        for (int i = 0; i < 600; ++i)
+        {
+            const float speed = i % 200 < 150 ? 7.0f : 0.0f;
+            input.yaw += (i / 60) % 2 == 0 ? 0.03f : -0.03f;
+            input.velocity = glm::vec3(std::sin(input.yaw), 0.0f, -std::cos(input.yaw)) * speed;
+            input.position += input.velocity * input.dt;
+            input.time += input.dt;
+            rig.Update(input);
+            const float tip = rig.Bones()[static_cast<size_t>(skin.tail.back())][3].y;
+            low = i > 60 ? std::min(low, tip) : low;
+            high = i > 60 ? std::max(high, tip) : high;
+            for (size_t k = 0; k < skin.tail.size(); ++k)
+            {
+                // Each bone against how it is held on the one before
+                const size_t bone = static_cast<size_t>(skin.tail[k]);
+                const size_t before = static_cast<size_t>(k == 0 ? skin.pelvis : skin.tail[k - 1]);
+                const glm::mat4 rest = skin.bones[before].restInverse * glm::inverse(skin.bones[bone].restInverse);
+                const glm::vec3 held = glm::normalize(glm::vec3(rig.Bones()[before] * glm::vec4(glm::vec3(rest[1]), 0.0f)));
+                const float bend = std::acos(std::clamp(glm::dot(held, glm::normalize(glm::vec3(rig.Bones()[bone][1]))), -1.0f, 1.0f));
+                if (bend > sharpest)
+                {
+                    sharpest = bend;
+                    when = i;
+                }
+            }
+        }
+        INFO("seed " << seed << ": " << glm::degrees(sharpest) << " degrees at frame " << when << ", its end between " << low << " and " << high << " m up, " << anatomy.tailLength << " m long");
+        CHECK(sharpest < glm::radians(40.0f));
+        CHECK(high - low < 0.8f * anatomy.tailLength);
     }
 }
 

@@ -143,14 +143,23 @@ void PredationGame::BurnThings(float dt)
             alight.tick = 0.0f;
             alight.owed = 0.0f;
         }
+        if (creature != nullptr)
+        {
+            if (alight.placed)
+            {
+                m_flames.Carry(it->first + 1u, creature->Position() - alight.was);
+            }
+            alight.was = creature->Position();
+            alight.placed = true;
+        }
         // Tongues of it up the body
         alight.licks += dt * 110.0f;
         for (; alight.licks >= 1.0f; alight.licks -= 1.0f)
         {
             const auto unit = [] { return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX); };
             const glm::vec3 stray{unit() - 0.5f, unit() - 0.5f, unit() - 0.5f};
-            const glm::vec3 at = giant ? alight.at : glm::mix(creature->Position(), creature->Eye(), unit());
-            m_flames.Lick(at + stray * (giant ? 1.4f : 0.42f), giant ? 0.6f : 0.21f);
+            const glm::vec3 at = giant ? alight.at : creature->OnBody(unit());
+            m_flames.Lick(at + stray * (giant ? 1.4f : 0.3f), giant ? 0.6f : 0.21f, giant ? glm::vec3(0.0f) : creature->Velocity(), giant ? 0u : it->first + 1u);
         }
         ++it;
     }
@@ -298,7 +307,8 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
         light.range = range;
         light.innerAngle = 180.0f;
         light.outerAngle = 180.0f;
-        light.sourceRadius = 0.6f;
+        // As wide as a blaze is, so that nothing by it is lit in one spot
+        light.sourceRadius = 1.3f;
         light.bounce = 0.12f;
         light.shadowKey = key;
         lights.push_back(light);
@@ -307,6 +317,30 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
     {
         fire(glm::mix(burner.from, burner.to, 0.45f), 9.0f, 22.0f, 0);
     }
+    // Moved out from the walls round it, or it lights one spot of them white
+    const PhysicsWorld& physics = m_app->GetPhysics();
+    const auto clear = [&](glm::vec3 at)
+    {
+        constexpr float kClear = 1.3f;
+        glm::vec3 push{0.0f};
+        for (int i = 0; i < 8; ++i)
+        {
+            const float round = static_cast<float>(i) * 0.7853982f;
+            const glm::vec3 way{std::cos(round), 0.0f, std::sin(round)};
+            if (const RayHit hit = physics.RayCastStatic(at, way, kClear))
+            {
+                const glm::vec3 out = -way * (kClear - hit.distance);
+                push = {std::abs(out.x) > std::abs(push.x) ? out.x : push.x, 0.0f, std::abs(out.z) > std::abs(push.z) ? out.z : push.z};
+            }
+        }
+        const float far = glm::length(push);
+        if (far > 0.01f)
+        {
+            const RayHit other = physics.RayCastStatic(at, push / far, far + 0.3f);
+            at += push / far * (other ? std::max(other.distance * 0.5f, 0.0f) : far);
+        }
+        return at;
+    };
     // Fires close together light as one
     std::vector<const Flames::Patch*> lit;
     for (const Flames::Patch& patch : m_flames.Patches())
@@ -318,7 +352,7 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
             const auto near = std::count_if(m_flames.Patches().begin(), m_flames.Patches().end(), [&](const Flames::Patch& other) { return glm::distance(other.at, patch.at) < 3.0f; });
             const float big = std::min(std::sqrt(static_cast<float>(near)), 2.2f);
             // Off what burns, or it is all that is lit
-            fire(patch.at + patch.normal * (patch.normal.y < -0.5f ? 1.1f : 0.85f), (4.5f + 2.5f * big) * (patch.normal.y < -0.5f ? 0.6f : 1.0f) * std::min(patch.left, 1.0f), kLit * (0.85f + 0.15f * big), 0xF1FE0000u + (patch.seed & 0xFFFFu));
+            fire(clear(patch.at + patch.normal * (patch.normal.y < -0.5f ? 1.1f : 0.85f)), (4.5f + 2.5f * big) * (patch.normal.y < -0.5f ? 0.6f : 1.0f) * std::min(patch.left, 1.0f), kLit * (0.85f + 0.15f * big), 0xF1FE0000u + (patch.seed & 0xFFFFu));
         }
     }
     for (const auto& [key, alight] : m_alight)
@@ -327,7 +361,7 @@ void PredationGame::GatherFireLights(std::vector<PunctualLight>& lights) const
         {
             if (creature->NetId() == key)
             {
-                fire(creature->Eye(), 5.0f, 11.0f, 0);
+                fire(clear(creature->Eye()), 5.0f, 11.0f, 0);
             }
         }
     }

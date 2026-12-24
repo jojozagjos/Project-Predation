@@ -1666,3 +1666,10 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1607 | Cargo flown between the roofs | Small unmanned carriers with four ducted fans fly pods from one flat roof's landing mat to another, up to three at once, heard as they pass. By the campaign's clock, so the same for everybody. None at abandoned outposts. |
 | 1608 | A torch beam stopped at an outpost's glass | The light in the air from a torch goes through an outpost's windows as through a site's. |
 | 1609 | Console: uses | Lists where the lifts, ladders, seats and landing mats of a site or an outpost are; windows works at outposts too. |
+| 1610 | (Your note) Creatures lie down to sleep | Every kind of body now lies on the ground asleep: four-legged ones flat with their legs folded beside them, person-shaped ones curled on their side. None hover or sink in. Their eyes shut. |
+| 1611 | (Your note) Tails bend in a curve | A tail no longer folds back through the body when its owner runs, turns or stops. |
+| 1612 | (Your note) Giants' heads | Long-snouted giants have a lower jaw that opens. The jaw joins the skull smoothly, the inside of the mouth is whole, chins are one piece, no tooth floats, and four-eyed ones have four clean sockets. Their eyes have an iris and a white instead of a black half. |
+| 1613 | (Your note) Leviathans' mouths | Tooth roots no longer show through the lower jaw, and the jaw muscles sit behind the corners of the mouth instead of being cut open by it. |
+| 1614 | (Your note) Black dots on creatures' eyes | A coarse ball inside each eye was as big as the eye and its corners showed through. It is now well inside. |
+| 1615 | (Your note) A burning creature | Flames cover its whole body, stay with it as it runs and lean back. They used to hang in the air behind it. |
+| 1616 | (Your note) Light from fires | A fire lights what is round it softly and stands off the walls, so nothing close to it turns white in one spot. |

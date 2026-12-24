@@ -892,7 +892,7 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
         return static_cast<float>(m_eyeRandom >> 8) / static_cast<float>(1u << 24);
     };
     const Behavior doing = Doing();
-    const bool asleep = m_brain.Asleep();
+    const bool asleep = m_brain.Asleep() || (m_action.kind == RigAction::Sleep && m_action.phase >= 1.0f);
     const bool fixed = m_look && (m_windup > 0.0f || doing == Behavior::Stalk || doing == Behavior::Hunt || doing == Behavior::Attack || doing == Behavior::Observe);
     if (!dead)
     {
@@ -961,6 +961,8 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
             const glm::vec3 wanted = glance * (m_look && glm::length(to) > 1.0e-3f ? glm::normalize(to) : eye.facing);
             eye.gaze = glm::normalize(glm::mix(eye.gaze, TurnedEye(eye.facing, glm::normalize(wanted), 0.62f), follow));
         }
+        // Drawn in behind its lids once they are shut
+        const float size = eye.size * (1.0f - 0.14f * glm::smoothstep(0.85f, 1.0f, closed));
         const glm::vec3 g = eye.gaze;
         const glm::vec3 right = glm::normalize(glm::cross(std::abs(g.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f), g));
         const glm::vec3 up = glm::cross(g, right);
@@ -974,7 +976,7 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
                 const glm::vec2 disc{std::cos(u) * std::sin(v), std::sin(u) * std::sin(v)};
                 MeshVertex& vertex = m_eyeShape.vertices[at++];
                 vertex.normal = right * disc.x + up * disc.y + g * std::cos(v);
-                vertex.position = eye.middle + vertex.normal * eye.size;
+                vertex.position = eye.middle + vertex.normal * size;
                 if (repaint)
                 {
                     const auto level = static_cast<uint32_t>((v < 1.5f ? EyeGlowLevel(disc.x * 1.12f, disc.y * 1.12f, m_pupil, m_shownTime * 1.3f, film) : 0.0f) * 255.0f + 0.5f);
@@ -1190,6 +1192,16 @@ glm::mat4 Creature::BoneWorld(int bone) const
         return m_ragdoll.World()[static_cast<size_t>(bone)];
     }
     return m_rig.Root() * m_pose[static_cast<size_t>(bone)];
+}
+
+glm::vec3 Creature::OnBody(float pick) const
+{
+    if (m_hitboxes.empty())
+    {
+        return m_position + glm::vec3(0.0f, m_anatomy.hipHeight, 0.0f);
+    }
+    const size_t index = std::min(static_cast<size_t>(pick * static_cast<float>(m_hitboxes.size())), m_hitboxes.size() - 1);
+    return glm::vec3(BoneWorld(m_hitboxes[index].bone)[3]);
 }
 
 bool Creature::FitsWindows() const

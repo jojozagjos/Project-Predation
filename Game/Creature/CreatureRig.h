@@ -164,6 +164,11 @@ private:
     float m_weightDipSpeed = 0.0f;
     float m_standingSide = 0.0f;
     float m_sleep = 0.0f;
+    // Vertices on the skin of its trunk, and how far it is let down to rest on them
+    std::vector<uint32_t> m_trunk;
+    float m_restDown = 0.0f;
+    float m_restTip = 0.0f; // and tipped, so both ends of it lie on the ground
+    float m_bellyUp = 0.0f; // how far off the ground it was, standing
     float m_feedReach = 0.0f;
     // Where its mouth is going, eased, in the world
     glm::vec3 m_feedAt{0.0f};

@@ -128,6 +128,8 @@ public:
     bool Ragdolled() const { return m_ragdoll.Active(); }
     // Where a bone is in the world right now, drawn or lying
     glm::mat4 BoneWorld(int bone) const;
+    // A place somewhere on its body, `pick` 0 to 1
+    glm::vec3 OnBody(float pick) const;
 
     // What the body is doing beyond walking, for everybody else to be shown
     struct Action

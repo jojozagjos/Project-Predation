@@ -30,8 +30,10 @@ public:
     void Puff(const glm::vec3& from, const glm::vec3& to, bool lands, const glm::vec3& normal);
     // Leaves a surface burning, or feeds the fire already there
     void Light(const glm::vec3& at, const glm::vec3& normal, float seconds);
-    // One tongue of flame, from something alight
-    void Lick(const glm::vec3& at, float size);
+    // One tongue of flame, from something alight known as `burning`, leaning back as it moves at `carried`
+    void Lick(const glm::vec3& at, float size, const glm::vec3& carried = glm::vec3(0.0f), uint32_t burning = 0);
+    // What burns has moved, and most of each tongue on it with it
+    void Carry(uint32_t burning, const glm::vec3& moved);
 
     void Update(float dt);
     void Sprites(std::vector<Sprite>& out) const;
@@ -46,6 +48,8 @@ private:
     {
         glm::vec3 at{0.0f};
         glm::vec3 velocity{0.0f};
+        glm::vec3 carried{0.0f};
+        uint32_t burning = 0;
         glm::vec3 normal{0.0f};
         float reach = 0.0f; // metres left before it meets something
         float age = 0.0f;   // below nought until it leaves

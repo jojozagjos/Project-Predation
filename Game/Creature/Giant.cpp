@@ -112,7 +112,11 @@ MeshData EyeBeads(const std::vector<glm::vec4>& beads, float sideways)
                 const float across = glm::dot(n, right);
                 const float high = glm::dot(n, up);
                 // Lit over most of its front, as a creature's
-                const float level = EyeGlowLevel(across / 0.92f, high / 0.92f) * glm::smoothstep(0.3f, 0.45f, front);
+                const float iris = EyeGlowLevel(across / 0.92f, high / 0.92f) * glm::smoothstep(0.12f, 0.55f, front);
+                // The white of it dull and veined, not black
+                const float vein = std::abs(std::sin(u * 9.0f + 2.5f * std::sin(v * 7.0f)) * std::sin(v * 11.0f + 1.7f * std::sin(u * 5.0f)));
+                const float white = 0.02f * (0.45f + 0.55f * glm::smoothstep(0.02f, 0.3f, vein)) * glm::smoothstep(0.75f, 0.35f, front);
+                const float level = std::max(iris, white);
                 const auto l = static_cast<uint32_t>(level * 255.0f + 0.5f);
                 vertex.color = l | (l << 8) | (l << 16) | (255u << 24);
                 mesh.vertices.push_back(vertex);
@@ -1329,6 +1333,8 @@ void Giant::BuildWalker(MeshLibrary& meshes)
         const float deep = kind == HeadKind::Blunt ? 1.1f : kind == HeadKind::Crested ? 0.85f : kind == HeadKind::Maw ? 1.35f : 1.0f;
         const float muzzleEnd = hl * (0.55f + 0.95f * snout);
         const glm::vec3 socket{hl * 0.2f * widen, hl * 0.13f, -hl * 0.62f};
+        // Its smaller eyes, up over the brow and clear of the ones under it
+        const glm::vec3 upperEye{hl * 0.05f, hl * (0.17f + 0.05f * brow), hl * 0.17f};
         // A maw's mouth low and long, the jaw under it deep
         const float mouthY = kind == HeadKind::Maw ? -hl * 0.18f : -hl * 0.13f;
         const float toothScale = kind == HeadKind::Maw ? 1.7f : kind == HeadKind::Bare ? 1.9f : 1.0f;
@@ -1340,7 +1346,12 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             for (int k = 0; k < 7; ++k)
             {
                 const float z = -hl * 0.48f - (muzzleEnd - hl * 0.55f) * static_cast<float>(k) / 6.0f;
-                const float sideX = hl * (0.25f - 0.1f * static_cast<float>(k) / 6.0f) * widen;
+                // In the lip, which draws in towards the tip
+                const float back = std::clamp((-z - hl * 0.5f) / std::max(muzzleEnd - hl * 0.5f, 0.01f), 0.0f, 1.0f);
+                const float lengthwise = (-z - (hl * 0.3f + muzzleEnd) * 0.5f) / ((muzzleEnd - hl * 0.3f) * 0.5f);
+                const float upright = (mouthY + hl * 0.05f) / (hl * (0.24f - 0.08f * back) * deep);
+                const float lip = hl * (0.27f - 0.11f * back) * std::sqrt(std::max(1.0f - lengthwise * lengthwise - upright * upright, 0.0f));
+                const float sideX = std::min(hl * (0.25f - 0.1f * static_cast<float>(k) / 6.0f), std::max(lip * 0.92f, hl * 0.03f)) * widen;
                 const float longest = k == 5 ? 1.8f : 1.0f;
                 d = std::min(d, Sdf::RoundCone(mirror, glm::vec3(sideX, mouthY + hl * 0.03f, z), glm::vec3(sideX * 0.97f, mouthY - hl * 0.05f * longest * toothScale, z),
                                                hl * 0.022f * std::sqrt(toothScale), hl * 0.004f));
@@ -1361,14 +1372,14 @@ void Giant::BuildWalker(MeshLibrary& meshes)
         const auto palate = [&](const glm::vec3& p)
         {
             const float t = alongMouth(p.z);
-            const float wide = hl * (0.18f - 0.095f * t) * widen;
+            const float wide = hl * (0.17f - 0.1f * t) * widen;
             const float rib = std::sin(p.z * glm::two_pi<float>() / (hl * 0.12f) + std::abs(p.x) / (hl * 0.07f));
             return hollowAt(p, wide, wide * 0.8f + hl * 0.012f * rib);
         };
         const auto trough = [&](const glm::vec3& p)
         {
             const float t = alongMouth(p.z);
-            return hollowAt(p, hl * (0.17f - 0.09f * t) * widen, hl * (0.075f - 0.035f * t) * std::max(deep, 1.0f));
+            return hollowAt(p, hl * (0.135f - 0.085f * t) * widen, hl * (0.07f - 0.035f * t) * std::max(deep, 1.0f));
         };
         const auto throat = [&](const glm::vec3& p)
         { return Sdf::RoundCone(p, glm::vec3(0.0f, mouthY + hl * 0.02f, -hl * 0.5f), glm::vec3(0.0f, mouthY + hl * 0.05f, -hl * 0.1f), hl * 0.115f, hl * 0.07f); };
@@ -1391,7 +1402,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
         };
         const auto jawRegion = [&](const glm::vec3& p) { return std::max(std::max(p.y - mouthY, p.z - hingeZ), -(teeth(p) - hl * 0.01f)); };
         m_jawHinge = glm::vec3(0.0f, mouthY, hingeZ);
-        const auto field = [&](const glm::vec3& p)
+        const auto flesh = [&](const glm::vec3& p)
         {
             const glm::vec3 mirror{std::abs(p.x), p.y, p.z};
             // The skull itself made in a space squeezed or stretched across
@@ -1423,6 +1434,12 @@ void Giant::BuildWalker(MeshLibrary& meshes)
                 d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(w - glm::vec3(0.0f, mouthY - hl * 0.14f, -(hl * 0.25f + muzzleEnd) * 0.5f), glm::vec3(hl * 0.24f, hl * 0.15f, (muzzleEnd - hl * 0.15f) * 0.5f)) * 0.8f,
                                      hl * 0.1f);
             }
+            // The bone of its lower jaw, both sides meeting at the tip
+            if (kind != HeadKind::Maw && kind != HeadKind::Blunt)
+            {
+                d = Sdf::SmoothUnion(d, Sdf::RoundCone(mirror, glm::vec3(hl * 0.11f * widen, mouthY - hl * 0.075f, -hl * 0.45f), glm::vec3(hl * 0.03f, mouthY - hl * 0.06f, -(muzzleEnd - hl * 0.1f)), hl * 0.085f, hl * 0.062f),
+                                     hl * 0.05f);
+            }
             // A crested one's crest
             if (kind == HeadKind::Crested)
             {
@@ -1433,7 +1450,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             // A blunt one's heavy jaw
             if (kind == HeadKind::Blunt)
             {
-                d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(mirror - glm::vec3(hl * 0.2f, mouthY - hl * 0.1f, -(hl * 0.25f + muzzleEnd) * 0.5f), glm::vec3(hl * 0.16f, hl * 0.13f, (muzzleEnd - hl * 0.2f) * 0.5f)) * 0.8f,
+                d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, mouthY - hl * 0.08f, -(hl * 0.25f + muzzleEnd) * 0.5f), glm::vec3(hl * 0.31f, hl * 0.13f, (muzzleEnd - hl * 0.2f) * 0.5f)) * 0.8f,
                                      hl * 0.1f);
             }
             // A ridge down the middle of the skull
@@ -1456,7 +1473,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             d = Sdf::SmoothCut(d, Sdf::RoundCone(mirror, socket, socket + glm::vec3(hl * 0.02f, 0.0f, -hl * 0.3f), hl * 0.1f, hl * 0.085f), hl * 0.03f);
             if (fourEyes)
             {
-                const glm::vec3 upper = socket + glm::vec3(hl * 0.04f, hl * 0.12f, hl * 0.12f);
+                const glm::vec3 upper = socket + upperEye;
                 d = Sdf::SmoothCut(d, Sdf::RoundCone(mirror, upper, upper + glm::vec3(hl * 0.01f, 0.0f, -hl * 0.25f), hl * 0.055f, hl * 0.045f), hl * 0.02f);
             }
             // The mouth: cut the length of the muzzle along each side
@@ -1467,20 +1484,44 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             // Nostrils: two slits on top near its end
             d = Sdf::SmoothCut(d, Sdf::Ellipsoid(mirror - glm::vec3(hl * 0.07f * widen, hl * 0.08f * deep, -(muzzleEnd - hl * 0.12f)), glm::vec3(hl * 0.025f, hl * 0.04f, hl * 0.07f)) * 0.8f,
                                hl * 0.01f);
-            d = std::min(d, teeth(p));
             return d + (Sdf::Fbm(p / (hl * 0.22f), grain + 5u, 2) - 0.5f) * hl * 0.04f;
         };
+        const auto field = [&](const glm::vec3& p) { return std::min(flesh(p), teeth(p)); };
         const glm::vec3 reach{hl * 0.9f * std::max(widen, 1.0f), hl * 1.2f, std::max(muzzleEnd + hl * 0.3f, hl * 1.3f)};
+        m_jawBone = 2 + 2 * static_cast<int>(m_legs.size());
+        // How much of a point goes with the jaw: all of it before the corner of the mouth, less and less behind that
+        const auto withJaw = [&](size_t first, bool skull)
+        {
+            for (size_t v = first; v < whole.vertices.size(); ++v)
+            {
+                const glm::vec3 p = whole.vertices[v].position;
+                if (skull && p.y > mouthY)
+                {
+                    m_weights[v].bone[0] = 1;
+                    continue;
+                }
+                const float behind = glm::smoothstep(hingeZ - hl * 0.16f, hingeZ, p.z);
+                const float low = glm::mix(1.0f, 1.0f - glm::smoothstep(mouthY - hl * 0.16f, mouthY, p.y), behind);
+                const float jaw = skull && p.z < hingeZ - hl * 0.02f ? 0.0f : low * (1.0f - glm::smoothstep(hingeZ, hingeZ + hl * 0.42f, p.z));
+                m_weights[v].bone[0] = 1;
+                m_weights[v].weight[0] = 1.0f - jaw;
+                m_weights[v].bone[1] = static_cast<uint8_t>(m_jawBone);
+                m_weights[v].weight[1] = jaw;
+            }
+        };
+        const size_t skullFrom = whole.vertices.size();
         // The skull on the head's bone
         AddPart(whole, m_weights, Sculpt(-reach, reach, std::max(hl * 0.03f, 0.05f), [&](const glm::vec3& p) { return std::max(field(p), -jawRegion(p)); }, m_look,
                                          hl * 0.3f, 11000, {0.0f, 1.0f, 0.0f}, paintMouth),
                 1);
-        m_jawBone = 2 + 2 * static_cast<int>(m_legs.size());
+        withJaw(skullFrom, true);
+        const size_t jawFrom = whole.vertices.size();
         const float overlap = hl * 0.03f;
         AddPart(whole, m_weights,
-                Sculpt(-reach, glm::vec3(reach.x, mouthY + overlap + hl * 0.06f, hingeZ + overlap + hl * 0.06f), std::max(hl * 0.03f, 0.05f),
-                       [&](const glm::vec3& p) { return std::max(field(p), jawRegion(p) - overlap); }, m_look, hl * 0.3f, 5000, {0.0f, 1.0f, 0.0f}, paintMouth),
+                Sculpt(-reach, glm::vec3(reach.x, mouthY + overlap + hl * 0.06f, hingeZ + overlap + hl * 0.06f), std::max(hl * 0.024f, 0.05f),
+                       [&](const glm::vec3& p) { return std::max(flesh(p), std::max(p.y - mouthY, p.z - hingeZ - overlap)); }, m_look, hl * 0.3f, 6500, {0.0f, 1.0f, 0.0f}, paintMouth),
                 m_jawBone);
+        withJaw(jawFrom, false);
         // Its tongue, lying in the jaw
         {
             const float tip = mouthFront + hl * 0.12f;
@@ -1515,7 +1556,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
             eyes.push_back({side * socket.x, socket.y, socket.z - hl * 0.035f, hl * 0.068f});
             if (fourEyes)
             {
-                eyes.push_back({side * (socket.x + hl * 0.04f), socket.y + hl * 0.12f, socket.z + hl * 0.12f - hl * 0.02f, hl * 0.038f});
+                eyes.push_back({side * (socket.x + upperEye.x), socket.y + upperEye.y, socket.z + upperEye.z - hl * 0.02f, hl * 0.038f});
             }
         }
         MakeBeads(eyes, 0.3f);
@@ -2629,9 +2670,9 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
                 h = Sdf::SmoothUnion(h, Sdf::RoundCone(p, glm::vec3(side * skullHalfWidth(behind) * 0.52f, mouthY + skullHigh(behind) * 0.98f, behind),
                                                        glm::vec3(side * skullHalfWidth(before) * 0.6f, mouthY + skullHigh(before) * 0.93f, before), 0.11f * R, 0.045f * R),
                                      R * 0.07f);
-                // Its cheeks
-                h = Sdf::SmoothUnion(h, Sdf::Ellipsoid(p - glm::vec3(side * skullW * 0.82f, mouthY + 0.02f * R, mouthBack - 0.12f * head),
-                                                       glm::vec3(0.3f * R, 0.3f * R, 0.32f * head)) * 0.8f,
+                // The muscles of its jaw, behind the corners of its mouth
+                h = Sdf::SmoothUnion(h, Sdf::Ellipsoid(p - glm::vec3(side * skullW * 0.82f, mouthY + 0.02f * R, mouthBack + 0.25f * head),
+                                                       glm::vec3(0.3f * R, 0.3f * R, 0.3f * head)) * 0.8f,
                                      R * 0.12f);
                 // Knobs of bone along the brow
                 for (int k = 0; k < 3; ++k)
@@ -2880,7 +2921,13 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
             const glm::vec3 axis = glm::normalize(tip - base + glm::vec3(1e-5f));
             const glm::vec3 side = glm::normalize(glm::cross(axis, std::abs(axis.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
             const glm::vec3 other = glm::cross(axis, side);
-            const glm::vec3 root = base - axis * radius * 0.6f;
+            // Rooted no deeper than the flesh it stands in
+            float depth = radius * 0.6f;
+            while (depth > 0.0f && field(base - axis * depth) > -radius * 0.3f)
+            {
+                depth -= radius * 0.1f;
+            }
+            const glm::vec3 root = base - axis * std::max(depth, 0.0f);
             const bool lower = base.y < mouthY;
             const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
             const float length = glm::distance(root, tip);
@@ -2889,7 +2936,12 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
                 const float a = kTau * static_cast<float>(k % kSides) / kSides;
                 const glm::vec3 out = side * std::cos(a) + other * std::sin(a);
                 MeshVertex ring;
-                ring.position = root + out * radius;
+                float reach = radius;
+                while (reach > radius * 0.35f && field(root + out * reach) > -0.002f * R && field(root) < 0.0f)
+                {
+                    reach -= radius * 0.1f;
+                }
+                ring.position = root + out * reach;
                 ring.normal = glm::normalize(out * length + axis * radius);
                 ring.color = SkinColour(foot, 0.9f);
                 mesh.vertices.push_back(ring);

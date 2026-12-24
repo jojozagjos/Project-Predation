@@ -2296,7 +2296,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     for (const Eyeball& eye : eyeballs)
     {
         MeshData ball;
-        ball.Append(Primitives::Sphere(eye.radius, 12, 9), glm::translate(identity, eye.at));
+        // Well inside the living eye, which is drawn over it
+        ball.Append(Primitives::Sphere(eye.radius * 0.8f, 12, 9), glm::translate(identity, eye.at));
         attach(std::move(ball), skin.head, Zone::Eye);
     }
 
