@@ -41,6 +41,7 @@ public:
         glm::vec3 colour;
         float roughness;
         float squares; // shaded in squares this far across, or not at all
+        float keepsFall; // how much snow or sand is left lying on it
     };
 
     struct Road

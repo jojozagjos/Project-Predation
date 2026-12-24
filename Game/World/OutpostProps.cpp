@@ -15,7 +15,7 @@
 
 namespace pred
 {
-void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, const std::vector<Outpost::Standing>& things, const glm::vec3& growth, const glm::vec3& origin, uint32_t structure)
+void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, const std::vector<Outpost::Standing>& things, const glm::vec3& growth, Outpost::Trees trees, const glm::vec3& origin, uint32_t structure)
 {
     Clear(scene, physics);
     m_meshes = &meshes;
@@ -41,15 +41,25 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
             const auto grown = std::find_if(std::begin(kGrown), std::end(kGrown), [&](const auto& each) { return thing.name == each.first; });
             if (grown != std::end(kGrown))
             {
-                const bool tall = grown->second == Kind::Tree || grown->second == Kind::DeadTree;
+                Kind kind = grown->second;
+                int variant = thing.variant % SiteScatter::kVariants;
+                if (kind == Kind::Tree && trees == Outpost::Trees::None)
+                {
+                    kind = Kind::Shrub;
+                    where.scale = glm::vec3(std::min(thing.size * 0.35f, 1.8f));
+                }
+                else if (kind == Kind::Tree && trees != Outpost::Trees::Any)
+                {
+                    variant = variant / 2 * 2 + (trees == Outpost::Trees::Firs ? 1 : 0);
+                }
+                const bool tall = kind == Kind::Tree || kind == Kind::DeadTree;
                 builder.SetDrawDistance(tall ? 0.0f : 90.0f);
                 builder.SetShadows(true);
-                const int variant = thing.variant % SiteScatter::kVariants;
-                if (const MeshData body = SiteScatter::Shape(grown->second, variant, 7u); !body.vertices.empty())
+                if (const MeshData body = SiteScatter::Shape(kind, variant, 7u); !body.vertices.empty())
                 {
                     builder.AddMesh("outpost_tree", where, body, wood, false);
                 }
-                if (const MeshData crown = SiteScatter::Leaves(grown->second, variant, 7u, growth); !crown.vertices.empty())
+                if (const MeshData crown = SiteScatter::Leaves(kind, variant, 7u, growth); !crown.vertices.empty())
                 {
                     builder.AddMesh("outpost_leaves", where, crown, leaves, false);
                 }

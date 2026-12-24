@@ -1074,7 +1074,7 @@ void WriteItemUse(BitWriter& writer, const ItemUseMessage& message)
     writer.WriteBits(message.phase, 2);
     writer.WriteBits(message.item, 10);
     writer.WriteByte(message.target);
-    writer.WriteByte(message.door);
+    writer.WriteBits(message.door, 16);
     if (message.phase == ItemUseMessage::Throw)
     {
         WritePosition(writer, message.position);
@@ -1087,7 +1087,7 @@ bool ReadItemUse(BitReader& reader, ItemUseMessage& out)
     out.phase = static_cast<uint8_t>(reader.ReadBits(2));
     out.item = static_cast<uint16_t>(reader.ReadBits(10));
     out.target = reader.ReadByte();
-    out.door = reader.ReadByte();
+    out.door = static_cast<uint16_t>(reader.ReadBits(16));
     if (out.phase == ItemUseMessage::Throw)
     {
         out.position = ReadPosition(reader);

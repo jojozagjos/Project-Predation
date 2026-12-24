@@ -2310,6 +2310,12 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         made = Material::Diffuse({0.04f, 0.26f, 0.1f}, 0.5f);
         made.weathering = 0.0f;
         return made;
+    case Kind::Wall:
+    case Kind::Fill:
+    case Kind::Floor:
+        made = MaterialOf(kind);
+        made.baseColor *= kind == Kind::Floor ? look.floors : look.walls;
+        return made;
     default: return MaterialOf(kind);
     }
     made.weathering = 0.99f;
@@ -3272,7 +3278,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             continue;
         }
         builder.AddBox(NameOf(piece.kind), transform, piece.size,
-                       piece.kind == Kind::Cladding ? cladding : piece.kind == Kind::Earth && m_hasEarth ? m_earth : MaterialOf(piece.kind));
+                       piece.kind == Kind::Cladding ? cladding : piece.kind == Kind::Earth && m_hasEarth ? m_earth : OutsideMaterial(piece.kind, m_layout.outside));
     }
     // A window's glass
     static const Material kWindowGlass = []
@@ -3293,7 +3299,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         builder.SetStructure(shape.solid ? structure : 0);
         builder.SetShadows(!glass);
         builder.AddMesh(NameOf(shape.kind), Transform{}, shape.mesh,
-                        glass ? kWindowGlass : shape.kind == Kind::Cladding ? cladding : shape.kind == Kind::Trim ? OutsideMaterial(Kind::Trim, m_layout.outside) : MaterialOf(shape.kind),
+                        glass ? kWindowGlass : shape.kind == Kind::Cladding ? cladding : OutsideMaterial(shape.kind, m_layout.outside),
                         shape.solid);
         builder.SetShadows(true);
     }

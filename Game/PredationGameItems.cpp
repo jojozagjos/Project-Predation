@@ -294,11 +294,11 @@ void PredationGame::StartItemUse(const ItemDefinition& item)
         {
             if (const WorldObjects::Door* door = m_world.GetDoor(focus.payload); door != nullptr && door->locked)
             {
-                use.door = static_cast<uint8_t>(focus.payload);
+                use.door = static_cast<uint16_t>(focus.payload);
             }
         }
         // Nothing locked in front of you
-        if (use.door == 0xFF)
+        if (use.door == ItemUseMessage::kNoDoor)
         {
             return;
         }
@@ -506,7 +506,7 @@ void PredationGame::HandleItemUse(uint8_t player, const ItemUseMessage& use)
             break;
         }
         case ItemUseKind::Unlock:
-            if (use.door != 0xFF)
+            if (use.door != ItemUseMessage::kNoDoor)
             {
                 const WorldObjects::Door* door = m_world.GetDoor(use.door);
                 if (door != nullptr && door->locked && placed && glm::distance(door->hinge, at) < kDoorReach + 1.5f)

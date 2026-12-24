@@ -92,7 +92,9 @@ void PlacePlantChain(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     std::vector<const SiteSystems::Terminal*> benches;
     for (const SiteSystems::Terminal* bench : systems.OpenTerminals())
     {
-        if (bench->spot.building == plan.building && bench->spot.room != plan.room)
+        // Nor back to back with the console through a wall
+        const FacilityLayout::Fitted& fitted = building.fittings[bench->fitting];
+        if (bench->spot.building == plan.building && bench->spot.room != plan.room && glm::distance(FacilityMap::ToWorld(building, fitted.floor, fitted.at), plan.terminal) > 3.0f)
         {
             benches.push_back(bench);
         }

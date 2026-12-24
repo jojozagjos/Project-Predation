@@ -1118,6 +1118,13 @@ void PredationGame::UpdateEngineSounds(float dt)
         carrying = 0.0f;
     }
     keep(m_carrierFans, m_carrierFansLevel, 0.5f * carrying, m_carrierFansAt, true, 0.55f, Sounds("Drone/fans").Pick(), 7.0f, 260.0f);
+    // A freight yard's crane rolling along its lanes
+    float rolling = 0.0f;
+    if (m_screen != Screen::Playing || m_map != MapChoice::Ship || !m_outpostLife.NearestCrane(m_renderEye, rolling, m_craneRollingAt))
+    {
+        rolling = 0.0f;
+    }
+    keep(m_craneRolling, m_craneRollingLevel, 0.6f * rolling, m_craneRollingAt, true, 0.42f, Sounds("Drone/roll").Pick(), 6.0f, 140.0f);
     // The nearest waterfall
     const Fall* nearest = nullptr;
     if (m_screen == Screen::Playing && m_map == MapChoice::Facility && m_facility.Built() && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Water)

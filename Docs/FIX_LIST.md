@@ -1673,3 +1673,16 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1614 | (Your note) Black dots on creatures' eyes | A coarse ball inside each eye was as big as the eye and its corners showed through. It is now well inside. |
 | 1615 | (Your note) A burning creature | Flames cover its whole body, stay with it as it runs and lean back. They used to hang in the air behind it. |
 | 1616 | (Your note) Light from fires | A fire lights what is round it softly and stands off the walls, so nothing close to it turns white in one spot. |
+| 1617 | Outposts' pads and roads buried in snow | On a frozen or sandy world the pads, streets and paths of an outpost were as white as the fields, so their numbers and lines could not be read. What is paved is kept clear: a thin drift lies in patches on it, more on paths and yards than on the pads. |
+| 1618 | Round pads with corners | The round and long landing pads were drawn with few enough sides to see them. They have more. |
+| 1619 | No way to go straight to a room at an outpost | site_room, site_corridor and site_stairs work in an outpost's buildings as they do at a site. site_room with nothing after it lists every room, and 'corner' after the room puts the free camera in its corner. |
+| 1620 | Two kitchens, two messes and two medbays on one floor | A long floor of an outpost's building began its list of rooms again when it ran out. Each is there once, and what is left over is offices, stores and plant. There are labs and server rooms among them too. |
+| 1621 | Bare halls | The halls at an outpost that nobody trades in were nearly empty, with workbenches out in the open. They are filled as what they are: machines being seen to, plant put together, or goods come in. |
+| 1622 | Dark corridors at outposts | The corridors of an outpost's buildings had a lamp every fifteen metres. There is one every nine. |
+| 1623 | Washrooms, medbays and quarters with nothing in the middle | A big washroom has a row of stalls down its middle, a medbay beds out on its floor, and quarters bunks. |
+| 1624 | Every building at an outpost the same inside | Each building's walls and floors are painted its own colours, and no two next to each other alike. |
+| 1625 | Firs in the desert | The trees planted at an outpost are what grows there: firs where it is cold, broadleaved trees where it is hot, and only bushes in the beds where nothing grows of itself. |
+| 1626 | A freight yard's crane through its containers | The gantry crane in an outpost's freight yard stood with its legs inside the containers. Its legs have lanes of their own, and it goes up and down over the stacks, stops over them a while and is heard as it rolls. The same for everybody, and solid. |
+| 1627 | A keycard on a site with many doors | Which door a keycard was used on was sent as a number under 256, and a big site has more doors than that. It can be any number now. |
+| 1628 | A mission's part behind its console | A plant's pump, valves or fuel could be on the other side of the wall its console stands against. They are further off. |
+| 1629 | Loading an outpost without a frame drawn | An outpost's ships and vehicles were loaded without the screen being kept up, which could freeze a laptop with two graphics cards. It is kept up while they load. |

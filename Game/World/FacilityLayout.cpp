@@ -560,8 +560,8 @@ struct Planner
         plan.stairwells.push_back(well);
     }
 
-    // Rooms side by side from `u0` to `u1`, each about `wide`, for what is next in `uses`
-    void HouseRow(const Front& front, int f, int u0, int u1, int v0, int v1, int wide, const std::vector<FacilityLayout::Purpose>& uses, size_t& next)
+    // Rooms side by side from `u0` to `u1`, each about `wide`, for what is next in `uses`, and once each of those has its place for what is in `more`
+    void HouseRow(const Front& front, int f, int u0, int u1, int v0, int v1, int wide, const std::vector<FacilityLayout::Purpose>& uses, const std::vector<FacilityLayout::Purpose>& more, size_t& next)
     {
         const int cells = u1 - u0 + 1;
         if (cells <= 0 || v1 < v0)
@@ -573,7 +573,7 @@ struct Planner
         for (int k = 0; k < parts; ++k)
         {
             const int to = u0 + cells * (k + 1) / parts - 1;
-            HouseRoom(front, f, at, v0, to, v1, uses[next % uses.size()]);
+            HouseRoom(front, f, at, v0, to, v1, next < uses.size() ? uses[next] : more[(next - uses.size()) % more.size()]);
             ++next;
             at = to + 1;
         }
@@ -618,6 +618,7 @@ struct Planner
         const std::vector<P> upper = house == H::Store ? std::vector<P>{P::Office, P::Mess, P::Quarters}
                                      : house == H::Yard ? std::vector<P>{P::Control, P::Office, P::Mess}
                                                         : std::vector<P>{P::Office, P::Mess, P::Store};
+        const std::vector<P> more{P::Store, P::Office};
         // The end of its back away from the stairs, on both floors or only the upper
         const int off = std::clamp(along / 3 + random.Int(0, 1), 4, along - 9);
         for (int f = 0; f < 2; ++f)
@@ -629,7 +630,7 @@ struct Planner
                 CutAway(front, f, right ? 0 : along - less, right ? less - 1 : along - 1, hall + 1, deep - 1);
             }
             HouseRoom(front, f, stair, hall + 2, stair + 4, deep - 1, f == 0 ? P::Store : P::Washroom);
-            HouseRow(front, f, right ? less : 5, right ? along - 6 : along - 1 - less, hall + 1, deep - 1, 4, f == 0 ? ground : upper, next);
+            HouseRow(front, f, right ? less : 5, right ? along - 6 : along - 1 - less, hall + 1, deep - 1, 4, f == 0 ? ground : upper, more, next);
         }
     }
 
@@ -703,23 +704,24 @@ struct Planner
         for (int f = 0; f < plan.floors; ++f)
         {
             std::vector<P> uses;
+            std::vector<P> more{P::Office, P::Store, P::Office};
             if (f == 0)
             {
-                uses = sleeps ? std::vector<P>{P::Mess, P::Kitchen, P::Medbay, P::Store}
-                       : house == H::Operations ? std::vector<P>{P::Mess, P::Kitchen, P::Medbay, P::Store}
-                                                : std::vector<P>{P::Mess, P::Office, P::Store};
+                uses = sleeps || house == H::Operations ? std::vector<P>{P::Mess, P::Kitchen, P::Medbay, P::Store} : std::vector<P>{P::Mess, P::Kitchen, P::Office, P::Lab, P::Store};
+                more = sleeps ? std::vector<P>{P::Quarters, P::Store} : std::vector<P>{P::Office, P::Plant, P::Office, P::Store};
             }
             else if (sleeps)
             {
                 uses = {P::Quarters};
+                more = {P::Quarters};
             }
             else if (house == H::Operations)
             {
-                uses = f == plan.floors - 1 ? std::vector<P>{P::Control, P::Office, P::Servers, P::Office} : std::vector<P>{P::Office, P::Office, P::Office, P::Store};
+                uses = f == plan.floors - 1 ? std::vector<P>{P::Control, P::Servers, P::Office, P::Lab} : std::vector<P>{P::Office, P::Lab, P::Office, P::Store};
             }
             else
             {
-                uses = {P::Office, P::Office, P::Office, P::Store};
+                uses = f == plan.floors - 1 ? std::vector<P>{P::Office, P::Servers, P::Office, P::Lab} : std::vector<P>{P::Office, P::Office, P::Lab, P::Store};
             }
             size_t next = 0;
             bool washed = false;
@@ -752,11 +754,11 @@ struct Planner
                     left = left - from < 2 ? from : left;
                     right = to - right < 2 ? to : right;
                     plan.entranceRoom = HouseRoom(front, f, left, v0, right, v1, P::Lobby);
-                    HouseRow(front, f, from, left - 1, v0, v1, wide, uses, next);
-                    HouseRow(front, f, right + 1, to, v0, v1, wide, uses, next);
+                    HouseRow(front, f, from, left - 1, v0, v1, wide, uses, more, next);
+                    HouseRow(front, f, right + 1, to, v0, v1, wide, uses, more, next);
                     continue;
                 }
-                HouseRow(front, f, from, to, v0, v1, wide, uses, next);
+                HouseRow(front, f, from, to, v0, v1, wide, uses, more, next);
             }
         }
     }
@@ -870,7 +872,7 @@ struct Planner
                     if (clear(u, v))
                     {
                         const float roll = random.Unit();
-                        Stand(house == H::Yard ? (roll < 0.45f ? F::Racking : roll < 0.75f ? F::Pallet : F::Generator) : (roll < 0.3f ? F::Generator : roll < 0.6f ? F::Workbench : F::Pallet),
+                        Stand(house == H::Yard ? (roll < 0.45f ? F::Racking : roll < 0.75f ? F::Pallet : F::Generator) : (roll < 0.3f ? F::Generator : roll < 0.55f ? F::Pump : F::Pallet),
                               front.At(u, v), way < 0 ? right : -right);
                     }
                 }
@@ -3459,7 +3461,7 @@ struct Planner
                 {
                     const bool open = plan.OpenAbove(f, x, z);
                     const bool high = f + 1 == plan.floors && plan.Concourse(x, z) && plan.At(f, x, z) == FacilityLayout::Cell::Void && x % 4 == 1 && z % 4 == 1;
-                    if (high || (!open && plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (plan.Concourse(x, z) ? (x + z * 2) % 5 == 0 : (x * 7 + z * 3) % 5 == 0)))
+                    if (high || (!open && plan.At(f, x, z) == FacilityLayout::Cell::Corridor && (plan.Concourse(x, z) ? (x + z * 2) % 5 == 0 : (x * 7 + z * 3) % 5 == 0 || (kept && (x + z) % 3 == 0))))
                     {
                         FacilityLayout::Lamp lamp;
                         lamp.floor = f;
@@ -3966,6 +3968,39 @@ struct Planner
                     }
                 }
             };
+            // A row of toilets back to back down the middle, two to a cell
+            const auto stalls = [&]()
+            {
+                const bool alongX = size.x >= size.y;
+                if (std::min(size.x, size.y) < 3 || std::max(size.x, size.y) < 5)
+                {
+                    return;
+                }
+                const int row = alongX ? (room.min.y + room.max.y) / 2 : (room.min.x + room.max.x) / 2;
+                const float deep = FacilityLayout::FittingSize(F::Toilet).y * 0.5f + 0.02f;
+                for (int a = (alongX ? room.min.x : room.min.y) + 1; a < (alongX ? room.max.x : room.max.y); ++a)
+                {
+                    const glm::ivec2 c = alongX ? glm::ivec2(a, row) : glm::ivec2(row, a);
+                    if (furnished.count({room.floor, c.x, c.y}) != 0 || OnStairs(room.floor, c))
+                    {
+                        continue;
+                    }
+                    furnished.insert({room.floor, c.x, c.y});
+                    for (const float turned : {0.0f, glm::pi<float>()})
+                    {
+                        for (const float aside : {-0.75f, 0.75f})
+                        {
+                            FacilityLayout::Fitted fitted;
+                            fitted.kind = F::Toilet;
+                            fitted.floor = room.floor;
+                            fitted.yaw = turned + (alongX ? 0.0f : glm::half_pi<float>());
+                            fitted.at = glm::vec2(c) + glm::vec2(0.5f) + ((alongX ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f)) * aside - glm::vec2(std::sin(fitted.yaw), std::cos(fitted.yaw)) * deep) / FacilityLayout::kCell;
+                            fitted.wall = false;
+                            plan.fittings.push_back(fitted);
+                        }
+                    }
+                }
+            };
             const size_t before = plan.fittings.size();
             switch (room.purpose)
             {
@@ -3997,11 +4032,15 @@ struct Planner
                 pairs(F::LabBench, 6);
                 break;
             case P::Quarters:
-                wall(random.Chance(0.5f) ? F::Bunk : F::Bed, std::min(4, edge / 4));
+            {
+                const bool bunks = random.Chance(0.5f);
+                wall(bunks ? F::Bunk : F::Bed, std::min(4, edge / 4));
                 wall(F::Cabinet, 1);
                 wall(F::Desk, 1);
                 wall(F::Mirror, 1);
+                middle(bunks ? F::Bunk : F::Table, bunks ? 4 : 1);
                 break;
+            }
             case P::Mess:
                 middle(F::Table, 6);
                 wall(F::Counter, 2);
@@ -4014,15 +4053,18 @@ struct Planner
                 pairs(F::Counter, 3);
                 break;
             case P::Washroom:
+                stalls();
                 wall(F::Toilet, std::clamp(edge / 3, 2, 5));
                 wall(F::Basin, std::clamp(edge / 5, 2, 3));
                 wall(F::Mirror, 1);
                 wall(F::Shower, edge > 14 ? 2 : 1);
                 break;
             case P::Medbay:
-                wall(F::MedBed, std::min(4, edge / 3));
+                middle(F::MedBed, edge > 14 ? 2 : 0);
+                wall(F::MedBed, std::min(5, edge / 3));
                 wall(F::Cabinet, 1);
                 wall(F::Basin, 1);
+                wall(F::Desk, edge > 12 ? 1 : 0);
                 break;
             case P::Store:
                 wall(F::Shelving, std::min(6, edge / 2));

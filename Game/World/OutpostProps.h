@@ -26,13 +26,22 @@ struct Standing
     float along = 1.0f; // stretched that much along its own x
     int variant = 0;
 };
+
+// What trees do in the ground of the world it is on
+enum class Trees : uint8_t
+{
+    Any,
+    Firs,      // where it is cold
+    Broadleaf, // where it is hot
+    None       // where nothing grows of itself: bushes in the beds
+};
 } // namespace Outpost
 
 // Those of an outpost, drawn in batches
 class OutpostProps
 {
 public:
-    void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, const std::vector<Outpost::Standing>& things, const glm::vec3& growth, const glm::vec3& origin, uint32_t structure);
+    void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, const std::vector<Outpost::Standing>& things, const glm::vec3& growth, Outpost::Trees trees, const glm::vec3& origin, uint32_t structure);
     void Clear(Scene& scene, PhysicsWorld* physics);
     void SetHidden(Scene& scene, bool hidden);
     bool Built() const { return !m_entities.empty(); }

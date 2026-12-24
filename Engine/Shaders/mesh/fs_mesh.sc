@@ -1150,8 +1150,9 @@ void main()
 		roughness = mix(roughness, 0.6, foam);
 		float facing = cutout ? 0.45 : smoothstep(0.4, 0.75, N.y);
 		float lies = max(u_surfaceWeather.y * exposed * open, u_surfaceWeather.w * under) * facing;
-		// Its patches where they lie on the thing itself
-		float snow = smoothstep(0.0, 0.25, lies - 0.35 * SurfaceClouds(v_localPos.xz * 0.6 + vec2_splat(4.0)) * (1.0 - u_surfaceWeather.y));
+		// Its patches where they lie on the thing itself, and drifts only on what is kept clear
+		float patches = 1.0 - u_surfaceWeather.y * smoothstep(0.2, 0.7, exposed);
+		float snow = smoothstep(0.0, 0.25, lies - 0.35 * SurfaceClouds(v_localPos.xz * 0.6 + vec2_splat(4.0)) * patches);
 		// Trodden thin, the ground shows through it
 		snow *= 1.0 - 0.7 * printed * (1.0 - smoothstep(0.3, 0.9, u_surfaceWeather.y));
 		// Sand and ash lie thinner, and not on ground that is that already

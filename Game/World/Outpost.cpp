@@ -198,11 +198,11 @@ struct Pad
             break;
         }
         case Form::Long:
-            arc(half.y - half.x, h.x, 0.0f, 180.0f, 14);
-            arc(-(half.y - half.x), h.x, 180.0f, 360.0f, 14);
+            arc(half.y - half.x, h.x, 0.0f, 180.0f, 30);
+            arc(-(half.y - half.x), h.x, 180.0f, 360.0f, 30);
             break;
         case Form::Round:
-            arc(0.0f, h.x, 0.0f, 360.0f, 32);
+            arc(0.0f, h.x, 0.0f, 360.0f, 64);
             points.pop_back();
             break;
         }
@@ -419,6 +419,10 @@ bool GoInto(Building& building, const Scheme& scheme, uint32_t seed, bool abando
     look.stripe = k % 3 != 1;
     look.ribEvery = hall ? 2 : k % 4 == 1 ? 3 : 0;
     look.canopies = true;
+    static constexpr glm::vec3 kWalls[] = {{1.5f, 1.44f, 1.28f}, {1.02f, 1.2f, 1.04f}, {1.0f, 1.14f, 1.3f}, {1.6f, 1.56f, 1.55f}, {1.42f, 1.18f, 0.98f}, {1.0f, 1.0f, 1.02f}, {1.5f, 1.36f, 0.95f}};
+    static constexpr glm::vec3 kFloors[] = {{0.85f, 1.08f, 0.94f}, {1.42f, 1.16f, 0.94f}, {0.8f, 0.94f, 1.18f}, {1.0f, 1.0f, 1.0f}, {1.55f, 1.5f, 1.4f}};
+    look.walls = kWalls[(static_cast<size_t>(k) * 3u + static_cast<size_t>(scheme.panel.x * 97.0f)) % std::size(kWalls)];
+    look.floors = kFloors[(static_cast<size_t>(k) * 2u + static_cast<size_t>(scheme.panel.z * 89.0f)) % std::size(kFloors)];
     const std::vector<FacilityMall::Part> parts = FacilityMall::Parts(layout);
     if (building.mall || Highest(parts, layout.floors) == nullptr)
     {
@@ -2263,7 +2267,7 @@ private:
         }
     }
 
-    // What is being worked on, kept or built in the halls behind the trades' counters, out on the floor
+    // What is being worked on, kept or built in the halls, out on the floor
     void Stock(Kit& kit)
     {
         struct Thing
@@ -2273,13 +2277,20 @@ private:
             bool drives = false;
             const char* beside = nullptr; // left standing next to it
         };
-        static const std::vector<Thing> kTrades[3] = {
+        // The three trades', then those of the halls nobody trades in: machines seen to, plant put together, goods come in
+        static const std::vector<Thing> kTrades[6] = {
             {{"mule", {2.4f, 3.8f}, true, "pad_tool_chest"}, {"loader", {2.2f, 4.0f}, true, "step_ladder"}, {"pad_power_cart", {1.3f, 2.5f}}, {"generator", {2.2f, 1.1f}, false, "pad_tool_chest"},
              {"pump", {1.3f, 0.7f}}, {"pad_gas_rack", {1.2f, 0.7f}}, {"pad_pallet_drums", {1.2f, 1.0f}}, {"cable_reel", {0.4f, 0.6f}}},
             {{"loader", {2.2f, 4.0f}, true}, {"pad_pallet_cartons", {1.2f, 1.0f}, false, "pad_pallet_cartons"}, {"pallet_c", {1.2f, 1.0f}, false, "pallet_a"}, {"pad_pallet_drums", {1.2f, 1.0f}},
              {"pad_case", {1.3f, 0.9f}, false, "pad_case"}, {"pad_trolley", {0.8f, 1.3f}}, {"pallet_b", {1.2f, 1.0f}}},
             {{"sled", {2.9f, 8.2f}, true, "pad_tool_chest"}, {"roof_unit_b", {5.0f, 1.8f}, false, "step_ladder"}, {"mule", {2.4f, 3.8f}, true}, {"pad_bowser", {1.4f, 3.3f}}, {"pad_power_cart", {1.3f, 2.5f}},
-             {"roof_dish", {3.3f, 2.6f}, false, "pad_tool_chest"}, {"generator", {2.2f, 1.1f}}, {"pallet_c", {1.2f, 1.0f}, false, "cable_reel"}, {"pad_gas_rack", {1.2f, 0.7f}}}};
+             {"roof_dish", {3.3f, 2.6f}, false, "pad_tool_chest"}, {"generator", {2.2f, 1.1f}}, {"pallet_c", {1.2f, 1.0f}, false, "cable_reel"}, {"pad_gas_rack", {1.2f, 0.7f}}},
+            {{"loader", {2.2f, 4.0f}, true, "pad_tool_chest"}, {"mule", {2.4f, 3.8f}, true, "step_ladder"}, {"pad_bowser", {1.4f, 3.3f}, false, "pad_tool_chest"}, {"pad_power_cart", {1.3f, 2.5f}}, {"generator", {2.2f, 1.1f}, false, "pad_tool_chest"},
+             {"pump", {1.3f, 0.7f}}, {"pad_pallet_drums", {1.2f, 1.0f}}, {"pad_gas_rack", {1.2f, 0.7f}}},
+            {{"roof_unit_b", {5.0f, 1.8f}, false, "step_ladder"}, {"roof_dish", {3.3f, 2.6f}, false, "pad_tool_chest"}, {"mule", {2.4f, 3.8f}, true}, {"roof_unit_b", {5.0f, 1.8f}, false, "pad_tool_chest"}, {"generator", {2.2f, 1.1f}, false, "cable_reel"},
+             {"pallet_c", {1.2f, 1.0f}, false, "pallet_b"}, {"pad_power_cart", {1.3f, 2.5f}}, {"pad_case", {1.3f, 0.9f}, false, "pad_case"}},
+            {{"loader", {2.2f, 4.0f}, true}, {"sled", {2.9f, 8.2f}, true}, {"pallet_a", {1.2f, 1.0f}, false, "pallet_a"}, {"pad_pallet_cartons", {1.2f, 1.0f}, false, "pad_pallet_cartons"}, {"pallet_c", {1.2f, 1.0f}, false, "pallet_c"},
+             {"pad_pallet_drums", {1.2f, 1.0f}, false, "pad_pallet_drums"}, {"pad_trolley", {0.8f, 1.3f}}, {"pad_case", {1.3f, 0.9f}, false, "pad_case"}, {"pallet_b", {1.2f, 1.0f}}}};
         Works world{kit, {0.0f, 0.0f}, 0.0f};
         world.base = 0.008f;
         constexpr float kCell = FacilityLayout::kCell;
@@ -2288,7 +2299,13 @@ private:
         for (size_t i = 0; i < m_houses.size(); ++i)
         {
             const FacilityLayout& plan = m_out.buildings[i].layout;
-            for (const auto& [trade, stall] : Counters(m_houses[i].building, plan))
+            std::vector<std::pair<size_t, FacilityLayout::Service>> halls = Counters(m_houses[i].building, plan);
+            if (m_houses[i].building.theme == House::Works && !m_houses[i].building.mall && plan.entranceRoom >= 0)
+            {
+                const FacilityLayout::Room& hall = plan.rooms[static_cast<size_t>(plan.entranceRoom)];
+                halls.emplace_back(3 + plan.seed % 3, FacilityLayout::Service{true, glm::vec2(hall.min + hall.max + 1) * 0.5f, glm::ivec2(0), plan.entranceRoom});
+            }
+            for (const auto& [trade, stall] : halls)
             {
                 if (!stall.there || stall.room < 0)
                 {
@@ -2323,7 +2340,7 @@ private:
                 // From every way in to the counter
                 const glm::vec2 counter = corner + stall.at * kCell;
                 const glm::vec2 before = counter + glm::vec2(stall.front) * 1.8f;
-                keep(counter, glm::vec2(2.4f));
+                keep(counter, glm::vec2(trade < 3 ? 2.4f : 1.0f));
                 const auto lane = [&](const glm::vec2& from)
                 {
                     for (int k = 0; k <= 24; ++k)
@@ -2380,7 +2397,7 @@ private:
                 };
                 // The big ones first, then again until the floor is used
                 int stood = 0;
-                for (int round = 0; round < 3; ++round)
+                for (int round = 0; round < 4; ++round)
                 {
                     for (const Thing& thing : kTrades[trade])
                     {
@@ -2407,7 +2424,7 @@ private:
                         ++stood;
                     }
                 }
-                PRED_LOG_INFO(Gameplay, "Outpost: {} things on the floor of the {} hall", stood, trade == 0 ? "workshop's" : trade == 1 ? "stores'" : "shipyard's");
+                PRED_LOG_INFO(Gameplay, "Outpost: {} things on the floor of the {} hall", stood, trade == 0 ? "workshop's" : trade == 1 ? "stores'" : trade == 2 ? "shipyard's" : "works'");
             }
         }
     }
@@ -3058,6 +3075,11 @@ void MoveTo(Layout& out, size_t berth)
     for (Layout::Roof& roof : out.roofs)
     {
         roof.rect += rect;
+    }
+    for (Layout::Crane& crane : out.cranes)
+    {
+        crane.from += up;
+        crane.to += up;
     }
     for (glm::vec3& mat : out.mats)
     {

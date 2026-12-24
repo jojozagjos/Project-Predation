@@ -665,7 +665,6 @@ TEST_CASE("A built facility's way in is clear to stand in, and every door fits i
                 CHECK_FALSE(Overlap(panel, solid, 0.0f));
             }
         }
-        CHECK(blueprint.placements.doors.size() + 40 < 256); // door numbers go over the network in a byte
     }
 }
 

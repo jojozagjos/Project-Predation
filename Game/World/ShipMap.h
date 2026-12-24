@@ -127,6 +127,7 @@ struct FieldLook
     glm::vec3 rock{0.3f};
     OutpostStyle style;
     int berth = 0; // on which of its pads
+    Outpost::Trees trees = Outpost::Trees::Any;
     bool operator==(const FieldLook& other) const = default;
 };
 

@@ -76,6 +76,14 @@ struct Layout
         float reach = 2.0f; // of what it stands on (SitePlan::Outlying)
     };
     std::vector<Spinner> spinners;
+    // A gantry crane on wheels, going up and down over a yard's stacks (in the ship's frame)
+    struct Crane
+    {
+        glm::vec3 from{0.0f};
+        glm::vec3 to{0.0f};
+        float yaw = 0.0f;
+    };
+    std::vector<Crane> cranes;
     // How far the outpost reaches
     glm::vec4 slab{0.0f};
     std::vector<glm::vec4> levelled;

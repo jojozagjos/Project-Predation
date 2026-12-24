@@ -1345,6 +1345,14 @@ FieldLook PredationGame::FieldAt(const StarSystem* system, int body, int region,
     field.ground = biome != nullptr ? biome->siteGround : glm::vec3(0.4f);
     field.rock = biome != nullptr ? biome->siteRock : glm::vec3(0.3f);
     field.berth = m_campaign.pad;
+    if (biome != nullptr)
+    {
+        using Trees = Outpost::Trees;
+        field.trees = biome->id == "frozen" ? Trees::Firs
+                      : biome->id == "desert" || biome->id == "jungle" || biome->id == "oceanic" ? Trees::Broadleaf
+                      : biome->id == "temperate" || biome->id == "stormworld" ? Trees::Any
+                                                                             : Trees::None;
+    }
     std::vector<std::string> called;
     const auto is = [&](const LandingRegion& there)
     {

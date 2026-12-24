@@ -72,10 +72,15 @@ public:
     static constexpr float kCarryStand = 16.0f;
     static constexpr float kCarryFlight = 30.0f;
     static Carry CarryAt(size_t which, size_t carriers, size_t mats, double clock);
+    // How far a yard's crane is from one end of its lanes to the other, 0 to 1, by how long they are
+    static float CraneAt(uint32_t seed, float length, double clock);
     // Where they come down, in the world
     const std::vector<glm::vec3>& Mats() const { return m_mats; }
     // The nearest in the air to somebody, and how hard its fans turn
     bool NearestCarrier(const glm::vec3& ear, float& fans, glm::vec3& at) const;
+
+    // The nearest crane rolling, and how fast, 0 to 1
+    bool NearestCrane(const glm::vec3& ear, float& pace, glm::vec3& at) const;
 
     // The one making the most noise where somebody is: how hard it burns, and where it is
     bool Loudest(const glm::vec3& ear, float& burn, glm::vec3& at) const;
@@ -114,6 +119,17 @@ private:
         Outpost::Layout::Spinner what;
     };
 
+    struct Crane
+    {
+        std::vector<Entity> parts;
+        BodyHandle body;
+        Outpost::Layout::Crane lanes; // in the world
+        glm::vec3 at{1.0e9f};
+        float pace = 0.0f;
+        bool shown = false;
+    };
+    void ShowCranes(Scene& scene, PhysicsWorld& physics, double clock, bool hidden);
+
     struct Carrier
     {
         struct Bit
@@ -130,6 +146,8 @@ private:
     };
     void ShowCarriers(Scene& scene, double clock, bool hidden);
 
+    std::vector<Crane> m_cranes;
+    bool m_abandoned = false;
     std::vector<Carrier> m_carriers;
     std::vector<glm::vec3> m_mats; // in the world
     std::vector<float> m_over;     // how high the way on from each clears what is under it

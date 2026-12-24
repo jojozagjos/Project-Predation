@@ -316,12 +316,23 @@ void Containers(Works& w, const Size& size)
     constexpr float kHigh = 2.59f;
     constexpr float kLane = 2.5f;
     const float v0 = 7.4f;
+    // Its legs go up and down in lanes of their own
+    constexpr float kLegs = 9.0f;
+    constexpr float kLeg = 0.85f;
+    const float crane = random.Range(-half + 12.0f, half - 12.0f);
     for (int row = 0; row < 2; ++row)
     {
         const float v = v0 + kLong * 0.5f + static_cast<float>(row) * (kLong + 2.6f);
         int across = 0;
         for (float u = -half + 2.0f; u < half - 1.4f; ++across)
         {
+            const auto leg = [&](float at) { return u + 1.26f > at - kLeg && u - 1.26f < at + kLeg; };
+            if (leg(crane - kLegs) || leg(crane + kLegs))
+            {
+                u = (leg(crane - kLegs) ? crane - kLegs : crane + kLegs) + kLeg + 1.27f;
+                across = 0;
+                continue;
+            }
             const bool alley = across % 3 == 2;
             if (alley)
             {
@@ -350,8 +361,7 @@ void Containers(Works& w, const Size& size)
             u += 2.62f;
         }
     }
-    // Across the tops of two, a plank, and a ladder up; the crane at the front
-    w.Prop("gantry", {random.Range(-half + 12.0f, half - 12.0f), 0.0f, v0 + kLong * 0.5f}, 0.0f, false);
+    w.kit.out.cranes.push_back({w.At(crane, 0.0f, v0 + 1.6f), w.At(crane, 0.0f, v0 + kLong * 2.0f - 1.6f), w.yaw});
     w.Vehicle("loader", {-half + 4.0f, 0.0f, 3.4f}, -70.0f);
     w.Vehicle("hauler", {half - 8.0f, 0.0f, 3.2f}, 90.0f);
     for (const float s : {-1.0f, 1.0f})

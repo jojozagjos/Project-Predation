@@ -111,18 +111,18 @@ OutpostGround::Look OutpostGround::LookOf(Kind kind) const
     const float paint = 0.35f + 0.65f * worn;
     switch (kind)
     {
-    case Kind::White: return {"ground_white", "concrete_slab", 6.0f, 0.12f, glm::vec3(0.74f, 0.74f, 0.70f) * paint, 0.75f, 0.0f};
-    case Kind::Warning: return {"ground_warning", "concrete_slab", 6.0f, 0.12f, warning * paint, 0.75f, 0.0f};
-    case Kind::Dark: return {"ground_dark", "concrete_slab", 6.0f, 0.2f, glm::vec3(0.10f), 0.85f, 0.0f};
-    case Kind::Road: return {"ground_road", "asphalt", 6.0f, 0.3f, {0.12f, 0.12f, 0.13f}, 0.95f, 0.0f};
-    case Kind::Kerb: return {"ground_kerb", "concrete_slab", 6.0f, 0.3f, concrete * 1.08f, 0.9f, 0.0f};
-    case Kind::Pavement: return {"ground_pavement", "pavement", 3.0f, 0.3f, concrete * 0.86f, 0.9f, 0.0f};
-    case Kind::Plaza: return {"ground_plaza", "concrete_slab", 6.0f, 0.3f, concrete * 1.02f, 0.88f, 3.0f};
-    case Kind::Path: return {"ground_path", "pavement", 3.0f, 0.3f, concrete * 0.9f, 0.9f, 0.0f};
-    case Kind::Pad: return {"ground_pad", "concrete_slab", 6.0f, 0.3f, {0.23f, 0.23f, 0.23f}, 0.85f, 12.0f};
-    case Kind::Apron: return {"ground_apron", "concrete_slab", 6.0f, 0.3f, concrete, 0.9f, 8.0f};
-    case Kind::Yard: return {"ground_yard", "concrete_slab", 6.0f, 0.3f, concrete * 0.9f, 0.9f, 6.0f};
-    default: return {"ground_gravel", "regolith", 4.0f, 0.5f, {0.34f, 0.32f, 0.29f}, 0.95f, 0.0f};
+    case Kind::White: return {"ground_white", "concrete_slab", 6.0f, 0.12f, glm::vec3(0.74f, 0.74f, 0.70f) * paint, 0.75f, 0.0f, 0.13f};
+    case Kind::Warning: return {"ground_warning", "concrete_slab", 6.0f, 0.12f, warning * paint, 0.75f, 0.0f, 0.13f};
+    case Kind::Dark: return {"ground_dark", "concrete_slab", 6.0f, 0.2f, glm::vec3(0.10f), 0.85f, 0.0f, 0.13f};
+    case Kind::Road: return {"ground_road", "asphalt", 6.0f, 0.3f, {0.12f, 0.12f, 0.13f}, 0.95f, 0.0f, 0.24f};
+    case Kind::Kerb: return {"ground_kerb", "concrete_slab", 6.0f, 0.3f, concrete * 1.08f, 0.9f, 0.0f, 0.34f};
+    case Kind::Pavement: return {"ground_pavement", "pavement", 3.0f, 0.3f, concrete * 0.86f, 0.9f, 0.0f, 0.32f};
+    case Kind::Plaza: return {"ground_plaza", "concrete_slab", 6.0f, 0.3f, concrete * 1.02f, 0.88f, 3.0f, 0.3f};
+    case Kind::Path: return {"ground_path", "pavement", 3.0f, 0.3f, concrete * 0.9f, 0.9f, 0.0f, 0.4f};
+    case Kind::Pad: return {"ground_pad", "concrete_slab", 6.0f, 0.3f, {0.23f, 0.23f, 0.23f}, 0.85f, 12.0f, 0.13f};
+    case Kind::Apron: return {"ground_apron", "concrete_slab", 6.0f, 0.3f, concrete, 0.9f, 8.0f, 0.24f};
+    case Kind::Yard: return {"ground_yard", "concrete_slab", 6.0f, 0.3f, concrete * 0.9f, 0.9f, 6.0f, 0.42f};
+    default: return {"ground_gravel", "regolith", 4.0f, 0.5f, {0.34f, 0.32f, 0.29f}, 0.95f, 0.0f, 0.8f};
     }
 }
 
@@ -686,6 +686,7 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
         part.surface = look.surface;
         part.surfaceScale = look.metres;
         part.surfaceKeep = look.keep;
+        part.keepsFall = look.keepsFall;
         part.mesh = std::move(chunk.mesh);
         out.parts.push_back(std::move(part));
     }

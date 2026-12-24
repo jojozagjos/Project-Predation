@@ -195,7 +195,7 @@ TEST_CASE("Using an item, a flare thrown and a door unlocked travel intact", "[i
     sent.phase = ItemUseMessage::Throw;
     sent.item = 5;
     sent.target = 2;
-    sent.door = 0xFF;
+    sent.door = 300;
     sent.position = {3.0f, 1.2f, -4.0f};
     sent.velocity = {0.0f, 2.5f, 11.0f};
     BitWriter writer;
@@ -211,6 +211,7 @@ TEST_CASE("Using an item, a flare thrown and a door unlocked travel intact", "[i
     CHECK(received.phase == ItemUseMessage::Throw);
     CHECK(received.item == 5);
     CHECK(received.target == 2);
+    CHECK(received.door == 300);
     CHECK(glm::distance(received.position, sent.position) < 0.02f);
     CHECK(glm::distance(received.velocity, sent.velocity) < 0.2f);
 

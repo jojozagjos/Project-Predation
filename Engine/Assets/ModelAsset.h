@@ -59,6 +59,8 @@ struct ModelPart
     float surfaceKeep = 1.0f;
     bool surfaceOnThing = false; // laid on the model
     float surfaceWear = 0.0f;
+    // How much of the snow or sand that falls stays on it (Material::weathering), not kept in a file
+    float keepsFall = 1.0f;
     // See-through
     float glass = 0.0f;
 

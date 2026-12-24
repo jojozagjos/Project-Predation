@@ -1,6 +1,7 @@
 #include "Game/World/OutpostLife.h"
 
 #include "Engine/Core/Log.h"
+#include "Engine/Render/Primitives.h"
 #include "Game/World/Exhaust.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/PartBuilder.h"
@@ -349,6 +350,86 @@ bool OutpostLife::NearestCarrier(const glm::vec3& ear, float& fans, glm::vec3& a
     return nearest < 1.0e9f;
 }
 
+float OutpostLife::CraneAt(uint32_t seed, float length, double clock)
+{
+    // From one stop to the next at a walk, then a while over it
+    static constexpr float kStops[] = {0.0f, 0.62f, 0.3f, 1.0f, 0.48f, 0.8f, 0.15f};
+    constexpr size_t kCount = std::size(kStops);
+    constexpr float kPace = 0.6f;
+    constexpr float kStand = 14.0f;
+    const auto takes = [&](size_t k) { return std::abs(kStops[(k + 1) % kCount] - kStops[k]) * length / kPace; };
+    double round = 0.0;
+    for (size_t k = 0; k < kCount; ++k)
+    {
+        round += kStand + takes(k);
+    }
+    float into = static_cast<float>(std::fmod(clock + static_cast<double>(seed % 997u), round));
+    for (size_t k = 0; k < kCount; ++k)
+    {
+        const float rolls = takes(k);
+        if (into < kStand)
+        {
+            return kStops[k];
+        }
+        if (into < kStand + rolls)
+        {
+            return glm::mix(kStops[k], kStops[(k + 1) % kCount], glm::smoothstep(0.0f, 1.0f, (into - kStand) / rolls));
+        }
+        into -= kStand + rolls;
+    }
+    return kStops[0];
+}
+
+bool OutpostLife::NearestCrane(const glm::vec3& ear, float& pace, glm::vec3& at) const
+{
+    float nearest = 1.0e9f;
+    for (const Crane& crane : m_cranes)
+    {
+        const float far = glm::distance(crane.at, ear);
+        if (crane.shown && crane.pace > 0.01f && far < nearest)
+        {
+            nearest = far;
+            pace = crane.pace;
+            at = crane.at + glm::vec3(0.0f, 3.0f, 0.0f);
+        }
+    }
+    return nearest < 1.0e9f;
+}
+
+void OutpostLife::ShowCranes(Scene& scene, PhysicsWorld& physics, double clock, bool hidden)
+{
+    for (size_t i = 0; i < m_cranes.size(); ++i)
+    {
+        Crane& crane = m_cranes[i];
+        const float length = glm::distance(crane.lanes.from, crane.lanes.to);
+        const uint32_t seed = m_seed + static_cast<uint32_t>(i) * 131u;
+        const float t = CraneAt(seed, length, m_abandoned ? 0.0 : clock);
+        const glm::vec3 at = glm::mix(crane.lanes.from, crane.lanes.to, t);
+        crane.pace = m_abandoned ? 0.0f : std::min(std::abs(CraneAt(seed, length, clock + 0.25) - t) * length * 5.0f, 1.0f);
+        if (at == crane.at && crane.shown == !hidden)
+        {
+            continue;
+        }
+        crane.at = at;
+        crane.shown = !hidden;
+        Transform where;
+        where.position = at;
+        where.rotation = glm::angleAxis(glm::radians(crane.lanes.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+        for (const Entity part : crane.parts)
+        {
+            if (Transform* transform = scene.GetTransform(part))
+            {
+                *transform = where;
+            }
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+            {
+                renderer->visible = !hidden;
+            }
+        }
+        physics.SetTransform(crane.body, where);
+    }
+}
+
 void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const Outpost::Layout& layout, uint32_t seed, bool abandoned, const glm::vec3& origin,
                         const std::function<float(float, float)>& ground)
 {
@@ -368,6 +449,41 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
         turning.prop.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(turbine ? Blades(what.blades) : RadarBar()), {turning.at, {1.0f, 0.0f, 0.0f, 0.0f}}, 0, "outpost_turning_");
         turning.prop.SetFarVisible(scene);
         m_turning.push_back(std::move(turning));
+    }
+
+    m_abandoned = abandoned;
+    for (const Outpost::Layout::Crane& lanes : layout.cranes)
+    {
+        Crane crane;
+        crane.lanes = lanes;
+        crane.lanes.from += origin;
+        crane.lanes.to += origin;
+        for (size_t n = 0; const PropKit::Part& part : PropKit::Find("gantry"))
+        {
+            Material material = FacilityMap::PartMaterial(part.kind);
+            material.surfaceOnThing = true;
+            crane.parts.push_back(scene.CreateMeshEntity("outpost_crane", {}, meshes.Upload(part.mesh, "outpost_crane_" + std::to_string(n++)), material));
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(crane.parts.back()))
+            {
+                renderer->farVisible = true;
+            }
+        }
+        // Its legs, and the beams between them near the ground
+        MeshData legs;
+        for (const float side : {-9.0f, 9.0f})
+        {
+            for (const float end : {-4.5f, 4.5f})
+            {
+                legs.Append(Primitives::Box({0.72f, 11.0f, 0.72f}), glm::translate(glm::mat4(1.0f), {side, 5.5f, end}));
+            }
+            legs.Append(Primitives::Box({0.72f, 1.5f, 11.4f}), glm::translate(glm::mat4(1.0f), {side, 0.77f, 0.0f}));
+        }
+        Transform where;
+        where.position = crane.lanes.from;
+        where.rotation = glm::angleAxis(glm::radians(lanes.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+        crane.body = physics.CreateMeshBody(legs, where);
+        PRED_LOG_INFO(Gameplay, "Outpost crane from {:.0f} {:.0f} to {:.0f} {:.0f}", crane.lanes.from.x, crane.lanes.from.z, crane.lanes.to.x, crane.lanes.to.z);
+        m_cranes.push_back(std::move(crane));
     }
 
     // What carries cargo between the roofs, a mat left free for the next to go to
@@ -538,6 +654,15 @@ void OutpostLife::Clear(Scene& scene, PhysicsWorld& physics)
         }
     }
     m_carriers.clear();
+    for (const Crane& crane : m_cranes)
+    {
+        for (const Entity part : crane.parts)
+        {
+            scene.Destroy(part);
+        }
+        physics.DestroyBody(crane.body);
+    }
+    m_cranes.clear();
     m_mats.clear();
     m_ships.clear();
     m_turning.clear();
@@ -562,6 +687,7 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
         turning.prop.Show(scene, {turning.at, faces * glm::angleAxis(round, turbine ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f))});
     }
     ShowCarriers(scene, clock, hidden);
+    ShowCranes(scene, physics, clock, hidden);
     m_blasts.clear();
     for (size_t b = 0; b < m_uses.size(); ++b)
     {

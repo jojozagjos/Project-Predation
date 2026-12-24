@@ -16,6 +16,24 @@
 
 namespace pred
 {
+std::vector<const FacilityLayout*> PredationGame::StandingBuildings() const
+{
+    std::vector<const FacilityLayout*> buildings;
+    if (m_map == MapChoice::Ship)
+    {
+        for (size_t i = 0; i < m_outpostInteriors.Count(); ++i)
+        {
+            buildings.push_back(&m_outpostInteriors.Layout(i));
+        }
+        return buildings;
+    }
+    for (const FacilityLayout& building : m_facility.Plan().buildings)
+    {
+        buildings.push_back(&building);
+    }
+    return buildings;
+}
+
 void PredationGame::RegisterSiteCommands()
 {
 #if PRED_DEV_TOOLS
@@ -24,15 +42,15 @@ void PredationGame::RegisterSiteCommands()
                             "site_stairs <building> <stairwell>",
                             [this](const std::vector<std::string>& args)
                             {
-                                const SitePlan& plan = m_facility.Plan();
+                                const std::vector<const FacilityLayout*> buildings = StandingBuildings();
                                 const size_t b = args.size() >= 2 ? std::strtoul(args[1].c_str(), nullptr, 10) : 0;
                                 const size_t w = args.size() >= 3 ? std::strtoul(args[2].c_str(), nullptr, 10) : 0;
-                                if (b >= plan.buildings.size() || w >= plan.buildings[b].stairwells.size())
+                                if (b >= buildings.size() || w >= buildings[b]->stairwells.size())
                                 {
                                     m_app->GetConsole().PrintError("No such building or stairwell.");
                                     return;
                                 }
-                                const FacilityLayout& building = plan.buildings[b];
+                                const FacilityLayout& building = *buildings[b];
                                 const FacilityLayout::Stairwell& well = building.stairwells[w];
                                 const glm::vec2 low = well.alongX ? glm::vec2(well.rising ? well.min.x : well.max.x + 1, well.min.y + 0.5f)
                                                                   : glm::vec2(well.min.x + 0.5f, well.rising ? well.min.y : well.max.y + 1);
@@ -101,23 +119,47 @@ void PredationGame::RegisterSiteCommands()
                                 }
                                 PerformLiftInteraction(Lifts::Payload(l, std::atoi(args[2].c_str())), LocalPlayerId());
                             });
-    console.RegisterCommand("site_room", "Go to the middle of a room of one of the site's buildings: site_room <building> <room>",
+    console.RegisterCommand("site_room", "Go to the middle of a room of one of the site's or the outpost's buildings: site_room <building> <room> [corner] (corner: the free camera in it; with nothing, a list of them)",
                             [this](const std::vector<std::string>& args)
                             {
-                                const SitePlan& plan = m_facility.Plan();
-                                const size_t b = args.size() >= 2 ? std::strtoul(args[1].c_str(), nullptr, 10) : 0;
+                                const std::vector<const FacilityLayout*> buildings = StandingBuildings();
+                                if (args.size() < 2)
+                                {
+                                    for (size_t i = 0; i < buildings.size(); ++i)
+                                    {
+                                        for (size_t k = 0; k < buildings[i]->rooms.size(); ++k)
+                                        {
+                                            const FacilityLayout::Room& one = buildings[i]->rooms[k];
+                                            const glm::ivec2 cells = one.max - one.min + glm::ivec2(1);
+                                            PRED_LOG_INFO(Gameplay, "site_room {} {}: {}, floor {}, {} by {} m", i, k, FacilityMap::RoomName(one), one.floor, cells.x * 3, cells.y * 3);
+                                        }
+                                    }
+                                    return;
+                                }
+                                const size_t b = std::strtoul(args[1].c_str(), nullptr, 10);
                                 const size_t r = args.size() >= 3 ? std::strtoul(args[2].c_str(), nullptr, 10) : 0;
-                                if (b >= plan.buildings.size() || r >= plan.buildings[b].rooms.size())
+                                if (b >= buildings.size() || r >= buildings[b]->rooms.size())
                                 {
                                     m_app->GetConsole().PrintError("No such building or room.");
                                     return;
                                 }
-                                const FacilityLayout& building = plan.buildings[b];
+                                const FacilityLayout& building = *buildings[b];
                                 const FacilityLayout::Room& room = building.rooms[r];
                                 const glm::vec3 at = FacilityMap::ToWorld(building, room.floor, glm::vec2(room.min + room.max + glm::ivec2(1)) * 0.5f);
-                                m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
                                 const glm::vec3 lo = FacilityMap::ToWorld(building, room.floor, glm::vec2(room.min));
                                 const glm::vec3 hi = FacilityMap::ToWorld(building, room.floor, glm::vec2(room.max + glm::ivec2(1)));
+                                if (args.size() >= 4)
+                                {
+                                    m_cameraMode = CameraMode::Fly;
+                                    m_camera.position = {lo.x + 0.5f, lo.y + 2.3f, lo.z + 0.5f};
+                                    const glm::vec3 way = glm::normalize(at + glm::vec3(0.0f, 0.9f, 0.0f) - m_camera.position);
+                                    m_lookYaw = std::atan2(way.x, -way.z);
+                                    m_lookPitch = std::asin(way.y);
+                                }
+                                else
+                                {
+                                    m_player.Teleport(at + glm::vec3(0.0f, 0.1f, 0.0f));
+                                }
                                 glm::vec2 outerMin;
                                 glm::vec2 outerMax;
                                 SitePlan::Footprint(building, 0.0f, outerMin, outerMax);
@@ -296,15 +338,15 @@ void PredationGame::RegisterSiteCommands()
     console.RegisterCommand("site_corridor","Stand in a corridor of one of the site's buildings, looking down its longest way: site_corridor <building> [n] [junction] (junction: only where three or four ways meet)",
                             [this](const std::vector<std::string>& args)
                             {
-                                const SitePlan& plan = m_facility.Plan();
+                                const std::vector<const FacilityLayout*> buildings = StandingBuildings();
                                 const size_t b = args.size() >= 2 ? std::strtoul(args[1].c_str(), nullptr, 10) : 0;
                                 size_t n = args.size() >= 3 ? std::strtoul(args[2].c_str(), nullptr, 10) : 0;
-                                if (b >= plan.buildings.size())
+                                if (b >= buildings.size())
                                 {
                                     m_app->GetConsole().PrintError("No such building.");
                                     return;
                                 }
-                                const FacilityLayout& building = plan.buildings[b];
+                                const FacilityLayout& building = *buildings[b];
                                 const auto corridor = [&](int f, glm::ivec2 c)
                                 {
                                     return c.x >= 0 && c.y >= 0 && c.x < building.width && c.y < building.depth &&

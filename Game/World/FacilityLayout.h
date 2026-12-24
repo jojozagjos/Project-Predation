@@ -436,6 +436,9 @@ struct FacilityLayout
         bool standalone = true;
         // One of an outpost's, people at work in it
         bool outpost = false;
+        // How its walls and floors inside are painted, over their own colour
+        glm::vec3 walls{1.0f};
+        glm::vec3 floors{1.0f};
         std::array<float, 4> drifted{};
     };
     Outside outside;

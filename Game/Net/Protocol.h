@@ -14,7 +14,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 84;
+inline constexpr uint16_t kProtocolVersion = 85;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -166,7 +166,8 @@ struct ItemUseMessage
     uint8_t phase = Start;
     uint16_t item = 0;
     uint8_t target = 0xFF; // a player, or 0xFF for yourself
-    uint8_t door = 0xFF;   // a door, or 0xFF for none
+    static constexpr uint16_t kNoDoor = 0xFFFF;
+    uint16_t door = kNoDoor;
     glm::vec3 position{0.0f}; // where a thrown flare leaves the hand
     glm::vec3 velocity{0.0f}; // and how fast
 };

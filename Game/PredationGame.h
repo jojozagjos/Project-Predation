@@ -513,6 +513,8 @@ private:
     void RegisterCreatureCommands();
     void RegisterDroneCommands();
     void RegisterSiteCommands();
+    // The buildings to go into where the player is, a site's or an outpost's
+    std::vector<const FacilityLayout*> StandingBuildings() const;
     void RegisterPerfCommands();
     void RegisterMissionCommands();
     // perf_report
@@ -2017,6 +2019,9 @@ private:
     VoiceId m_carrierFans = kInvalidVoice;
     float m_carrierFansLevel = 0.0f;
     glm::vec3 m_carrierFansAt{0.0f};
+    VoiceId m_craneRolling = kInvalidVoice;
+    float m_craneRollingLevel = 0.0f;
+    glm::vec3 m_craneRollingAt{0.0f};
     float m_shuttleEngineLevel = 0.0f;
     VoiceId m_fallVoice = kInvalidVoice;
     float m_fallLevel = 0.0f;
@@ -2197,7 +2202,7 @@ private:
         float time = 0.0f;
         float seconds = 1.0f;
         uint8_t target = 0xFF; // who is being patched up, 0xFF for yourself
-        uint8_t door = 0xFF;   // which door is being opened
+        uint16_t door = ItemUseMessage::kNoDoor; // which is being opened
     };
     ItemUseState m_itemUse;
     void UpdateItemUse(float dt);

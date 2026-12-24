@@ -1278,7 +1278,7 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
         m_fieldDressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(layout->dressing), Pose(glm::vec3(0.0f)), 0, "outpost_dressing_");
         FarVisible(scene, m_field);
         FarVisible(scene, m_fieldDressing);
-        m_fieldThings.Build(scene, meshes, m_physics, layout->props, kOutpostGreen, kOrigin, m_fieldGroup);
+        m_fieldThings.Build(scene, meshes, m_physics, layout->props, kOutpostGreen, look.trees, kOrigin, m_fieldGroup);
         AimFieldLamps(m_lights, m_fieldLamps, kOrigin, layout->lamps, kFieldCircuit);
     }
     // Taken off: nothing of it left to stand on

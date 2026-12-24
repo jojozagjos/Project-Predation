@@ -174,6 +174,29 @@ TEST_CASE("Ships come down at an outpost, stand a while and go again, without a 
     CHECK(OutpostLife::At(3, 1, 0, 100.0).stage == OutpostLife::Stage::Away);
 }
 
+TEST_CASE("A yard's crane keeps to its lanes and never jumps", "[outpost]")
+{
+    for (const uint32_t seed : {7u, 331u, 90210u})
+    {
+        const float length = 23.8f;
+        float before = OutpostLife::CraneAt(seed, length, 5000.0);
+        float least = before;
+        float most = before;
+        for (double t = 5000.05; t < 5600.0; t += 0.05)
+        {
+            const float at = OutpostLife::CraneAt(seed, length, t);
+            REQUIRE(at >= 0.0f);
+            REQUIRE(at <= 1.0f);
+            REQUIRE(std::abs(at - before) * length < 0.05f);
+            before = at;
+            least = std::min(least, at);
+            most = std::max(most, at);
+        }
+        CHECK(least < 0.01f);
+        CHECK(most > 0.99f);
+    }
+}
+
 TEST_CASE("Cargo carriers go from mat to mat, never two at one", "[outpost]")
 {
     for (const size_t mats : {size_t{2}, size_t{3}, size_t{5}})

@@ -1,6 +1,7 @@
 #include "Game/World/Vehicles.h"
 
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Loading.h"
 #include "Engine/Core/Paths.h"
 #include "Engine/Render/Material.h"
 #include "Engine/Render/Mesh.h"
@@ -159,7 +160,7 @@ void Join(ModelAsset& model)
         }
         auto into = std::find_if(joined.begin(), joined.end(), [&](const ModelPart& j)
                                  { return j.parent == part.parent && j.surface == part.surface && j.surfaceScale == part.surfaceScale && j.surfaceKeep == part.surfaceKeep &&
-                                          j.surfaceOnThing == part.surfaceOnThing && j.surfaceWear == part.surfaceWear && j.roughness == part.roughness &&
+                                          j.surfaceOnThing == part.surfaceOnThing && j.surfaceWear == part.surfaceWear && j.keepsFall == part.keepsFall && j.roughness == part.roughness &&
                                           j.metallic == part.metallic; });
         if (into == joined.end())
         {
@@ -333,6 +334,10 @@ Material MaterialOf(const ModelPart& part, const glm::vec3& colour)
                                            : Surfaces::Apply(material, part.surface, part.surfaceScale, part.surfaceKeep);
         material.surfaceOnThing = part.surfaceOnThing;
     }
+    if (part.keepsFall < 1.0f)
+    {
+        material.weathering = part.keepsFall;
+    }
     return material;
 }
 
@@ -346,6 +351,7 @@ glm::mat4 Matrix(const CinePose& pose)
 bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, std::shared_ptr<ModelAsset> model, const CinePose& home,
                         uint32_t overlapGroup, const std::string& prefix)
 {
+    LoadingPulse();
     Clear(scene, physics);
     if (model == nullptr)
     {
