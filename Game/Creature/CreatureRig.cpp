@@ -33,6 +33,18 @@ float Ease(float rate, float dt)
     return 1.0f - std::exp(-rate * std::max(dt, 0.0f));
 }
 
+// `from` turned towards `to` by at most `most` radians, about `about` when they are opposite; all unit
+glm::vec3 Turned(const glm::vec3& from, const glm::vec3& to, float most, const glm::vec3& about)
+{
+    const float angle = std::acos(std::clamp(glm::dot(from, to), -1.0f, 1.0f));
+    if (angle <= most)
+    {
+        return to;
+    }
+    const glm::vec3 axis = glm::cross(from, to);
+    return glm::angleAxis(most, glm::length(axis) > 1e-3f ? glm::normalize(axis) : about) * from;
+}
+
 glm::vec3 Apply(const glm::mat4& m, const glm::vec3& p)
 {
     return glm::vec3(m * glm::vec4(p, 1.0f));
@@ -510,10 +522,10 @@ void CreatureRig::Update(const RigInput& input)
     m_lastYaw = input.yaw;
     const float rate = dt > 1e-5f ? turned / dt : 0.0f;
     m_turnRate += (rate - m_turnRate) * Ease(8.0f, dt);
-    m_bend += (std::clamp(m_turnRate * 0.16f, -0.38f, 0.38f) - m_bend) * Ease(6.0f, dt);
+    m_bend += (std::clamp(m_turnRate * 0.1f, -0.22f, 0.22f) - m_bend) * Ease(6.0f, dt);
     m_stride += speed * dt;
     // Its weight: over into a turn taken at speed, and back or forward as it stops or sets off
-    m_lean += (std::clamp(m_turnRate * speed * 0.045f, -0.3f, 0.3f) - m_lean) * Ease(6.0f, dt);
+    m_lean += (std::clamp(m_turnRate * speed * 0.012f, -0.07f, 0.07f) - m_lean) * Ease(4.0f, dt);
     const float gained = dt > 1e-5f ? (speed - m_lastPace) / dt : 0.0f;
     m_lastPace = speed;
     m_brace += (std::clamp(-gained / 10.0f, -1.0f, 1.0f) - m_brace) * Ease(7.0f, dt);
@@ -1148,7 +1160,15 @@ void CreatureRig::Update(const RigInput& input)
 
         // An action takes a front limb off the floor
         const bool forelimb = pair.arm || (pair.along < 0.2f && a.plan != BodyPlan::Biped && !hasHands);
-        const glm::vec3 target = Apply(rootInverse, input.action == RigAction::Feed ? m_feedAt : input.actionTarget);
+        glm::vec3 target = Apply(rootInverse, input.action == RigAction::Feed ? m_feedAt : input.actionTarget);
+        // Struck and grabbed at from its own side and before it, never with an arm across its own chest or behind it
+        if (input.action == RigAction::Swipe || input.action == RigAction::Lunge || input.action == RigAction::Grab)
+        {
+            const float side = leg.side > 0.0f ? 1.0f : -1.0f;
+            const float span = pair.upper + pair.lower;
+            target.x = side * std::max(side * target.x, -0.12f * span);
+            target.z = std::min(target.z, hip.z - 0.3f * span);
+        }
         float reach = 0.0f;
         glm::vec3 reachTo = foot;
         if (forelimb && input.action != RigAction::None && input.action != RigAction::Bite && input.action != RigAction::Roar)
@@ -1405,6 +1425,22 @@ void CreatureRig::Update(const RigInput& input)
                 ankleTarget = Apply(rootInverse, met - along / length * (pair.thickness + 0.03f));
             }
         }
+        Foot& drawing = m_feet[i];
+        // Never from one place to another at once: what it was off by is carried over and let go
+        {
+            const float span = pair.upper + pair.lower;
+            if (!drawing.drawn || glm::distance(ankleTarget, drawing.meant) > span * 4.0f)
+            {
+                drawing.off = glm::vec3(0.0f);
+            }
+            else if (glm::distance(ankleTarget, drawing.meant) > span * (0.03f + 22.0f * dt))
+            {
+                drawing.off += drawing.meant - ankleTarget;
+            }
+            drawing.meant = ankleTarget;
+            drawing.off *= std::exp(-10.0f * dt);
+            ankleTarget += drawing.off;
+        }
         glm::vec3 pole = forelimb && m_feed > 0.05f
                              ? glm::normalize(glm::mix(LimbPole(a, leg), glm::vec3(leg.side, -0.35f, 0.35f), std::min(m_feed * 1.5f, 1.0f)))
                              : LimbPole(a, leg);
@@ -1419,6 +1455,15 @@ void CreatureRig::Update(const RigInput& input)
         }
         Foot& twistState = m_feet[i];
         const glm::vec3 limbAxis = glm::length(ankleTarget - hip) > 1e-4f ? glm::normalize(ankleTarget - hip) : glm::vec3(0.0f, -1.0f, 0.0f);
+        // Its joint swung round to where it is wanted, about the limb
+        {
+            const glm::vec3 wanted = pole - limbAxis * glm::dot(pole, limbAxis);
+            const glm::vec3 was = drawing.pole - limbAxis * glm::dot(drawing.pole, limbAxis);
+            const bool kept = drawing.drawn && glm::length(was) > 0.05f;
+            const glm::vec3 to = glm::length(wanted) > 0.15f || !kept ? glm::normalize(wanted + glm::vec3(1e-5f, 0.0f, 0.0f)) : glm::normalize(was);
+            pole = kept ? Turned(glm::normalize(was), to, 9.0f * dt, limbAxis) : to;
+            drawing.pole = pole;
+        }
         const auto swungPole = [&](float angle) { return glm::angleAxis(angle, limbAxis) * pole; };
         if (input.probe && !folded)
         {
@@ -1464,8 +1509,9 @@ void CreatureRig::Update(const RigInput& input)
         TwoBoneIKResult ik = SolveTwoBoneIK(hip, ankleTarget, swungPole(twistState.twist), pair.upper, pair.lower);
         const glm::vec3 knee = ik.jointPosition;
         const glm::vec3 ankle = ik.endPosition;
-        glm::vec3 bend = glm::cross(knee - hip, ankle - knee);
-        bend = glm::length(bend) > 1e-6f ? glm::normalize(bend) : limb.bend;
+        // Square to the way its joint goes, which holds as it straightens
+        glm::vec3 bend = glm::cross(swungPole(twistState.twist), limbAxis);
+        bend = glm::length(bend) > 1e-3f ? glm::normalize(bend) : limb.bend;
         glm::vec3 across = bend;
         if (hanging > 0.0f)
         {
@@ -1475,6 +1521,23 @@ void CreatureRig::Update(const RigInput& input)
             const glm::vec3 inward = glm::angleAxis(-leg.side * 0.95f, glm::vec3(0.0f, 1.0f, 0.0f)) * limb.bend;
             across = glm::normalize(glm::mix(bend, inward, hanging) + glm::vec3(1e-4f));
         }
+        const glm::vec3 fore = glm::length(ankle - knee) > 1e-4f ? glm::normalize(ankle - knee) : limbAxis;
+        if (reach > 0.0f && !folded)
+        {
+            // Bent at the wrist no further than one bends
+            toeForward = Turned(fore, glm::normalize(toeForward), input.action == RigAction::Feed || drawing.gentle > 0.0f ? 1.55f : 1.0f, bend);
+        }
+        toeForward = drawing.drawn ? Turned(drawing.toe, glm::normalize(toeForward), 13.0f * dt, bend) : glm::normalize(toeForward);
+        {
+            const glm::vec3 wanted = across - toeForward * glm::dot(across, toeForward);
+            const glm::vec3 was = drawing.across - toeForward * glm::dot(drawing.across, toeForward);
+            const bool kept = drawing.drawn && glm::length(was) > 0.05f;
+            const glm::vec3 to = glm::length(wanted) > 0.1f || !kept ? glm::normalize(wanted + glm::vec3(1e-5f, 0.0f, 0.0f)) : glm::normalize(was);
+            across = kept ? Turned(glm::normalize(was), to, 11.0f * dt, toeForward) : to;
+        }
+        drawing.toe = toeForward;
+        drawing.across = across;
+        drawing.drawn = true;
         const glm::vec3 toe = ankle + glm::vec3(0.0f, reach > 0.0f ? 0.0f : -pair.thickness * 0.5f, 0.0f) + toeForward * pair.foot;
         m_bones[static_cast<size_t>(limb.upper)] = BoneFrame(hip, knee, bend);
         m_bones[static_cast<size_t>(limb.lower)] = BoneFrame(knee, ankle, bend);

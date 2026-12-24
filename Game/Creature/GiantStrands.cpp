@@ -316,6 +316,28 @@ glm::vec3 Giant::Bulk::Past(const glm::vec3& at, const glm::vec3& way, float rea
     return out;
 }
 
+glm::vec3 Giant::OffSkin(const glm::vec3& at, const glm::vec3& origin, float apart, size_t every) const
+{
+    const glm::vec3 local = at - origin;
+    glm::vec3 push{0.0f};
+    float most = 0.0f;
+    for (size_t v = 0; v < m_skinned.size(); v += every)
+    {
+        const glm::vec3 off = local - m_skinned[v].position;
+        if (glm::dot(off, off) >= apart * apart)
+        {
+            continue;
+        }
+        const float in = apart - glm::dot(off, m_skinned[v].normal);
+        if (in > most)
+        {
+            most = in;
+            push = m_skinned[v].normal * in;
+        }
+    }
+    return at + push;
+}
+
 void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin)
 {
     if (m_strands.empty())
@@ -750,6 +772,10 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             strand.shown[i] += i == 0 ? root - strand.shown[0] : carried * (held * std::sqrt(held));
             strand.shown[i] += (strand.points[i] - strand.shown[i]) * (i == 0 ? 1.0f : settle);
         }
+        for (size_t i = 4; i <= links && strand.lamp && !dead; ++i)
+        {
+            strand.shown[i] = OffSkin(strand.shown[i], origin, thinAt(i) * 1.6f, 3);
+        }
         if (dt > 1.0e-5f && dead)
         {
             for (size_t i = 1; i <= links; ++i)
@@ -939,6 +965,14 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 line[k] = far < 25.0f && far > 1.0e-5f ? was + off * std::min(eased, most / far) : line[k];
             }
         }
+        // Whatever that eased it through, it is drawn on the outside of, but for what has gone in by the way in
+        for (size_t k = 1; k < line.size() && world.outOf && !dead; ++k)
+        {
+            if (static_cast<float>(k) < doorAt - 0.5f && (doorAt > 1.0e8f || glm::distance(line[k], m_feelTrail.front()) > 1.0f))
+            {
+                line[k] = world.outOf(line[k], wide(k), strand.points[std::min((k + kStrandFine / 2) / kStrandFine, links)]);
+            }
+        }
         strand.line = line;
         const float apartAtRest = strand.length / static_cast<float>(kStrandFine);
         for (int k = 0; k <= fine; ++k)
@@ -985,7 +1019,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             {
                 middle = world.slide(tip, middle, size * 1.1f);
             }
-            middle = dead ? middle : self.Off(middle, size * 1.2f);
+            middle = dead ? middle : OffSkin(self.Off(middle, size * 1.2f), origin, size * 1.45f, 1);
             middle.y = std::max(middle.y, floorAt(middle) + size * 1.1f);
             frames[static_cast<size_t>(fine + 1)] = glm::mat4(glm::vec4(faces, 0.0f), glm::vec4(glm::cross(above, faces), 0.0f), glm::vec4(above, 0.0f), glm::vec4(middle - origin, 1.0f));
             lamp.at = middle + lamp.way * (size * 0.6f);

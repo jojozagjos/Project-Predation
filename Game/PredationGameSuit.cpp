@@ -238,7 +238,7 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
         out.heat = glm::smoothstep(45.0f, 120.0f, look.temperature) * 0.75f;
     };
     // Out in the open at an outpost: its weather, but always its air
-    if (m_outpostGround.Built() && m_outpostGround.Contains(at) && !(m_facility.Built() && m_facility.Contains(at)))
+    if (OutpostStanding() && m_outpostGround.Contains(at) && !(m_facility.Built() && m_facility.Contains(at)))
     {
         out.sheltered = UnderOutpostRoof(at + glm::vec3(0.0f, 1.1f, 0.0f), 0.0f);
         if (!out.sheltered)

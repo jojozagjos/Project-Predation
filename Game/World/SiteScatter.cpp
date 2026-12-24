@@ -4,12 +4,17 @@
 #include "Game/World/SiteTerrain.h"
 #include "Game/World/Foliage.h"
 
+#include "Engine/Render/Sdf.h"
+
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
+#include <utility>
+#include <vector>
 
 namespace pred
 {
@@ -62,10 +67,67 @@ void Triangle(MeshData& mesh, const glm::vec3& a, const glm::vec3& b, const glm:
     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
 }
 
+// A skin over points, smooth but for where two faces meet at more than some 40 degrees
+void Skin(MeshData& mesh, const std::vector<glm::vec3>& points, const std::vector<std::array<int, 3>>& faces, uint32_t colour)
+{
+    std::vector<glm::vec3> flat(faces.size());
+    std::vector<std::vector<int>> round(points.size());
+    for (size_t i = 0; i < faces.size(); ++i)
+    {
+        const glm::vec3& a = points[static_cast<size_t>(faces[i][0])];
+        flat[i] = glm::cross(points[static_cast<size_t>(faces[i][1])] - a, points[static_cast<size_t>(faces[i][2])] - a);
+        for (const int corner : faces[i])
+        {
+            round[static_cast<size_t>(corner)].push_back(static_cast<int>(i));
+        }
+    }
+    std::vector<std::vector<std::pair<glm::vec3, uint32_t>>> made(points.size());
+    for (size_t i = 0; i < faces.size(); ++i)
+    {
+        const float area = glm::length(flat[i]);
+        if (area < 1.0e-9f)
+        {
+            continue;
+        }
+        const glm::vec3 own = flat[i] / area;
+        for (const int corner : faces[i])
+        {
+            const auto at = static_cast<size_t>(corner);
+            glm::vec3 sum{0.0f};
+            for (const int other : round[at])
+            {
+                const glm::vec3& n = flat[static_cast<size_t>(other)];
+                const float size = glm::length(n);
+                if (size > 1.0e-9f && glm::dot(n / size, own) > 0.76f)
+                {
+                    sum += n;
+                }
+            }
+            const glm::vec3 normal = glm::normalize(sum);
+            uint32_t index = UINT32_MAX;
+            for (const auto& [there, vertex] : made[at])
+            {
+                index = glm::dot(there, normal) > 0.9999f ? vertex : index;
+            }
+            if (index == UINT32_MAX)
+            {
+                index = static_cast<uint32_t>(mesh.vertices.size());
+                MeshVertex vertex;
+                vertex.position = points[at];
+                vertex.normal = normal;
+                vertex.color = colour;
+                mesh.vertices.push_back(vertex);
+                made[at].emplace_back(normal, index);
+            }
+            mesh.indices.push_back(index);
+        }
+    }
+}
+
 // A lump: a rough sphere of radius about 1 round `centre`, squashed by `squash`
 void Lump(MeshData& mesh, Random& random, const glm::vec3& centre, const glm::vec3& squash, float rough, float floor = -2.0f, uint32_t colour = 0xffffffffu)
 {
-    // An icosahedron, each face split in four once
+    // An icosahedron
     const float t = (1.0f + std::sqrt(5.0f)) * 0.5f;
     std::vector<glm::vec3> points = {{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0}, {0, -1, t}, {0, 1, t},
                                      {0, -1, -t}, {0, 1, -t}, {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1}};
@@ -76,21 +138,31 @@ void Lump(MeshData& mesh, Random& random, const glm::vec3& centre, const glm::ve
     {
         p = glm::normalize(p);
     }
-    std::vector<std::array<int, 3>> finer;
-    const auto middle = [&](int a, int b)
+    // Each face split in four, twice, the points between shared
+    for (int pass = 0; pass < 2; ++pass)
     {
-        points.push_back(glm::normalize(points[static_cast<size_t>(a)] + points[static_cast<size_t>(b)]));
-        return static_cast<int>(points.size()) - 1;
-    };
-    for (const auto& f : faces)
-    {
-        const int ab = middle(f[0], f[1]);
-        const int bc = middle(f[1], f[2]);
-        const int ca = middle(f[2], f[0]);
-        finer.push_back({f[0], ab, ca});
-        finer.push_back({f[1], bc, ab});
-        finer.push_back({f[2], ca, bc});
-        finer.push_back({ab, bc, ca});
+        std::vector<std::array<int, 3>> finer;
+        std::map<std::pair<int, int>, int> halves;
+        const auto middle = [&](int a, int b)
+        {
+            const auto [found, fresh] = halves.try_emplace(std::minmax(a, b), static_cast<int>(points.size()));
+            if (fresh)
+            {
+                points.push_back(glm::normalize(points[static_cast<size_t>(a)] + points[static_cast<size_t>(b)]));
+            }
+            return found->second;
+        };
+        for (const auto& f : faces)
+        {
+            const int ab = middle(f[0], f[1]);
+            const int bc = middle(f[1], f[2]);
+            const int ca = middle(f[2], f[0]);
+            finer.push_back({f[0], ab, ca});
+            finer.push_back({f[1], bc, ab});
+            finer.push_back({f[2], ca, bc});
+            finer.push_back({ab, bc, ca});
+        }
+        faces.swap(finer);
     }
     // Each point pushed by how far it is along a few random directions
     std::array<glm::vec4, 5> pushes;
@@ -98,6 +170,13 @@ void Lump(MeshData& mesh, Random& random, const glm::vec3& centre, const glm::ve
     {
         push = glm::vec4(glm::normalize(glm::vec3(random.Normal(), random.Normal(), random.Normal()) + glm::vec3(0.0f, 1.0e-3f, 0.0f)), random.Range(-1.0f, 1.0f));
     }
+    // Broken off flat along a few planes, and rough all over
+    std::array<glm::vec4, 7> breaks;
+    for (glm::vec4& flat : breaks)
+    {
+        flat = glm::vec4(glm::normalize(glm::vec3(random.Normal(), random.Normal() * 0.8f, random.Normal()) + glm::vec3(0.0f, 1.0e-3f, 0.0f)), random.Range(0.62f, 0.95f));
+    }
+    const uint32_t grain = static_cast<uint32_t>(random.Next());
     const auto shaped = [&](const glm::vec3& p)
     {
         float r = 1.0f;
@@ -106,13 +185,73 @@ void Lump(MeshData& mesh, Random& random, const glm::vec3& centre, const glm::ve
             r += rough * push.w * std::max(glm::dot(p, glm::vec3(push)), 0.0f);
         }
         glm::vec3 q = p * std::max(r, 0.4f);
+        for (const glm::vec4& flat : breaks)
+        {
+            const float past = glm::dot(q, glm::vec3(flat)) - flat.w * std::max(r, 0.4f);
+            q -= glm::vec3(flat) * std::max(past, 0.0f) * 0.92f;
+        }
+        q *= 1.0f + 0.07f * Sdf::Fbm(p * 2.6f, grain, 3);
         q.y = std::max(q.y, floor);
         return centre + q * squash;
     };
-    for (const auto& f : finer)
+    // One skin, a crease kept wherever it turns sharply
+    std::vector<glm::vec3> placed;
+    for (const glm::vec3& p : points)
     {
-        Triangle(mesh, shaped(points[static_cast<size_t>(f[0])]), shaped(points[static_cast<size_t>(f[1])]), shaped(points[static_cast<size_t>(f[2])]), colour);
+        placed.push_back(shaped(p));
     }
+    Skin(mesh, placed, faces, colour);
+}
+
+// A column of rock from `foot` along `up` (unit), `length` long: many-sided, ledged and rough, its head broken off
+void Stack(MeshData& mesh, Random& random, const glm::vec3& foot, const glm::vec3& up, float length, float r0, float r1, int sides, float turn, uint32_t colour = 0xffffffffu)
+{
+    const glm::vec3 across0 = glm::normalize(glm::cross(up, std::abs(up.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
+    const glm::vec3 across1 = glm::cross(up, across0);
+    constexpr int kRound = 20;
+    constexpr int kRings = 13;
+    const auto grain = static_cast<uint32_t>(random.Next());
+    const float half = kTau * 0.5f / static_cast<float>(sides);
+    std::vector<glm::vec3> points;
+    for (int ring = 0; ring <= kRings; ++ring)
+    {
+        const float t = static_cast<float>(ring) / static_cast<float>(kRings);
+        // A ledge here and there, and drawn in at the very top
+        const float ledge = 1.0f + 0.13f * (Sdf::Fbm({t * 5.0f, 3.7f, 0.0f}, grain + 3u, 2));
+        const float head = t > 0.86f ? std::sqrt(std::max(1.0f - (t - 0.86f) * (t - 0.86f) / 0.0225f, 0.05f)) : 1.0f;
+        for (int k = 0; k < kRound; ++k)
+        {
+            const float a = kTau * static_cast<float>(k) / static_cast<float>(kRound);
+            // Between a many-sided prism and a round one
+            const float in = std::fmod(a + turn + kTau, half * 2.0f) - half;
+            const float flat = glm::mix(1.0f, std::cos(half) / std::cos(in), 0.8f);
+            const glm::vec3 d = across0 * std::cos(a) + across1 * std::sin(a);
+            const float rough = 1.0f + 0.16f * Sdf::Fbm(d * 1.4f + glm::vec3(0.0f, t * 4.0f, 0.0f), grain, 3);
+            points.push_back(foot + up * (length * t * (1.0f + (t > 0.7f ? 0.08f * Sdf::Fbm(d * 1.2f, grain + 9u, 2) : 0.0f))) + d * (glm::mix(r0, r1, t) * ledge * head * flat * rough));
+        }
+    }
+    std::vector<std::array<int, 3>> faces;
+    for (int ring = 0; ring < kRings; ++ring)
+    {
+        for (int k = 0; k < kRound; ++k)
+        {
+            const int a = ring * kRound + k;
+            const int b = ring * kRound + (k + 1) % kRound;
+            faces.push_back({a, b, b + kRound});
+            faces.push_back({a, b + kRound, a + kRound});
+        }
+    }
+    glm::vec3 top{0.0f};
+    for (int k = 0; k < kRound; ++k)
+    {
+        top += points[static_cast<size_t>(kRings * kRound + k)] / static_cast<float>(kRound);
+    }
+    points.push_back(top + up * (length * 0.012f));
+    for (int k = 0; k < kRound; ++k)
+    {
+        faces.push_back({kRings * kRound + k, kRings * kRound + (k + 1) % kRound, static_cast<int>(points.size()) - 1});
+    }
+    Skin(mesh, points, faces, colour);
 }
 
 // A prism of `sides` from `foot` along `up` (unit), `length` long
@@ -682,7 +821,7 @@ MeshData Shape(Kind kind, int variant, uint32_t seed)
     {
         // A column of rock, leaning a little, a broken shoulder on it
         const glm::vec3 lean = glm::normalize(glm::vec3(random.Range(-0.15f, 0.15f), 1.0f, random.Range(-0.15f, 0.15f)));
-        Prism(mesh, {0.0f, -0.1f, 0.0f}, lean, 0.75f, 0.5f, 0.3f, random.Int(5, 7), random.Range(0.05f, 0.25f), random.Range(0.0f, kTau));
+        Stack(mesh, random, {0.0f, -0.1f, 0.0f}, lean, random.Range(0.85f, 1.05f), 0.5f, random.Range(0.22f, 0.32f), random.Int(4, 7), random.Range(0.0f, kTau));
         Lump(mesh, random, glm::vec3(random.Range(-0.2f, 0.2f), 0.25f, random.Range(-0.2f, 0.2f)), {0.45f, 0.3f, 0.45f}, 0.5f, -1.0f);
         break;
     }

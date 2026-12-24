@@ -98,7 +98,10 @@ def trolley():
     bottle(p, (-0.2, 0.832, 0.05), 0.04, 0.2, cap=BLUE)
     bottle(p, (-0.1, 0.832, 0.1), 0.035, 0.16, tint=(0.5, 0.3, 0.12), cap=BLACK)
     carton(p, (0.02, 0.832, -0.1), (0.22, 0.94, 0.08), tape=False, tint=(0.7, 0.9, 1))
-    p.cushion("Bedding", (-0.05, 0.53, 0.0), (0.5, 0.09, 0.34), k=6, cuts=4, wrinkle=0.015)
+    # Towels, folded
+    for i in range(4):
+        p.box("Bedding", (-0.24 + 0.004 * (i % 2), 0.4935 + 0.027 * i, -0.13), (0.02 + 0.004 * (i % 3), 0.5185 + 0.027 * i, 0.13), 0.011, 3, tint=(0.62, 0.68, 0.72))
+    carton(p, (0.1, 0.4925, -0.12), (0.31, 0.6, 0.06), tape=False, tint=(0.95, 0.93, 0.86))
     return p
 
 def mop_bucket():

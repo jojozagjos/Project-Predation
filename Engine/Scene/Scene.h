@@ -27,6 +27,8 @@ struct MeshRenderer
     MeshHandle mesh;
     Material material;
     bool visible = true;
+    // Made ahead of time: not drawn until the place it is part of is come to
+    bool held = false;
     bool castsShadow = true;
     bool castsFarShadow = true;
     // In the world, but not to be drawn from the camera's own point of view
@@ -166,6 +168,8 @@ struct Environment
     // A second sun
     glm::vec4 secondSun{0.0f};
     glm::vec4 secondSunColor{0.0f};
+    // How much of the sun's light comes from the second one, by its red, green and blue
+    glm::vec3 secondSunShare{0.0f};
     // How big the sun's disc is, radians from its middle to its edge
     float sunDisc = 0.0047f;
     glm::vec3 skySunDirection{0.0f};
@@ -278,7 +282,7 @@ private:
                 continue;
             }
             const MeshRenderer& renderer = *m_meshRenderers[i];
-            if (!renderer.visible)
+            if (!renderer.visible || renderer.held)
             {
                 continue;
             }

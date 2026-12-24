@@ -162,6 +162,9 @@ WeaponVisual FromModel(const ModelAsset& model, const WeaponDefinition& definiti
         WeaponVisual::Part built;
         built.name = part.name;
         built.mesh = model.BuildPartMesh(part);
+        const AABB bounds = built.mesh.ComputeBounds();
+        built.low = bounds.min;
+        built.high = bounds.max;
         built.material.baseColor = part.color;
         built.material.roughness = part.roughness;
         built.material.metallic = part.metallic;
@@ -406,9 +409,20 @@ std::unordered_map<std::string, std::shared_ptr<const ModelAsset>>& ModelCache()
 
 } // namespace
 
+namespace
+{
+uint32_t s_forgotten = 0;
+}
+
 void ForgetWeaponModels()
 {
     ModelCache().clear();
+    ++s_forgotten;
+}
+
+uint32_t WeaponModelsForgotten()
+{
+    return s_forgotten;
 }
 
 std::shared_ptr<const ModelAsset> LoadWeaponModel(const std::string& name)

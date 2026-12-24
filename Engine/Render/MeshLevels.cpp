@@ -16,6 +16,7 @@ MeshLevels MakeMeshLevels(const std::vector<glm::vec3>& positions, const std::ve
     // One that saves less than this is left out
     constexpr float kWorth = 0.75f;
     MeshLevels made;
+    made.indices = indices;
     std::vector<uint32_t> last = indices;
     std::vector<uint32_t> next;
     for (const float error : kErrors)
@@ -53,6 +54,7 @@ MeshLevels MakeCardLevels(const std::vector<MeshVertex>& vertices, const std::ve
     };
     static constexpr std::array<Thinner, 3> kThinner{{{2, 1.32f, 0.075f}, {4, 1.75f, 0.16f}, {8, 2.3f, 0.32f}}};
     MeshLevels made;
+    made.indices = indices;
     for (const Thinner& thinner : kThinner)
     {
         const auto first = static_cast<uint32_t>(made.indices.size());

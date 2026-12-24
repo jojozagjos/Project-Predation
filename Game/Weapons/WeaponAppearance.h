@@ -23,6 +23,8 @@ struct WeaponVisual
     {
         std::string name;
         MeshData mesh;
+        glm::vec3 low{0.0f};
+        glm::vec3 high{0.0f};
         Material material;
         glm::mat4 rest{1.0f};
         // The part it goes with (itself, unless it has a parent)
@@ -91,6 +93,8 @@ bool ExportWeaponModel(const WeaponDefinition& definition, const std::string& mo
 
 // Forgets every model read from disk
 void ForgetWeaponModels();
+// How many times that has been done, for whatever keeps something made from one
+uint32_t WeaponModelsForgotten();
 
 // A copy of a model for playing its clips
 std::shared_ptr<const ModelAsset> AnimationCopy(const ModelAsset& model);

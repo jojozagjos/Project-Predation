@@ -67,6 +67,8 @@ private:
     bgfx::UniformHandle m_uHorizon = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSun = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSunColor = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uSecondSun = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uSecondShare = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uAmbient = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFog = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFogParams = BGFX_INVALID_HANDLE;

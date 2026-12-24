@@ -27,7 +27,7 @@ for side in (-1, 1):
     a, b = sorted((side * (W - T - 0.018), side * (W - T - 0.024)))
     s.box("locker_strip", (a, 0.33, D - 0.078), (b, H - 0.33, D - 0.052), strip)
     # Its front edges edged in rubber, and a pull rail at the hand's height
-    s.box("locker_edge", (x0 - 0.002, 0.06, D), (x1 + 0.002, H - 0.05, D + 0.012), pal["dark"], bevel=0.004)
+    s.box("locker_edge", (x0 - 0.004, 0.06, D - 0.03), (x1 + 0.004, H - 0.05, D + 0.012), pal["dark"], bevel=0.005)
 s.box("locker_plinth", (-W + T, 0.0, 0.0), (W - T, 0.1, D - 0.02), pal["dark"], bevel=0.006)
 s.box("locker_head", (-W + T, H - 0.16, 0.0), (W - T, H, D), pal["furniture"], bevel=0.008)
 s.box("locker_band", (-W + 0.1, H - 0.125, D), (W - 0.1, H - 0.045, D + 0.006), pal["accent"])

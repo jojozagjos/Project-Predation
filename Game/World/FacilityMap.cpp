@@ -2205,7 +2205,7 @@ const Material& MaterialOf(Kind kind)
         {Kind::Foundation, &kFoundationMaterial, "concrete_slab", 3.0f, 0.3f},
         {Kind::RockFloor, &kRockFloorMaterial, "rock_ground", 3.0f, 0.55f},
         {Kind::Earth, &kEarthMaterial, "grass_dirt", 3.0f, 0.5f},
-        {Kind::Wood, &kWoodMaterial, "tabletop", 1.2f, 0.45f},          {Kind::Cardboard, &kCardboardMaterial, "facility_ceiling", 0.6f, 0.0f},
+        {Kind::Wood, &kWoodMaterial, "tabletop", 1.2f, 0.45f},          {Kind::Cardboard, &kCardboardMaterial, "helmet_composite", 0.8f, 0.0f},
         {Kind::Fabric, &kFabricMaterial, "fabric_cushion", 0.8f, 0.3f},  {Kind::Bedding, &kBeddingMaterial, "fabric_cushion", 0.8f, 0.15f},
         {Kind::Steel, &kSteelMaterial, "pipe_steel", 1.0f, 0.1f},       {Kind::DarkSteel, &kDarkSteelMaterial, "pipe_steel", 1.0f, 0.1f},
         {Kind::Paint, &kPaintMaterial, "helmet_composite", 0.8f, 0.0f},     {Kind::Plastic, &kPlasticMaterial, "tabletop", 1.0f, 0.0f},
@@ -2614,7 +2614,11 @@ void LadderWell(const FacilityLayout::Stairwell& well, Blueprint& out)
         }
         for (const float y : {1.06f, 0.55f})
         {
-            add(Form::Cylinder, Kind::Paint, top, {rail, y, (-0.08f - kHatchOut + 0.04f) * 0.5f}, {0.042f, kHatchOut - 0.04f, 0.042f}, along);
+            add(Form::Cylinder, Kind::Paint, top, {rail, y, (-0.08f - kHatchOut + 0.04f) * 0.5f}, {0.042f, kHatchOut - 0.12f, 0.042f}, along);
+            for (const float z : {-0.08f, -kHatchOut + 0.04f})
+            {
+                add(Form::Ball, Kind::Paint, top, {rail, y, z}, glm::vec3(0.062f));
+            }
         }
         box(Kind::Paint, top, {rail - 0.012f, 0.0f, -kHatchOut + 0.02f}, {rail + 0.012f, 0.1f, -0.03f});
         felt(top, {rail - 0.05f, 0.0f, -kHatchOut}, {rail + 0.05f, 1.1f, 0.0f});
@@ -2676,12 +2680,13 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         bar.rotation = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(length));
         out.furnishing.push_back(bar);
     };
-    // A rail along an edge, square to the wall or along it
-    const auto rail = [&](float a0, float d0, float a1, float d1)
+    // A rail along an edge, square to the wall or along it; `goes` where the next one carries on from its end with a post of its own
+    // and `between` where both its ends meet others at a corner
+    const auto rail = [&](float a0, float d0, float a1, float d1, bool goes = false, bool between = false)
     {
         const float length = std::abs(a1 - a0) + std::abs(d1 - d0);
         const int posts = std::max(1, static_cast<int>(std::ceil(length / 1.6f)));
-        for (int k = 0; k <= posts; ++k)
+        for (int k = 0; k <= posts - (goes ? 1 : 0); ++k)
         {
             const float t = static_cast<float>(k) / static_cast<float>(posts);
             rod(Kind::Paint, point(glm::mix(a0, a1, t), kStorey, glm::mix(d0, d1, t)), point(glm::mix(a0, a1, t), kStorey + 1.06f, glm::mix(d0, d1, t)), 0.045f);
@@ -2689,14 +2694,30 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         for (const float y : {1.06f, 0.55f})
         {
             rod(Kind::Paint, point(a0, kStorey + y, d0), point(a1, kStorey + y, d1), 0.042f);
+            for (const glm::vec3& end : {point(a0, kStorey + y, d0), point(a1, kStorey + y, d1)})
+            {
+                // A joint, round, made once
+                if (goes && end == point(a1, kStorey + y, d1))
+                {
+                    continue;
+                }
+                FacilityMap::Dressing ball;
+                ball.form = FacilityMap::Dressing::Form::Ball;
+                ball.kind = Kind::Paint;
+                ball.centre = end;
+                ball.size = glm::vec3(0.062f);
+                out.furnishing.push_back(ball);
+            }
         }
         const bool across = std::abs(d1 - d0) > std::abs(a1 - a0); // Running out from the wall
         const float wa = across ? 0.012f : 0.0f;
         const float wd = across ? 0.0f : 0.012f;
-        draw(Kind::Paint, point(std::min(a0, a1) - wa, kStorey, std::min(d0, d1) - wd), point(std::max(a0, a1) + wa, kStorey + 0.1f, std::max(d0, d1) + wd));
+        const float toe = between ? 0.012f : 0.0f;
+        draw(Kind::Paint, point(std::min(a0, a1) - wa, kStorey, std::min(d0, d1) - wd + toe), point(std::max(a0, a1) + wa, kStorey + 0.1f, std::max(d0, d1) + wd - toe));
         const float fa = across ? 0.05f : 0.0f;
         const float fd = across ? 0.0f : 0.05f;
-        Box(out, Kind::Furniture, point(std::min(a0, a1) - fa, kStorey, std::min(d0, d1) - fd), point(std::max(a0, a1) + fa, kStorey + 1.1f, std::max(d0, d1) + fd));
+        const float in = between ? 0.05f : 0.0f;
+        Box(out, Kind::Furniture, point(std::min(a0, a1) - fa, kStorey, std::min(d0, d1) - fd + in), point(std::max(a0, a1) + fa, kStorey + 1.1f, std::max(d0, d1) + fd - in));
     };
 
     plate(0.0f, kHoleFrom, 0.0f, kLanding);
@@ -2718,9 +2739,9 @@ void Catwalk(const FacilityLayout& layout, size_t index, Blueprint& out)
         draw(Kind::DarkSteel, point(a0 + 0.05f, kStorey + kDoorHeight - 0.05f, -kWall - 0.02f), point(a1 - 0.05f, kStorey + kDoorHeight + 0.05f, 0.012f));
     }
     // Its open edges railed
-    rail(kLandingLong, kDeck - 0.06f, run.length - 0.03f, kDeck - 0.06f);
-    rail(0.03f, kLanding - 0.06f, kLandingLong - 0.06f, kLanding - 0.06f);
-    rail(kLandingLong - 0.06f, kDeck - 0.06f, kLandingLong - 0.06f, kLanding - 0.12f);
+    rail(0.03f, kLanding - 0.06f, kLandingLong - 0.06f, kLanding - 0.06f, true);
+    rail(kLandingLong - 0.06f, kLanding - 0.06f, kLandingLong - 0.06f, kDeck - 0.06f, true, true);
+    rail(kLandingLong - 0.06f, kDeck - 0.06f, run.length - 0.03f, kDeck - 0.06f);
     rail(kHoleFrom - 0.06f, 0.08f, kHoleFrom - 0.06f, kHoleOut - 0.04f);
     rail(kHoleTo + 0.06f, 0.08f, kHoleTo + 0.06f, kHoleOut - 0.04f);
     for (float a = kLandingLong + 0.6f; a < run.length - 0.3f; a += 2.0f)
@@ -2827,6 +2848,15 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
             const glm::vec2 p = line - along * (kPoolHalf + kLip * 0.5f);
             const glm::vec2 q = line + along * (kPoolHalf + kLip * 0.5f);
             rod(Kind::Steel, {p.x, top + y, p.y}, {q.x, top + y, q.y}, 0.04f);
+            for (const glm::vec2& end : {p, q})
+            {
+                FacilityMap::Dressing ball;
+                ball.form = FacilityMap::Dressing::Form::Ball;
+                ball.kind = Kind::Steel;
+                ball.centre = {end.x, top + y, end.y};
+                ball.size = glm::vec3(0.06f);
+                out.furnishing.push_back(ball);
+            }
         }
         const glm::vec2 lo = line - along * (kPoolHalf + kLip * 0.5f) - way * 0.03f;
         const glm::vec2 hi = line + along * (kPoolHalf + kLip * 0.5f) + way * 0.03f;
@@ -2865,6 +2895,42 @@ void MoonPool(const FacilityLayout& layout, Blueprint& out)
     ladder.height = kDown;
     ladder.width = kStile * 2.0f + 0.05f;
     out.ladders.push_back(ladder);
+}
+
+
+// Boxes that go on from one another made one: hides more, and there are fewer of them
+void JoinBoxes(std::vector<AABB>& boxes)
+{
+    constexpr float kSame = 0.002f;
+    for (bool joined = true; joined;)
+    {
+        joined = false;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int a = (axis + 1) % 3;
+            const int b = (axis + 2) % 3;
+            const auto key = [&](const AABB& box)
+            {
+                const auto whole = [](float v) { return static_cast<int>(std::lround(v * 200.0f)); };
+                return std::array<int, 5>{whole(box.min[a]), whole(box.max[a]), whole(box.min[b]), whole(box.max[b]), whole(box.min[axis])};
+            };
+            std::sort(boxes.begin(), boxes.end(), [&](const AABB& p, const AABB& q) { return key(p) < key(q); });
+            std::vector<AABB> kept;
+            for (const AABB& box : boxes)
+            {
+                AABB* const last = kept.empty() ? nullptr : &kept.back();
+                const auto level = [&](int c) { return std::abs(last->min[c] - box.min[c]) < kSame && std::abs(last->max[c] - box.max[c]) < kSame; };
+                if (last != nullptr && level(a) && level(b) && box.min[axis] <= last->max[axis] + kSame)
+                {
+                    last->max[axis] = std::max(last->max[axis], box.max[axis]);
+                    joined = true;
+                    continue;
+                }
+                kept.push_back(box);
+            }
+            boxes = std::move(kept);
+        }
+    }
 }
 
 } // namespace
@@ -3457,7 +3523,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         if (prepared->sheet.IsValid())
         {
             m_prints = Surfaces::OwnPrints(std::move(prepared->sheet));
-            LoadingPulse();
+            LoadingRest();
         }
         // Whether it stands inside, and not on its face or its roof
         const auto within = [this](const glm::vec3& at)
@@ -3552,7 +3618,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             {
             case Dressing::Form::Model: break;
             case Dressing::Form::Box: mesh = Primitives::Box(s); break;
-            case Dressing::Form::Cylinder: mesh = Primitives::Cylinder(s.x * 0.5f, s.y, s.x > 1.0f ? 32 : 14); break;
+            case Dressing::Form::Cylinder: mesh = Primitives::Cylinder(s.x * 0.5f, s.y, Primitives::Sides(s.x * 0.5f)); break;
             case Dressing::Form::Cone: mesh = Primitives::Frustum(s.x * 0.5f, s.z * 0.5f, s.y, 14); break;
             case Dressing::Form::Ball: mesh = Primitives::Ellipsoid(s * 0.5f, 14, 9); break;
             case Dressing::Form::Text: mesh = Lettering::Mesh(dressing.text, s.y); break;
@@ -3759,6 +3825,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             m_occluders.push_back({piece.centre - piece.size * 0.5f, piece.centre + piece.size * 0.5f});
         }
     }
+    JoinBoxes(m_occluders);
     m_mirrors.clear();
     for (const std::vector<Dressing>* list : {&blueprint.dressing, &blueprint.furnishing})
     for (const Dressing& dressing : *list)

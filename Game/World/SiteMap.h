@@ -224,9 +224,8 @@ private:
     // The meshes it uploaded, given back when it is taken away (MeshLibrary::Release)
     std::vector<MeshHandle> m_meshHandles;
     MeshLibrary* m_meshLibrary = nullptr;
-    Entity m_farLand;
+    std::vector<Entity> m_farLand; // the land round it and the high ground on its skyline, in squares
     std::vector<Entity> m_cavernOver; // the land over the cave the site stands in
-    Entity m_farRange;
     SiteFauna m_fauna;
     std::vector<Spoor::Marks::Step> m_oldSteps;
     Wildlife m_wildlife;
@@ -260,6 +259,11 @@ private:
     MeshData m_iceWalked;
     BodyHandle m_iceBody;
     MeshHandle m_iceHoles;
+    // The sheet being cut round the place that has gone last
+    struct IceCut;
+    std::future<std::shared_ptr<IceCut>> m_iceCut;
+    PhysicsWorld* m_iceCutFor = nullptr;
+    void FinishIce(Scene& scene);
     MeshHandle m_indoorWater;
     // Each building's flood, as SiteMap made it (FacilityLayout::flooded, floodDepth)
     std::vector<std::pair<int, float>> m_floods;
@@ -316,8 +320,8 @@ public:
     bool IceOpen() const { return m_iceHoles.IsValid(); }
     // The water in the holes through it
     MeshHandle IceHoles() const { return m_built ? m_iceHoles : MeshHandle{}; }
-    // One given way, its slabs still moving unless `settled`
-    void OpenIce(Scene& scene, PhysicsWorld& physics, int place, bool settled);
+    // One given way, its slabs still moving unless `settled`. `aside` cuts the sheet on another thread, and UpdateIce opens it once that is done
+    void OpenIce(Scene& scene, PhysicsWorld& physics, int place, bool settled, bool aside = false);
     // Another place in it that can go, where it has been shot. Its number
     int ShootIce(const glm::vec2& at, float reach);
     // Whether a body is the ice
@@ -391,6 +395,7 @@ private:
     MeshData BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const;
     void DropCoverTile(Scene& scene, CoverTile& tile);
     float m_coverDetail = -1.0f;
+    glm::vec2 m_coverSettledAt{1.0e9f}; // where the eye was when no square wanted making
     Material m_groundMaterial;
     glm::vec3 m_cliffColour{0.3f};
     glm::vec3 m_grownOver{0.3f};

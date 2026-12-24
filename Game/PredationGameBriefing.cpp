@@ -336,6 +336,13 @@ void PredationGame::UpdateOrders(float dt)
     DrawLoadoutFront();
 }
 
+// The ship's screens are drawn only while somebody could be looking at them
+bool PredationGame::ShipScreensSeen() const
+{
+    constexpr float kRead = 40.0f;
+    return ShipMap::Aboard(m_renderEye) || glm::distance(m_renderEye, ShipSpec::kOrigin) < kRead;
+}
+
 bool PredationGame::ScreensTurn()
 {
     const uint64_t frame = FrameStats::Instance().FrameIndex();
@@ -350,7 +357,7 @@ bool PredationGame::ScreensTurn()
 void PredationGame::DrawBriefingScreens()
 {
     // Only while there is somebody to see them
-    if (m_screen != Screen::Playing || !m_briefingTextures[0].IsValid() || glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
+    if (m_screen != Screen::Playing || !m_briefingTextures[0].IsValid() || !ShipScreensSeen())
     {
         return;
     }

@@ -415,6 +415,12 @@ TEST_CASE("Landing legs touch first, give under the weight, and settle where it 
     CHECK(lowest > -legs.travel);
     CHECK(std::abs(legs.sag) < 1.0e-3f);
     CHECK_FALSE(legs.Moving());
+    // Pushed down past where it stands, the feet are still on the ground
+    for (const float low : {-0.03f, -0.06f, -0.03f, 0.0f})
+    {
+        const float sag = legs.Step(low, dt);
+        CHECK(std::abs(low + sag - legs.reach) < 1.0e-3f);
+    }
     // And lifting off, they hang to their full length
     for (int i = 0; i < 120; ++i)
     {

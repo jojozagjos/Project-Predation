@@ -49,9 +49,8 @@ struct Mesh
     uint32_t owners = 0;
     // Which upload this is, for what is made of it later
     uint64_t serial = 0;
-    // For further off, once they are made (MeshLevels)
-    bgfx::IndexBufferHandle levelBuffer = BGFX_INVALID_HANDLE;
-    // Their own, when they are not over the mesh's
+    // For further off, once they are made (MeshLevels), after its own indices in the one buffer. Their vertices, when
+    // they are not over the mesh's
     bgfx::VertexBufferHandle levelVertices = BGFX_INVALID_HANDLE;
     std::array<MeshLevel, MeshLevels::kMost> levels;
     int levelCount = 0;

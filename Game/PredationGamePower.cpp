@@ -179,6 +179,7 @@ bool PredationGame::CutPower(int building, int by)
         }
         ShowPowerCut(building, true, false);
         SendPowerCut(building, true);
+        NoticeLights(building, false, by);
         PRED_LOG_INFO(Gameplay, "The power in building {} put out by {}", building, by < 0 ? std::string("the console") : "creature " + std::to_string(by));
         return true;
     }
@@ -206,12 +207,17 @@ bool PredationGame::RestorePower(int index, int player)
 void PredationGame::PowerIsBack(int building)
 {
     SendPowerCut(building, false);
-    // The lights coming on wakes what sleeps under them
+    NoticeLights(building, true, -1);
+}
+
+void PredationGame::NoticeLights(int building, bool on, int by)
+{
+    const auto one = std::find_if(m_switches.begin(), m_switches.end(), [&](const PowerSwitch& each) { return each.building == building; });
     for (const std::unique_ptr<Creature>& creature : m_creatures)
     {
-        if (creature->Alive() && creature->Brain().Asleep() && BuildingOf(creature->Position()) == building)
+        if (creature->Alive() && creature->NetId() != by && BuildingOf(creature->Position()) == building)
         {
-            creature->Brain().WakeUp(m_creatureClock, "the lights came on");
+            creature->Brain().OnLights(on, one != m_switches.end() ? one->at : creature->Position(), m_creatureClock);
         }
     }
 }

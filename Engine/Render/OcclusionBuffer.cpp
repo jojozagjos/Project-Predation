@@ -161,6 +161,22 @@ bool OcclusionBuffer::Covered(float x0, float x1, float y0, float y1, float near
     return true;
 }
 
+float OcclusionBuffer::Deepest(float x0, float x1, float y0, float y1) const
+{
+    // A pixel more each way
+    const int left = std::clamp(static_cast<int>(std::floor(x0 * kWidth)) - 1, 0, kWidth - 1);
+    const int right = std::clamp(static_cast<int>(std::ceil(x1 * kWidth)), 0, kWidth - 1);
+    const int top = std::clamp(static_cast<int>(std::floor(y0 * kHeight)) - 1, 0, kHeight - 1);
+    const int bottom = std::clamp(static_cast<int>(std::ceil(y1 * kHeight)), 0, kHeight - 1);
+    float least = 1.0e9f;
+    for (int y = top; y <= bottom; ++y)
+    {
+        const float* row = &m_near[static_cast<size_t>(y) * kWidth];
+        least = std::min(least, *std::min_element(row + left, row + right + 1));
+    }
+    return m_faces == 0 || least <= 1.0e-6f ? 1.0e9f : 1.0f / least;
+}
+
 bool OcclusionBuffer::Hides(const glm::vec3& centre, float radius) const
 {
     if (m_faces == 0)

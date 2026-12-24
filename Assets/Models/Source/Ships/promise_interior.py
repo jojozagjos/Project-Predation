@@ -41,6 +41,7 @@ glow_red = s.mat("glow_red", (1.0, 0.15, 0.1), 0.4, 0.0, glow=(1.0, 0.15, 0.1), 
 glow_blue = s.mat("glow_blue", (0.12, 0.3, 0.7), 0.4, 0.0, glow=(0.12, 0.3, 0.7), glow_strength=0.35)
 glow_warm = s.mat("glow_warm", (1.0, 0.85, 0.6), 0.4, 0.0, glow=(1.0, 0.85, 0.6), glow_strength=1.5)
 gauge_face = s.mat("gauge_face", (0.82, 0.8, 0.72), 0.5, 0.0)
+strap = s.mat("strap", (0.2, 0.19, 0.16), 0.9, 0.0, surface="fabric_cushion", surface_scale=0.12, surface_keep=0.25)
 mug = s.mat("mug", (0.72, 0.55, 0.10), 0.5, 0.0)
 
 TOP = 2.7
@@ -168,12 +169,6 @@ solid((-HELM_HALF, 0.0, HELM_FRONT), (HELM_HALF, 0.95, HELM_BACK + 0.01))
 socket("helm", (0.0, 0.795, -19.08))
 socket("panel_nav", (-1.16, 0.782 + 0.23 * math.sin(math.radians(25.0)), -19.08), 0.0, -65.0)
 socket("panel_comms", (1.16, 0.782 + 0.23 * math.sin(math.radians(25.0)), -19.08), 0.0, -65.0)
-# Throttles on a pedestal between the seats
-box("throttle_pedestal", (-0.2, 0.0, -18.55), (0.2, 0.7, -17.95), casing, bevel=0.02)
-for x in (-0.08, 0.08):
-    turned("throttle_lever", (x, 0.8, -18.3), (0.03, 0.18, 0.03), 0.0, bare, pitch=-20.0)
-    turned("throttle_knob", (x, 0.89, -18.27), (0.06, 0.04, 0.05), 0.0, rubber, bevel=0.01, pitch=-20.0)
-solid((-0.2, 0.0, -18.55), (0.2, 0.7, -17.95))
 # The two pilots' seats
 for x in (-1.0, 1.0):
     seat(x, -17.75, 0.0, tall=True)
@@ -224,13 +219,33 @@ solid((HALF - 0.6, 0.0, -10.05), (HALF, 0.92, -8.35))
 # Jump seats along the port wall forward of the hatch
 for i in range(2):
     z = -11.0 + i * 0.85
-    box("jump_back", (-HALF, 0.5, z), (-HALF + 0.08, 1.35, z + 0.6), seat_leather, bevel=0.02)
-    box("jump_pan", (-HALF + 0.05, 0.45, z + 0.03), (-HALF + 0.48, 0.52, z + 0.57), dark, bevel=0.01)
-    box("jump_cushion", (-HALF + 0.07, 0.52, z + 0.05), (-HALF + 0.46, 0.57, z + 0.55), seat_leather, bevel=0.015)
-    for zz in (z + 0.18, z + 0.42):
-        box("jump_harness", (-HALF + 0.08, 0.7, zz - 0.02), (-HALF + 0.09, 1.3, zz + 0.02), cable_y)
-    socket("sit", (-HALF + 0.27, 0.57, z + 0.3), 90.0)
-    box("jump_strut", (-HALF, 0.0, z + 0.27), (-HALF + 0.45, 0.45, z + 0.33), dark)
+    m = z + 0.3
+    # Two rails up the wall, the back's pads on a pan between them
+    for zz in (m - 0.25, m + 0.25):
+        box("jump_rail", (-HALF, 0.3, zz - 0.02), (-HALF + 0.035, 1.56, zz + 0.02), dark, bevel=0.004)
+        for y in (0.36, 0.95, 1.5):
+            cyl("jump_bolt", (-HALF + 0.038, y, zz), 0.01, 0.008, "x", bare, segments=6)
+    box("jump_shell", (-HALF + 0.03, 0.56, m - 0.265), (-HALF + 0.05, 1.54, m + 0.265), casing, bevel=0.008)
+    for y0, y1, w in ((0.6, 0.86, 0.23), (0.875, 1.2, 0.23), (1.25, 1.5, 0.15)):
+        box("jump_back", (-HALF + 0.045, y0, m - w), (-HALF + 0.115, y1, m + w), cushion, bevel=0.028, segments=3)
+    for zz in (m - 0.243, m + 0.243):  # Its sides, holding a back in
+        box("jump_side", (-HALF + 0.045, 0.62, zz - 0.022), (-HALF + 0.15, 1.18, zz + 0.022), seat_leather, bevel=0.018, segments=3)
+    # The seat, let down on its hinge, two struts back to the rails
+    cyl("jump_hinge", (-HALF + 0.07, 0.45, m), 0.018, 0.54, "z", bare, segments=12)
+    box("jump_pan", (-HALF + 0.06, 0.445, m - 0.24), (-HALF + 0.47, 0.475, m + 0.24), casing, bevel=0.008)
+    box("jump_cushion", (-HALF + 0.08, 0.47, m - 0.225), (-HALF + 0.3, 0.565, m + 0.225), cushion, bevel=0.03, segments=3)
+    box("jump_cushion", (-HALF + 0.29, 0.47, m - 0.225), (-HALF + 0.48, 0.575, m + 0.225), cushion, bevel=0.035, segments=3)
+    for zz in (m - 0.236, m + 0.236):
+        turned("jump_strut", (-HALF + 0.22, 0.385, zz), (0.42, 0.022, 0.014), 0.0, bare, roll=20.0)
+    # Its straps: over the shoulders to a buckle, and across from either side
+    for zz, k in ((m - 0.09, 1), (m + 0.09, -1)):
+        box("jump_strap", (-HALF + 0.112, 0.66, zz - 0.02), (-HALF + 0.118, 1.24, zz + 0.02), strap)
+        box("jump_strap_slot", (-HALF + 0.1, 1.225, zz - 0.028), (-HALF + 0.122, 1.25, zz + 0.028), bare, bevel=0.003)
+        box("jump_adjuster", (-HALF + 0.112, 0.9, zz - 0.026), (-HALF + 0.126, 0.945, zz + 0.026), bare, bevel=0.003)
+        box("jump_tongue", (-HALF + 0.112, 0.61, zz - 0.022), (-HALF + 0.124, 0.665, zz + 0.022), bare, bevel=0.003)
+        box("jump_lap", (-HALF + 0.12, 0.571, min(m - k * 0.03, m - k * 0.2)), (-HALF + 0.165, 0.576, max(m - k * 0.03, m - k * 0.2)), strap)
+    box("jump_buckle", (-HALF + 0.115, 0.572, m - 0.034), (-HALF + 0.17, 0.592, m + 0.034), dark, bevel=0.006)
+    socket("sit", (-HALF + 0.27, 0.57, m), 90.0)
 solid((-HALF, 0.0, -11.05), (-HALF + 0.5, 0.57, -9.4))
 # A bench along the starboard wall, aft, across from the hatch
 box("bench", (HALF - 0.45, 0.0, -6.9), (HALF, 0.45, -4.4), furniture, bevel=0.015)

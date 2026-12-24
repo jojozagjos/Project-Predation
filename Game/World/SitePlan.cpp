@@ -1010,6 +1010,15 @@ float SitePlan::RoofOver(const glm::vec2& at, float margin, bool fallen) const
     return top;
 }
 
+bool SitePlan::BoxRound(const glm::vec3& at, glm::vec2& low, glm::vec2& high) const
+{
+    return std::any_of(buildings.begin(), buildings.end(), [&](const FacilityLayout& building)
+                       {
+                           Footprint(building, 1.0f, low, high);
+                           return at.x > low.x && at.x < high.x && at.z > low.y && at.z < high.y;
+                       });
+}
+
 bool SitePlan::Indoors(const glm::vec3& at, float margin) const
 {
     for (const FacilityLayout& building : buildings)
@@ -1890,7 +1899,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             plan.blocks.push_back({Kind::Container, glm::vec3(at.x, O.y + box.y * 0.5f - 0.02f, at.y), box, yaw});
             if (random.Chance(0.3f))
             {
-                plan.blocks.push_back({Kind::Container, glm::vec3(at.x, O.y + box.y * 1.5f - 0.02f, at.y), box, yaw + random.Range(-0.03f, 0.03f)});
+                plan.blocks.push_back({Kind::Container, glm::vec3(at.x, O.y + box.y * 1.5f - 0.02f, at.y), box, yaw});
             }
         }
     };
@@ -2475,9 +2484,10 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                         }
                         const glm::vec2 c = at + x * (static_cast<float>(col) * 6.4f + built.Range(-0.12f, 0.12f)) + z * (static_cast<float>(row) * 5.9f + built.Range(-0.1f, 0.1f));
                         const int stack = built.Chance(0.3f) ? 1 : built.Int(2, 3);
+                        const float turned = yaw + built.Range(-0.015f, 0.015f);
                         for (int level = 0; level < stack; ++level)
                         {
-                            plan.blocks.push_back({Kind::Container, glm::vec3(c.x, O.y + box.y * (0.5f + static_cast<float>(level)) - 0.02f, c.y), box, yaw + built.Range(-0.015f, 0.015f)});
+                            plan.blocks.push_back({Kind::Container, glm::vec3(c.x, O.y + box.y * (0.5f + static_cast<float>(level)) - 0.02f, c.y), box, turned});
                         }
                     }
                 }
@@ -2495,10 +2505,10 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                     {
                         const glm::vec2 c = at + x * along + z * across;
                         const int stack = built.Int(1, 3);
+                        const float turned = yaw + built.Range(-0.03f, 0.03f);
                         for (int level = 0; level < stack; ++level)
                         {
-                            plan.blocks.push_back({Kind::Container, glm::vec3(c.x, O.y + box.y * (0.5f + static_cast<float>(level)) - 0.02f, c.y), box,
-                                                   yaw + built.Range(-0.03f, 0.03f)});
+                            plan.blocks.push_back({Kind::Container, glm::vec3(c.x, O.y + box.y * (0.5f + static_cast<float>(level)) - 0.02f, c.y), box, turned});
                         }
                     }
                 }

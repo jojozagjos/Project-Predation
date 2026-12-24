@@ -24,6 +24,13 @@ void SystemInfo::PreferThisProcess()
 #endif
 }
 
+void SystemInfo::PreferThisThread()
+{
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#endif
+}
+
 ProcessMemoryInfo SystemInfo::QueryProcessMemory()
 {
     ProcessMemoryInfo info;

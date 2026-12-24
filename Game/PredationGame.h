@@ -212,6 +212,8 @@ private:
     bool CutPower(int building, int by);
     bool RestorePower(int index, int player);
     void PowerIsBack(int building);
+    // What is in a building notices its lights go on or out, but for whichever did it
+    void NoticeLights(int building, bool on, int by);
     void ShowPowerCut(int building, bool off, bool quiet);
     void SendPowerCut(int building, bool off, int to = -1);
     void SendPowerTo(int player);
@@ -1199,6 +1201,7 @@ private:
     // The helm's screen
     void DrawHelmScreen(const std::string& clock);
     // One screen aboard drawn a frame, at most
+    bool ShipScreensSeen() const;
     bool ScreensTurn();
     uint64_t m_screenDrawnFrame = 0;
 
@@ -1829,6 +1832,7 @@ private:
     // The ship's surroundings as the campaign has it
     void UpdateShipGround();
     // The signs at the outpost the ship stands at
+    void MakeHubSigns(const FieldLook& field, const std::vector<std::string>& name);
     void UpdateHubSigns(bool shown, const FieldLook& field, const std::vector<std::string>& name);
     void BuildOutpostGround(const FieldLook& field);
     // What there is at the outpost whose ground is made (outpost_find)
@@ -1845,6 +1849,7 @@ private:
     FieldLook FieldAt(const StarSystem* system, int body, int region, std::vector<std::string>* name = nullptr);
     // The one the ship sets down at: a pad with nobody on it, another than the last where there is one
     int OpenPad(const StarSystem* system, int body, int region);
+    bool PadTaken(int body, int region);
     // Another outpost than the one there, round the ship (test_outpost)
     struct OutpostTest
     {
@@ -2074,9 +2079,9 @@ private:
     // The world's own ground a place is on
     const SiteMap* GroundHere(const glm::vec3& at) const;
     // The land whose water is the one about: the outpost's by the ship, else the site's
-    const SiteMap& WaterLand() const { return m_map == MapChoice::Ship && m_outpostGround.Built() ? m_outpostGround : m_facility; }
+    const SiteMap& WaterLand() const { return m_map == MapChoice::Ship && OutpostStanding() ? m_outpostGround : m_facility; }
     // Which ground everybody is on, a site's or an outpost's
-    uint32_t GroundSeed() const { return m_map == MapChoice::Ship && m_outpostGround.Built() ? 0x10000u | m_outpostGround.Seed() : m_facility.Built() ? m_facility.Seed() : 0u; }
+    uint32_t GroundSeed() const { return m_map == MapChoice::Ship && OutpostStanding() ? 0x10000u | m_outpostGround.Seed() : m_facility.Built() ? m_facility.Seed() : 0u; }
     // The sound panel
     void DrawSoundPanel();
     void UpdateMantleStow();
@@ -2860,7 +2865,7 @@ private:
     // The windows of where everybody is: the site's, or those of the outpost's buildings
     // The eye in a shuttle that is flying
     bool InMovingShuttle() const;
-    bool GlassAtOutpost() const { return m_map == MapChoice::Ship && m_outpostInteriors.Planned(); }
+    bool GlassAtOutpost() const { return m_map == MapChoice::Ship && m_outpostInteriors.Planned() && !m_outpostHeld; }
     int PaneCount() const { return GlassAtOutpost() ? m_outpostInteriors.WindowCount() : m_facility.WindowCount(); }
     const FacilityMap::Glass* Pane(int window) const { return GlassAtOutpost() ? m_outpostInteriors.Window(window) : m_facility.Window(window); }
     int PaneOf(BodyHandle body) const { return GlassAtOutpost() ? m_outpostInteriors.WindowOf(body) : m_facility.WindowOf(body); }
@@ -3098,8 +3103,23 @@ private:
     Outpost::StandPlaces m_standPlaces;
     FieldLook m_standPlacesLook;
     bool m_standPlacesKnown = false;
-    int m_interiorWait = 0;
     FieldLook m_outpostGroundLook;
+    // An outpost is made a little at a time while the ship is on its way down to it, and held back until it is there
+    SlicedWork m_outpostWork;
+    FieldLook m_outpostMaking;
+    std::vector<Entity> m_outpostMade;
+    bool m_outpostHeld = false;
+    bool m_outpostGroundMade = false;
+    bool m_outpostStop = false;
+    bool m_outpostAtOnce = false; // come to with no flight down to it
+    int m_padRegion = -1;         // whose pad is picked already
+    void MakeOutpost(const FieldLook& field, const std::vector<std::string>& name);
+    void StepOutpost(double milliseconds);
+    void StopOutpost();
+    void ClearOutpost();
+    void ShowOutpost();
+    // Whether the ship is at an outpost, its ground made
+    bool OutpostStanding() const { return m_outpostGroundMade && !m_outpostHeld; }
     // The ships that call there and what turns there
     OutpostLife m_outpostLife;
     double m_outpostLifeShift = 0.0; // a developer's, to see one come or go

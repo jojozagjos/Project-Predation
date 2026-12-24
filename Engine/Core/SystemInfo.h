@@ -21,6 +21,8 @@ public:
     static unsigned HardwareThreads();
     // Ahead of whatever else the computer is doing
     static void PreferThisProcess();
+    // The thread that calls this, ahead of the process's others
+    static void PreferThisThread();
 };
 
 } // namespace pred

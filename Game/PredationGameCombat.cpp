@@ -752,6 +752,15 @@ void PredationGame::AddTracer(Tracer& tracer)
     {
         m_shotsHeard.push_back({tracer.origin, tracer.to});
     }
+    // Only seen to start on a client; the host's own do it by their brains
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        const float off = IsAuthority() ? 1.0e9f : glm::distance(creature->Position(), tracer.origin);
+        if (off < 45.0f)
+        {
+            creature->Start(tracer.origin, 0.4f * (1.0f - off / 45.0f));
+        }
+    }
 }
 
 void PredationGame::AnchorTracer(Tracer& tracer) const

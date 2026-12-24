@@ -146,7 +146,7 @@ void Table(MeshData& mesh, Dice& dice, const glm::vec3& at, const glm::vec3& col
              {{foot, way, 0.09f, dark}, {foot + way * rise * 0.6f, way, 0.07f, dark}, {foot + way * rise * 0.92f, way, wide * 0.62f, dark},
               {foot + way * rise, way, wide, rim}, {foot + way * (rise + 0.025f), way, wide * 0.97f, rim}, {foot + way * (rise + 0.012f), way, wide * 0.5f, lit},
               {foot + way * rise, way, 0.01f, lit}},
-             18);
+             40);
         // Its rim not round
         const float lobes = static_cast<float>(3 + dice.Of(4));
         const float turn = dice.Range(0.0f, kTau);
@@ -156,7 +156,7 @@ void Table(MeshData& mesh, Dice& dice, const glm::vec3& at, const glm::vec3& col
             const glm::vec3 off = p - foot;
             const float a = std::atan2(off.z, off.x);
             const float far = std::min(glm::length(glm::vec2(off.x, off.z)) / wide, 1.0f);
-            const float swell = 1.0f + far * (0.14f * std::sin(a * lobes + turn) + 0.06f * std::sin(a * (lobes * 2.0f + 1.0f)));
+            const float swell = 1.0f + far * (0.14f * std::sin(a * lobes + turn) + 0.035f * std::sin(a * (lobes * 2.0f + 1.0f)));
             p.x = foot.x + off.x * swell;
             p.z = foot.z + off.z * swell;
         }

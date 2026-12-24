@@ -287,6 +287,17 @@ struct Dresser
     void Scenes()
     {
         using P = FacilityLayout::Purpose;
+        // An outpost's halls are kept clear for what is worked on in them
+        if (layout.outside.outpost)
+        {
+            std::erase_if(clear,
+                          [&](const auto& cell)
+                          {
+                              const int room = cell.first == layout.ground ? layout.RoomAt(cell.first, cell.second.x, cell.second.y) : -1;
+                              return room >= 0 && (room == layout.entranceRoom || room == layout.service.room ||
+                                                   std::any_of(layout.stalls.begin(), layout.stalls.end(), [&](const FacilityLayout::Service& stall) { return stall.there && stall.room == room; }));
+                          });
+        }
         std::set<std::tuple<int, int, int>> free;
         for (const auto& [f, c] : clear)
         {

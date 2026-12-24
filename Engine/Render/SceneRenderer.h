@@ -12,6 +12,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <array>
 #include <cstddef>
 #include <utility>
 #include <map>
@@ -47,8 +48,12 @@ struct ShadowSettings
     float spotRange = 14.0f;
     // What is left of the ambient where the sky cannot reach
     float indoorLight = 0.06f;
+    // Only the map close round the eye: from high over land the far ones' edges are seen on it
+    float sunFar = 1.0f;
     // Under a roof wider than the map: where the sky comes in, x and z and how far round, nowhere past the map else
     glm::vec3 skyOnlyAt{0.0f};
+    // How far the sky reaches everything, whatever its map has over it (0 to 1)
+    float skyOpen = 0.0f;
     // 0 draws the scene, 1 draws the sun's occlusion on its own, 2 the sky's
     int debugView = 0;
 };
@@ -106,6 +111,12 @@ public:
     void SetOnlyNear(const glm::vec3& centre, float radius) { m_onlyNear = glm::vec4(centre, radius); }
     // Whether the eye is out of doors, where little of a far building's inside shows (MeshRenderer::outdoorDistance)
     void SetOutOfDoors(bool out) { m_outOfDoors = out; }
+    // The ground plan of the building the eye is in: another's inside shows as little as from out of doors
+    void SetOwnBuilding(const glm::vec2& low, const glm::vec2& high)
+    {
+        m_ownLow = low;
+        m_ownHigh = high;
+    }
     // The camera the next Draw is seen from, which lights it with clustered lamps
     void SetClusterCamera(const glm::mat4& view, const glm::mat4& projection);
     // Everything its own colour, unlit
@@ -122,15 +133,16 @@ public:
     const ClusterStats& LastClusterStats() const { return m_clusterStats; }
 
     // The grid, for the tests
-    static constexpr int kClusterAcross = 16;
-    static constexpr int kClusterUp = 9;
-    static constexpr int kClusterSlices = 24;
-    static constexpr float kClusterNear = 0.1f;
+    static constexpr int kClusterAcross = 24;
+    static constexpr int kClusterUp = 14;
+    static constexpr int kClusterSlices = 40;
+    static constexpr float kClusterNear = 1.0f; // where the first slice, from the eye out, gives way to the rest
     static constexpr float kClusterFar = 500.0f;
     static constexpr int kClusterMostLights = 512;
     static constexpr int kClusterIndexRow = 256;
     static constexpr int kClusterIndexRows = 256;
     static constexpr int kClusterMostPerCell = 96;
+    static constexpr int kClusterLightTexels = 5; // what the shader reads of a lamp
 
     // Where the world's own views are drawn from (Renderer::DrawnFrom)
     void SetEye(const glm::vec3& eye) { m_eye = eye; }
@@ -266,6 +278,8 @@ private:
     bgfx::UniformHandle m_uEmissive = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uLightDirection = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uLightColor = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uSecondSun = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uSecondShare = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uAmbientSky = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uAmbientGround = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFogColor = BGFX_INVALID_HANDLE;
@@ -402,6 +416,8 @@ private:
     std::vector<std::pair<glm::vec3, glm::vec3>> m_hiddenRegions;
     glm::vec4 m_onlyNear{0.0f};
     bool m_outOfDoors = false;
+    glm::vec2 m_ownLow{-1.0e9f};
+    glm::vec2 m_ownHigh{1.0e9f};
     float m_pixelsARadian = 0.0f; // of the picture, up its middle
     bool TooFarIndoors(const MeshRenderer& renderer, const glm::vec3& centre, float radius, const glm::vec3& eye) const;
     // Where each entity is as a sphere, worked out again when it moves or its mesh changes
@@ -446,20 +462,36 @@ private:
     bgfx::UniformHandle m_uThing = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFullbright = BGFX_INVALID_HANDLE;
     bool m_fullbright = false;
-    std::vector<std::vector<uint16_t>> m_cellLights;
-    std::vector<int> m_lightCells;
+    // The cells of a few slices, filled on one thread
+    struct ClusterLot
+    {
+        std::vector<int> found;
+        std::vector<std::pair<uint16_t, uint16_t>> pairs; // a cell of the lot, and the row of a lamp in it
+        std::vector<uint16_t> counts;                     // for each cell
+        std::vector<uint32_t> starts;
+        std::vector<std::array<uint16_t, 4>> references;
+        uint16_t busiest = 0;
+        bool full = false;
+    };
+    std::vector<ClusterLot> m_lots;
     std::vector<float> m_lightRows;
     std::vector<float> m_gridTexels;
-    std::vector<float> m_indexTexels;
+    std::vector<std::array<uint16_t, 4>> m_rowReferences; // each lamp's, by its row
+    std::vector<std::array<uint16_t, 4>> m_indexTexels;
     ClusterStats m_clusterStats;
     // Shares the packed lamps out among the cells of the camera's view, and uploads it
     void BuildClusters();
     void BindClusterTextures();
 
 public:
+    // A lamp as a cell lists it: where it is from the eye within 512 m to 2 cm, and which row it is with its reach rounded up
+    static std::array<uint16_t, 4> PackReference(const glm::vec3& fromEye, float range, size_t row);
+    // How far ahead each strip of cells can be seen, by strip
+    using ClusterDepths = std::array<float, static_cast<size_t>(kClusterAcross) * kClusterUp>;
     // The cells a lamp is put in
     static void ClusterCells(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& centre, float radius,
-                             bool bounded, const glm::vec3& boxLo, const glm::vec3& boxHi, std::vector<int>& cells);
+                             bool bounded, const glm::vec3& boxLo, const glm::vec3& boxHi, std::vector<int>& cells, int from = 0,
+                             int to = kClusterSlices, const ClusterDepths* deepest = nullptr);
 };
 
 } // namespace pred

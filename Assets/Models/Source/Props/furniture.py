@@ -662,7 +662,7 @@ def shower():
     for lo, hi in (((-dw / 2, 0.0), (-dw / 2 + 0.035, dh)), ((dw / 2 - 0.035, 0.0), (dw / 2, dh)), ((-dw / 2, 0.0), (dw / 2, 0.035)), ((-dw / 2, dh - 0.035), (dw / 2, dh))):
         q.box("Steel", (lo[0], lo[1], -0.012), (hi[0], hi[1], 0.012), 0.003)
     for s in (-1, 1):
-        q.tube("Steel", [(dw / 2 - 0.09, 0.75, s * 0.012), (dw / 2 - 0.09, 0.75, s * 0.045), (dw / 2 - 0.09, 1.25, s * 0.045), (dw / 2 - 0.09, 1.25, s * 0.012)], 0.011, 10, bend=0.03)
+        q.tube("Steel", [(dw / 2 - 0.09, 0.75, s * 0.004), (dw / 2 - 0.09, 0.75, s * 0.045), (dw / 2 - 0.09, 1.25, s * 0.045), (dw / 2 - 0.09, 1.25, s * 0.004)], 0.011, 10, bend=0.03)
     return [p, q]
 
 def med_bed():
@@ -673,7 +673,7 @@ def med_bed():
         for z in (-back + 0.16, back - 0.16):
             swivel_wheel(p, (s * (w / 2 - 0.1), 0, z), 0.06)
         p.box("Steel", (s * (w / 2 - 0.1) - 0.025, 0.13, -back + 0.1), (s * (w / 2 - 0.1) + 0.025, 0.18, back - 0.1), 0.008)
-    p.box("Plastic", (-w / 2 + 0.14, 0.14, -0.55), (w / 2 - 0.14, 0.2, 0.55), 0.02, 2)
+    p.box("Plastic", (-w / 2 + 0.11, 0.14, -0.55), (w / 2 - 0.11, 0.2, 0.55), 0.02, 2)
     for z in (-0.38, 0.38):
         p.box("DarkSteel", (-0.16, 0.19, z - 0.08), (0.16, 0.42, z + 0.08), 0.01)
     p.box("Plastic", (-w / 2 + 0.05, 0.4, -back + 0.04), (w / 2 - 0.05, 0.475, back - 0.04), 0.015, 2)
@@ -849,7 +849,16 @@ def loose():
         for x in (-0.13, 0.127):
             p.box("Plastic", (x, y, -0.17), (x + 0.003, y + 0.06, 0.17), 0, tint=DARK)
         papers(p, (0, y + 0.004, 0), 2 + i * 2, 0, page=PAGES[i])
-    new("set_laptop").box("DarkSteel", (-0.18, 0.0, -0.125), (0.18, 0.02, 0.125), 0.006, 2)
+    # Shut, its lid a hair over its keys, hinged along the back
+    p = new("set_laptop")
+    p.box("DarkSteel", (-0.18, 0.003, -0.125), (0.18, 0.0135, 0.125), 0.004, 2)
+    p.box("DarkPlastic", (-0.174, 0.012, -0.119), (0.174, 0.0165, 0.122), 0.0)
+    p.box("DarkSteel", (-0.18, 0.0155, -0.125), (0.18, 0.0225, 0.122), 0.003, 2)
+    p.box("Steel", (-0.02, 0.022, -0.012), (0.02, 0.0228, 0.012), 0.0)
+    for x in (-0.12, 0.12):
+        p.cyl("DarkPlastic", (x, 0.014, 0.1225), 0.0065, 0.07, axis="x", seg=12)
+        for z in (-0.1, 0.1):
+            p.box("DarkPlastic", (x * 1.25 - 0.012, 0.0, z - 0.006), (x * 1.25 + 0.012, 0.004, z + 0.006), 0.0)
     papers(new("set_papers"), (0, 0, 0), 5, 0, page="page_stores")
     papers(new("set_paper"), (0, 0, 0), 1, 0, page="page_log")
     mug(new("set_mug"), (0, 0, 0))
@@ -940,7 +949,7 @@ def loose():
     saw(new("hung_saw"))
     p = new("hung_cable")
     for k in range(3):
-        p.tube("DarkPlastic", [((0.1 + 0.006 * k) * math.cos(2 * math.pi * j / 18), -0.115 + (0.11 + 0.005 * k) * math.sin(2 * math.pi * j / 18), -0.03 + 0.012 * k) for j in range(18)],
+        p.tube("DarkPlastic", [((0.1 + 0.006 * k) * math.cos(2 * math.pi * j / 40), -0.115 + (0.11 + 0.005 * k) * math.sin(2 * math.pi * j / 40), -0.03 + 0.012 * k) for j in range(40)],
                0.006, 6, closed=True)
     return made
 

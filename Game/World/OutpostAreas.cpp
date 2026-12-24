@@ -22,6 +22,7 @@ using Outpost::kFlood;
 using Outpost::kSodium;
 using Outpost::kWarm;
 using Outpost::Lathe;
+using Outpost::Tube;
 using Outpost::Random;
 using Ground = OutpostGround::Kind;
 using OutpostHalls::Shell;
@@ -54,6 +55,44 @@ glm::vec3 HullPaint(Random& random)
 {
     static const glm::vec3 kPaints[] = {{0.58f, 0.57f, 0.52f}, {0.30f, 0.36f, 0.42f}, {0.55f, 0.30f, 0.14f}, {0.34f, 0.38f, 0.32f}, {0.42f, 0.16f, 0.12f}};
     return kPaints[random.Int(0, 4)];
+}
+
+// A square bin, from its mouth up: how far each side is from its middle at each height, sheet `thick`
+MeshData Bin(const std::vector<glm::vec2>& outline, const glm::vec3& middle, float thick)
+{
+    MeshData mesh;
+    const auto face = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, bool turned)
+    {
+        const glm::vec3 normal = glm::normalize(glm::cross(b - a, d - a)) * (turned ? -1.0f : 1.0f);
+        const auto base = static_cast<uint32_t>(mesh.vertices.size());
+        for (const glm::vec3& p : {a, b, c, d})
+        {
+            mesh.vertices.push_back(MeshVertex{middle + p, normal, {p.x + p.z, p.y}});
+        }
+        const uint32_t p = turned ? 2 : 1;
+        const uint32_t q = turned ? 1 : 2;
+        mesh.indices.insert(mesh.indices.end(), {base, base + p, base + q, base, base + (turned ? 3u : 2u), base + (turned ? 2u : 3u)});
+    };
+    const auto at = [](const glm::vec2& p, int corner)
+    {
+        const float sx = corner == 0 || corner == 3 ? -1.0f : 1.0f;
+        const float sz = corner < 2 ? 1.0f : -1.0f;
+        return glm::vec3(sx * p.x, p.y, sz * p.x);
+    };
+    for (int k = 0; k < 4; ++k)
+    {
+        const int n = (k + 1) % 4;
+        for (size_t i = 0; i + 1 < outline.size(); ++i)
+        {
+            const glm::vec2 in{thick, 0.0f};
+            face(at(outline[i], k), at(outline[i], n), at(outline[i + 1], n), at(outline[i + 1], k), false);
+            face(at(outline[i] - in, k), at(outline[i] - in, n), at(outline[i + 1] - in, n), at(outline[i + 1] - in, k), true);
+        }
+        const glm::vec2 in{thick, 0.0f};
+        face(at(outline.back(), k), at(outline.back(), n), at(outline.back() - in, n), at(outline.back() - in, k), false);
+        face(at(outline.front(), k), at(outline.front(), n), at(outline.front() - in, n), at(outline.front() - in, k), true);
+    }
+    return mesh;
 }
 
 // Boards on a frame to sit on
@@ -237,7 +276,14 @@ void Market(Works& w, const Size& size)
         const float u = side * (half - 9.0f);
         w.Prop("table", {u, 0.0f, 4.4f}, random.Range(-20.0f, 20.0f));
         // A parasol over the second
-        w.Round(Finish::DarkSteel, {u, 0.0f, 4.4f}, 0.07f, 2.7f, false);
+        w.Mesh(Finish::DarkSteel, Lathe({{0.24f, 0.0f}, {0.24f, 0.05f}, {0.05f, 0.08f}, {0.035f, 0.12f}, {0.035f, 2.7f}, {0.09f, 2.74f}, {0.09f, 2.82f}, {0.0f, 2.92f}}, {u, 0.0f, 4.4f}, 0.0f, 16));
+        for (int k = 0; k < 8; ++k)
+        {
+            const float a = kTau * static_cast<float>(k) / 8.0f;
+            const glm::vec3 way{std::sin(a), 0.0f, std::cos(a)};
+            w.Rod(Finish::Steel, glm::vec3(u, 2.75f, 4.4f) + way * 0.06f, glm::vec3(u, 2.31f, 4.4f) + way * 1.62f, 0.02f);
+            w.Rod(Finish::Steel, glm::vec3(u, 2.15f, 4.4f) + way * 0.03f, glm::vec3(u, 2.51f, 4.4f) + way * 0.9f, 0.016f);
+        }
         MeshData shade = Lathe({{1.7f, 2.3f}, {0.05f, 2.78f}}, {u, 0.0f, 4.4f}, 0.03f, 8);
         w.Mesh(Finish::Orange, std::move(shade));
     }
@@ -248,25 +294,17 @@ void Market(Works& w, const Size& size)
     {
         for (const float u : {-half + 0.8f, 0.0f, half - 0.8f})
         {
-            w.Round(Finish::DarkSteel, {u, 0.0f, v}, 0.12f, 4.4f);
+            w.Mesh(Finish::DarkSteel, Lathe({{0.16f, 0.0f}, {0.16f, 0.03f}, {0.062f, 0.05f}, {0.05f, 4.4f}}, {u, 0.0f, v}, 0.0f, 16));
+            w.Ball(Finish::DarkSteel, {u, 4.42f, v}, 0.13f);
+            w.Bump({u - 0.06f, 0.0f, v - 0.06f}, {u + 0.06f, 4.4f, v + 0.06f});
         }
         for (const float side : {-1.0f, 1.0f})
         {
             const float a = side < 0.0f ? -half + 0.8f : 0.0f;
             const float b = side < 0.0f ? 0.0f : half - 0.8f;
-            constexpr int kBulbs = 8;
-            glm::vec3 last{a, 4.35f, v};
-            for (int i = 1; i <= kBulbs; ++i)
-            {
-                const float t = static_cast<float>(i) / static_cast<float>(kBulbs);
-                const glm::vec3 next{glm::mix(a, b, t), 4.35f - 0.9f * 4.0f * t * (1.0f - t), v};
-                w.Rod(Finish::Rubber, last, next, 0.02f);
-                if (i < kBulbs)
-                {
-                    w.Round(Finish::Lit, next - glm::vec3(0.0f, 0.14f, 0.0f), 0.09f, 0.12f, false);
-                }
-                last = next;
-            }
+            w.Strand({a, 4.36f, v}, {b, 4.36f, v}, 0.7f);
+            // And from this row over to the other
+            w.Strand({v < 5.0f ? a : b, 4.34f, 2.0f}, {v < 5.0f ? b : a, 4.34f, 11.0f}, 0.95f);
             w.Lamp({(a + b) * 0.5f, 3.3f, v}, {0.0f, -1.0f, 0.0f}, kWarm, 16.0f, 11.0f, 120.0f, 170.0f, false);
         }
     }
@@ -412,7 +450,9 @@ void Tanks(Works& w, const Size& size)
             w.Rod(Finish::Trim, {u + end * 3.19f, 1.75f, v}, {u + end * 3.42f, 1.75f, v}, 1.9f);
             w.Box(Finish::ConcreteDark, {u + end * 2.0f - 0.25f, 0.0f, v - 1.0f}, {u + end * 2.0f + 0.25f, 0.82f, v + 1.0f});
         }
-        w.Rod(Finish::Steel, {u - 3.4f, 0.8f, v}, {bund.z + 0.05f, 0.45f, v}, 0.16f);
+        w.Pipe(Finish::Steel, {{u - 2.7f, 0.7f, v}, {u - 2.7f, 0.45f, v}, {bund.z + 0.04f, 0.45f, v}}, 0.16f, 0.16f);
+        w.Flange({u - 3.0f, 0.45f, v}, {1.0f, 0.0f, 0.0f}, 0.16f);
+        w.Flange({bund.z + 0.2f, 0.45f, v}, {1.0f, 0.0f, 0.0f}, 0.16f);
     }
     w.Prop("pump", {half - 4.0f, 0.0f, 20.5f}, 0.0f);
     w.Prop("pump", {half - 6.0f, 0.0f, 20.5f}, 0.0f);
@@ -466,6 +506,10 @@ void Range(Works& w, const Size& size)
             }
         }
         w.Sign(std::to_string(i + 1), {u, 3.05f, 0.55f}, 0.0f, 0.4f, Sign::Style::Painted, 0.8f);
+        for (const float s : {-0.3f, 0.3f})
+        {
+            w.Rod(Finish::DarkSteel, {u + s, 2.9f, 0.575f}, {u + s, 3.43f, 0.575f}, 0.03f);
+        }
     }
     // Earth banked up behind and either side
     const auto bank = [&](const glm::vec4& foot, const glm::vec4& crest, float high)
@@ -562,7 +606,7 @@ void Comms(Works& w, const Size& size)
         const glm::vec3 foot = leg(i, 0.0f);
         w.Box(Finish::ConcreteDark, foot - glm::vec3(0.4f, 0.0f, 0.4f), foot + glm::vec3(0.4f, 0.25f, 0.4f), false);
         // Its stays
-        const float a = kTau * (static_cast<float>(i) + 0.5f) / 3.0f;
+        const float a = kTau * static_cast<float>(i) / 3.0f;
         const glm::vec3 anchor{std::sin(a) * (half - 1.6f), 0.35f, mid + std::cos(a) * std::min(half - 1.6f, size.deep - mid - 1.4f)};
         for (const float y : {high * 0.55f, high - 0.5f})
         {
@@ -676,7 +720,7 @@ void Power(Works& w, const Size& size)
         }
         w.Prop("roof_unit_a", {u, 3.42f, v - 2.0f}, 90.0f, false);
         // Its cable away to the switchgear
-        w.Rod(Finish::Rubber, {u, 0.36f, v - 4.9f}, {u, 0.02f, 4.5f}, 0.14f);
+        w.Pipe(Finish::Rubber, {{u, 0.55f, v - 4.3f}, {u, 0.55f, v - 5.3f}, {u, 0.07f, v - 5.7f}, {u, 0.07f, 4.7f}}, 0.14f, 0.25f);
     }
     // In a trench under plates, to be walked over
     w.Box(Finish::DarkSteel, {-half + 4.7f, -0.05f, 4.0f}, {half - 4.9f, 0.04f, 4.8f});
@@ -702,9 +746,7 @@ void Power(Works& w, const Size& size)
         w.Box(Finish::Steel, {u + s * 2.2f - 0.12f, 0.0f, 12.4f}, {u + s * 2.2f + 0.12f, 5.1f, 12.64f});
     }
     w.Box(Finish::Steel, {u - 2.32f, 5.1f, 10.4f}, {u + 2.32f, 5.3f, 14.6f}, false);
-    w.Rod(Finish::Rubber, {u, 0.02f, 4.5f}, {u, 0.1f, 5.4f}, 0.18f);
-    w.Rod(Finish::Rubber, {u, 0.1f, 5.4f}, {u, 0.1f, 7.0f}, 0.18f);
-    w.Rod(Finish::Rubber, {u, 0.1f, 7.0f}, {u, 0.62f, 7.95f}, 0.18f);
+    w.Pipe(Finish::Rubber, {{u, 0.09f, 4.6f}, {u, 0.09f, 7.0f}, {u, 0.62f, 7.4f}, {u, 0.62f, 8.0f}}, 0.18f, 0.3f);
     // Fenced off, a gate in the front of it
     const float f0 = u - 2.75f;
     const float f1 = u + 2.75f;
@@ -736,6 +778,15 @@ void Headframe(Works& w, const Size& size)
             const float t1 = std::min(1.0f, (y + 3.6f) / kHigh);
             const auto at = [&](float t, float sv) { return glm::vec3(u + su * glm::mix(2.2f, 1.5f, t), kHigh * t, v + sv * glm::mix(2.2f, 1.2f, t)); };
             w.Rod(Finish::Steel, at(t0, -1.0f), at(t0, 1.0f), 0.14f);
+            if (su > 0.0f && y < 4.0f)
+            {
+                // Open for the chute, knees in its corners
+                for (const float sv : {-1.0f, 1.0f})
+                {
+                    w.Rod(Finish::Steel, at(t0 + (t1 - t0) * 0.6f, sv), glm::mix(at(t1, 0.0f), at(t1, sv), 0.45f), 0.1f);
+                }
+                continue;
+            }
             w.Rod(Finish::Steel, at(t0, -1.0f), at(t1, 1.0f), 0.1f);
         }
     }
@@ -748,7 +799,15 @@ void Headframe(Works& w, const Size& size)
         }
     }
     w.Box(Finish::Grate, {u - 2.2f, kHigh, v - 1.9f}, {u + 2.2f, kHigh + 0.14f, v + 1.9f});
-    for (const float su : {-0.8f, 0.8f})
+    // To the near side of the winder's drum, in through the roof of its house
+    const glm::vec2 sheave{v, kHigh + 1.95f};
+    const glm::vec2 drum{house + 0.9f, 1.5f};
+    constexpr float kSheave = 1.6f;
+    constexpr float kDrum = 0.86f;
+    const glm::vec2 toDrum = glm::normalize(drum - sheave);
+    const float cross = (kSheave + kDrum) / glm::distance(drum, sheave);
+    const glm::vec2 square = glm::vec2(-toDrum.y, toDrum.x) * std::sqrt(1.0f - cross * cross) + toDrum * cross;
+    for (const float su : {-0.45f, 0.45f})
     {
         MeshData wheel = Lathe({{1.55f, -0.12f}, {1.7f, -0.12f}, {1.6f, 0.0f}, {1.7f, 0.12f}, {1.45f, 0.12f}, {1.45f, -0.12f}, {1.55f, -0.12f}}, glm::vec3(0.0f), 0.0f, 28);
         const glm::mat4 place = glm::translate(glm::mat4(1.0f), {u + su, kHigh + 1.95f, v}) * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -766,8 +825,15 @@ void Headframe(Works& w, const Size& size)
             w.Beam(Finish::DarkSteel, {u + su + k, kHigh + 0.14f, v + 1.0f}, {u + su + k, kHigh + 1.95f, v}, 0.1f, 0.12f);
         }
         // The rope, down the shaft and back to the drum
-        w.Rod(Finish::DarkSteel, {u + su, 0.8f, v - 1.62f}, {u + su, kHigh + 1.95f, v - 1.62f}, 0.05f);
-        w.Rod(Finish::DarkSteel, {u + su, kHigh + 3.3f, v + 0.85f}, {u + su, 3.6f, size.deep - 6.0f}, 0.05f);
+        std::vector<glm::vec3> rope{{u + su, 0.8f, v - kSheave}};
+        const float last = std::atan2(square.y, square.x);
+        for (int i = 0; i <= 16; ++i)
+        {
+            const float a = glm::mix(kTau * 0.5f, last, static_cast<float>(i) / 16.0f);
+            rope.push_back({u + su, sheave.y + kSheave * std::sin(a), v + kSheave * std::cos(a)});
+        }
+        rope.push_back({u + su, drum.y - square.y * kDrum, drum.x - square.x * kDrum});
+        w.Mesh(Finish::DarkSteel, Tube(rope, 0.026f, 0.0f, 8));
     }
     w.Beacon({u, kHigh + 0.14f, v - 1.6f});
     // Its mouth, a collar with a grille over
@@ -784,27 +850,127 @@ void Headframe(Works& w, const Size& size)
     }
     w.Bump({u - 1.7f, 0.86f, v - 1.75f}, {u + 1.7f, 0.96f, v + 1.75f});
     w.Prop("headframe_house", {u, 0.0f, house}, 180.0f);
-    // What comes up carried off to a hopper on legs
-    const float h = half - 7.0f;
-    w.Beam(Finish::DarkSteel, {u + 2.6f, 2.4f, v}, {h - 1.4f, 9.4f, v}, 1.2f, 0.5f, true);
-    w.Beam(Finish::Rubber, {u + 2.6f, 2.7f, v}, {h - 1.4f, 9.7f, v}, 0.9f, 0.08f);
-    for (float t = 0.2f; t < 0.95f; t += 0.3f)
+    w.Roof(u - 4.7f, house - 3.7f, u + 4.7f, house + 3.7f, 5.2f);
+    // What the winder's driver has in there, and two lamps over it
+    const auto within = [&](const char* name, float x, float z, float turn) { w.Prop(name, {u - x, 0.12f, house - z}, 180.0f + turn); };
+    within("console", -3.62f, 1.0f, -90.0f);
+    within("workbench", -2.65f, 2.92f, 0.0f);
+    within("rack_a", -3.78f, -2.4f, -90.0f);
+    within("extinguisher", 3.1f, 3.35f, 0.0f);
+    within("cable_reel", 4.02f, -2.7f, 90.0f);
+    within("bin", 2.0f, -3.18f, 180.0f);
+    within("noticeboard", -1.7f, -3.32f, 180.0f);
+    for (const float x : {-2.7f, 2.6f})
     {
-        const float x = glm::mix(u + 2.6f, h - 1.4f, t);
-        const float y = glm::mix(2.4f, 9.4f, t) - 0.25f;
-        for (const float s : {-1.0f, 1.0f})
+        w.Lamp({u - x, 4.3f, house - 0.9f}, {0.0f, -1.0f, 0.0f}, kFlood, 24.0f, 13.0f, 115.0f, 168.0f, true, 0.8f);
+    }
+    // What comes up is tipped down a chute, and a belt under a hood carries it up to a bin that vehicles fill from
+    const float h = half - 7.0f;
+    const glm::vec3 tail{u + 4.6f, 1.1f, v};
+    const glm::vec3 head{h - 0.6f, 9.75f, v};
+    const glm::vec3 along = glm::normalize(head - tail);
+    const glm::vec3 lift{-along.y, along.x, 0.0f};
+    const float belt = glm::distance(tail, head);
+    const auto on = [&](float t, float over, float side) { return tail + along * (belt * t) + lift * over + glm::vec3(0.0f, 0.0f, side); };
+    for (const float s : {-1.0f, 1.0f})
+    {
+        w.Beam(Finish::Steel, on(-0.02f, 0.0f, s * 0.62f), on(1.01f, 0.0f, s * 0.62f), 0.1f, 0.32f, true);
+        for (int i = 0; i <= 6; ++i)
         {
-            w.Rod(Finish::Steel, {x, 0.0f, v + s * 1.5f}, {x, y, v + s * 0.5f}, 0.16f, true);
+            const float t = 0.12f + 0.86f * static_cast<float>(i) / 6.0f;
+            w.Beam(Finish::DarkSteel, on(t, 0.14f, s * 0.62f), on(t, 1.0f, s * 0.62f), 0.07f, 0.07f);
         }
     }
-    w.Mesh(Finish::Shell, Lathe({{0.5f, 3.6f}, {2.3f, 6.0f}, {2.3f, 9.6f}}, {h, 0.0f, v}, 0.08f, 20), true);
-    for (int i = 0; i < 4; ++i)
+    w.Beam(Finish::Panel, on(0.1f, 1.02f, 0.0f), on(1.0f, 1.02f, 0.0f), 1.5f, 0.06f);
+    w.Beam(Finish::Rubber, on(0.0f, 0.19f, 0.0f), on(1.0f, 0.19f, 0.0f), 0.96f, 0.03f);
+    w.Beam(Finish::Rubber, on(0.0f, -0.19f, 0.0f), on(1.0f, -0.19f, 0.0f), 0.96f, 0.03f);
+    w.Rod(Finish::DarkSteel, on(0.0f, 0.0f, -0.55f), on(0.0f, 0.0f, 0.55f), 0.38f);
+    w.Rod(Finish::DarkSteel, on(1.0f, 0.0f, -0.55f), on(1.0f, 0.0f, 0.55f), 0.38f);
+    for (float t = 0.07f; t < 0.97f; t += 0.075f)
     {
-        const float a = kTau * (static_cast<float>(i) + 0.5f) / 4.0f;
-        w.Rod(Finish::Steel, {h + 2.6f * std::cos(a), 0.0f, v + 2.6f * std::sin(a)}, {h + 2.22f * std::cos(a), 7.6f, v + 2.22f * std::sin(a)}, 0.24f, true);
+        w.Rod(Finish::Steel, on(t, 0.12f, -0.57f), on(t, 0.12f, 0.57f), 0.1f);
     }
-    w.Round(Finish::DarkSteel, {h, 3.2f, v}, 1.1f, 0.5f, false);
-    w.Vehicle("sled", {h, 0.0f, v}, 0.0f);
+    for (const float t : {0.02f, 0.3f, 0.58f, 0.84f})
+    {
+        // Its legs, wider at the foot, tied across
+        const glm::vec3 top = on(t, -0.12f, 0.0f);
+        const float spread = 0.62f + top.y * 0.12f;
+        for (const float s : {-1.0f, 1.0f})
+        {
+            w.Beam(Finish::Steel, {top.x, 0.0f, v + s * spread}, {top.x, top.y, v + s * 0.62f}, 0.16f, 0.16f, true);
+            w.Box(Finish::ConcreteDark, {top.x - 0.3f, 0.0f, v + s * spread - 0.3f}, {top.x + 0.3f, 0.18f, v + s * spread + 0.3f}, false);
+        }
+        for (float y = 2.4f; y < top.y - 0.6f; y += 2.2f)
+        {
+            const float wide = glm::mix(spread, 0.62f, y / top.y);
+            w.Rod(Finish::Steel, {top.x, y, v - wide}, {top.x, y, v + wide}, 0.09f);
+            const float above = std::min(y + 2.2f, top.y - 0.2f);
+            w.Rod(Finish::Steel, {top.x, y, v - wide}, {top.x, above, v + glm::mix(spread, 0.62f, above / top.y)}, 0.06f);
+        }
+    }
+    // The chute onto its foot
+    const glm::vec3 spill{u + 1.7f, 5.6f, v};
+    const glm::vec3 mouth{tail.x + 0.7f, 2.45f, v};
+    w.Beam(Finish::Rust, spill, mouth, 1.0f, 0.06f, true);
+    // Its upper end on a beam across the tower
+    const float across = 5.22f / kHigh;
+    w.Rod(Finish::Steel, {u + glm::mix(2.2f, 1.5f, across), 5.22f, v - glm::mix(2.2f, 1.2f, across)}, {u + glm::mix(2.2f, 1.5f, across), 5.22f, v + glm::mix(2.2f, 1.2f, across)}, 0.16f);
+    for (const float s : {-1.0f, 1.0f})
+    {
+        w.Beam(Finish::PanelDark, spill + glm::vec3(0.0f, 0.24f, s * 0.5f), mouth + glm::vec3(0.0f, 0.24f, s * 0.5f), 0.06f, 0.56f);
+        w.Beam(Finish::Steel, {tail.x + 0.2f, 0.0f, v + s * 0.95f}, {tail.x + 0.2f, 2.75f, v + s * 0.56f}, 0.12f, 0.12f);
+    }
+    w.Mesh(Finish::PanelDark, Bin({{0.42f, 1.75f}, {0.62f, 2.5f}}, {tail.x + 1.05f, 0.0f, v}, 0.05f));
+    // The bin on its four legs, wide enough between them to drive through
+    constexpr float kBin = 2.2f;
+    constexpr float kBrim = 8.8f;
+    const glm::vec3 bin{h, 0.0f, v};
+    w.Mesh(Finish::Shell, Bin({{0.45f, 4.3f}, {kBin, 6.1f}, {kBin, kBrim}}, bin, 0.08f), true);
+    for (const float y : {6.1f, 7.45f, kBrim - 0.06f})
+    {
+        for (const float s : {-1.0f, 1.0f})
+        {
+            w.Box(Finish::Trim, {h - kBin - 0.1f, y - 0.09f, v + s * (kBin + 0.05f) - 0.05f}, {h + kBin + 0.1f, y + 0.09f, v + s * (kBin + 0.05f) + 0.05f}, false);
+            w.Box(Finish::Trim, {h + s * (kBin + 0.05f) - 0.05f, y - 0.09f, v - kBin}, {h + s * (kBin + 0.05f) + 0.05f, y + 0.09f, v + kBin}, false);
+        }
+    }
+    for (const float s : {-1.0f, 1.0f})
+    {
+        for (const float k : {-0.75f, 0.75f})
+        {
+            w.Box(Finish::Trim, {h + k - 0.04f, 6.19f, v + s * (kBin + 0.03f) - 0.04f}, {h + k + 0.04f, kBrim - 0.15f, v + s * (kBin + 0.03f) + 0.04f}, false);
+            w.Box(Finish::Trim, {h + s * (kBin + 0.03f) - 0.04f, 6.19f, v + k - 0.04f}, {h + s * (kBin + 0.03f) + 0.04f, kBrim - 0.15f, v + k + 0.04f}, false);
+        }
+        for (const float k : {-1.0f, 1.0f})
+        {
+            const glm::vec3 leg{h + s * (kBin + 0.22f), 0.0f, v + k * (kBin + 0.22f)};
+            w.Box(Finish::Steel, leg - glm::vec3(0.12f, 0.0f, 0.12f), leg + glm::vec3(0.12f, kBrim, 0.12f));
+            w.Box(Finish::Warning, leg + glm::vec3(-0.14f, 0.3f, -0.14f), leg + glm::vec3(0.14f, 1.5f, 0.14f), false);
+            w.Box(Finish::ConcreteDark, leg - glm::vec3(0.35f, 0.0f, 0.35f), leg + glm::vec3(0.35f, 0.3f, 0.35f));
+        }
+        // Tied down both sides, open at the ends
+        const float side = h + s * (kBin + 0.22f);
+        w.Box(Finish::Steel, {side - 0.09f, 4.2f, v - kBin - 0.1f}, {side + 0.09f, 4.4f, v + kBin + 0.1f}, false);
+        w.Rod(Finish::Steel, {side, 0.6f, v - kBin - 0.15f}, {side, 4.25f, v + kBin + 0.15f}, 0.09f);
+        w.Rod(Finish::Steel, {side + s * 0.1f, 0.6f, v + kBin + 0.15f}, {side + s * 0.1f, 4.25f, v - kBin - 0.15f}, 0.09f);
+        w.Box(Finish::Steel, {h - kBin - 0.1f, 5.95f, v + s * (kBin + 0.22f) - 0.09f}, {h + kBin + 0.1f, 6.15f, v + s * (kBin + 0.22f) + 0.09f}, false);
+        // What holds the head of the belt
+        w.Beam(Finish::Steel, {h - kBin, kBrim, v + s * 0.75f}, {head.x, head.y - 0.1f, v + s * 0.75f}, 0.1f, 0.14f);
+        w.Beam(Finish::Steel, {h + 0.6f, kBrim, v + s * 0.75f}, {head.x, head.y - 0.1f, v + s * 0.75f}, 0.1f, 0.14f);
+        w.Beam(Finish::Steel, {h - kBin, kBrim, v + s * 0.75f}, {h + kBin, kBrim, v + s * 0.75f}, 0.1f, 0.14f);
+        w.Rod(Finish::DarkSteel, {head.x, head.y, v + s * 0.55f}, {head.x, head.y, v + s * 0.86f}, 0.2f);
+    }
+    // Its motor, and its hood over the drop
+    w.Box(Finish::Blue, {head.x - 0.35f, head.y - 0.25f, v + 0.86f}, {head.x + 0.35f, head.y + 0.25f, v + 1.5f}, false);
+    w.Box(Finish::PanelDark, {head.x + 0.42f, head.y - 0.75f, v - 0.7f}, {head.x + 0.48f, head.y + 1.0f, v + 0.7f}, false);
+    // What is in it, and the gate it falls through
+    w.Box(Finish::Rock, {h - kBin + 0.08f, 7.4f, v - kBin + 0.08f}, {h + kBin - 0.08f, 7.8f, v + kBin - 0.08f}, false);
+    w.Mesh(Finish::Rock, Lathe({{2.1f, 7.78f}, {1.3f, 8.2f}, {0.5f, 8.7f}, {0.01f, 8.8f}}, bin, 0.0f, 11));
+    w.Box(Finish::DarkSteel, {h - 0.55f, 3.95f, v - 0.55f}, {h + 0.55f, 4.32f, v + 0.55f}, false);
+    w.Rod(Finish::Steel, {h + 0.55f, 4.13f, v}, {h + 1.5f, 4.13f, v}, 0.09f);
+    w.Rod(Finish::Warning, {h + 1.1f, 4.13f, v}, {h + 2.36f, 4.13f, v}, 0.17f);
+    w.Lamp({h - 1.4f, 4.6f, v}, {0.0f, -1.0f, 0.0f}, kWarm, 26.0f, 12.0f, 110.0f, 165.0f, true, 0.7f);
+    w.Vehicle("hauler", {h, 0.0f, v}, 0.0f);
     // The heap of what was no good
     w.Mesh(Finish::Rock, Lathe({{5.0f, 0.0f}, {3.4f, 1.3f}, {1.7f, 2.7f}, {0.5f, 3.3f}, {0.01f, 3.35f}}, {h, 0.0f, size.deep - 5.6f}, 0.0f, 13), true);
     w.Post({-half + 1.0f, 0.0f, 2.0f}, {1.4f, 0.0f, 1.0f}, 7.0f, kSodium, 48.0f, 22.0f);
@@ -917,10 +1083,11 @@ void Cooling(Works& w, const Size& size)
     }
     // Pipes between them, along the back
     const float back = size.deep - 1.4f;
-    w.Rod(Finish::Steel, {-half * 0.5f, 0.6f, back}, {half * 0.5f, 0.6f, back}, 0.6f, true);
+    w.Pipe(Finish::Steel, {{-half * 0.5f, 0.6f, size.deep * 0.5f}, {-half * 0.5f, 0.6f, back}, {half * 0.5f, 0.6f, back}, {half * 0.5f, 0.6f, size.deep * 0.5f}}, 0.6f, 1.1f, true);
     for (const float s : {-1.0f, 1.0f})
     {
-        w.Rod(Finish::Steel, {s * half * 0.5f, 0.6f, back + 0.28f}, {s * half * 0.5f, 0.6f, size.deep * 0.5f}, 0.6f, true);
+        w.Flange({s * (half * 0.5f - 1.9f), 0.6f, back}, {1.0f, 0.0f, 0.0f}, 0.6f);
+        w.Flange({s * half * 0.5f, 0.6f, back - 1.9f}, {0.0f, 0.0f, 1.0f}, 0.6f);
         w.Box(Finish::ConcreteDark, {s * 3.0f - 0.3f, 0.0f, back - 0.4f}, {s * 3.0f + 0.3f, 0.36f, back + 0.4f});
     }
     w.Prop("pump", {0.0f, 0.0f, back - 2.0f}, 0.0f);
@@ -944,10 +1111,10 @@ void Silos(Works& w, const Size& size)
         {
             w.Mesh(Finish::Trim, Lathe({{kRadius + 0.01f, y - 0.09f}, {kRadius + 0.08f, y - 0.06f}, {kRadius + 0.08f, y + 0.06f}, {kRadius + 0.01f, y + 0.09f}, {kRadius + 0.01f, y - 0.09f}}, {u, 0.0f, v}, 0.0f, 24));
         }
-        w.Round(Finish::DarkSteel, {u, 1.7f, v}, 0.7f, 0.75f, false);
-        // Out over its way in, on an arm off the wall
-        w.Lamp({u, 3.1f, v - kRadius - 0.5f}, {0.0f, -1.0f, 0.12f}, kWarm, 12.0f, 9.0f, 110.0f, 160.0f);
-        w.Rod(Finish::DarkSteel, {u, 3.2f, v - kRadius - 0.52f}, {u, 3.2f, v - kRadius + 0.12f}, 0.05f);
+        w.Mesh(Finish::DarkSteel, Lathe({{0.0f, 1.62f}, {0.3f, 1.62f}, {0.3f, 1.68f}, {0.22f, 1.7f}, {0.22f, 1.95f}, {0.44f, 2.2f}, {0.58f, 2.2f}, {0.58f, 2.3f}, {0.45f, 2.31f}}, {u, 0.0f, v}, 0.0f, 24));
+        w.Rod(Finish::Steel, {u - 0.4f, 1.8f, v}, {u - 0.2f, 1.8f, v}, 0.05f);
+        w.Rod(Finish::Red, {u - 0.4f, 1.66f, v}, {u - 0.4f, 1.94f, v}, 0.03f);
+        w.WallLamp({u, 3.1f, v - kRadius - 0.5f}, {u, 0.0f, v - kRadius}, {0.0f, -1.0f, 0.12f}, kWarm, 12.0f, 9.0f, 110.0f, 160.0f);
     }
     // A walk over their tops from a stair tower beside them
     const float top = kHigh + 1.5f;
@@ -979,11 +1146,26 @@ void Silos(Works& w, const Size& size)
         if (out)
         {
             w.Box(Finish::Grate, {s0, land - 0.1f, a - run - 1.15f}, {s0 + 2.0f * kFlight + 0.3f, land - 0.004f, a - run});
+            w.Rail({s0 + 0.05f, land, a - run - 1.1f}, {s0 + 2.0f * kFlight + 0.25f, land, a - run - 1.1f});
+            for (const float side : {s0 + 0.05f, s0 + 2.0f * kFlight + 0.25f})
+            {
+                w.Rail({side, land, a - run - 1.1f}, {side, land, a - run - 0.05f});
+            }
         }
         else
         {
             w.Box(Finish::Grate, {s0, land - 0.1f, a}, {s0 + 2.0f * kFlight + 0.3f, land - 0.004f, a + 1.2f});
             w.Rail({s0 + 0.05f, land, a + 1.16f}, {s0 + 2.0f * kFlight + 0.25f, land, a + 1.16f});
+            w.Rail({s0 + 2.0f * kFlight + 0.25f, land, a + 0.05f}, {s0 + 2.0f * kFlight + 0.25f, land, a + 1.16f});
+            if (f + 1 < flights)
+            {
+                w.Rail({s0 + 0.05f, land, a + 0.05f}, {s0 + 0.05f, land, a + 1.16f});
+            }
+            else
+            {
+                // No more stairs from here
+                w.Rail({s0 + kFlight + 0.25f, land, a + 0.05f}, {s0 + 2.0f * kFlight + 0.25f, land, a + 0.05f});
+            }
         }
     }
     for (const float pu : {s0 + 0.02f, s0 + 2.0f * kFlight + 0.3f})
@@ -1353,8 +1535,7 @@ void Drill(Works& w, const Size& size)
     w.Wall(Finish::ConcreteDark, Finish::Concrete, {p0 + 0.125f, 9.725f}, {p0 + 0.125f, 17.475f}, 0.0f, 0.9f, 0.25f, {}, 1.0f);
     w.Wall(Finish::ConcreteDark, Finish::Concrete, {p1 - 0.125f, 9.725f}, {p1 - 0.125f, 17.475f}, 0.0f, 0.9f, 0.25f, {}, -1.0f);
     w.Box(Finish::Soil, {p0 + 0.2f, 0.0f, 9.7f}, {p1 - 0.2f, 0.62f, 17.5f});
-    w.Rod(Finish::DarkSteel, {p1 - 1.0f, 1.0f, 14.0f}, {u - kSide + 0.4f, 1.9f, 14.0f}, 0.26f);
-    w.Rod(Finish::DarkSteel, {p1 - 1.0f, 1.0f, 14.0f}, {p1 - 1.0f, 0.5f, 14.0f}, 0.26f);
+    w.Pipe(Finish::DarkSteel, {{u - kSide + 0.4f, 1.9f, 14.0f}, {p1 - 1.0f, 1.2f, 14.0f}, {p1 - 1.0f, 0.55f, 14.0f}}, 0.26f, 0.4f);
     // And what was cut is heaped
     w.Mesh(Finish::Rock, Lathe({{3.8f, 0.0f}, {2.5f, 1.0f}, {1.2f, 1.9f}, {0.4f, 2.2f}, {0.01f, 2.25f}}, {u - 5.4f, 0.0f, size.deep - 5.0f}, 0.0f, 13), true);
     // Where the crew sleeps, and how it got here
@@ -1394,9 +1575,10 @@ void Wells(Works& w, const Size& size)
             const float a = kTau * static_cast<float>(k) / 6.0f;
             w.Rod(Finish::DarkSteel, {u + 0.235f * std::cos(a), 1.95f, v + 0.235f * std::sin(a)}, {u + 0.235f * std::cos(a), 2.48f, v + 0.235f * std::sin(a)}, 0.05f);
         }
-        w.Rod(Finish::Steel, {u, 1.05f, v}, {u, 1.05f, v + 2.6f}, 0.24f, true);
-        w.Rod(Finish::Steel, {u, 1.17f, v + 2.6f}, {u, kMain, v + 2.6f}, 0.24f, true);
-        w.Rod(Finish::Steel, {u, kMain, v + 2.6f}, {u, kMain, line}, 0.24f, true);
+        w.Pipe(Finish::Steel, {{u, 1.05f, v}, {u, 1.05f, v + 2.6f}, {u, kMain, v + 3.3f}, {u, kMain, line}}, 0.24f, 0.4f, true);
+        w.Flange({u, 1.05f, v + 0.6f}, {0.0f, 0.0f, 1.0f}, 0.24f);
+        w.Flange({u, 1.05f, v + 1.9f}, {0.0f, 0.0f, 1.0f}, 0.24f);
+        w.Flange({u, kMain, line - 0.4f}, {0.0f, 0.0f, 1.0f}, 0.24f);
         w.Round(Finish::DarkSteel, {u, 0.88f, v + 1.5f}, 0.42f, 0.34f, false);
         w.Rod(Finish::DarkSteel, {u, 1.2f, v + 1.5f}, {u, 1.62f, v + 1.5f}, 0.05f);
         MeshData hand = Lathe({{0.2f, -0.02f}, {0.24f, -0.02f}, {0.24f, 0.02f}, {0.2f, 0.02f}, {0.2f, -0.02f}}, {u, 1.62f, v + 1.5f}, 0.0f, 18);
@@ -1413,14 +1595,15 @@ void Wells(Works& w, const Size& size)
     }
     // All of it to the tanks along one pipe
     const float to = half - 7.0f;
-    w.Rod(Finish::Steel, {-half + 3.4f, kMain, line}, {to, kMain, line}, 0.32f, true);
+    w.Pipe(Finish::Steel, {{-half + 2.9f, kMain, line}, {to, kMain, line}, {to, kMain, size.deep - 8.9f}}, 0.32f, 0.6f, true);
+    w.Flange({-half + 2.94f, kMain, line}, {1.0f, 0.0f, 0.0f}, 0.32f);
+    w.Flange({to - 1.0f, kMain, line}, {1.0f, 0.0f, 0.0f}, 0.32f);
     for (float u = -half + 5.6f; u < to; u += 4.6f)
     {
         w.Box(Finish::ConcreteDark, {u - 0.25f, 0.0f, line - 0.3f}, {u + 0.25f, 0.2f, line + 0.3f}, false);
     }
     w.Prop("tank_c", {to, 0.0f, size.deep - 6.2f}, 0.0f);
     w.Prop("tank_a", {half - 2.4f, 0.0f, 3.6f}, 0.0f);
-    w.Rod(Finish::Steel, {to, kMain, line}, {to, kMain, size.deep - 8.9f}, 0.32f, true);
     // The house over the valves
     Works house = w;
     house.origin = w.Ground(-half + 6.2f, size.deep - 8.0f);
@@ -1562,7 +1745,7 @@ void HullPiece(Works& w, const glm::vec3& at, float turn, float radius, float le
         const float v = glm::mix(-half + 0.12f, half - 0.12f, static_cast<float>(i) / static_cast<float>(frames));
         std::vector<glm::vec2> rib = arc(radius - 0.38f, open + 1.5f);
         std::reverse(rib.begin(), rib.end());
-        own.Mesh(Finish::DarkSteel, Shell(rib, v - 0.06f, v + 0.06f, 0.24f), false);
+        own.Mesh(Finish::DarkSteel, Shell(rib, v - 0.06f, v + 0.06f, 0.28f), false);
     }
     // What is left of its deck
     const float deck = middle - radius * 0.55f;
@@ -1573,9 +1756,9 @@ void HullPiece(Works& w, const glm::vec3& at, float turn, float radius, float le
     for (const float s : {-1.0f, 1.0f})
     {
         // Pipes along it, broken off
-        const float u = s * (radius - 0.62f);
-        own.Rod(Finish::Rust, {u, middle + 0.5f, -half - 0.25f}, {u, middle + 0.5f, half * 0.6f}, 0.12f);
-        own.Rod(Finish::Steel, {u * 0.985f, middle + 0.78f, -half + 0.1f}, {u * 0.985f, middle + 0.78f, half + 0.2f}, 0.08f);
+        const auto on = [&](float over) { return s * (std::sqrt((radius - 0.38f) * (radius - 0.38f) - over * over) - 0.03f); };
+        own.Rod(Finish::Rust, {on(0.5f), middle + 0.5f, -half - 0.25f}, {on(0.5f), middle + 0.5f, half * 0.6f}, 0.12f);
+        own.Rod(Finish::Steel, {on(0.78f), middle + 0.78f, -half + 0.1f}, {on(0.78f), middle + 0.78f, half + 0.2f}, 0.08f);
         // Chocked
         own.Turned(Finish::Wood, {s * radius * 0.62f, radius * 0.1f, -half * 0.6f}, {0.5f, radius * 0.22f, 0.4f}, {0.0f, 0.0f, s * 28.0f}, false);
         own.Turned(Finish::Wood, {s * radius * 0.62f, radius * 0.1f, half * 0.6f}, {0.5f, radius * 0.22f, 0.4f}, {0.0f, 0.0f, s * 28.0f}, false);

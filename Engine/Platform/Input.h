@@ -70,7 +70,7 @@ public:
                       const std::vector<std::string>& only = {}) const;
     void ClearBindings();
     void BindAction(std::string_view action, const Binding& binding);
-    // Replaces everything bound to an action
+    // Replaces everything bound to an action, its keys taken off whatever else had them
     void SetAction(std::string_view action, const std::vector<Binding>& bindings);
     bool IsActionDown(std::string_view action) const;
     // The same with a menu open, for what works through one

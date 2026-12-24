@@ -36,7 +36,7 @@ struct Sign
     enum class Style
     {
         Lit,     // a lit panel
-        Painted, // painted on a wall
+        Painted, // a painted plate
         Logo,    // the CIRRA mark, lit
         Floor    // painted on the ground
     };
@@ -48,6 +48,8 @@ struct Sign
     float height = 1.0f;
     Style style = Style::Lit;
     bool dark = false;
+    // A plate's own colour, or a lit panel's behind its letters
+    Rgb plate{32, 35, 38};
 };
 // A sign's picture, at the size its texture is made
 void Draw(ScreenCanvas& canvas, const Sign& sign);

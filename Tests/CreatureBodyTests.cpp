@@ -341,7 +341,8 @@ TEST_CASE("Running, turning and stopping, a tail bends in a curve and never fold
         }
         INFO("seed " << seed << ": " << glm::degrees(sharpest) << " degrees at frame " << when << ", its end between " << low << " and " << high << " m up, " << anatomy.tailLength << " m long");
         CHECK(sharpest < glm::radians(40.0f));
-        CHECK(high - low < 0.8f * anatomy.tailLength);
+        // Its own swing, and the little the whole body rises and falls
+        CHECK(high - low < 0.8f * anatomy.tailLength + 0.05f);
     }
 }
 

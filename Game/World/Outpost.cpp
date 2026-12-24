@@ -11,6 +11,7 @@
 #include "Game/World/ShipMap.h"
 
 #include <glm/common.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -655,6 +656,7 @@ public:
         kit.trim = m_scheme.trim;
         kit.warning = m_scheme.warning;
         kit.concrete = m_concrete;
+        kit.plate = m_plate;
         kit.top = kS;
         PartBuilder solid{m_out.solid};
         PartBuilder dress{m_out.dressing};
@@ -705,7 +707,18 @@ public:
         Houses(kit);
         Stock(kit);
         Streets(kit);
-        made.Fill(Paint::Plaza, 2.6f);
+        // Slits shut everywhere; the corners between pieces eased in some places and left square in others
+        made.Fill(Paint::Plaza, 0.8f);
+        const uint32_t square = static_cast<uint32_t>(m_random.Int(0, 1 << 20));
+        made.Fill(Paint::Plaza, 2.6f,
+                  [square](const glm::vec2& at)
+                  {
+                      const auto x = static_cast<uint32_t>(static_cast<int>(std::floor(at.x / 18.0f)));
+                      const auto z = static_cast<uint32_t>(static_cast<int>(std::floor(at.y / 18.0f)));
+                      uint32_t h = (x * 73856093u) ^ (z * 19349663u) ^ (square * 83492791u);
+                      h = (h ^ (h >> 13)) * 0x5bd1e995u;
+                      return ((h ^ (h >> 15)) & 1u) != 0u;
+                  });
         made.Draw(kS, kG, m_out.solid);
 
         const glm::vec4 bounds = made.Bounds();
@@ -746,6 +759,8 @@ private:
             m_scheme = kSchemes[0];
             m_concrete = {0.42f, 0.41f, 0.38f};
         }
+        static constexpr Rgb kPlates[] = {{28, 52, 92}, {24, 76, 58}, {32, 35, 38}, {214, 214, 206}, {206, 158, 34}, {118, 38, 30}, {58, 66, 74}, {92, 62, 36}};
+        m_plate = m_style.standard ? kPlates[2] : kPlates[m_random.Int(0, static_cast<int>(std::size(kPlates)) - 1)];
         if (m_style.abandoned)
         {
             m_scheme.panel = glm::mix(m_scheme.panel * 0.72f, glm::vec3(0.36f, 0.22f, 0.14f), 0.15f);
@@ -1125,13 +1140,10 @@ private:
         want(House::Workshop, 1, "WORKSHOP");
         want(House::Yard, 4, "SHIPYARD");
         want(House::Quarters, 0, label(m_style.habitats, "CREW QUARTERS"));
-        if (m_size > 0)
+        for (int k = 0; k < m_size; ++k)
         {
-            want(m_random.Chance(0.5f) ? House::Offices : House::Works, 0, label(m_style.blocks, ""));
-        }
-        if (m_size > 1)
-        {
-            want(m_random.Chance(0.5f) ? House::Works : House::Offices, 0, label(m_style.blocks, ""));
+            const House theme = m_random.Chance(0.5f) ? House::Offices : House::Works;
+            want(theme, 0, label(m_style.blocks, theme == House::Offices ? "OFFICES" : "WORKS"));
         }
         for (Building& building : wanted)
         {
@@ -1557,14 +1569,7 @@ private:
         const auto walk = [&](const Shape& line)
         {
             Shape made = Straight(line);
-            for (size_t i = 0; i + 1 < made.size(); ++i)
-            {
-                m_out.made.Bar(Paint::Path, made[i], made[i + 1], 2.4f);
-                if (i > 0)
-                {
-                    m_out.made.Disc(Paint::Path, made[i], 1.2f, 12);
-                }
-            }
+            m_out.made.Way(Paint::Path, made, 2.4f, m_random.Chance(0.5f));
             m_walks.push_back(std::move(made));
         };
         for (const Pad& pad : m_pads)
@@ -1804,10 +1809,42 @@ private:
 
     float Glow(float glow) { return m_style.abandoned ? (m_random.Chance(0.06f) ? glow : 0.0f) : glow; }
 
+    // The part last put there, glowing
+    void Shine(Works& w, const glm::vec3& colour, float glow)
+    {
+        ModelPart& part = w.kit.out.dressing.parts.back();
+        part.color = Glass(colour);
+        part.emissive = Glow(glow);
+    }
+    // One of the lights round a pad: a cast body bolted down, a glass dome, a guard over it
+    void PadLight(Works w)
+    {
+        const glm::vec3 o{0.0f};
+        w.Mesh(Finish::DarkSteel, Lathe({{0.24f, -0.02f}, {0.24f, 0.012f}, {0.2f, 0.028f}, {0.15f, 0.034f}, {0.135f, 0.09f}, {0.112f, 0.1f}, {0.1f, 0.1f}}, o, 0.0f, 24));
+        MeshData bolts;
+        for (int k = 0; k < 4; ++k)
+        {
+            const float a = 1.5707963f * (static_cast<float>(k) + 0.5f);
+            bolts.Append(Lathe({{0.017f, 0.015f}, {0.017f, 0.04f}, {0.0f, 0.04f}}, {0.18f * std::cos(a), 0.0f, 0.18f * std::sin(a)}, 0.0f, 6), glm::mat4(1.0f));
+        }
+        for (const glm::vec2& way : {glm::vec2(1.0f, 0.0f), glm::vec2(0.0f, 1.0f)})
+        {
+            std::vector<glm::vec3> hoop;
+            for (const glm::vec2& p : {glm::vec2(-0.165f, 0.02f), glm::vec2(-0.165f, 0.17f), glm::vec2(-0.09f, 0.235f), glm::vec2(0.09f, 0.235f), glm::vec2(0.165f, 0.17f), glm::vec2(0.165f, 0.02f)})
+            {
+                hoop.push_back({way.x * p.x, p.y, way.y * p.x});
+            }
+            bolts.Append(Tube(hoop, 0.009f, 0.04f, 8), glm::mat4(1.0f));
+        }
+        w.Mesh(Finish::Steel, std::move(bolts));
+        w.Mesh(Finish::LitBlue, Lathe({{0.11f, 0.09f}, {0.106f, 0.15f}, {0.08f, 0.19f}, {0.04f, 0.206f}, {0.0f, 0.21f}}, o, 0.0f, 20));
+        Shine(w, {0.05f, 0.2f, 1.0f}, 2.6f);
+        w.Bump({-0.16f, 0.0f, -0.16f}, {0.16f, 0.22f, 0.16f});
+    }
+
     void Pads(Kit& kit)
     {
         Works world{kit, {0.0f, 0.0f}, 0.0f};
-        const glm::vec3 blue = glm::vec3(0.25f, 0.5f, 1.0f) * (m_style.abandoned ? 0.18f : 1.0f);
         for (const Pad& pad : m_pads)
         {
             // Lights sunk round its edge
@@ -1824,7 +1861,8 @@ private:
                     const glm::vec2 c = glm::mix(a, b, t / length);
                     if (OffWalk(c, 1.6f))
                     {
-                        m_dress->Box("fx_pad_lamp", {c.x - 0.2f, kS - 0.02f, c.y - 0.2f}, {c.x + 0.2f, kS + 0.1f, c.y + 0.2f}, blue, 0.3f, 0.0f, Glow(3.0f));
+                        const glm::vec2 way = glm::normalize(b - a);
+                        PadLight({kit, c, std::atan2(way.x, way.y) * kDegrees});
                     }
                 }
                 left = t - length;
@@ -2261,7 +2299,7 @@ private:
                     w.Box(Finish::DarkSteel, {s * (kHalf - 0.06f) - 0.13f, 0.0f, v - 0.13f}, {s * (kHalf - 0.06f) + 0.13f, 0.06f, v + 0.13f}, false);
                 }
             }
-            w.Lamp({0.0f, 3.12f, -1.2f}, {0.0f, -1.0f, 0.0f}, kWarm, 14.0f, 7.0f, 100.0f, 160.0f, true);
+            w.Lamp({0.0f, 3.19f, -1.2f}, {0.0f, -1.0f, 0.0f}, kWarm, 14.0f, 7.0f, 100.0f, 160.0f, true);
             w.Roof(-kHalf, -kOut, kHalf, 0.0f, kSpring, true);
             break;
         }
@@ -2352,7 +2390,7 @@ private:
             const float room = board.size.x - mark - 0.6f;
             if (main)
             {
-                m_out.signs.push_back({"outpost_name", {}, face + along * (mark * 0.5f), yaw, room, std::min(1.35f, room * 0.12f), Sign::Style::Painted});
+                m_out.signs.push_back({"outpost_name", {}, face + along * (mark * 0.5f), yaw, room, std::min(1.35f, room * 0.12f), Sign::Style::Painted, false, m_plate});
                 if (mark > 0.0f)
                 {
                     m_out.signs.push_back({"logo_ops", {}, face - along * ((board.size.x - mark) * 0.5f - 0.1f), yaw, mark, 0.9f, Sign::Style::Logo});
@@ -2362,13 +2400,24 @@ private:
             {
                 const float high = std::min(board.size.y * 0.72f, 1.1f);
                 const float wide = std::min(room, std::max(3.0f, 0.62f * static_cast<float>(building.label.size()) + 1.4f) * high / 0.8f);
-                m_out.signs.push_back({"sign_" + std::to_string(m_out.signs.size()), {building.label}, face, yaw, wide, high, Sign::Style::Lit});
+                m_out.signs.push_back({"sign_" + std::to_string(m_out.signs.size()), {building.label}, face, yaw, wide, high, Sign::Style::Lit, false, m_plate});
             }
-            for (const float a : building.mall ? std::vector<float>{-0.3f, 0.3f} : std::vector<float>{})
+            // Lamps under its canopy, or on what stands either side of the way in
+            const FacilityMall::Canopy canopy = FacilityMall::FrontCanopy(plan);
+            const glm::vec3 foot = board.at - board.facing * 0.32f;
+            for (const float a : building.mall ? std::vector<float>{-1.0f, 1.0f} : std::vector<float>{})
             {
-                const glm::vec3 at = board.at + along * (a * board.size.x) + board.facing * 0.9f;
-                world.Lamp({at.x, 2.9f, at.z}, {0.0f, -1.0f, 0.0f}, kSodium, 14.0f, 9.0f, 100.0f, 155.0f);
-                world.Rod(Finish::DarkSteel, {at.x, 2.96f, at.z}, glm::vec3(at.x, 2.96f, at.z) - board.facing * 1.2f, 0.06f);
+                if (canopy.there && canopy.under < 3.5f)
+                {
+                    const glm::vec3 at = foot + along * (a * 0.3f * board.size.x) + board.facing * 1.2f;
+                    world.Lamp({at.x, canopy.under - 0.3f, at.z}, {0.0f, -1.0f, 0.0f}, kSodium, 14.0f, 9.0f, 100.0f, 155.0f, true, 0.22f);
+                    continue;
+                }
+                const float half = board.size.x * 0.5f + 0.5f;
+                const float deep = canopy.there ? std::abs(glm::dot(glm::vec2(canopy.rect.z - canopy.rect.x, canopy.rect.w - canopy.rect.y), glm::vec2(board.facing.x, board.facing.z))) - 0.5f : 0.8f;
+                const glm::vec3 root = foot + along * (a * (canopy.there ? half - 0.24f : half)) + board.facing * deep;
+                const glm::vec3 at = root - along * (a * 0.6f);
+                world.WallLamp({at.x, 2.9f, at.z}, {root.x, 0.0f, root.z}, {0.0f, -1.0f, 0.0f}, kSodium, 14.0f, 9.0f, 100.0f, 155.0f);
             }
             for (const FacilityLayout::Exit& exit : plan.exits)
             {
@@ -2379,8 +2428,8 @@ private:
                 const glm::vec2 out = Outward(exit.side);
                 const glm::vec2 at = DoorAt(plan, exit) + out * 0.75f;
                 const glm::vec3 lamp{at.x, exit.bay ? 4.4f : 3.5f, at.y};
-                world.Lamp(lamp, glm::vec3(out.x, -1.4f, out.y), kSodium, 16.0f, 11.0f, 80.0f, 140.0f);
-                world.Rod(Finish::DarkSteel, lamp + glm::vec3(0.0f, 0.06f, 0.0f), lamp + glm::vec3(-out.x * 0.85f, 0.06f, -out.y * 0.85f), 0.06f);
+                constexpr float kFace = 0.75f - (FacilitySpec::kShellThickness + FacilitySpec::kCladding - FacilitySpec::kHalfWall);
+                world.WallLamp(lamp, {lamp.x - out.x * kFace, 0.0f, lamp.z - out.y * kFace}, glm::vec3(out.x, -1.4f, out.y), kSodium, 16.0f, 11.0f, 80.0f, 140.0f);
             }
         }
     }
@@ -2394,7 +2443,6 @@ private:
             const char* name;
             glm::vec2 at{0.0f};
             float turn = 0.0f;
-            bool drives = false;
         };
         struct Bay
         {
@@ -2402,9 +2450,6 @@ private:
             std::vector<Thing> things;
             bool once = false;
         };
-        const auto service = [](const char* vehicle)
-        { return Bay{{5.6f, 6.8f}, {{vehicle, {-0.3f, -0.9f}, 0.0f, true}, {"pad_tool_chest", {-1.7f, 2.75f}}, {"workbench", {0.6f, 2.7f}}, {"jerrycan", {2.2f, 2.8f}, 20.0f}}, true}; };
-        const auto parked = [](const char* vehicle) { return Bay{{3.6f, 5.4f}, {{vehicle, {0.0f, 0.0f}, 0.0f, true}}, true}; };
         const auto pallets = [](std::array<const char*, 6> on)
         { return Bay{{4.8f, 2.9f}, {{on[0], {-1.45f, 0.65f}}, {on[1], {0.0f, 0.65f}}, {on[2], {1.45f, 0.65f}}, {on[3], {-1.45f, -0.65f}}, {on[4], {0.0f, -0.65f}}, {on[5], {1.45f, -0.65f}}}}; };
         static const Bay kEngines{{5.4f, 4.4f}, {{"generator", {-1.2f, -1.0f}}, {"generator", {1.4f, -1.0f}}, {"workbench", {-1.3f, 1.6f}}, {"shelving", {1.2f, 1.75f}}}};
@@ -2418,14 +2463,26 @@ private:
         const Bay cartons = pallets({"pad_pallet_cartons", "pad_pallet_cartons", "pallet_a", "pad_pallet_cartons", "pallet_a", "pallet_a"});
         const Bay sacks = pallets({"pallet_b", "pallet_b", "pallet_b", "pallet_c", "pallet_c", "pallet_b"});
         const Bay drums = pallets({"pad_pallet_drums", "pad_pallet_drums", "pad_pallet_drums", "pad_pallet_drums", "pallet_c", "pallet_c"});
-        const Bay sled{{4.4f, 9.2f}, {{"sled", {0.0f, 0.0f}, 0.0f, true}}, true};
+        static const Bay kLathes{{5.8f, 3.4f}, {{"workbench", {-1.86f, 0.9f}}, {"workbench", {0.18f, 0.9f}}, {"pad_tool_chest", {1.75f, 0.95f}}, {"cans", {-0.4f, -0.7f}, 15.0f}, {"toolbox", {-1.6f, -0.6f}, 24.0f}, {"pad_drum", {1.7f, -0.7f}}}};
+        static const Bay kTanks{{4.6f, 3.4f}, {{"tank", {-1.1f, 0.5f}}, {"tank", {1.1f, 0.5f}}, {"pad_hose_reel", {0.0f, 1.0f}}, {"jerrycan", {-0.3f, -1.0f}, 12.0f}, {"jerrycan", {0.2f, -1.05f}, -8.0f}}, true};
+        static const Bay kReels{{4.6f, 2.4f}, {{"cable_reel", {-1.5f, 0.0f}, 8.0f}, {"cable_reel", {-0.1f, 0.1f}, -14.0f}, {"cable_reel", {1.4f, -0.1f}, 30.0f}}};
+        static const Bay kRacks{{4.6f, 3.2f}, {{"racking", {-1.14f, 0.9f}}, {"racking", {1.14f, 0.9f}}, {"pad_trolley", {-0.6f, -0.9f}, 90.0f}, {"tote", {1.2f, -0.8f}, 6.0f}}};
+        static const Bay kFans{{4.4f, 3.0f}, {{"roof_turbine", {-1.3f, 0.6f}}, {"roof_turbine", {0.0f, 0.6f}}, {"roof_vent", {1.2f, 0.6f}}, {"workbench", {-0.6f, -0.8f}, 180.0f}}, true};
         // The three trades', then those of the halls nobody trades in: machines seen to, plant put together, goods come in
-        const std::vector<Bay> bays[6] = {{service("mule"), kEngines, service("loader"), kPumps, kPower, drums, kGas},
-                                          {parked("loader"), cartons, kCases, sacks, drums},
-                                          {sled, kDish, kUnit, service("mule"), kPower, kBowser, cartons, kGas},
-                                          {service("loader"), service("mule"), kEngines, kPumps, kBowser, kPower, drums, kGas},
-                                          {kUnit, kDish, kEngines, parked("mule"), kCases, sacks, kPower},
-                                          {parked("loader"), cartons, sacks, sled, drums, kCases}};
+        std::vector<Bay> bays[6] = {{kLathes, kEngines, kPumps, kPower, kReels, drums, kGas},
+                                    {kRacks, cartons, kCases, sacks, drums, kReels},
+                                    {kDish, kUnit, kFans, kPower, kLathes, kBowser, cartons, kGas},
+                                    {kLathes, kEngines, kTanks, kPumps, kBowser, kPower, drums, kGas},
+                                    {kUnit, kDish, kEngines, kFans, kLathes, kCases, sacks, kPower},
+                                    {kRacks, cartons, sacks, drums, kCases, kReels}};
+        // In another order at every outpost
+        for (std::vector<Bay>& each : bays)
+        {
+            for (size_t i = each.size(); i > 1; --i)
+            {
+                std::swap(each[i - 1], each[static_cast<size_t>(m_random.Int(0, static_cast<int>(i) - 1))]);
+            }
+        }
         Works world{kit, {0.0f, 0.0f}, 0.0f};
         world.base = 0.008f;
         constexpr float kCell = FacilityLayout::kCell;
@@ -2558,7 +2615,7 @@ private:
                         Works by{kit, at, yaw, world.base};
                         for (const Thing& thing : bay.things)
                         {
-                            thing.drives ? by.Vehicle(thing.name, {thing.at.x, 0.0f, thing.at.y}, thing.turn) : by.Prop(thing.name, {thing.at.x, 0.0f, thing.at.y}, thing.turn + random.Range(-1.5f, 1.5f));
+                            by.Prop(thing.name, {thing.at.x, 0.0f, thing.at.y}, thing.turn + random.Range(-1.5f, 1.5f));
                         }
                         // Its lines on the floor
                         const glm::vec2 half = bay.size * 0.5f;
@@ -2654,7 +2711,7 @@ private:
             }
         }
         // What else stands on its pavements, along their outer side
-        enum class Few { Bench, Bin, Notices };
+        enum class Few { Bench, Bin, Bollards, Hydrant, Box, Rack, Count };
         Along(9.0f,
               [&](const Street& street, const glm::vec2& on, const glm::vec2& out)
               {
@@ -2671,14 +2728,40 @@ private:
                   {
                       return;
                   }
-                  stood.push_back(at);
                   Works w{kit, at, yaw};
+                  const Few which = static_cast<Few>(m_random.Int(0, static_cast<int>(Few::Count) - 1));
+                  // All of it on the one level
+                  static constexpr glm::vec2 kFeet[] = {{0.95f, 0.4f}, {0.26f, 0.26f}, {1.3f, 0.1f}, {0.2f, 0.2f}, {0.52f, 0.24f}, {0.95f, 0.36f}};
+                  const glm::vec2 feet = planter ? glm::vec2(1.6f, 0.8f) : kFeet[static_cast<size_t>(which)];
+                  const float level = made.Height(made.At(at), at);
+                  const auto held = [&](float back)
+                  {
+                      for (const glm::vec2& corner : {glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(1.0f, 1.0f), glm::vec2(-1.0f, 1.0f)})
+                      {
+                          const glm::vec2 p = w.Ground(corner.x * feet.x, corner.y * feet.y - back);
+                          if (!made.Made(p) || std::abs(made.Height(made.At(p), p) - level) > 0.02f)
+                          {
+                              return false;
+                          }
+                      }
+                      return true;
+                  };
+                  float back = 0.0f;
+                  while (back < 0.65f && !held(back))
+                  {
+                      back += 0.15f;
+                  }
+                  if (back > 0.62f)
+                  {
+                      return;
+                  }
+                  w.origin = w.Ground(0.0f, -back);
+                  stood.push_back(at);
                   if (planter)
                   {
                       OutpostAreas::Bed(w, {-1.6f, -0.8f, 1.6f, 0.8f}, m_random.Chance(0.6f), 0.5f);
                       return;
                   }
-                  const Few which = static_cast<Few>(m_random.Int(0, 2));
                   if (which == Few::Bench)
                   {
                       w.Prop("bench", {0.0f, 0.0f, 0.0f}, 0.0f);
@@ -2689,22 +2772,41 @@ private:
                       w.Round(Finish::Trim, {0.0f, 0.84f, 0.0f}, 0.52f, 0.05f, false);
                       w.Round(Finish::Rubber, {0.0f, 0.89f, 0.0f}, 0.26f, 0.006f, false);
                   }
+                  else if (which == Few::Bollards)
+                  {
+                      for (const float u : {-1.2f, 0.0f, 1.2f})
+                      {
+                          w.Round(Finish::DarkSteel, {u, 0.0f, 0.0f}, 0.16f, 0.86f);
+                          w.Round(Finish::Warning, {u, 0.62f, 0.0f}, 0.168f, 0.12f, false);
+                          w.Ball(Finish::DarkSteel, {u, 0.86f, 0.0f}, 0.16f);
+                      }
+                  }
+                  else if (which == Few::Hydrant)
+                  {
+                      w.Round(Finish::DarkSteel, {0.0f, 0.0f, 0.0f}, 0.34f, 0.04f);
+                      w.Round(Finish::Red, {0.0f, 0.04f, 0.0f}, 0.2f, 0.62f);
+                      w.Round(Finish::Red, {0.0f, 0.6f, 0.0f}, 0.25f, 0.05f, false);
+                      w.Ball(Finish::Red, {0.0f, 0.66f, 0.0f}, 0.21f);
+                      w.Rod(Finish::Steel, {-0.19f, 0.44f, 0.0f}, {0.19f, 0.44f, 0.0f}, 0.1f);
+                      w.Rod(Finish::Steel, {0.0f, 0.4f, 0.0f}, {0.0f, 0.4f, -0.2f}, 0.13f);
+                  }
+                  else if (which == Few::Box)
+                  {
+                      // What feeds the street's lamps
+                      w.Box(Finish::Concrete, {-0.5f, 0.0f, -0.22f}, {0.5f, 0.1f, 0.22f});
+                      w.Box(Finish::PanelDark, {-0.45f, 0.1f, -0.18f}, {0.45f, 1.2f, 0.18f});
+                      w.Box(Finish::Trim, {-0.49f, 1.2f, -0.22f}, {0.49f, 1.25f, 0.22f}, false);
+                      w.Box(Finish::Rubber, {-0.004f, 0.16f, -0.184f}, {0.004f, 1.14f, -0.18f}, false);
+                      w.Rod(Finish::Steel, {0.06f, 0.66f, -0.2f}, {0.06f, 0.8f, -0.2f}, 0.02f);
+                      w.Box(Finish::Warning, {-0.3f, 0.82f, -0.192f}, {-0.16f, 0.96f, -0.17f}, false);
+                  }
                   else
                   {
-                      w.Prop("noticeboard", {0.0f, 0.0f, 0.0f}, 0.0f);
-                      // On two posts, a little roof over it
-                      for (const float u : {-0.6f, 0.6f})
+                      // Hoops to tie a load to
+                      for (const float u : {-0.9f, 0.0f, 0.9f})
                       {
-                          w.Box(Finish::DarkSteel, {u - 0.04f, 0.0f, 0.03f}, {u + 0.04f, 2.1f, 0.11f});
+                          w.Pipe(Finish::Steel, {{u, 0.0f, -0.32f}, {u, 0.8f, -0.32f}, {u, 0.8f, 0.32f}, {u, 0.0f, 0.32f}}, 0.024f, 0.16f);
                       }
-                      // What is pinned to it
-                      const float to = m_random.Chance(0.5f) ? 1.0f : -1.0f;
-                      w.Prop("pin_plan", {to * 0.4f, 1.72f, 0.004f}, 0.0f, false);
-                      w.Prop("pin_safety", {to * -0.12f, 1.74f, 0.004f}, 0.0f, false);
-                      w.Prop("pin_page", {to * -0.44f, 1.7f, 0.004f}, 0.0f, false);
-                      w.Prop("pin_page", {to * 0.5f, 1.29f, 0.004f}, 0.0f, false);
-                      w.Prop("pin_note", {to * 0.1f, 1.33f, 0.004f}, 0.0f, false);
-                      w.Turned(Finish::Trim, {0.0f, 2.14f, -0.05f}, {1.7f, 0.04f, 0.5f}, {8.0f, 0.0f, 0.0f}, false);
                   }
               });
     }
@@ -2771,16 +2873,21 @@ private:
         ground.concrete = m_concrete;
         ground.warning = m_scheme.warning;
         ground.worn = 0.55f;
-        Kit out{m_out, ground, m_style, m_random, kit.panel, kit.trim, kit.warning, kit.concrete, kS, kit.count + 100000};
+        Kit out{m_out, ground, m_style, m_random, kit.panel, kit.trim, kit.warning, kit.concrete, kit.plate, kS, kit.count + 100000};
         const Placed& place = m_far.second;
         Works w{out, place.at, place.yaw};
-        // Its name at its gate
-        for (const float u : {3.6f, 6.4f})
+        // Its name at its gate, on two posts
+        for (const float u : {4.0f, 6.0f})
         {
-            w.Box(Finish::DarkSteel, {u - 0.06f, 0.0f, 0.44f}, {u + 0.06f, 2.3f, 0.56f});
+            w.Round(Finish::Concrete, {u, 0.0f, 0.5f}, 0.34f, 0.08f);
+            w.Round(Finish::DarkSteel, {u, 0.0f, 0.5f}, 0.09f, 2.3f);
+            w.Round(Finish::Rubber, {u, 2.3f, 0.5f}, 0.1f, 0.03f, false);
         }
-        w.Box(Finish::Panel, {3.4f, 1.3f, 0.38f}, {6.6f, 2.2f, 0.43f}, false);
-        w.Sign(OutpostAreas::NameOf(m_far.first), {5.0f, 1.75f, 0.36f}, 0.0f, 0.42f, Sign::Style::Painted, 2.9f);
+        for (const float y : {1.55f, 1.95f})
+        {
+            w.Box(Finish::DarkSteel, {3.85f, y - 0.03f, 0.415f}, {6.15f, y + 0.03f, 0.455f}, false);
+        }
+        w.Sign(OutpostAreas::NameOf(m_far.first), {5.0f, 1.75f, 0.396f}, 0.0f, 0.62f, Sign::Style::Painted, 2.9f);
         OutpostAreas::Build(w, m_far.first);
         w.Floor(Paint::Gravel, -4.2f, -3.0f, 4.2f, 0.2f);
         ground.Draw(kS, kG, m_out.solid);
@@ -2823,38 +2930,91 @@ private:
             field = {std::min(field.x, b.x), std::min(field.y, b.y), std::max(field.z, b.z), std::max(field.w, b.w)};
         }
         field += glm::vec4(-10.0f, -10.0f, 10.0f, 10.0f);
-        const auto run = [&](const glm::vec2& a, const glm::vec2& b)
+        // All the way round, from the town's side and back to it, open only where something is in its way
+        const glm::vec2 corners[] = {{field.x, field.w}, {field.x, field.y}, {field.z, field.y}, {field.z, field.w}, {field.x, field.w}};
+        std::vector<glm::vec2> posts;
+        for (size_t k = 0; k + 1 < std::size(corners); ++k)
         {
-            const float length = glm::distance(a, b);
-            const int bays = static_cast<int>(std::round(length / 2.5f));
-            SitePlan::Fence fence;
-            const auto end = [&]
-            {
-                if (fence.line.size() >= 4)
-                {
-                    m_out.fences.push_back(fence);
-                }
-                fence.line.clear();
-            };
+            const int bays = std::max(1, static_cast<int>(std::round(glm::distance(corners[k], corners[k + 1]) / 2.5f)));
             for (int i = 0; i < bays; ++i)
             {
-                const glm::vec2 p = glm::mix(a, b, static_cast<float>(i) / static_cast<float>(bays));
-                const glm::vec2 q = glm::mix(a, b, static_cast<float>(i + 1) / static_cast<float>(bays));
-                if (!Bare(p) || !Bare(q) || !Bare((p + q) * 0.5f) || (m_style.abandoned && m_random.Chance(0.12f)))
-                {
-                    end();
-                    continue;
-                }
-                if (fence.line.empty())
-                {
-                    fence.line.push_back(p);
-                }
-                fence.line.push_back(q);
+                posts.push_back(glm::mix(corners[k], corners[k + 1], static_cast<float>(i) / static_cast<float>(bays)));
             }
-            end();
+        }
+        const size_t count = posts.size();
+        std::vector<bool> stands(count);
+        glm::vec2 on;
+        size_t standing = 0;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const glm::vec2 p = posts[i];
+            const glm::vec2 q = posts[(i + 1) % count];
+            stands[i] = Bare(p) && Bare(q) && Bare((p + q) * 0.5f) && (m_roadLine.empty() || Nearest(m_roadLine, (p + q) * 0.5f, on) > 5.0f);
+            standing += stands[i] ? 1 : 0;
+        }
+        // Too much in its way for it to keep anybody out
+        if (standing * 10 < count * 6)
+        {
+            return;
+        }
+        // No stub between two openings
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (!stands[i] || stands[(i + count - 1) % count])
+            {
+                continue;
+            }
+            size_t length = 0;
+            while (length < count && stands[(i + length) % count])
+            {
+                ++length;
+            }
+            if (length < 6)
+            {
+                for (size_t k = 0; k < length; ++k)
+                {
+                    stands[(i + k) % count] = false;
+                }
+            }
+        }
+        // Here and there a bay is down
+        for (size_t i = 0; m_style.abandoned && i < count; ++i)
+        {
+            if (m_random.Chance(0.06f))
+            {
+                stands[i] = false;
+            }
+        }
+        size_t first = 0;
+        while (first < count && stands[first])
+        {
+            ++first;
+        }
+        first %= count;
+        SitePlan::Fence fence;
+        const auto end = [&]
+        {
+            if (fence.line.size() >= 2)
+            {
+                m_out.fences.push_back(fence);
+            }
+            fence.line.clear();
         };
-        run({field.x, field.y}, {field.x, field.w});
-        run({field.z, field.w}, {field.z, field.y});
+        for (size_t n = 0; n < count; ++n)
+        {
+            const size_t i = (first + n) % count;
+            if (!stands[i])
+            {
+                end();
+                continue;
+            }
+            if (fence.line.empty())
+            {
+                fence.line.push_back(posts[i]);
+            }
+            fence.line.push_back(posts[(i + 1) % count]);
+        }
+        end();
     }
 
     // Nothing made or built at a place
@@ -2873,6 +3033,38 @@ private:
         piece.reach = reach;
         piece.solid = std::move(solid.parts);
         piece.dressing = std::move(dressing.parts);
+        m_out.outlying.push_back(std::move(piece));
+        m_standing.emplace_back(at.x, at.y, reach);
+    }
+    // The same out of the kit, in a frame of its own standing on the land
+    template <typename Make> void Raise(const glm::vec2& at, float reach, float yaw, Make make)
+    {
+        Layout alone;
+        OutpostGround none;
+        Kit kit{alone, none, m_style, m_random, m_scheme.panel, m_scheme.trim, m_scheme.warning, m_concrete, m_plate, 0.0f, m_raised};
+        Works w{kit, {0.0f, 0.0f}, yaw};
+        make(w);
+        m_raised = kit.count;
+        for (const Standing& thing : alone.props)
+        {
+            for (auto& [material, mesh] : PartsOf(thing, glm::vec3(1.0f)))
+            {
+                ModelPart part;
+                part.name = "outlying_" + std::to_string(m_raised++);
+                part.shape = PartShape::Mesh;
+                part.size = glm::vec3(1.0f);
+                part.color = material.baseColor;
+                part.roughness = material.roughness;
+                part.metallic = material.metallic;
+                part.mesh = std::move(mesh);
+                alone.dressing.parts.push_back(std::move(part));
+            }
+        }
+        SitePlan::Outlying piece;
+        piece.at = at;
+        piece.reach = reach;
+        piece.solid = std::move(alone.solid.parts);
+        piece.dressing = std::move(alone.dressing.parts);
         m_out.outlying.push_back(std::move(piece));
         m_standing.emplace_back(at.x, at.y, reach);
     }
@@ -2935,14 +3127,11 @@ private:
                 const float sideSign = (side++ % 2 == 0) ? 1.0f : -1.0f;
                 const glm::vec2 out{-way.y * sideSign, way.x * sideSign};
                 const glm::vec2 foot = a + out * (half + 1.5f);
-                Stand(foot, 0.3f,
-                      [&](PartBuilder& s, PartBuilder& d)
+                Raise(foot, 0.3f, 0.0f,
+                      [&](Works& w)
                       {
-                          s.Box("road_post", {-0.12f, -0.6f, -0.12f}, {0.12f, 8.2f, 0.12f}, kSteelDark, 0.5f, 0.7f);
-                          const glm::vec3 reach{-out.x * 1.6f, 0.0f, -out.y * 1.6f};
-                          d.Box("road_arm", glm::min(glm::vec3(0.0f), reach) + glm::vec3(-0.06f, 8.0f, -0.06f), glm::max(glm::vec3(0.0f), reach) + glm::vec3(0.06f, 8.12f, 0.06f),
-                                kSteelDark, 0.5f, 0.7f);
-                          d.Box("fx_road_lamp", reach + glm::vec3(-0.35f, 7.8f, -0.25f), reach + glm::vec3(0.35f, 7.98f, 0.25f), Glass(kSodium), 0.3f, 0.0f, Glow(3.0f));
+                          w.Round(Finish::ConcreteDark, {0.0f, -0.8f, 0.0f}, 0.5f, 0.85f, false);
+                          w.Post({0.0f, 0.0f, 0.0f}, {-out.x * 2.0f, 0.0f, -out.y * 2.0f}, 8.0f, kSodium, 44.0f, 21.0f);
                       });
             }
         }
@@ -2968,11 +3157,17 @@ private:
                 {
                     continue;
                 }
-                Stand(foot, 0.15f,
-                      [&](PartBuilder& s, PartBuilder& d)
+                Raise(foot, 0.15f, std::atan2(way.x, way.y) * kDegrees,
+                      [&](Works& w)
                       {
-                          s.Box("marker_post", {-0.05f, -0.5f, -0.05f}, {0.05f, 0.95f, 0.05f}, kWhitePaint * 0.8f, 0.7f, 0.0f);
-                          d.Box("fx_marker", {-0.056f, 0.74f, -0.056f}, {0.056f, 0.86f, 0.056f}, Glass({1.0f, 0.5f, 0.12f}), 0.3f, 0.0f, Glow(2.2f));
+                          w.Mesh(Finish::White, Lathe({{0.055f, -0.5f}, {0.055f, 0.98f}, {0.04f, 1.02f}, {0.0f, 1.03f}}, glm::vec3(0.0f), 0.0f, 12));
+                          w.Bump({-0.05f, 0.0f, -0.05f}, {0.05f, 1.0f, 0.05f});
+                          w.Mesh(Finish::Rubber, Lathe({{0.057f, 0.7f}, {0.06f, 0.71f}, {0.06f, 0.91f}, {0.057f, 0.92f}}, glm::vec3(0.0f), 0.0f, 12));
+                          for (const float s : {-1.0f, 1.0f})
+                          {
+                              w.Box(Finish::Lit, {-0.028f, 0.74f, std::min(s * 0.05f, s * 0.066f)}, {0.028f, 0.88f, std::max(s * 0.05f, s * 0.066f)}, false);
+                              Shine(w, {1.0f, 0.42f, 0.08f}, 1.6f);
+                          }
                       });
             }
         }
@@ -2984,21 +3179,36 @@ private:
             for (int i = 0; i < 11; ++i)
             {
                 const bool bar = i % 4 == 3;
-                Stand({pad.at.x, lit - 6.0f - 15.0f * static_cast<float>(i)}, bar ? 6.0f : 0.4f,
-                      [&](PartBuilder& s, PartBuilder& d)
+                Raise({pad.at.x, lit - 6.0f - 15.0f * static_cast<float>(i)}, bar ? 6.0f : 0.4f, 0.0f,
+                      [&](Works& w)
                       {
-                          const float high = 1.1f;
-                          for (const float x : bar ? std::vector<float>{-6.0f, 0.0f, 6.0f} : std::vector<float>{0.0f})
+                          constexpr float kHigh = 1.1f;
+                          for (const float x : bar ? std::vector<float>{-5.0f, 0.0f, 5.0f} : std::vector<float>{0.0f})
                           {
-                              s.Box("approach_post", {x - 0.08f, -1.4f, -0.08f}, {x + 0.08f, high, 0.08f}, kSteelDark, 0.5f, 0.7f);
+                              w.Round(Finish::ConcreteDark, {x, -1.4f, 0.0f}, 0.36f, 1.46f);
+                              w.Round(Finish::DarkSteel, {x, 0.06f, 0.0f}, 0.2f, 0.02f, false);
+                              w.Round(Finish::Warning, {x, 0.08f, 0.0f}, 0.076f, kHigh - 0.08f);
                           }
                           if (bar)
                           {
-                              d.Box("approach_bar", {-6.2f, high, -0.08f}, {6.2f, high + 0.1f, 0.08f}, kSteelDark, 0.5f, 0.7f);
+                              w.Rod(Finish::Warning, {-6.15f, kHigh, 0.0f}, {6.15f, kHigh, 0.0f}, 0.09f, true);
                           }
                           for (float x = bar ? -6.0f : 0.0f; x <= (bar ? 6.01f : 0.0f); x += 2.0f)
                           {
-                              d.Box("fx_approach_light", {x - 0.15f, high + (bar ? 0.1f : 0.0f), -0.15f}, {x + 0.15f, high + 0.35f, 0.15f}, Glass(kFlood), 0.3f, 0.0f, Glow(5.0f));
+                              // A can in a fork, tipped up at what comes in
+                              w.Round(Finish::DarkSteel, {x, kHigh, 0.0f}, 0.05f, 0.07f, false);
+                              w.Box(Finish::DarkSteel, {x - 0.15f, kHigh + 0.055f, -0.02f}, {x + 0.15f, kHigh + 0.07f, 0.02f}, false);
+                              for (const float s : {-0.142f, 0.142f})
+                              {
+                                  w.Box(Finish::DarkSteel, {x + s - 0.008f, kHigh + 0.055f, -0.02f}, {x + s + 0.008f, kHigh + 0.24f, 0.02f}, false);
+                              }
+                              const glm::vec3 middle{x, kHigh + 0.21f, 0.0f};
+                              const glm::vec3 way{0.0f, 0.105f, -0.995f};
+                              w.Rod(Finish::DarkSteel, middle - way * 0.11f, middle + way * 0.09f, 0.24f);
+                              w.Rod(Finish::DarkSteel, middle + way * 0.085f, middle + way * 0.115f, 0.27f);
+                              w.Rod(Finish::Steel, middle - glm::vec3(0.145f, 0.0f, 0.0f), middle + glm::vec3(0.145f, 0.0f, 0.0f), 0.03f);
+                              w.Rod(Finish::Lit, middle + way * 0.1f, middle + way * 0.119f, 0.225f);
+                              Shine(w, kFlood, 5.0f);
                           }
                       });
             }
@@ -3018,23 +3228,61 @@ private:
                     continue;
                 }
                 const glm::vec3 shell = m_random.Chance(0.5f) ? kWhitePaint * 0.85f : m_scheme.panel;
-                Stand(at, 4.5f,
-                      [&](PartBuilder& s, PartBuilder& d)
+                Raise(at, 4.5f, std::atan2(way.x, way.y) * kDegrees,
+                      [&](Works& w)
                       {
-                          for (const float x : {-2.4f, 2.4f})
+                          constexpr float kLegs = 13.8f;
+                          const auto leg = [&](float su, float sv, float y) { return glm::vec3(su, 0.0f, sv) * glm::mix(2.9f, 2.2f, y / kLegs) + glm::vec3(0.0f, y, 0.0f); };
+                          for (const float su : {-1.0f, 1.0f})
                           {
-                              for (const float z : {-2.4f, 2.4f})
+                              for (const float sv : {-1.0f, 1.0f})
                               {
-                                  s.Box("tower_leg", {x - 0.2f, -0.8f, z - 0.2f}, {x + 0.2f, 14.0f, z + 0.2f}, kSteelDark, 0.5f, 0.7f);
+                                  const glm::vec3 foot = leg(su, sv, 0.0f);
+                                  w.Box(Finish::ConcreteDark, foot - glm::vec3(0.45f, 0.9f, 0.45f), foot + glm::vec3(0.45f, 0.22f, 0.45f));
+                                  w.Rod(Finish::DarkSteel, leg(su, sv, 0.2f), leg(su, sv, 0.24f), 0.5f);
+                                  w.Rod(Finish::DarkSteel, leg(su, sv, 0.2f), leg(su, sv, kLegs + 0.35f), 0.3f, true);
                               }
                           }
-                          for (float y = 3.0f; y < 13.0f; y += 4.0f)
+                          for (int k = 0; k < 3; ++k)
                           {
-                              d.Box("tower_brace", {-2.4f, y, -2.5f}, {2.4f, y + 0.18f, -2.3f}, kSteelDark, 0.5f, 0.7f);
-                              d.Box("tower_brace", {-2.4f, y, 2.3f}, {2.4f, y + 0.18f, 2.5f}, kSteelDark, 0.5f, 0.7f);
+                              const float y0 = 0.6f + 4.4f * static_cast<float>(k);
+                              const float y1 = y0 + 4.4f;
+                              for (const float s : {-1.0f, 1.0f})
+                              {
+                                  w.Rod(Finish::DarkSteel, leg(-1.0f, s, y1), leg(1.0f, s, y1), 0.14f);
+                                  w.Rod(Finish::DarkSteel, leg(s, -1.0f, y1), leg(s, 1.0f, y1), 0.14f);
+                                  w.Rod(Finish::DarkSteel, leg(-1.0f, s, y0), leg(1.0f, s, y1), 0.05f);
+                                  w.Rod(Finish::DarkSteel, leg(1.0f, s, y0), leg(-1.0f, s, y1), 0.05f);
+                                  w.Rod(Finish::DarkSteel, leg(s, -1.0f, y0), leg(s, 1.0f, y1), 0.05f);
+                                  w.Rod(Finish::DarkSteel, leg(s, 1.0f, y0), leg(s, -1.0f, y1), 0.05f);
+                              }
                           }
-                          s.Cylinder("tower_tank", {0.0f, 16.5f, 0.0f}, 7.0f, 5.0f, glm::vec3(0.0f), shell, 0.5f, 0.3f);
-                          d.Cylinder("tower_cap", {0.0f, 19.3f, 0.0f}, 4.0f, 0.6f, glm::vec3(0.0f), shell * 0.85f, 0.5f, 0.3f);
+                          const glm::vec3 o{0.0f};
+                          w.Mesh(Finish::Shell, Lathe({{0.35f, 12.9f}, {1.6f, 13.3f}, {2.8f, 13.9f}, {3.5f, 14.8f}, {3.5f, 18.7f}, {3.62f, 18.72f}, {3.62f, 18.82f}, {3.3f, 18.95f}, {0.4f, 20.2f}, {0.4f, 20.45f}, {0.0f, 20.5f}}, o, 0.0f, 36), glm::mat4(1.0f), true, &shell);
+                          for (const float y : {15.6f, 16.9f, 18.2f})
+                          {
+                              w.Mesh(Finish::Trim, Lathe({{3.49f, y - 0.06f}, {3.54f, y - 0.05f}, {3.54f, y + 0.05f}, {3.49f, y + 0.06f}}, o, 0.0f, 36));
+                          }
+                          // A walk round it, on brackets
+                          w.Mesh(Finish::Grate, Lathe({{3.45f, 14.74f}, {4.3f, 14.74f}, {4.3f, 14.8f}, {3.45f, 14.8f}}, o, 0.0f, 36));
+                          for (int k = 0; k < 18; ++k)
+                          {
+                              const float a = 6.2831853f * static_cast<float>(k) / 18.0f;
+                              const float b = 6.2831853f * static_cast<float>(k + 1) / 18.0f;
+                              const glm::vec3 at0{4.26f * std::sin(a), 0.0f, 4.26f * std::cos(a)};
+                              const glm::vec3 at1{4.26f * std::sin(b), 0.0f, 4.26f * std::cos(b)};
+                              w.Rod(Finish::Steel, at0 + glm::vec3(0.0f, 14.74f, 0.0f), at0 + glm::vec3(0.0f, 15.84f, 0.0f), 0.045f);
+                              w.Rod(Finish::DarkSteel, at0 + glm::vec3(0.0f, 14.76f, 0.0f), at0 * 0.76f + glm::vec3(0.0f, 14.2f, 0.0f), 0.06f);
+                              for (const float y : {15.3f, 15.82f})
+                              {
+                                  w.Rod(Finish::Steel, at0 + glm::vec3(0.0f, y, 0.0f), at1 + glm::vec3(0.0f, y, 0.0f), 0.04f);
+                              }
+                          }
+                          // What fills it
+                          w.Round(Finish::ConcreteDark, {0.0f, -0.9f, 0.0f}, 1.1f, 1.05f);
+                          w.Round(Finish::Steel, {0.0f, 0.1f, 0.0f}, 0.42f, 13.0f);
+                          w.Flange({0.0f, 1.1f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.42f);
+                          w.Flange({0.0f, 7.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.42f);
                       });
                 break;
             }
@@ -3044,26 +3292,67 @@ private:
         if (glm::vec2 at; FindOut(6.0f, at))
         {
             const float high = std::round(m_random.Range(20.0f, 30.0f));
-            Stand(at, 6.0f,
-                  [&](PartBuilder& s, PartBuilder& d)
+            m_out.spinners.push_back({Layout::Spinner::Kind::Radar, at, high + 1.6f, m_random.Range(0.0f, 360.0f), 0.0f, m_style.abandoned ? 0.0f : m_random.Range(18.0f, 30.0f), 3, 6.0f});
+            Raise(at, 6.0f, m_random.Range(0.0f, 360.0f),
+                  [&](Works& w)
                   {
-                      for (const float x : {-1.8f, 1.8f})
+                      const auto leg = [&](float su, float sv, float y) { return glm::vec3(su, 0.0f, sv) * glm::mix(2.3f, 0.95f, y / high) + glm::vec3(0.0f, y, 0.0f); };
+                      for (const float su : {-1.0f, 1.0f})
                       {
-                          for (const float z : {-1.8f, 1.8f})
+                          for (const float sv : {-1.0f, 1.0f})
                           {
-                              s.Box("radar_leg", {x - 0.2f, -0.8f, z - 0.2f}, {x + 0.2f, high, z + 0.2f}, kSteel, 0.5f, 0.7f);
+                              const glm::vec3 foot = leg(su, sv, 0.0f);
+                              w.Box(Finish::ConcreteDark, foot - glm::vec3(0.4f, 0.9f, 0.4f), foot + glm::vec3(0.4f, 0.2f, 0.4f));
+                              w.Rod(Finish::Steel, leg(su, sv, 0.18f), leg(su, sv, 0.22f), 0.4f);
+                              w.Rod(Finish::Steel, leg(su, sv, 0.2f), leg(su, sv, high + 0.02f), 0.16f, true);
                           }
                       }
-                      for (float y = 4.0f; y < high - 1.0f; y += 5.0f)
+                      const int bays = std::max(5, static_cast<int>(std::round(high / 3.2f)));
+                      for (int k = 0; k < bays; ++k)
                       {
-                          d.Box("radar_brace", {-1.8f, y, -1.95f}, {1.8f, y + 0.18f, -1.65f}, kSteel, 0.5f, 0.7f);
-                          d.Box("radar_brace", {-1.8f, y, 1.65f}, {1.8f, y + 0.18f, 1.95f}, kSteel, 0.5f, 0.7f);
+                          const float y0 = glm::mix(0.5f, high - 0.1f, static_cast<float>(k) / static_cast<float>(bays));
+                          const float y1 = glm::mix(0.5f, high - 0.1f, static_cast<float>(k + 1) / static_cast<float>(bays));
+                          const float s = k % 2 == 0 ? 1.0f : -1.0f;
+                          for (const float side : {-1.0f, 1.0f})
+                          {
+                              w.Rod(Finish::Steel, leg(-1.0f, side, y1), leg(1.0f, side, y1), 0.07f);
+                              w.Rod(Finish::Steel, leg(side, -1.0f, y1), leg(side, 1.0f, y1), 0.07f);
+                              w.Rod(Finish::Steel, leg(-s, side, y0), leg(s, side, y1), 0.06f);
+                              w.Rod(Finish::Steel, leg(side, s, y0), leg(side, -s, y1), 0.06f);
+                          }
                       }
-                      s.Box("radar_deck", {-2.4f, high, -2.4f}, {2.4f, high + 0.3f, 2.4f}, kSteelDark, 0.5f, 0.7f);
-                      d.Box("radar_mount", {-0.3f, high + 0.3f, -0.3f}, {0.3f, high + 1.6f, 0.3f}, kSteelDark, 0.5f, 0.7f);
-                      m_out.spinners.push_back({Layout::Spinner::Kind::Radar, at, high + 1.6f, m_random.Range(0.0f, 360.0f), 0.0f, m_style.abandoned ? 0.0f : m_random.Range(18.0f, 30.0f), 3, 6.0f});
-                      s.Box("radar_hut", {3.2f, -0.8f, -2.0f}, {8.2f, 3.0f, 2.0f}, m_scheme.panel * 0.8f, 0.7f, 0.2f);
-                      d.Box("radar_hut_roof", {3.0f, 2.95f, -2.2f}, {8.4f, 3.25f, 2.2f}, m_scheme.trim, 0.6f, 0.4f);
+                      w.Box(Finish::Grate, {-1.9f, high, -1.9f}, {1.9f, high + 0.08f, 1.9f});
+                      for (const float side : {-1.0f, 1.0f})
+                      {
+                          w.Beam(Finish::DarkSteel, {-1.9f, high - 0.06f, side * 0.95f}, {1.9f, high - 0.06f, side * 0.95f}, 0.1f, 0.14f);
+                          w.Rail({-1.85f, high + 0.08f, side * 1.85f}, {1.85f, high + 0.08f, side * 1.85f}, false);
+                          w.Rail({side * 1.85f, high + 0.08f, -1.85f}, {side * 1.85f, high + 0.08f, 1.85f}, false);
+                      }
+                      w.Mesh(Finish::DarkSteel, Lathe({{0.5f, high + 0.08f}, {0.5f, high + 0.14f}, {0.3f, high + 0.16f}, {0.24f, high + 1.3f}, {0.32f, high + 1.34f}, {0.32f, high + 1.62f}, {0.0f, high + 1.62f}}, glm::vec3(0.0f), 0.0f, 20));
+                      // What runs it, in cabinets at its foot, a cable up a leg
+                      w.Box(Finish::ConcreteDark, {3.5f, -0.9f, -1.5f}, {4.7f, 0.12f, 1.5f});
+                      for (const float v : {-0.95f, 0.0f, 0.95f})
+                      {
+                          const bool tall = v < 0.5f;
+                          const float top = tall ? 1.85f : 1.25f;
+                          w.Box(Finish::DarkSteel, {3.78f, 0.12f, v - 0.43f}, {4.42f, 0.2f, v + 0.43f}, false);
+                          w.Box(Finish::Panel, {3.75f, 0.2f, v - 0.45f}, {4.45f, top, v + 0.45f});
+                          w.Box(Finish::Trim, {3.7f, top, v - 0.47f}, {4.5f, top + 0.05f, v + 0.47f}, false);
+                          // Its door
+                          w.Box(Finish::PanelDark, {4.45f, 0.28f, v - 0.39f}, {4.47f, top - 0.08f, v + 0.39f}, false);
+                          w.Rod(Finish::Steel, {4.5f, top * 0.5f, v + 0.3f}, {4.5f, top * 0.5f + 0.16f, v + 0.3f}, 0.022f);
+                          for (const float y : {0.0f, 0.16f})
+                          {
+                              w.Rod(Finish::Steel, {4.46f, top * 0.5f + y, v + 0.3f}, {4.505f, top * 0.5f + y, v + 0.3f}, 0.02f);
+                          }
+                          for (int k = 0; k < 4; ++k)
+                          {
+                              const float y = top - 0.24f - 0.05f * static_cast<float>(k);
+                              w.Box(Finish::DarkSteel, {4.465f, y, v - 0.28f}, {4.482f, y + 0.02f, v + 0.12f}, false);
+                          }
+                      }
+                      const glm::vec3 up = leg(1.0f, 1.0f, 0.0f);
+                      w.Pipe(Finish::Rubber, {{3.9f, 0.4f, 0.95f}, {3.4f, 0.4f, 0.95f}, {up.x + 0.12f, 0.4f, up.z}, leg(1.0f, 1.0f, 2.0f) + glm::vec3(0.11f, 0.0f, 0.0f), leg(1.0f, 1.0f, high - 0.3f) + glm::vec3(0.11f, 0.0f, 0.0f)}, 0.06f, 0.2f);
                   });
         }
 
@@ -3081,20 +3370,44 @@ private:
                     {
                         continue;
                     }
-                    SitePlan::Outlying piece;
-                    piece.at = foot;
-                    piece.reach = 2.2f;
-                    ModelAsset solid;
-                    ModelAsset dressing;
-                    PartBuilder s{solid};
-                    PartBuilder d{dressing};
-                    s.Box("solar_leg", {-1.9f, -0.6f, -0.1f}, {-1.7f, 1.12f, 0.06f}, kSteelDark, 0.5f, 0.7f);
-                    s.Box("solar_leg", {1.7f, -0.6f, -0.1f}, {1.9f, 1.12f, 0.06f}, kSteelDark, 0.5f, 0.7f);
-                    ModelPart& face = d.Box("solar_panel", {-2.2f, 1.1f, -1.1f}, {2.2f, 1.18f, 1.1f}, panel, 0.15f, 0.5f);
-                    face.rotation = {-25.0f, 0.0f, 0.0f};
-                    piece.solid = std::move(solid.parts);
-                    piece.dressing = std::move(dressing.parts);
-                    m_out.outlying.push_back(std::move(piece));
+                    Raise(foot, 2.2f, 0.0f,
+                          [&](Works& w)
+                          {
+                              constexpr float kTip = 25.0f;
+                              const glm::vec3 middle{0.0f, 1.16f, 0.0f};
+                              const float c = std::cos(glm::radians(kTip));
+                              const float s = std::sin(glm::radians(kTip));
+                              // Along it, out from its face, up its slope
+                              const auto on = [&](float u, float out, float up) { return middle + glm::vec3(u, out * c + up * s, up * c - out * s); };
+                              for (const float u : {-1.5f, 1.5f})
+                              {
+                                  for (const float up : {-0.6f, 0.6f})
+                                  {
+                                      const glm::vec3 top = on(u, -0.09f, up);
+                                      w.Round(Finish::ConcreteDark, {u, -0.7f, top.z}, 0.3f, 0.74f, false);
+                                      w.Round(Finish::Steel, {u, 0.0f, top.z}, 0.07f, top.y);
+                                  }
+                                  w.Rod(Finish::Steel, {u, 0.2f, on(u, -0.09f, -0.6f).z}, on(u, -0.12f, 0.55f), 0.045f);
+                              }
+                              for (const float up : {-0.6f, 0.6f})
+                              {
+                                  w.Rod(Finish::Steel, on(-2.1f, -0.08f, up), on(2.1f, -0.08f, up), 0.08f);
+                              }
+                              const glm::vec3 turn{-kTip, 0.0f, 0.0f};
+                              w.Turned(Finish::DarkSteel, middle, {4.4f, 0.06f, 2.2f}, turn);
+                              for (const float u : {-1.46f, 0.0f, 1.46f})
+                              {
+                                  w.Turned(Finish::GlassDark, on(u, 0.028f, 0.0f), {1.42f, 0.012f, 2.14f}, turn, false);
+                                  ModelPart& face = w.kit.out.dressing.parts.back();
+                                  face.color = Glass({0.03f, 0.05f, 0.11f});
+                                  face.roughness = 0.12f;
+                                  for (int k = 1; k < 6; ++k)
+                                  {
+                                      w.Turned(Finish::Steel, on(u, 0.0345f, -1.07f + 2.14f * static_cast<float>(k) / 6.0f), {1.42f, 0.003f, 0.008f}, turn, false);
+                                  }
+                                  w.Turned(Finish::Steel, on(u, 0.035f, 0.0f), {0.008f, 0.003f, 2.14f}, turn, false);
+                              }
+                          });
                 }
             }
         }
@@ -3109,14 +3422,30 @@ private:
             }
             const float spin = m_random.Range(0.0f, 120.0f);
             const int blades = m_style.abandoned && m_random.Chance(0.5f) ? 2 : 3;
-            Stand(at, 2.0f,
-                  [&](PartBuilder& s, PartBuilder& d)
+            m_out.spinners.push_back({Layout::Spinner::Kind::Turbine, at, 44.9f, 0.0f, spin, m_style.abandoned ? 0.0f : m_random.Range(38.0f, 60.0f), blades});
+            Raise(at, 2.0f, 0.0f,
+                  [&](Works& w)
                   {
-                      s.Cylinder("turbine_tower", {0.0f, 10.0f, 0.0f}, 2.6f, 22.0f, glm::vec3(0.0f), kWhitePaint * 0.9f, 0.5f, 0.2f);
-                      s.Cylinder("turbine_tower", {0.0f, 32.5f, 0.0f}, 1.8f, 23.0f, glm::vec3(0.0f), kWhitePaint * 0.9f, 0.5f, 0.2f);
-                      d.Box("turbine_nacelle", {-1.4f, 43.5f, -2.5f}, {1.4f, 46.3f, 4.5f}, kWhitePaint * 0.85f, 0.5f, 0.2f);
-                      m_out.spinners.push_back({Layout::Spinner::Kind::Turbine, at, 44.9f, 0.0f, spin, m_style.abandoned ? 0.0f : m_random.Range(38.0f, 60.0f), blades});
-                      d.Box("fx_turbine_light", {-0.15f, 46.3f, -2.2f}, {0.15f, 46.6f, -1.9f}, Glass({1.0f, 0.12f, 0.08f}), 0.3f, 0.0f, Glow(6.0f));
+                      const glm::vec3 o{0.0f};
+                      w.Mesh(Finish::ConcreteDark, Lathe({{2.4f, -1.2f}, {2.4f, 0.1f}, {2.3f, 0.18f}, {0.0f, 0.18f}}, o, 0.0f, 32), true);
+                      w.Mesh(Finish::White, Lathe({{1.5f, 0.15f}, {1.5f, 0.3f}, {1.36f, 0.32f}, {1.16f, 14.95f}, {1.18f, 14.97f}, {1.18f, 15.05f}, {1.15f, 15.07f}, {0.97f, 29.95f}, {0.99f, 29.97f}, {0.99f, 30.05f}, {0.96f, 30.07f}, {0.8f, 44.2f}}, o, 0.0f, 32), true);
+                      // Its housing
+                      const glm::mat4 lie = glm::translate(glm::mat4(1.0f), {0.0f, 44.9f, -2.55f}) * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+                      w.Mesh(Finish::White, Lathe({{0.0f, 0.0f}, {0.92f, 0.0f}, {1.18f, 0.25f}, {1.34f, 0.9f}, {1.36f, 4.2f}, {1.22f, 5.9f}, {0.85f, 6.9f}, {0.0f, 7.1f}}, o, 0.0f, 28), lie, false);
+                      w.Box(Finish::Trim, {-0.45f, 46.05f, 1.2f}, {0.45f, 46.42f, 2.6f}, false);
+                      w.Round(Finish::DarkSteel, {0.0f, 46.15f, 0.4f}, 0.08f, 0.5f, false);
+                      w.Ball(Finish::LitRed, {0.0f, 46.7f, 0.4f}, 0.26f);
+                      Shine(w, {1.0f, 0.12f, 0.08f}, 6.0f);
+                      // The way into its foot, shut
+                      w.Box(Finish::Trim, {-0.52f, 0.7f, -1.42f}, {0.52f, 2.95f, -1.2f}, false);
+                      w.Box(Finish::PanelDark, {-0.43f, 0.78f, -1.44f}, {0.43f, 2.86f, -1.4f}, false);
+                      w.Rod(Finish::Steel, {0.3f, 1.7f, -1.47f}, {0.3f, 1.9f, -1.47f}, 0.03f);
+                      w.Box(Finish::Grate, {-0.7f, 0.62f, -2.1f}, {0.7f, 0.7f, -1.25f});
+                      w.Box(Finish::Grate, {-0.6f, 0.4f, -2.4f}, {0.6f, 0.46f, -2.1f});
+                      for (const float s : {-1.0f, 1.0f})
+                      {
+                          w.Beam(Finish::DarkSteel, {s * 0.62f, 0.12f, -2.4f}, {s * 0.62f, 0.66f, -1.9f}, 0.05f, 0.16f);
+                      }
                   });
         }
     }
@@ -3128,6 +3457,7 @@ private:
     glm::vec3 m_ground;
     glm::vec3 m_rock;
     OutpostStyle m_style;
+    Rgb m_plate{32, 35, 38};
     uint32_t m_seed = 0;
     Scheme m_scheme{};
     glm::vec3 m_concrete{0.42f};
@@ -3135,6 +3465,7 @@ private:
     int m_pattern = 0;
     bool m_sternWall = false;
     bool m_bridged = false;
+    int m_raised = 200000;
     std::vector<int> m_hangarInsides;
     std::vector<int> m_hangarRoofs;
     // The ship's own first
@@ -3243,9 +3574,6 @@ void MoveTo(Layout& out, size_t berth)
         stand.foot += up;
     }
     out.made.Move(by);
-    // Its cable to the ship on that pad
-    PartBuilder dress{out.dressing};
-    dress.Box("bay_cable", {-10.95f, kS + 0.02f, 3.6f}, {-5.6f, kS + 0.12f, 3.75f}, glm::vec3(0.13f), 0.7f, 0.2f);
 }
 } // namespace
 

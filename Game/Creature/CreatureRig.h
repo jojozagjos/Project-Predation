@@ -121,6 +121,13 @@ public:
         // How far round the limb its elbow or knee has been swung
         float twist = 0.0f;
         float twistWanted = 0.0f;
+        // Where its end was meant to be last, how far off that it was still being drawn, and which way its joint, its end and its palm were
+        glm::vec3 meant{0.0f};
+        glm::vec3 off{0.0f};
+        glm::vec3 pole{0.0f};
+        glm::vec3 toe{0.0f};
+        glm::vec3 across{0.0f};
+        bool drawn = false;
     };
     const std::vector<Foot>& Feet() const { return m_feet; }
     // Where a foot has come down since the last time anybody asked

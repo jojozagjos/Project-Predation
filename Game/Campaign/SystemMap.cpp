@@ -65,8 +65,15 @@ std::vector<glm::vec3> Stops(const StarSystem& system)
     }
     std::sort(planets.begin(), planets.end(), [](const glm::vec2& a, const glm::vec2& b) { return a.x < b.x; });
     std::vector<glm::vec3> stops;
-    // The star as drawn at its largest, and its glow
+    // Clear of the star as drawn at its largest, or of both of a pair, and their glow
     float edge = SystemMapView::kStarRadius * 1.6f + 0.4f;
+    if (system.ClosePair())
+    {
+        for (const SystemMapView::Sun& sun : SystemMapView::Suns(system, 0.0))
+        {
+            edge = std::max(edge, glm::length(sun.at) + sun.radius + 0.7f);
+        }
+    }
     for (const glm::vec2& planet : planets)
     {
         const float at = std::max(Spread(planet.x), edge + planet.y);
@@ -117,6 +124,27 @@ glm::vec3 PlaceAmong(const std::vector<glm::vec3>& stops, const glm::vec3& au)
 glm::vec3 SystemMapView::Place(const StarSystem& system, const glm::vec3& au)
 {
     return PlaceAmong(Stops(system), au);
+}
+
+std::vector<SystemMapView::Sun> SystemMapView::Suns(const StarSystem& system, double clock)
+{
+    const float first = kStarRadius * std::clamp(std::sqrt(system.starRadius), 0.7f, 1.6f);
+    if (!system.HasCompanion())
+    {
+        return {{glm::vec3(0.0f), first}};
+    }
+    const float second = kStarRadius * std::clamp(std::sqrt(system.companionRadius), 0.45f, 1.4f);
+    const glm::vec3 au = system.CompanionAt(clock);
+    if (!system.ClosePair())
+    {
+        return {{glm::vec3(0.0f), first}, {Place(system, au), second * 0.8f}};
+    }
+    // Side by side, each going round the point between them that the planets go round
+    const float a = first * 0.7f;
+    const float b = second * 0.7f;
+    const glm::vec3 apart = glm::normalize(au) * ((a + b) * 1.35f);
+    const float nearer = b * b / (a * a + b * b);
+    return {{-apart * nearer, a}, {apart * (1.0f - nearer), b}};
 }
 
 float SystemMapView::DrawnRadius(const Body& body)

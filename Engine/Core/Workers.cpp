@@ -1,6 +1,7 @@
 #include "Engine/Core/Workers.h"
 
 #include "Engine/Core/Denormals.h"
+#include "Engine/Core/SystemInfo.h"
 
 #include <algorithm>
 
@@ -48,6 +49,8 @@ bool Workers::Take(int& job)
 void Workers::Loop()
 {
     FlushDenormals();
+    // A frame waits for them
+    SystemInfo::PreferThisThread();
     while (true)
     {
         const uint32_t round = m_round.load(std::memory_order_acquire);

@@ -72,6 +72,8 @@ def bowser():
         p.box("DarkSteel", (s * 0.34 - 0.04, 0.34, -d / 2), (s * 0.34 + 0.04, 0.44, d / 2), 0.006)
         for z in (0.1, 0.62):
             road_wheel(p, (s * (w / 2 + 0.02), 0.27, z), 0.27, 0.16)
+            # Its axle held under the frame
+            p.box("DarkSteel", (s * 0.34 - 0.035, 0.23, z - 0.05), (s * 0.34 + 0.035, 0.35, z + 0.05), 0.006)
         p.sheet("DarkSteel", 8, 1, lambda u, v, s=s: (s * (w / 2 - 0.08) + s * 0.2 * v, 0.34 + 0.25 * math.sin(math.pi * u) ** 0.4, -0.24 + 1.2 * u), 0.006, both=True)
         for z in (-0.03, 0.36, 0.75):
             p.tube("DarkSteel", [(s * 0.36, 0.42, z), (s * 0.5, 0.5, z), (s * 0.5, 0.578 if z == 0.36 else 0.555, z)], 0.012, 6)

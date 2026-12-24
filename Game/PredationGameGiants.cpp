@@ -205,26 +205,51 @@ GiantWorld PredationGame::GiantWorldHere()
     };
     // Not a half-fallen one's
     world.roof = [&site](float x, float z) { return site.Plan().RoofOver({x, z}, 0.0f, false); };
-    world.outOf = [&site](const glm::vec3& at, float pad, const glm::vec3& from)
+    // What stands of each building, once for the frame: a half-fallen one in pieces round what has gone
+    struct Stood
+    {
+        glm::vec2 low;
+        glm::vec2 high;
+        float top;
+    };
+    std::vector<Stood> stood;
+    for (const FacilityLayout& building : site.Plan().buildings)
+    {
+        Stood whole{};
+        if (!SitePlan::StandingFootprint(building, 0.0f, whole.low, whole.high))
+        {
+            continue;
+        }
+        whole.top = building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey;
+        if (building.ruin.max.x < building.ruin.min.x)
+        {
+            stood.push_back(whole);
+            continue;
+        }
+        const glm::vec2 corner{building.origin.x, building.origin.z};
+        const glm::vec2 gone0 = glm::max(corner + glm::vec2(building.ruin.min) * FacilityLayout::kCell, whole.low);
+        const glm::vec2 gone1 = glm::min(corner + glm::vec2(building.ruin.max + glm::ivec2(1)) * FacilityLayout::kCell, whole.high);
+        for (const Stood& piece : {Stood{whole.low, {gone0.x, whole.high.y}, whole.top}, Stood{{gone1.x, whole.low.y}, whole.high, whole.top},
+                                   Stood{{whole.low.x, whole.low.y}, {whole.high.x, gone0.y}, whole.top}, Stood{{whole.low.x, gone1.y}, whole.high, whole.top}})
+        {
+            if (piece.high.x - piece.low.x > 0.5f && piece.high.y - piece.low.y > 0.5f)
+            {
+                stood.push_back(piece);
+            }
+        }
+    }
+    world.outOf = [&site, stood](const glm::vec3& at, float pad, const glm::vec3& from)
     {
         glm::vec3 p = at;
-        if (site.Plan().RoofOver({p.x, p.z}, pad, false) + pad <= p.y)
+        for (const Stood& building : stood)
         {
-            return p;
-        }
-        for (const FacilityLayout& building : site.Plan().buildings)
-        {
-            glm::vec2 low;
-            glm::vec2 high;
-            if (building.ruin.max.x >= building.ruin.min.x || !SitePlan::StandingFootprint(building, pad, low, high))
+            const glm::vec2 low = building.low - pad;
+            const glm::vec2 high = building.high + pad;
+            if (p.x <= low.x || p.x >= high.x || p.z <= low.y || p.z >= high.y || building.top + pad <= p.y || site.Plan().RoofOver({p.x, p.z}, pad) + pad <= p.y)
             {
                 continue;
             }
-            const float up = building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey + pad - p.y;
-            if (up <= 0.0f || p.x <= low.x || p.x >= high.x || p.z <= low.y || p.z >= high.y)
-            {
-                continue;
-            }
+            const float up = building.top + pad - p.y;
             const float west = p.x - low.x;
             const float east = high.x - p.x;
             const float north = p.z - low.y;
@@ -262,20 +287,14 @@ GiantWorld PredationGame::GiantWorldHere()
         }
         return p;
     };
-    world.over = [&site](const glm::vec3& from, const glm::vec3& to, float pad, std::vector<glm::vec3>& by)
+    world.over = [stood](const glm::vec3& from, const glm::vec3& to, float pad, std::vector<glm::vec3>& by)
     {
         std::vector<std::pair<float, glm::vec3>> found;
         const glm::vec3 way = to - from;
-        for (const FacilityLayout& building : site.Plan().buildings)
+        for (const Stood& building : stood)
         {
-            glm::vec2 low;
-            glm::vec2 high;
-            if (building.ruin.max.x >= building.ruin.min.x || !SitePlan::StandingFootprint(building, pad, low, high))
-            {
-                continue;
-            }
-            low += 0.05f;
-            high -= 0.05f;
+            const glm::vec2 low = building.low - pad + 0.05f;
+            const glm::vec2 high = building.high + pad - 0.05f;
             float in = 0.0f;
             float out = 1.0f;
             const float starts[2] = {from.x, from.z};
@@ -296,7 +315,7 @@ GiantWorld PredationGame::GiantWorldHere()
             {
                 continue;
             }
-            const float top = building.origin.y + static_cast<float>(building.floors) * FacilityLayout::kStorey + pad + 0.15f;
+            const float top = building.top + pad + 0.15f;
             for (const float t : {in, out})
             {
                 const glm::vec3 p = from + way * t;

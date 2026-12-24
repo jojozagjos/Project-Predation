@@ -333,6 +333,8 @@ struct SitePlan
     bool InBuilding(glm::vec2 xz, float margin) const;
     // Whether a point is inside one
     bool Indoors(const glm::vec3& at, float margin = 0.0f) const;
+    // The ground plan of the building it is in or over
+    bool BoxRound(const glm::vec3& at, glm::vec2& low, glm::vec2& high) const;
     // The highest roof within `margin` of a place, going by the shape of the building and not the box round it; far below everything with none
     float RoofOver(const glm::vec2& at, float margin = 0.0f, bool fallen = true) const;
 };

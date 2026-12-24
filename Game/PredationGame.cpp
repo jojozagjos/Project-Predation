@@ -245,6 +245,7 @@ bool PredationGame::OnInit(Application& app)
     m_items.LoadFromFile(Paths::AssetsRoot() / "Data" / "items.json");
     m_weaponData.LoadFromFile(Paths::AssetsRoot() / "Data" / "weapons.json");
     ApplyWeaponClipTimings();
+    m_body.PrepareWeapons(m_scene, app.GetMeshes(), m_weaponData.All());
     // The devices' screens first
     BuildDeviceFaces();
     m_itemIcons.Build(m_items, app.GetMeshes(), app.GetRenderer(), &m_weaponData, &app.GetTextures());
@@ -332,7 +333,7 @@ bool PredationGame::OnInit(Application& app)
     UpdateMouseCapture();
 
     PRED_LOG_INFO(Gameplay,
-                  "Controls: WASD move, Space jump, Ctrl or C crouch, Z prone, Shift sprint, Alt "
+                  "Controls: WASD move, Space jump, Ctrl crouch, Z prone, Shift sprint, Alt "
                   "walk, Q and E lean. Left mouse fires, right mouse aims, R reloads. "
                   "F interact, G drop, 1 to 6 and the wheel select, Tab inventory. "
                   "P cycles first person, third person and free camera; in third person hold middle "
@@ -747,7 +748,11 @@ void PredationGame::ResetWorld()
     RemoveAllDrones();
     m_deadForGood = false;
     m_wipeTimer = 0.0f;
-    ClearOutpostInteriors(); // Made again as they were, one after another
+    // Its panes and doors as they were, unless they are new
+    if (m_screen == Screen::Playing)
+    {
+        ClearOutpostInteriors();
+    }
     RebuildWorldObjects();
     ResetMission();
     ClearFlares();
@@ -854,8 +859,6 @@ void PredationGame::GoToMap(MapChoice map)
         break;
     case MapChoice::Facility:
     {
-        // Read now, not as somebody dies
-        DroneRig::Paint();
         // The ship is over its planet now, and its shuttle has gone down
         m_shipOrbiting = m_facility.Seed();
         m_shipReady = false;
@@ -991,7 +994,7 @@ void PredationGame::UpdateSiteWork()
     {
         return;
     }
-    constexpr double kEachFrame = 5.0;
+    constexpr double kEachFrame = 2.0;
     const auto from = std::chrono::steady_clock::now();
     m_siteWork.Step(kEachFrame);
     m_siteBuildTime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
@@ -1043,6 +1046,10 @@ void PredationGame::SiteMade()
     PRED_LOG_INFO(Gameplay, "Site {} made in {:.0f} ms ({:.0f} of it the site itself; {:.0f} ms a little each frame, {:.0f} the longest)", seed,
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_siteBegun).count(),
                   std::chrono::duration<double, std::milli>(built - m_siteBegun).count(), m_siteBuildTime, m_siteBuildTime > 0.0 ? m_siteWork.Longest() : 0.0);
+    if (const std::string slow = m_siteWork.Slowest(); m_siteBuildTime > 0.0 && !slow.empty())
+    {
+        PRED_LOG_DEBUG(Gameplay, "Site: without a rest {}", slow);
+    }
     for (const WorldEventMessage& event : std::exchange(m_siteEvents, {}))
     {
         ApplyWorldEvent(event);
@@ -1053,13 +1060,21 @@ void PredationGame::RebuildWorldObjects()
 {
     m_hidingSpot = -1;
     m_lockerStep.t = -1.0f;
-    // Their doors go with everything else: made again with their buildings
-    ClearOutpostInteriors();
+    StopOutpost();
     m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
     m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, &m_weaponData);
     m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_ship.Placements());
     m_facilityDoorsFirst = m_world.Doors().size(); // The site's own doors from here on
     m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_facility.Placements());
+    // The outpost's, whose buildings still stand
+    if (m_outpostInteriors.Planned())
+    {
+        m_interiorDoorsFrom = m_world.DoorCount();
+        for (const WorldObjects::Placements& doors : m_outpostInteriors.Doors())
+        {
+            m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, doors);
+        }
+    }
 }
 
 void PredationGame::BuildShipControls()
@@ -1130,6 +1145,8 @@ void PredationGame::EnterWorld()
 {
     FinishSite();
     PRED_LOG_INFO(Gameplay, "Entering the world");
+    // Read now, not as somebody dies
+    DroneRig::Paint();
     // A new game starts aboard, whatever the last one was doing
     if (!m_enteringMap)
     {
@@ -1137,6 +1154,7 @@ void PredationGame::EnterWorld()
         // A campaign with the ship standing at an outpost starts outside it
         if (ShipLanded())
         {
+            m_outpostAtOnce = true;
             UpdateShipGround();
         }
         m_spawnPoint = ShipArrival(LocalPlayerId(), m_spawnYaw);
@@ -2229,7 +2247,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     }
     // Nor further round an outpost than its ground goes (BuildOutpostGround)
     const bool carried = m_mySeat >= 0 || m_cine.Active();
-    if (!carried && m_outpostGround.Built() && m_player.State().alive && m_outpostGround.Contains(m_player.State().position))
+    if (!carried && OutpostStanding() && m_player.State().alive && m_outpostGround.Contains(m_player.State().position))
     {
         const glm::vec3 at = m_player.State().position;
         const glm::vec3 kept = m_outpostGround.WithinRoam(at);
@@ -2345,8 +2363,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         ChangeFacility(m_siteToBuild, true);
     }
-    // Down onto a hub's field once the ship is over it
-    if (m_portToLand >= 0 && IsAuthority() && m_campaignOpen && m_map == MapChoice::Ship && !m_cine.Active() && Travel::SecondsToOver(m_campaign) <= 0.0f)
+    // Down onto a hub's field once the ship is over it and it is made
+    if (m_portToLand >= 0 && IsAuthority() && m_campaignOpen && m_map == MapChoice::Ship && !m_cine.Active() && Travel::SecondsToOver(m_campaign) <= 0.0f &&
+        !m_outpostWork.Running())
     {
         const StarSystem* system = CurrentSystem();
         const Body* body = system != nullptr ? system->Find(m_campaign.body) : nullptr;
@@ -2378,6 +2397,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         for (size_t i = 0; i < parts.size() && i < 3; ++i)
         {
             where += fmt::format("{}{} {:.0f}", i > 0 ? ", " : "", parts[i].name, parts[i].milliseconds);
+            where += parts[i].idle > 1.0 ? fmt::format(" ({:.0f} waiting)", parts[i].idle) : "";
         }
         PRED_LOG_INFO(Engine, "Long frame: {:.0f} ms{} [{}]", dt * 1000.0, m_cine.Active() ? " (in a cinematic)" : m_screen == Screen::Title ? " (title)" : "",
                       where);
@@ -2899,7 +2919,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         const bool comingDown = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Overhead(m_renderEye) &&
                                 m_renderEye.y - m_facility.Plan().origin.y < cloudBase;
         SiteMap* place = m_facility.Built() && (m_facility.Contains(m_renderEye) || comingDown) ? &m_facility
-                         : m_outpostGround.Built() && m_outpostGround.Contains(m_renderEye) ? &m_outpostGround
+                         : OutpostStanding() && m_outpostGround.Contains(m_renderEye) ? &m_outpostGround
                                                                                               : nullptr;
         const bool atSite = place == &m_facility;
         // How much of its weather is coming down just now, where the eye is
@@ -2941,9 +2961,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // Not while the shuttle is still out in space diving at the world
         const bool diving = m_cine.Active() && m_cine.Playing().name == "ship_launch";
         m_facility.ShowFarLand(m_scene, m_renderEye, m_map == MapChoice::Facility && !diving && m_screen != Screen::Title);
-        m_outpostGround.ShowFarLand(m_scene, m_renderEye, m_map == MapChoice::Ship);
+        if (m_outpostGroundMade)
+        {
+            m_outpostGround.ShowFarLand(m_scene, m_renderEye, m_map == MapChoice::Ship && !m_outpostHeld);
+        }
+        laps.Mark("Update: far land");
         // Round an outpost the ship stands at
-        if (m_outpostGround.Built())
+        if (OutpostStanding())
         {
             m_outpostGround.UpdateCover(m_scene, m_app->GetMeshes(), m_cameraMode == CameraMode::Fly ? m_camera.position : m_renderEye,
                                         std::clamp(cv_grass.Get(), 0.0f, 1.5f));
@@ -3033,7 +3057,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // Or the sand or the ash that has blown in
             m_coverSnowy = kind == Weather::Kind::Snow || look.biome == "frozen";
             surface.cover = m_coverSnowy ? glm::vec4(0.78f, 0.8f, 0.84f, 1.0f) : kind == Weather::Kind::Ash ? glm::vec4(0.17f, 0.165f, 0.16f, 0.0f) : glm::vec4(look.ground, 0.0f);
-            const bool overSite = (m_map == MapChoice::Ship && m_outpostGround.Built()) || atSite || (m_map == MapChoice::Facility && m_facility.Built() && m_facility.Overhead(m_renderEye));
+            const bool overSite = (m_map == MapChoice::Ship && OutpostStanding()) || atSite || (m_map == MapChoice::Facility && m_facility.Built() && m_facility.Overhead(m_renderEye));
             surface.waterLevel = overSite && WaterLand().Terrain().HasWater() ? WaterLand().Terrain().WaterLevel() : -1.0e9f;
             surface.waterReach = SiteLightReach();
             surface.waterClock = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
@@ -3370,12 +3394,14 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_localCollapsed = false;
     }
 
+    laps.Mark("Update: weapon in hand");
     m_body.SetSuitPrint(m_scene, PlayerName(), LocalPlayerId() + 1);
     UpdateSuitChoices();
     DressBody(m_body, LocalPlayerId());
     UpdateSuitLocker(deltaSeconds);
     m_body.Tuning().visible = m_suitLockerBlend <= 0.0f;
     m_body.SetLampLit(m_scene, m_torchOn && m_player.State().alive);
+    laps.Mark("Update: suit");
     m_body.Update(m_scene, m_player.State(), m_player.View(), m_player.Config(), app.GetPhysics(),
                   deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;
@@ -3490,7 +3516,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                             (m_facility.Contains(m_renderEye) || (m_map == MapChoice::Facility && m_facility.Overhead(m_renderEye)));
         // In the open air or under a roof
         {
-            const bool atOutpost = !atSite && m_screen == Screen::Playing && m_outpostGround.Built() && m_outpostGround.Contains(m_renderEye);
+            const bool atOutpost = !atSite && m_screen == Screen::Playing && OutpostStanding() && m_outpostGround.Contains(m_renderEye);
             // In the cave the site stands in, but for where its hole is over it
             const float cave = atSite ? m_facility.InCavern(m_renderEye) * (1.0f - m_facility.Plan().cavern.Lit(m_renderEye.x, m_renderEye.z)) : 0.0f;
             const float outdoors = cave > 0.5f || (atSite && m_facility.Indoors(m_renderEye)) ||
@@ -3504,7 +3530,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
         }
         // The title is in space too
         const bool title = m_screen == Screen::Title;
-        const bool inShip = !atSite && (title || m_ship.Contains(m_renderEye));
+        // Out in the shuttle as well, however far below her
+        const bool inSpace = m_screen == Screen::Playing && m_map == MapChoice::Ship && !ShipLanded() && !GroundCinematic();
+        const bool inShip = !atSite && (title || inSpace || m_ship.Contains(m_renderEye));
         m_ship.ShowFor(m_scene, m_renderEye, title);
         m_ship.LightBayDoors(m_scene, m_levelLights);
         environment.stars = 0.0f;
@@ -3599,7 +3627,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             environment.fogColor = usual.fogColor;
         }
         m_skyInShip = inShip;
-        const bool atOutpost = !atSite && m_campaignOpen && m_map == MapChoice::Ship && (ShipLanded() || GroundCinematic()) && m_outpostGround.Built();
+        const bool atOutpost = !atSite && m_campaignOpen && m_map == MapChoice::Ship && (ShipLanded() || GroundCinematic()) && OutpostStanding();
         SiteMap& groundMap = atSite ? m_facility : m_outpostGround;
         const StarSystem* siteSystem = (atSite || atOutpost) && m_campaignOpen ? CurrentSystem() : nullptr;
         const Body* siteBody = siteSystem != nullptr ? siteSystem->Find(atSite ? m_campaign.body : m_groundBody) : nullptr;
@@ -3842,7 +3870,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 environment.stars = 1.0f - day;
             }
         }
-        else if (m_skyAtSite)
+        else if (m_skyAtSite && !inShip)
         {
             const Environment usual;
             environment.sunDirection = usual.sunDirection;
@@ -4092,7 +4120,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         {
             const Environment& seen = m_scene.GetEnvironment();
             // Or round an outpost the ship stands at
-            const bool overOutpost = m_map == MapChoice::Ship && m_campaignOpen && (ShipLanded() || GroundCinematic()) && m_outpostGround.Built() && cv_clouds.Get();
+            const bool overOutpost = m_map == MapChoice::Ship && m_campaignOpen && (ShipLanded() || GroundCinematic()) && OutpostStanding() && cv_clouds.Get();
             const bool overSite = (m_map == MapChoice::Facility && m_facility.Built() && cv_clouds.Get()) || overOutpost;
             const SiteMap& deckOver = overOutpost ? m_outpostGround : m_facility;
             // Not from under the water, where the deck was drawn through the surface
@@ -4590,14 +4618,16 @@ void PredationGame::OnUpdate(double dt, double alpha)
 
     // Occlusion settings, pushed every frame
     ShadowSettings& shadows = app.GetSceneRenderer().Shadows();
-    // Not from high over the ground
     const float high = m_map == MapChoice::Facility && m_facility.Built() ? m_renderEye.y - m_facility.Terrain().Height(m_renderEye.x, m_renderEye.z) : 0.0f;
     // Nor with no sun to cast them
     const Environment& lit = m_scene.GetEnvironment();
     // On the ground only over the horizon; out in space it can be under the ship
     const bool sunCasts = (lit.sunDirection.y < -0.01f || m_skyInShip) && lit.sunIntensity > 0.08f;
-    shadows.sunEnabled = cv_sunShadows.Get() && high < 260.0f && sunCasts;
+    shadows.sunEnabled = cv_sunShadows.Get() && sunCasts;
+    shadows.sunFar = 1.0f - glm::smoothstep(170.0f, 330.0f, high);
     shadows.skyEnabled = cv_skyShadows.Get();
+    // Diving out of the bay, no longer under the ship
+    shadows.skyOpen = m_mySeat >= 0 && m_cine.Active() && m_cine.Playing().name == "ship_launch" ? glm::smoothstep(0.1f, 0.6f, LaunchDive()) : 0.0f;
     app.GetSceneRenderer().SetLampShadowsEnabled(cv_lampShadows.Get());
     shadows.distance = std::clamp(cv_shadowDistance.Get(), 10.0f, 160.0f);
     // What light there is in a cave the site stands in is the same all through it
@@ -4889,7 +4919,7 @@ void PredationGame::OnRender()
         {
             glm::vec3 low = ShipSpec::kOrigin - glm::vec3(500.0f);
             glm::vec3 high = ShipSpec::kOrigin + glm::vec3(500.0f);
-            if (m_outpostGround.Built())
+            if (OutpostStanding())
             {
                 m_outpostGround.Bounds(low, high);
             }
@@ -4906,13 +4936,22 @@ void PredationGame::OnRender()
         }
         app.GetSceneRenderer().SetHiddenRegions(std::move(hidden));
     }
-    app.GetSceneRenderer().SetOutOfDoors((m_facility.Built() && m_facility.Contains(m_renderEye)) ? !m_facility.Indoors(m_renderEye) : m_outpostInteriors.Planned() && !m_outpostInteriors.Indoors(m_renderEye));
+    app.GetSceneRenderer().SetOutOfDoors((m_facility.Built() && m_facility.Contains(m_renderEye)) ? !m_facility.Indoors(m_renderEye) : GlassAtOutpost() && !m_outpostInteriors.Indoors(m_renderEye));
+    glm::vec2 ownLow{-1.0e9f};
+    glm::vec2 ownHigh{1.0e9f};
+    const bool atSite = m_facility.Built() && m_facility.Contains(m_renderEye);
+    if (!(atSite ? m_facility.Plan().BoxRound(m_renderEye, ownLow, ownHigh) : GlassAtOutpost() && m_outpostInteriors.BoxRound(m_renderEye, ownLow, ownHigh)))
+    {
+        ownLow = glm::vec2(-1.0e9f);
+        ownHigh = glm::vec2(1.0e9f);
+    }
+    app.GetSceneRenderer().SetOwnBuilding(ownLow, ownHigh);
     if (cv_occlusion.Get() && m_facility.Built() && m_facility.Contains(m_renderEye))
     {
         PRED_PROFILE_SCOPE("Render: what walls hide");
         m_facility.FillOccluders(app.GetSceneRenderer().Occluders(), app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), m_renderEye);
     }
-    else if (cv_occlusion.Get() && m_map == MapChoice::Ship && m_outpostInteriors.Planned() && !m_cine.Active() && m_outpostGround.Contains(m_renderEye))
+    else if (cv_occlusion.Get() && m_map == MapChoice::Ship && GlassAtOutpost() && !m_cine.Active() && m_outpostGround.Contains(m_renderEye))
     {
         PRED_PROFILE_SCOPE("Render: what walls hide");
         m_outpostInteriors.FillOccluders(app.GetSceneRenderer().Occluders(), app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), m_renderEye);
@@ -5071,7 +5110,7 @@ void PredationGame::OnRender()
                     m_scene.GetEnvironment(), viewPosition, m_airSprites);
     }
     // An outpost's
-    if (m_outpostGround.Built())
+    if (OutpostStanding())
     {
         const glm::vec3 wind{m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y};
         const double seconds = std::fmod(m_campaign.clock, 86400.0);
@@ -5320,6 +5359,14 @@ void PredationGame::UpdateLightning(float dt, float storm)
         // Up to the cloud base, a kilometre and some up
         const float top = 1100.0f / std::sqrt(1100.0f * 1100.0f + distance * distance);
         m_lightningBolt = {yaw, top, shape, 0.0f};
+        // Close by, whatever is out in it starts
+        for (const std::unique_ptr<Creature>& creature : m_creatures)
+        {
+            if (IsAuthority() && distance < 1300.0f && creature->Alive() && !m_facility.Indoors(creature->Position()))
+            {
+                creature->Brain().OnBang(creature->Position() + glm::vec3(std::sin(yaw), 0.4f, -std::cos(yaw)) * 40.0f, 0.4f, "lightning", m_creatureClock);
+            }
+        }
         // The thunder, as long after as sound takes to come that far
         const float near = 1.0f - glm::smoothstep(400.0f, 6000.0f, distance);
         const glm::vec3 towards{std::sin(yaw), 0.3f, -std::cos(yaw)};

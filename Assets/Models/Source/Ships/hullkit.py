@@ -142,7 +142,7 @@ class Hull:
     def notch(self, hole, out, far, top=-0.45):
         """The opening round a way in's hole (x0, x1, z0, z1) in her belly, on `out` ("-x", "-z") from it to `far`, up to `top`: headroom
         for whoever walks out from under her. Boxed in past the hole -- a roof over it and a side down each edge, up to the skin -- or
-        what is behind her rooms' walls is seen up it (you, 2026-12-13)."""
+        what is behind her rooms' walls is seen up it."""
         x0, x1, z0, z1 = hole
         g, t = 0.02, 0.04
         c = 0.014

@@ -23,6 +23,8 @@ bool WaterRenderer::Init(ShaderLibrary& shaders)
     m_uHorizon = bgfx::createUniform("u_waterHorizon", bgfx::UniformType::Vec4);
     m_uSun = bgfx::createUniform("u_waterSun", bgfx::UniformType::Vec4);
     m_uSunColor = bgfx::createUniform("u_waterSunColor", bgfx::UniformType::Vec4);
+    m_uSecondSun = bgfx::createUniform("u_waterSecondSun", bgfx::UniformType::Vec4);
+    m_uSecondShare = bgfx::createUniform("u_waterSecondShare", bgfx::UniformType::Vec4);
     m_uAmbient = bgfx::createUniform("u_waterAmbient", bgfx::UniformType::Vec4);
     m_uFog = bgfx::createUniform("u_waterFog", bgfx::UniformType::Vec4);
     m_uFogParams = bgfx::createUniform("u_waterFogParams", bgfx::UniformType::Vec4);
@@ -49,7 +51,7 @@ bool WaterRenderer::Init(ShaderLibrary& shaders)
 
 void WaterRenderer::Shutdown()
 {
-    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass, &m_uViewOrigin, &m_sStorm, &m_uStorm})
+    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uSecondSun, &m_uSecondShare, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass, &m_uViewOrigin, &m_sStorm, &m_uStorm})
     {
         if (bgfx::isValid(*handle))
         {
@@ -99,6 +101,10 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     bgfx::setUniform(m_uHorizon, horizonUniform);
     bgfx::setUniform(m_uSun, sun);
     bgfx::setUniform(m_uSunColor, sunColor);
+    const float second[4] = {environment.secondSun.x, environment.secondSun.y, environment.secondSun.z, environment.secondSun.w > 0.0f ? 1.0f : 0.0f};
+    const float share[4] = {environment.secondSunShare.r * second[3], environment.secondSunShare.g * second[3], environment.secondSunShare.b * second[3], 0.0f};
+    bgfx::setUniform(m_uSecondSun, second);
+    bgfx::setUniform(m_uSecondShare, share);
     bgfx::setUniform(m_uAmbient, ambientUniform);
     bgfx::setUniform(m_uFog, fog);
     bgfx::setUniform(m_uFogParams, fogParams);
@@ -220,7 +226,7 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
         const float depthOnly[4] = {1.0f, 0.0f, 0.0f, 0.0f};
         bgfx::setUniform(m_uPass, depthOnly);
         shape();
-        bgfx::setIndexBuffer(mesh.indexBuffer);
+        bgfx::setIndexBuffer(mesh.indexBuffer, 0, mesh.indexCount);
         bgfx::setState(BGFX_STATE_WRITE_Z | depthTest | BGFX_STATE_MSAA);
         bgfx::submit(view, m_program, 0, BGFX_DISCARD_STATE | BGFX_DISCARD_TRANSFORM | BGFX_DISCARD_INDEX_BUFFER | BGFX_DISCARD_VERTEX_STREAMS);
     }
@@ -228,7 +234,7 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     bgfx::setUniform(m_uPass, colourPass);
     const uint64_t asNear = depthTest == BGFX_STATE_DEPTH_TEST_GREATER ? BGFX_STATE_DEPTH_TEST_GEQUAL : BGFX_STATE_DEPTH_TEST_LEQUAL;
     shape();
-    bgfx::setIndexBuffer(mesh.indexBuffer);
+    bgfx::setIndexBuffer(mesh.indexBuffer, 0, mesh.indexCount);
     bgfx::setState(BGFX_STATE_WRITE_RGB | (nearestOnly ? asNear : depthTest) | BGFX_STATE_BLEND_ALPHA | BGFX_STATE_MSAA);
     bgfx::submit(view, m_program);
 }

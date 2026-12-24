@@ -1,5 +1,7 @@
 #include "Game/World/ShipMap.h"
 
+#include "Engine/Core/Loading.h"
+
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/World/Exhaust.h"
@@ -196,7 +198,7 @@ public:
         Solid(name, stands ? lo - glm::vec3(0.0f, 0.08f, 0.0f) : lo, hi, material);
         if (stands && hi.y - lo.y > 0.3f)
         {
-            const glm::vec3 proud = hi.x - lo.x < hi.z - lo.z ? glm::vec3(0.014f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 0.014f);
+            const glm::vec3 proud = hi.x - lo.x < hi.z - lo.z ? glm::vec3(0.014f, 0.0f, 0.012f) : glm::vec3(0.012f, 0.0f, 0.014f);
             Shape("ship_wall_foot", lo - proud, glm::vec3(hi.x, lo.y + 0.11f, hi.z) + proud, kFrame);
         }
     }
@@ -1243,8 +1245,37 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
     {
         m_lights->SetPowered(kFieldCircuit, shown);
     }
-    // Made again only for another outpost or another world's colours
     if (shown && (!m_field.Built() || !(look == m_fieldLook)))
+    {
+        MakeField(scene, meshes, look);
+    }
+    m_fieldAhead = m_fieldAhead && !shown;
+    // Taken off: nothing of it left to stand on
+    if (!shown && m_field.Built() && !m_fieldAhead)
+    {
+        m_field.Clear(scene, m_physics);
+        m_fieldDressing.Clear(scene, nullptr);
+        m_fieldThings.Clear(scene, m_physics);
+        ClearBeacons(scene);
+    }
+    m_fieldShown = shown;
+    if (m_field.Built())
+    {
+        m_field.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
+        m_fieldDressing.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
+        m_fieldThings.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
+    }
+}
+
+void ShipMap::MakeField(Scene& scene, MeshLibrary& meshes, const FieldLook& look)
+{
+    if (!m_built)
+    {
+        return;
+    }
+    m_fieldAhead = true;
+    // Made again only for another outpost or another world's colours
+    if (!m_field.Built() || !(look == m_fieldLook))
     {
         m_fieldLook = look;
         m_field.Clear(scene, m_physics);
@@ -1274,29 +1305,17 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
         // Drawn merged
         m_field.SetMerged(true);
         m_fieldDressing.SetMerged(true);
-        m_field.Build(scene, meshes, m_physics, std::make_shared<ModelAsset>(layout->solid), Pose(glm::vec3(0.0f)), m_fieldGroup, "outpost_");
-        m_fieldDressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(layout->dressing), Pose(glm::vec3(0.0f)), 0, "outpost_dressing_");
+        m_field.Build(scene, meshes, m_physics, LoadingAside([&layout] { return std::make_shared<ModelAsset>(layout->solid); }), Pose(glm::vec3(0.0f)), m_fieldGroup, "outpost_");
+        m_fieldDressing.Build(scene, meshes, nullptr, LoadingAside([&layout] { return std::make_shared<ModelAsset>(layout->dressing); }), Pose(glm::vec3(0.0f)), 0, "outpost_dressing_");
         // Its walls and roofs stop its lamps
         m_field.SetLevel(scene);
         FarVisible(scene, m_field);
         FarVisible(scene, m_fieldDressing);
         m_fieldThings.Build(scene, meshes, m_physics, layout->props, kOutpostGreen, look.trees, kOrigin, m_fieldGroup);
         AimFieldLamps(m_lights, m_fieldLamps, kOrigin, layout->lamps, kFieldCircuit);
-    }
-    // Taken off: nothing of it left to stand on
-    if (!shown && m_field.Built())
-    {
-        m_field.Clear(scene, m_physics);
-        m_fieldDressing.Clear(scene, nullptr);
-        m_fieldThings.Clear(scene, m_physics);
-        ClearBeacons(scene);
-    }
-    m_fieldShown = shown;
-    if (m_field.Built())
-    {
-        m_field.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
-        m_fieldDressing.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
-        m_fieldThings.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
+        m_field.SetHidden(scene, !m_fieldShown);
+        m_fieldDressing.SetHidden(scene, !m_fieldShown);
+        m_fieldThings.SetHidden(scene, !m_fieldShown);
     }
 }
 

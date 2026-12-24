@@ -99,13 +99,23 @@ void Draw(ScreenCanvas& canvas, const Sign& sign)
     }
     const bool painted = sign.style == Sign::Style::Painted;
     const bool floor = sign.style == Sign::Style::Floor;
-    // Painted on the floor
-    canvas.Clear(painted ? Rgb{148, 146, 140} : floor ? Rgb{132, 132, 132} : Rgb{18, 20, 22});
-    const Rgb ink = painted ? Rgb{34, 34, 34} : floor ? Rgb{236, 236, 226} : light;
-    if (!painted && !floor)
+    const Rgb plate = sign.plate;
+    const auto shade = [&](float by) { return Rgb{static_cast<uint8_t>(plate.r * by), static_cast<uint8_t>(plate.g * by), static_cast<uint8_t>(plate.b * by)}; };
+    const bool pale = painted && plate.r * 0.3f + plate.g * 0.59f + plate.b * 0.11f > 130.0f;
+    canvas.Clear(painted ? plate : floor ? Rgb{132, 132, 132} : shade(0.55f));
+    const Rgb ink = floor ? Rgb{236, 236, 226} : pale ? Rgb{26, 27, 29} : Rgb{236, 238, 234};
+    if (!floor)
     {
-        canvas.Box(3.0f, 3.0f, static_cast<float>(canvas.width - 4), static_cast<float>(canvas.height - 4), {80, 78, 70});
-        canvas.Fill(6.0f, static_cast<float>(canvas.height) - 12.0f, 46.0f, static_cast<float>(canvas.height) - 8.0f, orange);
+        // A line round it, in a little from its edge
+        const auto wide = static_cast<float>(canvas.width);
+        const auto high = static_cast<float>(canvas.height);
+        const float in = high * 0.055f;
+        const float line = std::max(2.0f, high * 0.022f);
+        const Rgb edge = painted ? ink : shade(1.6f > 255.0f / std::max({plate.r, plate.g, plate.b, uint8_t{1}}) ? 255.0f / std::max({plate.r, plate.g, plate.b, uint8_t{1}}) : 1.6f);
+        canvas.Fill(in, in, wide - in, in + line, edge);
+        canvas.Fill(in, high - in - line, wide - in, high - in, edge);
+        canvas.Fill(in, in, in + line, high - in, edge);
+        canvas.Fill(wide - in - line, in, wide - in, high - in, edge);
     }
     // As big as fits
     const int lines = static_cast<int>(sign.lines.size());
@@ -113,15 +123,15 @@ void Draw(ScreenCanvas& canvas, const Sign& sign)
     {
         return;
     }
-    size_t longest = 1;
+    float longest = 1.0f;
     for (const std::string& line : sign.lines)
     {
-        longest = std::max(longest, line.size());
+        longest = std::max(longest, Lettering::Width(line, 7.0f));
     }
-    const float byWidth = static_cast<float>(canvas.width) * 0.86f / (static_cast<float>(longest) * 6.0f);
-    const float byHeight = static_cast<float>(canvas.height) * 0.74f / (static_cast<float>(lines) * 9.0f);
+    const float byWidth = (static_cast<float>(canvas.width) - static_cast<float>(canvas.height) * 0.3f) * 0.94f / longest;
+    const float byHeight = static_cast<float>(canvas.height) * 0.72f / (static_cast<float>(lines) * 9.0f - 2.0f);
     const float dot = std::min(byWidth, byHeight);
-    float y = (static_cast<float>(canvas.height) - 9.0f * dot * static_cast<float>(lines)) * 0.5f + dot;
+    float y = (static_cast<float>(canvas.height) - (9.0f * static_cast<float>(lines) - 2.0f) * dot) * 0.5f;
     for (const std::string& line : sign.lines)
     {
         Lettering::Paint(canvas, line, (static_cast<float>(canvas.width) - Lettering::Width(line, 7.0f * dot)) * 0.5f, y, 7.0f * dot, ink);

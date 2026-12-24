@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace pred
 {
@@ -669,6 +670,7 @@ void CreatureBrain::OnShotPast(int byPlayer, const glm::vec3& from, float time)
         return;
     }
     WakeUp(time, "shot at");
+    m_passedAt = time;
     m_state.arousal = std::min(m_state.arousal + 0.4f, 1.0f);
     m_threat = from;
     Track* track = FindTrack(byPlayer);
@@ -704,6 +706,53 @@ void CreatureBrain::OnShotPast(int byPlayer, const glm::vec3& from, float time)
             m_committedUntil = time + 2.0f;
         }
     }
+}
+
+void CreatureBrain::OnBang(const glm::vec3& from, float strength, const char* what, float time)
+{
+    // Hit or narrowly missed, it is already about that
+    if (m_dead || m_behavior == Behavior::PlayDead || time - std::max(m_shotAt, m_passedAt) < 1.0f)
+    {
+        return;
+    }
+    strength *= 1.0f - 0.75f * std::exp(-(time - m_startAt) / 5.0f);
+    m_startAt = time;
+    if (strength < 0.12f)
+    {
+        return;
+    }
+    if (m_asleep)
+    {
+        WakeUp(time, what);
+    }
+    m_state.arousal = std::min(m_state.arousal + 0.4f * strength, 1.0f);
+    m_startFrom = from;
+    m_startStrength = strength;
+    m_startPending = true;
+    // Busy with somebody, it is felt and no more
+    const bool busy = m_holding >= 0 || m_attack != AttackKind::None || m_behavior == Behavior::Hunt || m_behavior == Behavior::Attack ||
+                      m_behavior == Behavior::Drag || m_behavior == Behavior::Retreat;
+    if (!busy)
+    {
+        m_startUntil = time + 0.3f + strength * (0.35f + 0.6f * m_traits.fear);
+        Log(time, std::string("starts at ") + what);
+    }
+}
+
+void CreatureBrain::OnLights(bool on, const glm::vec3& at, float time)
+{
+    OnBang(at, on ? 0.6f : 0.45f, on ? "the lights coming on" : "the lights going out", time);
+    if (on && !m_dead && (m_interest.resolved || m_interest.strength < 0.5f))
+    {
+        m_interest = {at, 0.5f, time, "a light coming on", false};
+    }
+}
+
+bool CreatureBrain::TakeStart(glm::vec3& from, float& strength)
+{
+    from = m_startFrom;
+    strength = m_startStrength;
+    return std::exchange(m_startPending, false);
 }
 
 bool CreatureBrain::KeepsQuiet() const
@@ -1453,8 +1502,17 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
             reach *= Tuning().throughWalls;
         }
         const float distance = glm::distance(noise.position, ear);
+        const bool gunshot = noise.kind == NoiseKind::Gunshot;
         if (distance >= reach)
         {
+            // Too far off to hear, its flash seen in the dark
+            const glm::vec3 to{noise.position.x - ear.x, 0.0f, noise.position.z - ear.z};
+            if (gunshot && !walled && hasEyes && !m_asleep && !feeding && distance < 90.0f && glm::length(to) > 1.0f && glm::dot(glm::normalize(to), flatForward) > cosHalfField &&
+                senses.lightAt && senses.lightAt(noise.position) < 0.35f && (m_interest.resolved || m_interest.strength < 0.3f))
+            {
+                OnBang(noise.position, 0.35f, "a flash far off", senses.time);
+                m_interest = {noise.position, 0.3f, senses.time, "a flash", false, true};
+            }
             continue;
         }
         glm::vec3 where = noise.position;
@@ -1486,6 +1544,23 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
             Warm(where, 0.3f * strength);
         }
         m_state.arousal = std::min(m_state.arousal + strength * 0.3f, 1.0f);
+
+        // Shooting, or something banged or broken close by
+        if (gunshot || ((noise.kind == NoiseKind::Impact || noise.kind == NoiseKind::Door) && strength > 0.55f && distance > 1.5f))
+        {
+            OnBang(where, gunshot ? 0.4f + 0.6f * strength : 0.7f * strength, gunshot ? "a gunshot" : noise.kind == NoiseKind::Door ? "a door" : "a crash", senses.time);
+        }
+        // The nervous run from shooting near them, whoever it was at
+        const bool idle = m_behavior == Behavior::Roam || m_behavior == Behavior::Investigate || m_behavior == Behavior::Feed || m_behavior == Behavior::Observe || m_behavior == Behavior::Flank;
+        if (gunshot && noise.player >= 0 && distance < 25.0f && idle && !m_asleep && m_holding < 0 && (m_traits.temperament == Temperament::Timid || m_traits.fear > 0.7f) &&
+            senses.time - m_brokeOffAt > 6.0f && senses.time - std::max(m_shotAt, m_passedAt) > 1.0f)
+        {
+            m_brokeOffAt = senses.time;
+            m_threat = where;
+            Switch(Behavior::Retreat, -1, "runs from the shooting", senses.time);
+            m_comeBackFor = m_traits.temperament != Temperament::Timid ? noise.player : -1;
+            m_committedUntil = senses.time + 2.0f;
+        }
 
         // Whose it was, when it was somebody's
         bool knownSource = false;
@@ -1539,7 +1614,6 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
                                   ? 0.0f
                                   : m_interest.strength *
                                         std::max(0.0f, 1.0f - (senses.time - m_interest.time) * 0.05f);
-        const bool gunshot = noise.kind == NoiseKind::Gunshot;
         if (gunshot && (m_traits.temperament == Temperament::Timid || m_traits.fear > 0.7f))
         {
             RememberDanger(where, senses.time + 40.0f);
@@ -5407,6 +5481,32 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             m_intent.facePoint = m_alertPoint;
         }
         m_goal = "something caught its eye";
+    }
+
+    // Started at something: stock still a moment, staring at where it was
+    if (now < m_startUntil)
+    {
+        const bool still = m_behavior == Behavior::Roam || m_behavior == Behavior::Investigate || m_behavior == Behavior::Observe || m_behavior == Behavior::Feed ||
+                           m_behavior == Behavior::Search || m_behavior == Behavior::Darken || m_behavior == Behavior::Bait;
+        const bool over = m_behavior == Behavior::Hunt || m_behavior == Behavior::Attack || m_behavior == Behavior::Drag || m_behavior == Behavior::Retreat ||
+                          m_behavior == Behavior::PlayDead || m_attack != AttackKind::None || m_holding >= 0;
+        if (over)
+        {
+            m_startUntil = -1.0f;
+        }
+        else
+        {
+            m_intent.look = true;
+            m_intent.lookAt = m_startFrom + glm::vec3(0.0f, 1.2f, 0.0f);
+            if (still)
+            {
+                m_intent.move = false;
+                m_intent.face = false;
+                m_intent.eatLifted = m_intent.eat >= 0;
+                m_intent.crouch = std::max(m_intent.crouch, 0.45f * m_startStrength);
+                m_goal = "startled";
+            }
+        }
     }
 
     // A shrieker, having seen somebody

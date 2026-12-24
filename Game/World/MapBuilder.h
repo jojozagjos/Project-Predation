@@ -34,6 +34,15 @@ public:
         glm::vec3 size{0.0f};
     };
     static inline std::vector<DrawnBox>* s_drawnBoxes = nullptr;
+    // And here, when set, the lowest corners of every mesh drawn, in the world
+    struct DrawnFoot
+    {
+        std::string name;
+        glm::mat4 where{1.0f};
+        std::vector<glm::vec3> feet;
+        std::vector<glm::vec3> faces; // three to a triangle
+    };
+    static inline std::vector<DrawnFoot>* s_drawnFeet = nullptr;
 
     // `prefix` goes on the front of every mesh name
     MapBuilder(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, std::string prefix = {})
@@ -100,6 +109,7 @@ public:
     void AddBox(const std::string& name, const Transform& transform, const glm::vec3& size,
                 const Material& material, float tile = kTile)
     {
+        LoadingRest();
         Record(name, transform, size);
         // The mesh gets a name of its own, numbered in the order the map is built
         if (m_batchCell > 0.0f)
@@ -149,6 +159,11 @@ public:
     void AddMesh(const std::string& name, const Transform& transform, const MeshData& data,
                  const Material& material, bool collide = true)
     {
+        LoadingRest();
+        if (s_drawnFeet != nullptr)
+        {
+            RecordFeet(name, transform.Matrix(), data);
+        }
         if (m_batchCell > 0.0f)
         {
             // In the cell of its own middle
@@ -196,6 +211,7 @@ public:
                  const PhysicsWorld::PreparedMesh& shape)
     {
         AddMesh(name, transform, data, material, false);
+        LoadingRest();
         if (shape.Valid() && m_physics != nullptr)
         {
             Keep(m_physics->CreateMeshBody(shape, transform), material);
@@ -220,6 +236,7 @@ private:
         {
             return m_physics->CreateMeshBody(LoadingAside([&data] { return PhysicsWorld::PrepareMesh(data); }), transform);
         }
+        LoadingRest();
         return m_physics->CreateMeshBody(data, transform);
     }
 
@@ -229,6 +246,45 @@ private:
         {
             s_drawnBoxes->push_back({name, transform.position, size});
         }
+    }
+
+    static void RecordFeet(const std::string& name, const glm::mat4& where, const MeshData& data)
+    {
+        if (s_drawnFeet->empty() || s_drawnFeet->back().name != name || s_drawnFeet->back().where != where)
+        {
+            s_drawnFeet->push_back({name, where, {}, {}});
+        }
+        std::vector<glm::vec3>& feet = s_drawnFeet->back().feet;
+        for (const MeshVertex& vertex : data.vertices)
+        {
+            feet.emplace_back(where * glm::vec4(vertex.position, 1.0f));
+        }
+        for (const uint32_t index : data.indices)
+        {
+            s_drawnFeet->back().faces.emplace_back(where * glm::vec4(data.vertices[index].position, 1.0f));
+        }
+        float lowest = std::numeric_limits<float>::max();
+        for (const glm::vec3& at : feet)
+        {
+            lowest = std::min(lowest, at.y);
+        }
+        std::vector<glm::vec3> kept;
+        for (const glm::vec3& way : {glm::vec3(1, 0, 1), glm::vec3(-1, 0, 1), glm::vec3(1, 0, -1), glm::vec3(-1, 0, -1), glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, 0, -1)})
+        {
+            const glm::vec3* best = nullptr;
+            for (const glm::vec3& at : feet)
+            {
+                if (at.y < lowest + 0.05f && (best == nullptr || glm::dot(at, way) > glm::dot(*best, way)))
+                {
+                    best = &at;
+                }
+            }
+            if (best != nullptr)
+            {
+                kept.push_back(*best);
+            }
+        }
+        feet = std::move(kept);
     }
 
     struct Batch

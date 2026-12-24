@@ -719,12 +719,12 @@ void BuildPontoon(const glm::vec3& middle, const glm::vec2& along, float deckTop
             leg.position = at(x, (bottom - deckTop - kUnder) * 0.5f, z);
             Transform head;
             head.position = at(x, -kUnder - 0.02f - 0.08f, z);
-            builder.AddMesh("site_pontoon_float", head, Primitives::Cylinder(1.05f, 0.16f, 20), steel, false);
-            builder.AddMesh("site_pontoon_float", leg, Primitives::Cylinder(0.75f, tall, 20), floats, true);
+            builder.AddMesh("site_pontoon_float", head, Primitives::Cylinder(1.05f, 0.16f, 48), steel, false);
+            builder.AddMesh("site_pontoon_float", leg, Primitives::Cylinder(0.75f, tall, 48), floats, true);
             // A wider collar where the sea rises and falls on it
             Transform collar;
             collar.position = at(x, level - deckTop, z);
-            builder.AddMesh("site_pontoon_float", collar, Primitives::Cylinder(0.9f, 3.2f, 20), floats, false);
+            builder.AddMesh("site_pontoon_float", collar, Primitives::Cylinder(0.9f, 3.2f, 48), floats, false);
             posts.emplace_back(collar.position.x, collar.position.z, 0.9f);
         }
     }
@@ -1639,11 +1639,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     // How long each part of it takes, in the log at debug level
     auto previous = std::chrono::steady_clock::now();
     std::string timings;
-    const auto mark = [&](const char* what)
+    const auto mark = [&](const char* what, std::source_location where = std::source_location::current())
     {
         const auto now = std::chrono::steady_clock::now();
         timings += fmt::format(" {} {:.0f}", what, std::chrono::duration<double, std::milli>(now - previous).count());
-        LoadingRest();
+        LoadingRest(false, where);
         previous = std::chrono::steady_clock::now();
     };
     m_plan = plan;
@@ -1658,6 +1658,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                      : m_fauna.presence == SiteFauna::Presence::Lives ? std::clamp(0.45f + 0.55f * m_look.signs, 0.0f, 1.0f)
                                                                      : std::clamp(0.2f + 0.3f * m_look.signs, 0.0f, 1.0f);
     PRED_LOG_INFO(Gameplay, "Site fauna: {}", m_fauna.Describe());
+    LoadingRest();
     m_groundOnly = groundOnly;
     // Its meshes by names of its own
     m_tag = groundOnly ? "outpost_ground" : "site";
@@ -1700,6 +1701,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         int banked = 0;
         for (size_t b = 0; hilly && !groundOnly && !caverned && b < m_plan.buildings.size() && banked < 2; ++b)
         {
+            LoadingRest();
             const uint32_t roll = Mix(seed, 0xBA4Cu + static_cast<uint32_t>(b));
             if (m_stilts[b] <= 0.0f && roll % 100u < 45u && SetIntoHillside(m_plan, b, roll))
             {
@@ -1710,6 +1712,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             }
         }
     }
+    LoadingRest();
     // Its world's own sets begun reading at once, side by side
     for (const std::string& set : {m_look.surface, m_look.steep, m_look.blend, std::string("rock_cliff"), std::string("ice_cliff"), std::string("basalt"),
                                    std::string("soil_cliff")})
@@ -1719,6 +1722,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             Surfaces::Prefetch(set);
         }
     }
+    LoadingRest();
     // A stream across it, where the world's water runs over the ground
     const bool wet = m_look.liquid == Look::Liquid::Water || m_look.liquid == Look::Liquid::Ice;
     // Never without air
@@ -1822,6 +1826,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             {
                 for (size_t k = 0; k < two.exits.size(); ++k)
                 {
+                    LoadingRest();
                     // A bay's door is wider than a tube
                     if (one.exits[i].bay || two.exits[k].bay || one.exits[i].covered || two.exits[k].covered)
                     {
@@ -2487,6 +2492,26 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
     }
     mark("ground");
+    m_farLand.clear();
+    const auto layFar = [&](const MeshData& whole, const char* name, const char* called, const Material& material)
+    {
+        const std::vector<MeshData> squares = LoadingAside([&] { return SiteTerrain::InSquares(whole); });
+        for (size_t i = 0; i < squares.size(); ++i)
+        {
+            const MeshHandle mesh = meshes.Upload(squares[i], m_tag + called + "#" + std::to_string(i));
+            m_meshHandles.push_back(mesh);
+            const Entity entity = scene.CreateMeshEntity(name, Transform{}, mesh, material);
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+            {
+                renderer->castsShadow = false;
+                renderer->blocksSky = false;
+                renderer->farVisible = true;
+                renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
+            }
+            m_entities.push_back(entity);
+            m_farLand.push_back(entity);
+        }
+    };
     // The land round it to the horizon (SiteTerrain::FarMesh)
     {
         const MeshData far = LoadingAside([&] { return m_terrain.FarMesh(m_look.ground, cliffColour, grassy ? &grownOver : nullptr); });
@@ -2531,45 +2556,17 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 m_farRimReach = static_cast<float>(reach / count);
             }
         }
-        if (!far.indices.empty())
-        {
-            const MeshHandle mesh = meshes.Upload(far, m_tag + "_far_land");
-            m_meshHandles.push_back(mesh);
-            const Entity entity = scene.CreateMeshEntity("site_far_land", Transform{}, mesh, terrainMaterial);
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
-            {
-                renderer->castsShadow = false;
-                renderer->blocksSky = false;
-                renderer->farVisible = true;
-                renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
-            }
-            m_entities.push_back(entity);
-            m_farLand = entity;
-        }
+        layFar(far, "site_far_land", "_far_land", terrainMaterial);
     }
     // The high ground on its skyline
-    m_farRange = Entity{};
     {
         // Snow from its foot up where it freezes, higher the warmer it is
         const bool snows = !m_look.airless && m_look.temperature < 24.0f && m_look.liquid != Look::Liquid::Lava && m_look.liquid != Look::Liquid::Acid;
         const float snowLine = snows ? std::max(m_look.temperature, 0.0f) * 45.0f + 40.0f : 1.0e6f;
         const MeshData range = LoadingAside([&] { return m_terrain.RangeMesh(m_look.ground, cliffColour, grassy ? &grownOver : nullptr, snowLine); });
-        if (!range.indices.empty())
-        {
-            Material high = terrainMaterial;
-            high.baseColor = SiteTerrain::RangePaint(m_look.ground, cliffColour);
-            const MeshHandle mesh = meshes.Upload(range, m_tag + "_far_range");
-            m_meshHandles.push_back(mesh);
-            m_farRange = scene.CreateMeshEntity("site_far_range", Transform{}, mesh, high);
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(m_farRange))
-            {
-                renderer->castsShadow = false;
-                renderer->blocksSky = false;
-                renderer->farVisible = true;
-                renderer->ignoresHiddenRegions = true; // ShowFarLand hides it
-            }
-            m_entities.push_back(m_farRange);
-        }
+        Material high = terrainMaterial;
+        high.baseColor = SiteTerrain::RangePaint(m_look.ground, cliffColour);
+        layFar(range, "site_far_range", "_far_range", high);
     }
     mark("far land");
     // The water standing in its flooded buildings (FacilityLayout::flooded)
@@ -3039,14 +3036,14 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             const float radius = block.size.y * 0.5f;
             transform.rotation = alongX ? glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f))
                                         : glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
-            builder.AddMesh(NameOf(block.kind), transform, Primitives::Cylinder(radius, length, 16), pipeMaterial);
+            builder.AddMesh(NameOf(block.kind), transform, Primitives::Cylinder(radius, length, Primitives::Sides(radius)), pipeMaterial);
             const int joints = static_cast<int>(length / 6.0f);
             for (int k = 1; k <= joints; ++k)
             {
                 const float along = -length * 0.5f + length * static_cast<float>(k) / static_cast<float>(joints + 1);
                 Transform joint = transform;
                 joint.position = block.centre + (alongX ? glm::vec3(along, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, along));
-                builder.AddMesh(NameOf(block.kind), joint, Primitives::Cylinder(radius + 0.05f, 0.1f, 16), pipeMaterial, false);
+                builder.AddMesh(NameOf(block.kind), joint, Primitives::Cylinder(radius + 0.05f, 0.1f, Primitives::Sides(radius)), pipeMaterial, false);
             }
             break;
         }
@@ -3061,7 +3058,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             // A ring round the pipe along the block's x
             Transform ring = transform;
             ring.rotation = transform.rotation * glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
-            builder.AddMesh(NameOf(block.kind), ring, Primitives::Cylinder(block.size.y * 0.5f, block.size.x, 16), supportMaterial, false);
+            builder.AddMesh(NameOf(block.kind), ring, Primitives::Cylinder(block.size.y * 0.5f, block.size.x, Primitives::Sides(block.size.y * 0.5f)), supportMaterial, false);
             break;
         }
         case Kind::Tank:
@@ -3254,7 +3251,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 plate.position = crown + glm::vec3(0.0f, 0.04f, 0.0f);
                 plate.rotation = turn;
                 const float span = wide * 0.55f * 2.0f;
-                builder.AddMesh(NameOf(block.kind), plate, Primitives::Cylinder(span * 0.5f + 0.1f, 0.08f, 14), supportMaterial, false);
+                builder.AddMesh(NameOf(block.kind), plate, Primitives::Cylinder(span * 0.5f + 0.1f, 0.08f, Primitives::Sides(span * 0.5f + 0.1f)), supportMaterial, false);
             }
             rod(crown + glm::vec3(0.0f, 0.08f, 0.0f), crown + glm::vec3(0.0f, 3.2f, 0.0f), 0.035f, supportMaterial, false);
             for (int k = 0; k < 2; ++k)
@@ -4740,8 +4737,8 @@ void SiteMap::FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const 
 
 void SiteMap::FillOccludersOf(const std::vector<const FacilityMap*>& buildings, OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye)
 {
-    constexpr size_t kMost = 160;
-    constexpr float kLeast = 0.012f;
+    constexpr size_t kMost = 280;
+    constexpr float kLeast = 0.0012f;
     into.Begin(view, projection);
     const glm::vec3 ahead = -glm::vec3(glm::transpose(glm::mat3(view))[2]);
     thread_local std::vector<std::pair<float, const AABB*>> best;
@@ -4791,6 +4788,7 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
         DropCoverTile(scene, tile);
     }
     m_coverTiles.clear();
+    m_coverSettledAt = glm::vec2(1.0e9f);
     m_coverReady.clear();
     m_coverDensity = 0.0f;
     for (const Entity entity : m_entities)
@@ -4825,6 +4823,11 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
     m_airlocks.clear();
     m_seaPosts.clear();
     m_ice.clear();
+    if (m_iceCut.valid())
+    {
+        m_iceCut.wait();
+        m_iceCut = {};
+    }
     m_iceSheet = MeshData{};
     m_iceWalked = MeshData{};
     m_iceBody = BodyHandle{};
@@ -4875,7 +4878,8 @@ bool SiteMap::InReach(const glm::vec3& at) const
 void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)
 {
     const bool over = m_built && there && Overhead(eye);
-    std::vector<Entity> far{m_farLand, m_farRange, m_farScatter};
+    std::vector<Entity> far = m_farLand;
+    far.push_back(m_farScatter);
     far.insert(far.end(), m_farTrees.begin(), m_farTrees.end());
     // Nothing of the land is seen from in the cave
     const bool shut = over && InCavern(eye) > 0.99f;
@@ -5124,6 +5128,11 @@ void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& ey
     }
     constexpr float kReach = 128.0f;
     const glm::vec2 here{eye.x, eye.z};
+    if (detail == m_coverDetail && glm::distance(here, m_coverSettledAt) < 1.0f)
+    {
+        return;
+    }
+    m_coverSettledAt = glm::vec2(1.0e9f);
     const auto find = [this](glm::ivec2 key) -> CoverTile*
     {
         for (CoverTile& tile : m_coverTiles)
@@ -5253,6 +5262,7 @@ void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& ey
     }
     if (jobs.empty())
     {
+        m_coverSettledAt = here;
         return;
     }
     std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.distance < b.distance; });
@@ -5727,8 +5737,21 @@ bool SiteMap::IsIce(BodyHandle body) const
     return body.IsValid() && (body == m_iceBody || std::any_of(m_ice.begin(), m_ice.end(), [&](const IcePlace& place) { return place.body == body; }));
 }
 
-void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settled)
+struct SiteMap::IceCut
 {
+    int index = 0;
+    bool settled = false;
+    bool walked = false;
+    PhysicsWorld::PreparedMesh stands;
+    MeshData left;
+    MeshData holes;
+    MeshData rim;
+    std::vector<ThinIce::Slab> slabs;
+};
+
+void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settled, bool aside)
+{
+    FinishIce(scene);
     if (index < 0 || index >= static_cast<int>(m_ice.size()))
     {
         return;
@@ -5741,61 +5764,87 @@ void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settl
     place.ice.strain = 1.0f;
     place.shown = 1.0f;
     place.since = settled ? 60.0f : 0.0f;
-    if (place.shot)
-    {
-        // Out of the sound ice itself
-        std::vector<ThinIce> gone;
-        for (const IcePlace& each : m_ice)
-        {
-            if (each.shot && each.ice.Open())
-            {
-                gone.push_back(each.ice);
-            }
-        }
-        MeshData stands;
-        std::vector<MeshData> out;
-        ThinIce::Cut(m_iceWalked, gone, stands, out);
-        const BodyHandle whole = m_iceBody;
-        m_iceBody = physics.CreateMeshBody(stands, Transform{});
-        physics.SetTag(m_iceBody, Surfaces::StepOfSet("ice_cliff", false));
-        std::replace(m_bodies.begin(), m_bodies.end(), whole, m_iceBody);
-        physics.DestroyBody(whole);
-    }
-    else
+    if (!place.shot)
     {
         std::erase(m_bodies, place.body);
         physics.DestroyBody(place.body);
         place.body = BodyHandle{};
     }
-    // The sheet drawn with its holes, and the water in them
+    // Out of the sound ice itself where it was shot, and the sheet drawn with its holes
+    std::vector<ThinIce> gone;
     std::vector<ThinIce> open;
     for (const IcePlace& each : m_ice)
     {
         if (each.ice.Open())
         {
             open.push_back(each.ice);
+            if (each.shot)
+            {
+                gone.push_back(each.ice);
+            }
         }
     }
-    MeshData left;
-    std::vector<MeshData> pieces;
-    ThinIce::Cut(m_iceSheet, open, left, pieces);
-    for (const ThinIce& each : open)
+    const auto work = [this, index, settled, walked = place.shot, own = place.ice, level = m_terrain.WaterLevel(), gone = std::move(gone), open = std::move(open)]
     {
-        each.Fringe(left);
+        auto made = std::make_shared<IceCut>();
+        made->index = index;
+        made->settled = settled;
+        made->walked = walked;
+        std::vector<MeshData> pieces;
+        if (walked)
+        {
+            MeshData stands;
+            std::vector<MeshData> out;
+            ThinIce::Cut(m_iceWalked, gone, stands, out);
+            made->stands = PhysicsWorld::PrepareMesh(stands);
+        }
+        ThinIce::Cut(m_iceSheet, open, made->left, pieces);
+        for (const ThinIce& each : open)
+        {
+            each.Fringe(made->left);
+        }
+        for (const MeshData& piece : pieces)
+        {
+            const auto first = static_cast<uint32_t>(made->holes.vertices.size());
+            made->holes.vertices.insert(made->holes.vertices.end(), piece.vertices.begin(), piece.vertices.end());
+            for (size_t v = first; v < made->holes.vertices.size(); ++v)
+            {
+                made->holes.vertices[v].position.y -= ThinIce::kFreeboard;
+            }
+            for (const uint32_t i : piece.indices)
+            {
+                made->holes.indices.push_back(first + i);
+            }
+        }
+        made->rim = own.Rim(level);
+        made->slabs = own.Slabs(level);
+        return made;
+    };
+    m_iceCutFor = &physics;
+    m_iceCut = std::async(aside ? std::launch::async : std::launch::deferred, work);
+    if (!aside)
+    {
+        FinishIce(scene);
     }
-    MeshData holes;
-    for (const MeshData& piece : pieces)
+}
+
+void SiteMap::FinishIce(Scene& scene)
+{
+    if (!m_iceCut.valid())
     {
-        const auto first = static_cast<uint32_t>(holes.vertices.size());
-        holes.vertices.insert(holes.vertices.end(), piece.vertices.begin(), piece.vertices.end());
-        for (size_t v = first; v < holes.vertices.size(); ++v)
-        {
-            holes.vertices[v].position.y -= ThinIce::kFreeboard;
-        }
-        for (const uint32_t i : piece.indices)
-        {
-            holes.indices.push_back(first + i);
-        }
+        return;
+    }
+    const std::shared_ptr<IceCut> cut = m_iceCut.get();
+    PhysicsWorld& physics = *m_iceCutFor;
+    const int index = cut->index;
+    IcePlace& place = m_ice[static_cast<size_t>(index)];
+    if (cut->walked)
+    {
+        const BodyHandle whole = m_iceBody;
+        m_iceBody = physics.CreateMeshBody(cut->stands, Transform{});
+        physics.SetTag(m_iceBody, Surfaces::StepOfSet("ice_cliff", false));
+        std::replace(m_bodies.begin(), m_bodies.end(), whole, m_iceBody);
+        physics.DestroyBody(whole);
     }
     const auto swap = [this](MeshHandle& mesh, const MeshData& data)
     {
@@ -5803,14 +5852,14 @@ void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settl
         std::replace(m_meshHandles.begin(), m_meshHandles.end(), mesh, made);
         mesh = made;
     };
-    swap(m_waterMesh, left);
+    swap(m_waterMesh, cut->left);
     if (m_iceHoles.IsValid())
     {
-        swap(m_iceHoles, holes);
+        swap(m_iceHoles, cut->holes);
     }
     else
     {
-        m_iceHoles = m_meshLibrary->Upload(holes, m_tag + "_ice_holes");
+        m_iceHoles = m_meshLibrary->Upload(cut->holes, m_tag + "_ice_holes");
         m_meshHandles.push_back(m_iceHoles);
     }
     Material broken = Material::Diffuse(glm::vec3(1.0f), 0.3f);
@@ -5829,11 +5878,10 @@ void SiteMap::OpenIce(Scene& scene, PhysicsWorld& physics, int index, bool settl
         m_entities.push_back(entity);
         return entity;
     };
-    const float level = m_terrain.WaterLevel();
-    stand(place.ice.Rim(level), Transform{}, broken);
-    for (ThinIce::Slab& slab : place.ice.Slabs(level))
+    stand(cut->rim, Transform{}, broken);
+    for (ThinIce::Slab& slab : cut->slabs)
     {
-        if (settled && slab.sinks)
+        if (cut->settled && slab.sinks)
         {
             continue;
         }
@@ -5978,6 +6026,10 @@ void SiteMap::DriftIce(IcePlace& place, float dt, const std::vector<glm::vec3>& 
 
 void SiteMap::UpdateIce(Scene& scene, float dt, const std::vector<glm::vec3>& feet)
 {
+    if (m_iceCut.valid() && m_iceCut.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    {
+        FinishIce(scene);
+    }
     for (IcePlace& place : m_ice)
     {
         // Fast, but seen to run

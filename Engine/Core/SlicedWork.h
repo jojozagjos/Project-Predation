@@ -3,6 +3,9 @@
 #include <chrono>
 #include <exception>
 #include <functional>
+#include <source_location>
+#include <string>
+#include <vector>
 
 namespace pred
 {
@@ -28,7 +31,9 @@ public:
     // From inside the work: true if there is any going on here a little at a time
     static bool Inside();
     // Stops here until the next step if its time is up, or straight away if it has only to wait
-    static void Rest(bool waiting);
+    static void Rest(bool waiting, std::source_location where);
+    // The longest runs with no place to stop in them, and where they were, the worst first
+    std::string Slowest() const;
 
 private:
     static void __stdcall Entry(void* self);
@@ -37,6 +42,15 @@ private:
     std::function<void()> m_work;
     std::exception_ptr m_failed;
     std::chrono::steady_clock::time_point m_since;
+    struct Run
+    {
+        double milliseconds = 0.0;
+        std::source_location from;
+        std::source_location to;
+    };
+    std::vector<Run> m_runs;
+    std::chrono::steady_clock::time_point m_restedAt;
+    std::source_location m_rested;
     double m_budget = 0.0;
     double m_longest = 0.0;
     void* m_fiber = nullptr;

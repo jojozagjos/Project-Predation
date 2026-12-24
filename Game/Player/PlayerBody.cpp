@@ -3,6 +3,7 @@
 #include "Engine/Animation/IK.h"
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Debug/FrameStats.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/DebugDraw.h"
 #include "Engine/Render/Mesh.h"
@@ -1120,8 +1121,94 @@ void PlayerBody::SetWeapon(Scene& scene, MeshLibrary& meshes, const WeaponDefini
     DestroyWeapon(scene);
 
     m_weaponId = definition->id;
+    if (TakeKeptWeapon(scene, meshes, *definition))
+    {
+        return;
+    }
     m_weaponVisual = BuildWeaponVisual(*definition, m_textures);
     BuildWeaponEntities(scene, meshes, *definition);
+    KeepWeapon(*definition, scene, meshes);
+}
+
+struct PlayerBody::MadeWeapon
+{
+    uint32_t forgotten = 0;
+    const MeshLibrary* library = nullptr;
+    WeaponVisual visual; // without its meshes, which are uploaded
+    std::vector<MeshHandle> meshes;
+    std::vector<Material> materials;
+    std::vector<RoundsShown> rounds;
+    std::array<GunShape, 2> at;
+    std::vector<GunShape> parts;
+
+    static std::map<std::string, MadeWeapon>& All()
+    {
+        static std::map<std::string, MadeWeapon> all;
+        return all;
+    }
+};
+
+void PlayerBody::KeepWeapon(const WeaponDefinition& definition, const Scene& scene, const MeshLibrary& meshes) const
+{
+    MadeWeapon made;
+    made.forgotten = WeaponModelsForgotten();
+    made.library = &meshes;
+    made.visual = m_weaponVisual;
+    for (WeaponVisual::Part& part : made.visual.parts)
+    {
+        part.mesh = MeshData{};
+    }
+    for (const Entity part : m_weaponParts)
+    {
+        const MeshRenderer* renderer = scene.GetMeshRenderer(part);
+        if (renderer == nullptr || !renderer->mesh.IsValid())
+        {
+            return;
+        }
+        made.meshes.push_back(renderer->mesh);
+        made.materials.push_back(renderer->material);
+    }
+    made.rounds = m_roundsShown;
+    made.at = m_gunAt;
+    made.parts = m_gunParts;
+    MadeWeapon::All()[definition.key] = std::move(made);
+}
+
+bool PlayerBody::TakeKeptWeapon(Scene& scene, const MeshLibrary& meshes, const WeaponDefinition& definition)
+{
+    const auto found = MadeWeapon::All().find(definition.key);
+    if (found == MadeWeapon::All().end() || found->second.forgotten != WeaponModelsForgotten() || found->second.library != &meshes)
+    {
+        return false;
+    }
+    const MadeWeapon& made = found->second;
+    m_weaponVisual = made.visual;
+    for (size_t i = 0; i < made.meshes.size(); ++i)
+    {
+        m_weaponParts.push_back(scene.CreateMeshEntity("weapon_" + definition.key + "_" + made.visual.parts[i].name, Transform{}, made.meshes[i], made.materials[i]));
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(m_weaponParts.back()))
+        {
+            renderer->blocksSky = false; // MeshRenderer::blocksSky
+        }
+        m_weaponPartTransforms.emplace_back();
+    }
+    m_roundsShown = made.rounds;
+    m_gunAt = made.at;
+    m_gunParts = made.parts;
+    m_fingerFit = {};
+    m_weaponEntity = m_weaponParts.empty() ? Entity{} : m_weaponParts.front();
+    m_hasWeapon = true;
+    m_supportRejoin = 0.0f;
+    return true;
+}
+
+void PlayerBody::PrepareWeapons(Scene& scene, MeshLibrary& meshes, std::span<const WeaponDefinition> weapons)
+{
+    for (const WeaponDefinition& weapon : weapons)
+    {
+        SetWeapon(scene, meshes, &weapon);
+    }
+    SetWeapon(scene, meshes, nullptr);
 }
 
 float PlayerBody::WeaponClipSeconds(const std::string& name) const
@@ -3656,11 +3743,8 @@ void PlayerBody::ThrowMagazine(Scene& scene)
                 continue;
             }
             thrown.pieces.push_back({renderer->mesh, renderer->material});
-            for (const MeshVertex& vertex : part.mesh.vertices)
-            {
-                low = glm::min(low, vertex.position);
-                high = glm::max(high, vertex.position);
-            }
+            low = glm::min(low, part.low);
+            high = glm::max(high, part.high);
         }
         if (!thrown.pieces.empty())
         {
@@ -3909,9 +3993,9 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     {
         m_bodyYaw = view.yaw;
     }
-    UpdatePosture(state, view, playerConfig, dt);
-    UpdateArms(state, view, physics, dt);
-    UpdateLegs(state, view, playerConfig, physics, dt);
+    { PRED_PROFILE_SCOPE("Body: posture"); UpdatePosture(state, view, playerConfig, dt); }
+    { PRED_PROFILE_SCOPE("Body: arms"); UpdateArms(state, view, physics, dt); }
+    { PRED_PROFILE_SCOPE("Body: legs"); UpdateLegs(state, view, playerConfig, physics, dt); }
     if (m_mantleFade > 0.001f)
     {
         UpdateMantleLegs(state, m_mantleFade);
@@ -3930,7 +4014,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
             m_pose.OverwriteGlobal(static_cast<BoneIndex>(i), turn * m_pose.Global(static_cast<BoneIndex>(i)));
         }
     }
-    PushToScene(scene);
+    { PRED_PROFILE_SCOPE("Body: to scene"); PushToScene(scene); }
     // One frame of placing
     m_placeLimbs = false;
 }

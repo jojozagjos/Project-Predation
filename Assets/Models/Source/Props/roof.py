@@ -297,7 +297,7 @@ def dome():
         with p.at(yaw=15 * k):
             p.box("Enamel", (r - 0.13, 0.25, -0.05), (r - 0.06, 1.43, 0.05), 0.004, tint=PALE)
             p.cyl("DarkSteel", (r + 0.02, 1.36, 0.4), 0.06, 0.05, "x", 12)
-    p.lathe("DarkSteel", [(r + 0.1, 1.5), (r + 0.1, 1.62), (r - 0.05, 1.64)], (0, 0, 0), "y", 72)
+    p.lathe("DarkSteel", [(r - 0.1, 1.495), (r + 0.1, 1.495), (r + 0.1, 1.62), (r - 0.05, 1.64)], (0, 0, 0), "y", 72)
     n = 18
     skin = [(r * math.cos(0.5 * math.pi * k / n), 1.62 + r * 0.95 * math.sin(0.5 * math.pi * k / n)) for k in range(n)] + [(0.0, 1.62 + r * 0.95)]
     p.lathe("Enamel", skin, (0, 0, 0), "y", 72, tint=(1.05, 1.06, 1.06))

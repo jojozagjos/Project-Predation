@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <future>
+#include <source_location>
 #include <type_traits>
 #include <utility>
 
@@ -13,16 +14,16 @@ namespace pred
 void LoadingPulse();
 // The same, from a place where work done a little at a time may stop until the next frame (SlicedWork): nothing of the
 // scene's or the meshes' may be held on to over it
-void LoadingRest(bool waiting = false);
+void LoadingRest(bool waiting = false, std::source_location where = std::source_location::current());
 bool LoadingSliced();
 
 // What another thread is making, the game kept going meanwhile
 template <typename T>
-T LoadingAwait(std::future<T>& made)
+T LoadingAwait(std::future<T>& made, std::source_location where = std::source_location::current())
 {
     while (made.wait_for(std::chrono::milliseconds(LoadingSliced() ? 0 : 3)) != std::future_status::ready)
     {
-        LoadingRest(true);
+        LoadingRest(true, where);
     }
     return made.get();
 }
@@ -38,10 +39,10 @@ auto LoadingThread(Work work)
                       });
 }
 template <typename Work>
-auto LoadingAside(Work&& work)
+auto LoadingAside(Work&& work, std::source_location where = std::source_location::current())
 {
     auto made = LoadingThread(std::forward<Work>(work));
-    return LoadingAwait(made);
+    return LoadingAwait(made, where);
 }
 // Set by whatever draws the loading screen, for as long as it is up
 void SetLoadingPulse(void (*pulse)(void* context), void* context);

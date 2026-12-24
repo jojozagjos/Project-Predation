@@ -1276,16 +1276,11 @@ void PredationGame::RenderMapSystem(const StarSystem& system, bgfx::ViewId sky, 
     m_app->GetSkyRenderer().Draw(sky, space, view, projection);
 
     const float time = static_cast<float>(std::fmod(m_campaign.clock, 100000.0));
-    m_planets.Star(bodies, glow, glm::vec3(0.0f), SystemMapView::kStarRadius * std::clamp(std::sqrt(system.starRadius), 0.7f, 1.6f),
-                   system.starColor, m_mapView.Right(), m_mapView.Up(), time);
-    // Its companion, where it has one
-    if (system.HasCompanion())
+    const std::vector<SystemMapView::Sun> suns = SystemMapView::Suns(system, m_campaign.clock);
+    for (size_t i = 0; i < suns.size(); ++i)
     {
-        const glm::vec3 au = system.CompanionAt(m_campaign.clock);
-        const bool close = system.companionApart < 1.0f;
-        const glm::vec3 at = close ? glm::normalize(au) * (SystemMapView::kStarRadius * 3.2f) : SystemMapView::Place(system, au);
-        m_planets.Star(bodies, glow, at, SystemMapView::kStarRadius * std::clamp(std::sqrt(system.companionRadius), 0.5f, 1.4f) * 0.8f,
-                       system.companionColor, m_mapView.Right(), m_mapView.Up(), time + 17.0f);
+        m_planets.Star(bodies, glow, suns[i].at, suns[i].radius, i == 0 ? system.starColor : system.companionColor, m_mapView.Right(), m_mapView.Up(),
+                       time + 17.0f * static_cast<float>(i));
     }
 
     // Distance rings, faint, at so many astronomical units
@@ -1313,6 +1308,7 @@ void PredationGame::RenderMapSystem(const StarSystem& system, bgfx::ViewId sky, 
 
     const std::vector<SystemMapView::Drawn> drawn = SystemMapView::Layout(system, m_campaign.clock);
     const bool ours = system.id.Packed() == m_campaign.system && !m_campaign.travel.interstellar;
+    const glm::vec3 sunlight = system.LightColor();
     for (const Body& body : system.bodies)
     {
         const SystemMapView::Drawn& at = drawn[body.index];
@@ -1326,8 +1322,8 @@ void PredationGame::RenderMapSystem(const StarSystem& system, bgfx::ViewId sky, 
         model = glm::scale(model, glm::vec3(at.radius));
         const glm::vec3 towardsStar = glm::length(at.at) > 1.0e-4f ? -glm::normalize(at.at) : glm::vec3(0.0f, 1.0f, 0.0f);
         const PlanetLook look = LookNow(body);
-        m_planets.Body(bodies, model, look, towardsStar, system.starColor, time * 0.02f);
-        m_planets.Rings(glow, ringModel, look, towardsStar, system.starColor);
+        m_planets.Body(bodies, model, look, towardsStar, sunlight, time * 0.02f);
+        m_planets.Rings(glow, ringModel, look, towardsStar, sunlight);
 
         // Its orbit: faint, brighter for the one picked out
         const bool picked = body.index == m_mapSelected;

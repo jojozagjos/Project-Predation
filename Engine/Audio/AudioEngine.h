@@ -242,6 +242,19 @@ private:
 
     // One lock over the voices and the listener
     mutable std::mutex m_mutex;
+    // Those waiting for it: the mixer lets them in between one block and the next
+    mutable std::atomic<int> m_asking{0};
+    class Hold
+    {
+    public:
+        explicit Hold(const AudioEngine& engine);
+        ~Hold();
+        Hold(const Hold&) = delete;
+        Hold& operator=(const Hold&) = delete;
+
+    private:
+        const AudioEngine& m_engine;
+    };
     std::vector<Voice> m_voices;
     std::vector<SoundData> m_sounds;
     std::unordered_map<std::string, SoundId> m_byName;

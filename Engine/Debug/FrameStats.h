@@ -3,10 +3,29 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace pred
 {
+// How long has passed, and how much of that this thread was running
+class ThreadClock
+{
+public:
+    ThreadClock() { Lap(); }
+    struct Passed
+    {
+        double milliseconds = 0.0;
+        double idle = 0.0;
+    };
+    Passed Lap();
+
+private:
+    std::chrono::steady_clock::time_point m_last{};
+    uint64_t m_lastTicks = 0;
+    uint64_t m_lastRun = 0;
+};
+
 // Lightweight per-frame timing used by the F3 overlay
 class FrameStats
 {
@@ -15,13 +34,14 @@ public:
     {
         const char* name;
         double milliseconds;
+        double idle = 0.0; // of that, not running: waiting, or put aside for another thread
     };
 
     static FrameStats& Instance();
 
     void BeginFrame();
     void EndFrame();
-    void AddTiming(const char* name, double milliseconds);
+    void AddTiming(const char* name, const ThreadClock::Passed& passed);
 
     float FrameMs() const { return m_lastFrameMs; }
     float AverageFrameMs() const;
@@ -49,6 +69,7 @@ private:
     std::vector<Timing> m_currentTimings;
     std::vector<Timing> m_previousTimings;
     std::vector<std::string> m_names;
+    std::unordered_map<const char*, size_t> m_rows; // by the literal itself, not what it says
     std::vector<double> m_smoothed;
 };
 
@@ -56,34 +77,31 @@ private:
 class LapTimer
 {
 public:
-    LapTimer() : m_last(std::chrono::steady_clock::now()) {}
     void Mark(const char* name)
     {
-        const auto now = std::chrono::steady_clock::now();
+        const ThreadClock::Passed passed = m_clock.Lap();
         if (name != nullptr)
         {
-            FrameStats::Instance().AddTiming(name, std::chrono::duration<double, std::milli>(now - m_last).count());
+            FrameStats::Instance().AddTiming(name, passed);
         }
-        m_last = now;
     }
 
 private:
-    std::chrono::steady_clock::time_point m_last;
+    ThreadClock m_clock;
 };
 
 class ScopedTimer
 {
 public:
-    explicit ScopedTimer(const char* name) : m_name(name), m_start(std::chrono::steady_clock::now()) {}
+    explicit ScopedTimer(const char* name) : m_name(name) {}
     ~ScopedTimer()
     {
-        const auto end = std::chrono::steady_clock::now();
-        FrameStats::Instance().AddTiming(m_name, std::chrono::duration<double, std::milli>(end - m_start).count());
+        FrameStats::Instance().AddTiming(m_name, m_clock.Lap());
     }
 
 private:
     const char* m_name;
-    std::chrono::steady_clock::time_point m_start;
+    ThreadClock m_clock;
 };
 
 } // namespace pred

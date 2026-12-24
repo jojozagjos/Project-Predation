@@ -155,10 +155,26 @@ TEST_CASE("A lamp is put in the cells of the view its light reaches, and in none
     int farLeft = 0;
     for (const int cell : cells)
     {
-        farLeft += (column(cell) == 0 && slice(cell) > 12) ? 1 : 0;
+        farLeft += (column(cell) == 0 && slice(cell) > SceneRenderer::kClusterSlices / 2) ? 1 : 0;
     }
     CHECK(farLeft == 0);
     CHECK(cells.size() < static_cast<size_t>(kAcross * kUp * SceneRenderer::kClusterSlices / 2));
+
+    // Kept in its room, no further than the room goes
+    SceneRenderer::ClusterCells(view, projection, {0.0f, 0.0f, -20.0f}, 12.0f, false, {}, {}, cells);
+    const size_t open = cells.size();
+    SceneRenderer::ClusterCells(view, projection, {0.0f, 0.0f, -20.0f}, 12.0f, true, {-2.0f, -2.0f, -22.0f}, {2.0f, 2.0f, -18.0f}, cells);
+    CHECK_FALSE(cells.empty());
+    CHECK(cells.size() < open / 4);
+    // The same in lots of slices as all at once
+    std::vector<int> lots;
+    for (int from = 0; from < SceneRenderer::kClusterSlices; from += 4)
+    {
+        std::vector<int> some;
+        SceneRenderer::ClusterCells(view, projection, {0.0f, 0.0f, -20.0f}, 12.0f, true, {-2.0f, -2.0f, -22.0f}, {2.0f, 2.0f, -18.0f}, some, from, from + 4);
+        lots.insert(lots.end(), some.begin(), some.end());
+    }
+    CHECK(lots == cells);
 
     // Kept in a box that ends before the view
     SceneRenderer::ClusterCells(view, projection, {0.0f, 0.0f, -5.0f}, 5.0f, true, {-1.0f, -1.0f, 1.0f}, {1.0f, 1.0f, 3.0f}, cells);
@@ -219,4 +235,24 @@ TEST_CASE("A failing lamp dark for the moment is still gathered, giving no light
     REQUIRE(lit.size() == 1);
     CHECK(lit[0].intensity == 0.0f);
     CHECK(lit[0].shadowKey != 0u);
+}
+
+TEST_CASE("A lamp packed for the shader is where it was, and reaches no less far", "[render][lights]")
+{
+    for (const glm::vec3& at : {glm::vec3(0.0f), glm::vec3(12.34f, -5.6f, 78.9f), glm::vec3(-400.0f, 30.0f, 211.0f), glm::vec3(700.0f, 0.0f, 0.0f)})
+    {
+        for (const float range : {0.5f, 7.0f, 20.0f, 90.0f})
+        {
+            const std::array<uint16_t, 4> packed = SceneRenderer::PackReference(at, range, 300);
+            CHECK(packed[3] / 128 == 300);
+            const float reach = static_cast<float>(packed[3] % 128) * 0.25f;
+            glm::vec3 back;
+            for (int c = 0; c < 3; ++c)
+            {
+                back[c] = (static_cast<float>(packed[static_cast<size_t>(c)]) / 65535.0f - 0.5f) * 1024.0f;
+            }
+            // The longest reach the shader takes for any at all
+            CHECK((reach > 31.7f || reach >= range + glm::distance(back, at)));
+        }
+    }
 }

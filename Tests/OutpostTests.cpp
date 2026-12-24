@@ -14,10 +14,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <iterator>
 #include <map>
+#include <numeric>
+#include <set>
 #include <string>
 
 using namespace pred;
@@ -175,6 +178,87 @@ void Gather(const Layout& layout, OverlapFinder& finder, std::vector<TurnedBox>&
 }
 } // namespace
 
+TEST_CASE("Every prop hangs together: no piece of one is apart from the rest", "[outpost][kit][whole]")
+{
+    // Held by what they are set in, not by one another
+    const std::set<std::string> held{"adit_steel_bay", "adit_timber_bay", "pipe_rack_bay", "pipe_rack_end_a", "pipe_rack_end_b", "lift_landing", "hung_spanners",
+                                     "basin", "sea_ladder_head", "survey_battens_both"};
+    std::vector<std::string> apart;
+    for (const std::string& name : PropKit::Names())
+    {
+        if (held.count(name) > 0)
+        {
+            continue;
+        }
+        // Its pieces, by the corners they share
+        std::vector<glm::vec3> corners;
+        for (const PropKit::Part& part : PropKit::Find(name))
+        {
+            for (const uint32_t index : part.mesh.indices)
+            {
+                corners.push_back(part.mesh.vertices[index].position);
+            }
+        }
+        std::map<std::array<int, 3>, size_t> known;
+        std::vector<size_t> up(corners.size() / 3);
+        std::iota(up.begin(), up.end(), size_t{0});
+        const auto root = [&](size_t i)
+        {
+            while (up[i] != i)
+            {
+                i = up[i] = up[up[i]];
+            }
+            return i;
+        };
+        for (size_t i = 0; i < corners.size(); ++i)
+        {
+            const glm::vec3 at = glm::round(corners[i] * 2000.0f);
+            const auto [found, fresh] = known.try_emplace({static_cast<int>(at.x), static_cast<int>(at.y), static_cast<int>(at.z)}, i / 3);
+            if (!fresh)
+            {
+                up[root(i / 3)] = root(found->second);
+            }
+        }
+        std::map<size_t, TurnedBox> pieces;
+        for (size_t t = 0; t < up.size(); ++t)
+        {
+            std::vector<glm::vec3>& drawn = pieces[root(t)].drawn;
+            drawn.insert(drawn.end(), corners.begin() + static_cast<std::ptrdiff_t>(t * 3), corners.begin() + static_cast<std::ptrdiff_t>(t * 3 + 3));
+        }
+        std::vector<TurnedBox> all;
+        float foot = 1.0e9f;
+        for (auto& [at, piece] : pieces)
+        {
+            glm::vec3 lo{1.0e9f};
+            glm::vec3 hi{-1.0e9f};
+            for (const glm::vec3& p : piece.drawn)
+            {
+                lo = glm::min(lo, p);
+                hi = glm::max(hi, p);
+            }
+            foot = std::min(foot, lo.y);
+            TurnedBox box = TurnedBox::Of(name, glm::mat4(1.0f), lo, hi);
+            box.drawn = std::move(piece.drawn);
+            all.push_back(std::move(box));
+        }
+        if (all.size() < 2)
+        {
+            continue;
+        }
+        // What stands lowest or lies on the ground is held; anything not joined to it is afloat
+        const std::vector<std::string> loose = FloatingParts(all, std::max(foot, 0.0f), 0.006f);
+        for (size_t i = 0; i < loose.size() && i < 3; ++i)
+        {
+            apart.push_back(loose[i] + (loose.size() > 3 && i == 0 ? " and " + std::to_string(loose.size() - 1) + " more" : ""));
+        }
+    }
+    for (const std::string& line : apart)
+    {
+        UNSCOPED_INFO(line);
+    }
+    CHECK(apart.empty());
+}
+
 TEST_CASE("Nothing at an outpost shares a face with anything else, turned or shaped or part of a building", "[outpost][flicker]")
 {
     for (const uint32_t seed : {3u, 7u, 21u, 33u, 11u, 9u})
@@ -183,7 +267,9 @@ TEST_CASE("Nothing at an outpost shares a face with anything else, turned or sha
         OverlapFinder finder;
         std::vector<TurnedBox> solids;
         Gather(*layout, finder, solids, true);
-        const auto found = finder.Find(solids, KestrelStation::kSlabTop + 0.01f, [](const std::string& a, const std::string& b) { return (Stuff(a) == Stuff(b) && a.find("prop ") == std::string::npos) || (a.find("prop fence") == 0 && b.find("prop fence") == 0); });
+        const auto found = finder.Find(solids, KestrelStation::kSlabTop + 0.01f, [](const std::string& a, const std::string& b) { return (Stuff(a) == Stuff(b) && a.find("prop ") == std::string::npos) || (a.find("prop fence") == 0 && b.find("prop fence") == 0) ||
+                                                                                                                                           // A door control's face stands 2.5 mm out of its case
+                                                                                                                                           (a.find("parked_control") == 0 && b.find("parked_control") == 0); });
         std::map<std::string, int> seen;
         std::string text;
         for (const OverlapFinder::Found& one : found)
@@ -468,6 +554,72 @@ TEST_CASE("Letters keep to their places and face whoever reads them", "[outpost]
             CHECK(cross.z < 1.0e-7f);
         }
     }
+}
+
+TEST_CASE("Made ground has a side wherever it ends", "[outpost]")
+{
+    using Kind = pred::OutpostGround::Kind;
+    pred::OutpostGround ground;
+    ground.Way(Kind::Path, {{-18.0f, 11.3f}, {-3.0f, 13.1f}, {4.0f, 21.0f}, {15.0f, 21.4f}}, 2.4f, false);
+    ground.Way(Kind::Path, {{-16.0f, -9.0f}, {-7.5f, -14.0f}, {3.0f, -12.2f}, {9.0f, -20.0f}}, 2.4f, true);
+    ground.roads.push_back({{{-30.0f, 0.0f}, {2.0f, 1.0f}, {24.0f, 13.0f}}, 5.0f, 3.0f});
+    ground.Carriageways();
+    ground.Pavements();
+    ground.Rect(Kind::Plaza, {-14.0f, 5.0f, -9.0f, 16.0f});
+    ground.Disc(Kind::Yard, {10.0f, -10.0f}, 5.3f);
+    ground.Fill(Kind::Plaza, 0.8f);
+    ground.Fill(Kind::Plaza, 2.6f, [](const glm::vec2& at) { return at.x > 0.0f; });
+    pred::ModelAsset model;
+    ground.Draw(0.0f, -0.12f, model);
+    // Every upright face's foot, as a line on the ground
+    std::vector<std::pair<glm::vec2, glm::vec2>> sides;
+    for (const pred::ModelPart& part : model.parts)
+    {
+        const pred::MeshData& mesh = part.mesh;
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            const glm::vec3 p[3] = {mesh.vertices[mesh.indices[i]].position + part.position, mesh.vertices[mesh.indices[i + 1]].position + part.position,
+                                    mesh.vertices[mesh.indices[i + 2]].position + part.position};
+            const glm::vec3 face = glm::cross(p[1] - p[0], p[2] - p[0]);
+            if (glm::length(face) < 1.0e-8f || std::abs(glm::normalize(face).y) > 0.1f || std::min({p[0].y, p[1].y, p[2].y}) > -0.1f)
+            {
+                continue;
+            }
+            for (int k = 0; k < 3; ++k)
+            {
+                sides.emplace_back(glm::vec2(p[k].x, p[k].z), glm::vec2(p[(k + 1) % 3].x, p[(k + 1) % 3].z));
+            }
+        }
+    }
+    int edges = 0;
+    int missing = 0;
+    for (float z = -24.0f; z < 26.0f; z += 0.37f)
+    {
+        bool before = false;
+        for (float x = -26.0f; x < 28.0f; x += 0.05f)
+        {
+            const bool made = ground.At({x, z}) != pred::OutpostGround::kBare;
+            if (made != before && x > -25.9f)
+            {
+                ++edges;
+                float nearest = 1.0e9f;
+                for (const auto& [a, b] : sides)
+                {
+                    const glm::vec2 ab = b - a;
+                    const float t = std::clamp(glm::dot(glm::vec2(x, z) - a, ab) / std::max(glm::dot(ab, ab), 1.0e-8f), 0.0f, 1.0f);
+                    nearest = std::min(nearest, glm::distance(glm::vec2(x, z), a + ab * t));
+                }
+                if (nearest > 0.12f)
+                {
+                    ++missing;
+                    UNSCOPED_INFO("none at " << x << ", " << z);
+                }
+            }
+            before = made;
+        }
+    }
+    CHECK(edges > 200);
+    CHECK(missing == 0);
 }
 
 TEST_CASE("A kerb comes down to a drive that crosses it", "[outpost]")

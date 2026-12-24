@@ -775,7 +775,31 @@ MeshData Shape(const Placed& placed, const SiteTerrain* terrain)
     }
     default: break;
     }
-    SmoothNormals(mesh);
+    if (placed.kind == Kind::Crystals)
+    {
+        // Every face of them flat
+        MeshData cut;
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            MeshVertex corners[3] = {mesh.vertices[mesh.indices[i]], mesh.vertices[mesh.indices[i + 1]], mesh.vertices[mesh.indices[i + 2]]};
+            const glm::vec3 face = glm::cross(corners[1].position - corners[0].position, corners[2].position - corners[0].position);
+            if (glm::length(face) < 1.0e-6f)
+            {
+                continue;
+            }
+            for (MeshVertex& corner : corners)
+            {
+                corner.normal = glm::normalize(face);
+                cut.indices.push_back(static_cast<uint32_t>(cut.vertices.size()));
+                cut.vertices.push_back(corner);
+            }
+        }
+        mesh = std::move(cut);
+    }
+    else
+    {
+        SmoothNormals(mesh);
+    }
     // Its own shade of the world's rock
     const auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
     const uint32_t colour = byte(placed.tint.r * 0.88f) | (byte(placed.tint.g * 0.88f) << 8) | (byte(placed.tint.b * 0.88f) << 16) | (255u << 24);

@@ -1458,6 +1458,10 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
     // Where it lives, if it lives here
 
     m_brain.Update(senses, dt);
+    if (glm::vec3 from; m_brain.TakeStart(from, m_startled))
+    {
+        Start(from, m_startled);
+    }
     // Standing up like a person (CreatureAnatomy::uprightLean)
     if (m_anatomy.uprightLean > 0.0f)
     {
@@ -1622,6 +1626,19 @@ void Creature::Update(CreatureSenses senses, float time, float dt)
         m_anchor = m_position;
     }
     SyncBody(dt);
+}
+
+void Creature::Start(const glm::vec3& from, float strength)
+{
+    if (!Alive() || m_down || m_skin == nullptr)
+    {
+        return;
+    }
+    glm::vec3 away = Eye() - from;
+    away.y = 0.0f;
+    away = glm::length(away) > 1e-3f ? glm::normalize(away) : -Forward();
+    m_rig.Flinch(m_skin->chest, away, 0.4f * strength);
+    m_startle = std::max(m_startle, std::min(0.4f + strength, 1.0f));
 }
 
 void Creature::Show(RigAction action)

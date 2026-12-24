@@ -93,6 +93,11 @@ TEST_CASE("What is wholly behind a wall is hidden by it, and nothing that could 
     CHECK_FALSE(buffer.Hides({-3.0f, 6.0f, -10.0f}, 0.5f));
     // A thing with its edge just showing in the doorway
     CHECK_FALSE(buffer.Hides({1.9f, 1.5f, -10.0f}, 0.9f));
+    // How far can be seen each way: to the wall's face, and any distance through the doorway or over it
+    CHECK(buffer.Deepest(0.25f, 0.3f, 0.48f, 0.52f) == Catch::Approx(5.0f).margin(0.05f));
+    CHECK(buffer.Deepest(0.48f, 0.52f, 0.48f, 0.52f) > 1000.0f);
+    CHECK(buffer.Deepest(0.25f, 0.5f, 0.48f, 0.52f) > 1000.0f);
+    CHECK(buffer.Deepest(0.25f, 0.3f, 0.0f, 0.52f) > 1000.0f);
     // Standing on a floor, what is under it
     OcclusionBuffer floor;
     floor.Begin(glm::lookAt(eye, eye + glm::vec3(0.0f, -0.5f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f)), projection);

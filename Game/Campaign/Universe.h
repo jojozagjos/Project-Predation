@@ -315,6 +315,10 @@ struct StarSystem
     float companionPhase = 0.0f;
     bool HasCompanion() const { return !companion.empty(); }
     glm::vec3 CompanionAt(double time) const;
+    bool ClosePair() const { return HasCompanion() && companionApart < 1.0f; }
+    // How much of a close pair's light is the second star's, and the colour of the two together
+    float SecondShare() const { return ClosePair() ? companionLuminosity / (luminosity > 1.0e-4f ? luminosity : 1.0e-4f) : 0.0f; }
+    glm::vec3 LightColor() const { return starColor * (1.0f - SecondShare()) + companionColor * SecondShare(); }
     std::vector<Body> bodies;
     // The settled world with a hub, and the hub's place among its landing regions, or -1
     int hub = -1;

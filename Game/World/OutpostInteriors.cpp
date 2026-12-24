@@ -1,6 +1,7 @@
 #include "Game/World/OutpostInteriors.h"
 
 #include "Engine/Core/Denormals.h"
+#include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/World/FacilityMall.h"
@@ -10,9 +11,9 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <string>
+#include <thread>
 
 namespace pred
 {
@@ -85,26 +86,24 @@ void OutpostInteriors::Set(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phys
         PRED_LOG_INFO(Gameplay, "Outpost building at {:.0f} {:.0f} to {:.0f} {:.0f}, {} storeys, its way in at {:.1f} {:.1f} {:.1f} facing {}", entry.plan.box.x, entry.plan.box.y, entry.plan.box.z,
                       entry.plan.box.w, entry.plan.layout.floors, door.x, door.y, door.z, entry.plan.layout.exits.empty() ? -1 : entry.plan.layout.exits.front().side);
     }
-    PrepareNext();
+    PrepareAhead();
 }
 
-void OutpostInteriors::PrepareNext()
+void OutpostInteriors::PrepareAhead()
 {
-    if (Done())
+    const size_t most = std::clamp<size_t>(std::thread::hardware_concurrency() / 3, 1, 4);
+    for (size_t i = m_next; i < std::min(m_next + most, m_entries.size()); ++i)
     {
-        return;
+        if (!m_entries[i].prepared.valid())
+        {
+            m_entries[i].prepared = LoadingThread(
+                [layout = m_entries[i].plan.layout]
+                {
+                    FlushDenormals();
+                    return FacilityMap::Prepare(layout);
+                });
+        }
     }
-    m_prepared = std::async(std::launch::async,
-                            [layout = m_entries[m_next].plan.layout]
-                            {
-                                FlushDenormals();
-                                return FacilityMap::Prepare(layout);
-                            });
-}
-
-bool OutpostInteriors::Ready() const
-{
-    return m_prepared.valid() && m_prepared.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
 bool OutpostInteriors::BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, WorldObjects::Placements& doors)
@@ -113,13 +112,15 @@ bool OutpostInteriors::BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld
     {
         return false;
     }
-    const size_t index = m_next++;
+    const size_t index = m_next;
+    PrepareAhead();
+    const std::shared_ptr<FacilityMap::Prepared> prepared = LoadingAwait(m_entries[index].prepared);
+    ++m_next;
+    PrepareAhead();
     Entry& entry = m_entries[index];
     RemoveStandIn(scene, physics, entry);
     entry.map = std::make_unique<FacilityMap>();
-    entry.map->Build(entry.plan.layout, entry.plan.layout.seed, scene, meshes, physics, lights, "outpost_b" + std::to_string(index) + "_", m_structure,
-                     m_prepared.valid() ? m_prepared.get() : FacilityMap::Prepare(entry.plan.layout));
-    PrepareNext();
+    entry.map->Build(entry.plan.layout, entry.plan.layout.seed, scene, meshes, physics, lights, "outpost_b" + std::to_string(index) + "_", m_structure, prepared);
     // Nothing lying about in it to be had for nothing
     doors = WorldObjects::Placements{};
     doors.doors = entry.map->Placements().doors;
@@ -132,6 +133,19 @@ bool OutpostInteriors::BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld
         m_lifts.push_back(shaft);
     }
     return true;
+}
+
+std::vector<WorldObjects::Placements> OutpostInteriors::Doors() const
+{
+    std::vector<WorldObjects::Placements> all;
+    for (const Entry& entry : m_entries)
+    {
+        if (entry.map != nullptr)
+        {
+            all.emplace_back().doors = entry.map->Placements().doors;
+        }
+    }
+    return all;
 }
 
 void OutpostInteriors::SetClocks(Scene& scene, float hour) const
@@ -221,6 +235,16 @@ void OutpostInteriors::FillOccluders(OcclusionBuffer& into, const glm::mat4& vie
     SiteMap::FillOccludersOf(built, into, view, projection, eye);
 }
 
+bool OutpostInteriors::BoxRound(const glm::vec3& at, glm::vec2& low, glm::vec2& high) const
+{
+    return std::any_of(m_entries.begin(), m_entries.end(), [&](const Entry& entry)
+                       {
+                           low = glm::vec2(entry.plan.box.x, entry.plan.box.y) - 1.0f;
+                           high = glm::vec2(entry.plan.box.z, entry.plan.box.w) + 1.0f;
+                           return at.x > low.x && at.x < high.x && at.z > low.y && at.z < high.y;
+                       });
+}
+
 bool OutpostInteriors::Indoors(const glm::vec3& at) const
 {
     return std::any_of(m_entries.begin(), m_entries.end(), [&](const Entry& entry)
@@ -264,10 +288,6 @@ std::vector<std::pair<glm::vec3, glm::vec3>> OutpostInteriors::Mirrors() const
 
 void OutpostInteriors::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
 {
-    if (m_prepared.valid())
-    {
-        m_prepared.get();
-    }
     // The last built first
     for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it)
     {

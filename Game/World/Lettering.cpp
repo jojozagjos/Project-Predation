@@ -87,7 +87,7 @@ const Glyph* Find(char c)
     return nullptr;
 }
 
-// Five dots and one between letters
+// On a display, five dots and one between letters
 constexpr int kAdvance = 6;
 
 // A letter by its strokes, one dot wide, in a box of five by seven, up from its foot
@@ -247,25 +247,93 @@ std::vector<std::array<glm::vec2, 4>> Pieces(char letter)
             pieces.push_back({rightFrom, rightTo, leftTo, leftFrom});
         }
     }
+    // Wider than the rest
+    if (const char upper = static_cast<char>(std::toupper(static_cast<unsigned char>(letter))); upper == 'M' || upper == 'W')
+    {
+        for (std::array<glm::vec2, 4>& piece : pieces)
+        {
+            for (glm::vec2& p : piece)
+            {
+                p.x = 2.5f + (p.x - 2.5f) * 1.15f;
+            }
+        }
+    }
     return pieces;
+}
+
+// Where each letter's box starts along the line, in dots, by how wide it is itself; and how long the whole line is
+struct Line
+{
+    std::vector<float> starts;
+    float length = 0.0f;
+};
+Line Set(const std::string& text)
+{
+    static const std::array<std::pair<float, float>, 128> kReach = []
+    {
+        std::array<std::pair<float, float>, 128> reach{};
+        for (size_t c = 0; c < reach.size(); ++c)
+        {
+            float low = 1.0e6f;
+            float high = -1.0e6f;
+            for (const std::array<glm::vec2, 4>& piece : Pieces(static_cast<char>(c)))
+            {
+                for (const glm::vec2& p : piece)
+                {
+                    low = std::min(low, p.x);
+                    high = std::max(high, p.x);
+                }
+            }
+            reach[c] = low > high ? std::pair{0.0f, 0.0f} : std::pair{low, high};
+        }
+        return reach;
+    }();
+    // Pairs that would stand too far apart
+    static const std::string kClose = "AV VA AY YA AT TA AW WA LT LY LV LW TJ FA PA TO OT ";
+    constexpr float kBetween = 1.15f;
+    constexpr float kSpace = 3.0f;
+    Line line;
+    float pen = 0.0f;
+    char last = ' ';
+    for (const char c : text)
+    {
+        const char upper = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        const auto& [low, high] = kReach[static_cast<unsigned char>(upper) & 127u];
+        if (high <= low)
+        {
+            line.starts.push_back(pen);
+            pen += kSpace;
+            last = ' ';
+            continue;
+        }
+        if (last != ' ' && kClose.find(std::string{last, upper, ' '}) != std::string::npos)
+        {
+            pen -= last == 'O' || upper == 'O' ? 0.35f : 0.8f;
+        }
+        line.starts.push_back(pen - low);
+        pen += high - low;
+        line.length = pen;
+        pen += kBetween;
+        last = upper;
+    }
+    return line;
 }
 
 } // namespace
 
 float Width(const std::string& text, float height)
 {
-    const float dot = height / 7.0f;
-    return text.empty() ? 0.0f : (static_cast<float>(text.size() * kAdvance) - 1.0f) * dot;
+    return Set(text).length * height / 7.0f;
 }
 
 MeshData Mesh(const std::string& text, float height)
 {
     MeshData mesh;
     const float dot = height / 7.0f;
-    const float left = Width(text, height) * 0.5f;
+    const Line line = Set(text);
     for (size_t i = 0; i < text.size(); ++i)
     {
-        const float start = left - static_cast<float>(i * kAdvance) * dot;
+        const float start = (line.length * 0.5f - line.starts[i]) * dot;
         for (const std::array<glm::vec2, 4>& piece : Pieces(text[i]))
         {
             const auto base = static_cast<uint32_t>(mesh.vertices.size());
@@ -285,9 +353,10 @@ void Paint(ScreenCanvas& canvas, const std::string& text, float left, float top,
     const float dot = height / 7.0f;
     // How much of each pixel is covered, by points in it
     constexpr int kPoints = 4;
+    const Line line = Set(text);
     for (size_t i = 0; i < text.size(); ++i)
     {
-        const float start = left + static_cast<float>(i * kAdvance) * dot;
+        const float start = left + line.starts[i] * dot;
         const int x0 = std::max(static_cast<int>(std::floor(start - dot)), 0);
         const int x1 = std::min(static_cast<int>(std::ceil(start + 6.0f * dot)), canvas.width - 1);
         const int y0 = std::max(static_cast<int>(std::floor(top - dot)), 0);
@@ -351,7 +420,7 @@ MeshData Dots(const std::string& text, float height)
     MeshData mesh;
     const float dot = height / 7.0f;
     // Read by somebody in front of it, facing its +z
-    const float left = Width(text, height) * 0.5f;
+    const float left = text.empty() ? 0.0f : (static_cast<float>(text.size() * kAdvance) - 1.0f) * dot * 0.5f;
     const glm::vec3 normal{0.0f, 0.0f, -1.0f};
     for (size_t i = 0; i < text.size(); ++i)
     {

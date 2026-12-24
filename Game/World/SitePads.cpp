@@ -105,8 +105,24 @@ void RailRound(Layout& layout, const Deck& deck, const std::vector<std::pair<glm
 }
 
 // Things put about on a deck, against its edges, clear of one another
-void Furnish(Layout& layout, Draw& draw, const Deck& deck, int count, const std::vector<const char*>& kinds, bool open, std::vector<glm::vec3>& taken)
+void Furnish(Layout& layout, Draw& draw, const Deck& deck, int count, const std::vector<const char*>& kinds, bool open, std::vector<glm::vec3>& taken, bool pad = false)
 {
+    // All of it on the pad, whose corners may be cut off
+    const auto onPad = [&](const glm::vec2& at, float room)
+    {
+        for (size_t k = 0; k < layout.outline.size(); ++k)
+        {
+            const glm::vec2 a = layout.outline[k];
+            const glm::vec2 way = glm::normalize(layout.outline[(k + 1) % layout.outline.size()] - a);
+            const glm::vec2 out{way.y, -way.x};
+            const float past = glm::dot(at - a, out) * (glm::dot(a, out) >= 0.0f ? 1.0f : -1.0f);
+            if (past > -room - 0.1f)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
     std::vector<const char*> left = kinds;
     for (int placed = 0, attempt = 0; placed < count && attempt < 60 && !left.empty(); ++attempt)
     {
@@ -124,7 +140,7 @@ void Furnish(Layout& layout, Draw& draw, const Deck& deck, int count, const std:
         glm::vec2 at{draw.Range(lo.x, hi.x), draw.Range(lo.y, hi.y)};
         (side < 2 ? at.x : at.y) = side == 0 ? lo.x : side == 1 ? hi.x : side == 2 ? lo.y : hi.y;
         const glm::vec2 front = side == 0 ? glm::vec2(1.0f, 0.0f) : side == 1 ? glm::vec2(-1.0f, 0.0f) : side == 2 ? glm::vec2(0.0f, 1.0f) : glm::vec2(0.0f, -1.0f);
-        bool fits = !open || !InTheWay(at, room);
+        bool fits = (!open || !InTheWay(at, room)) && (!pad || onPad(at, room));
         for (const glm::vec3& each : taken)
         {
             fits = fits && glm::distance(at, glm::vec2(each)) > room + each.z;
@@ -298,7 +314,7 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
     // On the pad itself, round its edges
     const Deck pad{glm::vec2(-half.x, -half.y) * (shape == 1 || shape == 4 ? 0.8f : 0.97f), half * (shape == 1 || shape == 4 ? 0.8f : 0.97f), kTop};
     layout.props.push_back({"pad_chocks", {draw.Chance(0.5f) ? 3.6f : -3.6f, -draw.Range(2.0f, 4.5f)}, kTop, draw.Range(-0.6f, 0.6f)});
-    Furnish(layout, draw, pad, 3 + draw.Pick(2), {"pad_power_cart", "pad_bowser", "pad_fire_point", "pad_hose_reel", "pad_tool_chest", "pad_trolley"}, true, taken);
+    Furnish(layout, draw, pad, 3 + draw.Pick(2), {"pad_power_cart", "pad_bowser", "pad_fire_point", "pad_hose_reel", "pad_tool_chest", "pad_trolley"}, true, taken, true);
 
     float round = 0.0f;
     for (size_t k = 0; k < layout.outline.size(); ++k)

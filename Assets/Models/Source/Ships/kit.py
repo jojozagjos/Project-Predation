@@ -164,7 +164,7 @@ def contract_terminal(x0, x1, z0, z1, screen_yaw, pal):
     s.socket("terminal_screen", (wall[0] + face[0] * 0.05, 1.62, wall[1] + face[1] * 0.05), screen_yaw)
 
 def loadout_room(box, face, suit, locker, ammo, pal):
-    """What every ship's loadout room has (you, 2026-12-13: a room of its own): the loadout locker, the suit locker, the gear locker and the
+    """What every ship's loadout room has: the loadout locker, the suit locker, the gear locker and the
     ammunition (the game's, at sockets: (x, z, yaw))."""
     loadout(*box, pal, face)
     s.socket("suit_locker", (suit[0], 0.0, suit[1]), suit[2])
@@ -233,7 +233,7 @@ def meeting_table(x, z, pal, along="z", places=4, floor=0.0):
 
 def chair(at, yaw, pal, floor=0.0):
     """A chair at the crew's table, built facing -z and turned: a padded seat on a post and a round foot, and a full back to it, as wide as
-    the seat and up to the shoulders, padded in three and leaning back (the frame it used to have "really small": you, 2026-12-14)."""
+    the seat and up to the shoulders, padded in three and leaning back."""
     parts = [
         s.cyl("chair_foot", (0, 0.02, 0), 0.25, 0.04, "y", pal["dark"], segments=20),
         s.cyl("chair_collar", (0, 0.06, 0), 0.075, 0.05, "y", pal["frame"], segments=14),

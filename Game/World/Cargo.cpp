@@ -268,6 +268,8 @@ std::vector<std::pair<Material, MeshData>> Drawn(const ModelAsset& prop)
     {
         Material material = Material::Diffuse(part.color, part.roughness);
         material.metallic = part.metallic;
+        material.emissive = part.color * part.emissive;
+        material.glass = part.glass;
         if (!part.surface.empty())
         {
             material = part.surfaceWear > 0.0f ? Surfaces::ApplyWorn(material, part.surface, part.surfaceScale, part.surfaceWear)
@@ -275,7 +277,7 @@ std::vector<std::pair<Material, MeshData>> Drawn(const ModelAsset& prop)
             material.surfaceOnThing = part.surfaceOnThing;
         }
         auto group = std::find_if(gathered.begin(), gathered.end(), [&](const std::pair<Material, MeshData>& g)
-                                  { return g.first.baseColor == material.baseColor && g.first.metallic == material.metallic &&
+                                  { return g.first.baseColor == material.baseColor && g.first.metallic == material.metallic && g.first.emissive == material.emissive && g.first.glass == material.glass &&
                                            g.first.roughness == material.roughness && g.first.surfaceWear == material.surfaceWear &&
                                            g.first.baseColorTexture == material.baseColorTexture; });
         if (group == gathered.end())

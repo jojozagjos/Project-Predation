@@ -19,6 +19,8 @@ MeshData Plane(const glm::vec2& size, int subdivisions = 1);
 MeshData Sphere(float radius, int segments = 24, int rings = 16);
 
 // Y-axis aligned cylinder centred on the origin
+// How many sides a round thing needs to look it
+int Sides(float radius);
 MeshData Cylinder(float radius, float height, int segments = 24);
 
 // A sphere stretched to different radii along X, Y and Z, centred on the origin

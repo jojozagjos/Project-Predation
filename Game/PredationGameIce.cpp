@@ -262,7 +262,7 @@ void PredationGame::ShowIce(int index, float strain, bool quiet)
         }
         return;
     }
-    m_facility.OpenIce(m_scene, m_app->GetPhysics(), index, quiet);
+    m_facility.OpenIce(m_scene, m_app->GetPhysics(), index, quiet, !quiet);
     if (quiet)
     {
         return;

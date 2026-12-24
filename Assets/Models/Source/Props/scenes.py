@@ -53,7 +53,7 @@ def camp():
     # A bedroll, slept in, a blanket thrown back off it
     a = Prop("scene_bedroll", 302)
     mattress(a, 0.68, -0.95, 0.95, 0.004, 0.06, 5.0)
-    blanket(a, 0.68, -0.97, 0.42, 0.062, 0.05, 2.4, tint=OLIVE, thrown=True)
+    blanket(a, 0.68, -0.97, 0.42, 0.056, 0.05, 2.4, tint=OLIVE, thrown=True)
     a.cushion("Fabric", (0.02, 0.12, 0.74), (0.46, 0.15, 0.3), k=3.2, cuts=6, pinch=0.4, wrinkle=0.03, yaw=8, seed=8.0, tint=NAVY)
 
     b = Prop("scene_stove", 303)

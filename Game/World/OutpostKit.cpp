@@ -3,6 +3,7 @@
 #include "Engine/Render/Primitives.h"
 #include "Game/World/Cargo.h"
 #include "Game/World/Outpost.h"
+#include "Game/World/PropKit.h"
 #include "Game/World/Vehicles.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -66,6 +67,86 @@ MeshData Sweep(const std::vector<glm::vec3>& line, const glm::vec3& across, floa
             const uint32_t p = round ? b : a + 1;
             const uint32_t q = round ? a + 1 : b;
             mesh.indices.insert(mesh.indices.end(), {a, p, q, b + 1, q, p});
+        }
+    }
+    return mesh;
+}
+
+MeshData Tube(const std::vector<glm::vec3>& corners, float radius, float bend, int sides)
+{
+    // Its corners rounded off first
+    std::vector<glm::vec3> line;
+    for (size_t i = 0; i < corners.size(); ++i)
+    {
+        if (i == 0 || i + 1 == corners.size() || bend <= 0.0f)
+        {
+            line.push_back(corners[i]);
+            continue;
+        }
+        const glm::vec3 in = corners[i] - corners[i - 1];
+        const glm::vec3 out = corners[i + 1] - corners[i];
+        const glm::vec3 a = glm::normalize(in);
+        const glm::vec3 b = glm::normalize(out);
+        const float turn = std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f));
+        if (turn < 0.02f)
+        {
+            line.push_back(corners[i]);
+            continue;
+        }
+        const float back = std::min({bend * std::tan(turn * 0.5f), glm::length(in) * 0.49f, glm::length(out) * 0.49f});
+        const float round = back / std::tan(turn * 0.5f);
+        const glm::vec3 inward = glm::normalize(b - a);
+        const glm::vec3 centre = corners[i] + inward * (round / std::cos(turn * 0.5f));
+        const glm::vec3 from = corners[i] - a * back - centre;
+        const glm::vec3 axis = glm::normalize(glm::cross(a, b));
+        const int steps = std::max(3, static_cast<int>(std::ceil(turn / 0.2f)));
+        for (int k = 0; k <= steps; ++k)
+        {
+            line.push_back(centre + glm::angleAxis(turn * static_cast<float>(k) / static_cast<float>(steps), axis) * from);
+        }
+    }
+    MeshData mesh;
+    const auto stride = static_cast<uint32_t>(sides + 1);
+    glm::vec3 across{0.0f};
+    float along = 0.0f;
+    for (size_t i = 0; i < line.size(); ++i)
+    {
+        const glm::vec3 way = glm::normalize(line[std::min(i + 1, line.size() - 1)] - line[i > 0 ? i - 1 : 0]);
+        // Carried on from the ring before, so that it never twists
+        across = i == 0 ? glm::cross(way, std::abs(way.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)) : across - way * glm::dot(across, way);
+        across = glm::normalize(across);
+        const glm::vec3 up = glm::cross(way, across);
+        along += i > 0 ? glm::distance(line[i], line[i - 1]) : 0.0f;
+        for (int k = 0; k <= sides; ++k)
+        {
+            const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(sides);
+            const glm::vec3 out = across * std::cos(a) + up * std::sin(a);
+            mesh.vertices.push_back(MeshVertex{line[i] + out * radius, out, {static_cast<float>(k) / static_cast<float>(sides), along}});
+        }
+        for (uint32_t k = 0; i > 0 && k + 1 < stride; ++k)
+        {
+            const auto b = static_cast<uint32_t>(i) * stride + k;
+            const uint32_t a = b - stride;
+            mesh.indices.insert(mesh.indices.end(), {a, a + 1, b, a + 1, b + 1, b});
+        }
+    }
+    // Shut at both ends
+    for (const bool last : {false, true})
+    {
+        const glm::vec3 end = last ? line.back() : line.front();
+        const glm::vec3 way = last ? glm::normalize(line.back() - line[line.size() - 2]) : glm::normalize(line.front() - line[1]);
+        const auto ring = static_cast<uint32_t>(last ? (line.size() - 1) * stride : 0);
+        const auto middle = static_cast<uint32_t>(mesh.vertices.size());
+        mesh.vertices.push_back(MeshVertex{end, way, {0.5f, 0.5f}});
+        for (uint32_t k = 0; k < stride; ++k)
+        {
+            mesh.vertices.push_back(MeshVertex{mesh.vertices[ring + k].position, way, {0.5f, 0.5f}});
+        }
+        for (uint32_t k = 0; k + 1 < stride; ++k)
+        {
+            const uint32_t p = middle + 1 + (last ? k : k + 1);
+            const uint32_t q = middle + 1 + (last ? k + 1 : k);
+            mesh.indices.insert(mesh.indices.end(), {middle, p, q});
         }
     }
     return mesh;
@@ -290,6 +371,63 @@ void Works::Rod(Finish finish, const glm::vec3& a, const glm::vec3& b, float dia
     (solid ? kit.out.solid : kit.out.dressing).parts.push_back(std::move(part));
 }
 
+void Works::Ball(Finish finish, const glm::vec3& at, float diameter)
+{
+    ModelPart part = kit.Part(finish);
+    part.name = std::string(NameOf(finish)) + "_" + std::to_string(kit.count++);
+    part.shape = PartShape::Sphere;
+    part.position = At(at.x, at.y, at.z);
+    part.size = glm::vec3(diameter);
+    kit.out.dressing.parts.push_back(std::move(part));
+}
+
+void Works::Pipe(Finish finish, const std::vector<glm::vec3>& line, float diameter, float bend, bool solid)
+{
+    Mesh(finish, Tube(line, diameter * 0.5f, bend, diameter > 0.3f ? 24 : 14), solid);
+}
+
+void Works::Flange(const glm::vec3& at, const glm::vec3& way, float diameter)
+{
+    const glm::vec3 along = glm::normalize(way);
+    const float thick = 0.02f + diameter * 0.09f;
+    for (const float side : {-1.0f, 1.0f})
+    {
+        Rod(Finish::DarkSteel, at + along * (side * 0.006f), at + along * (side * (thick + 0.006f)), diameter * 1.5f + 0.02f);
+    }
+    const glm::vec3 across = glm::normalize(glm::cross(along, std::abs(along.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
+    const glm::vec3 up = glm::cross(along, across);
+    const int bolts = diameter > 0.3f ? 12 : 6;
+    for (int i = 0; i < bolts; ++i)
+    {
+        const float a = 6.2831853f * (static_cast<float>(i) + 0.5f) / static_cast<float>(bolts);
+        const glm::vec3 out = at + (across * std::cos(a) + up * std::sin(a)) * (diameter * 0.63f + 0.004f);
+        Rod(Finish::Steel, out - along * (thick + 0.03f), out + along * (thick + 0.03f), 0.012f + diameter * 0.07f);
+    }
+}
+
+void Works::Strand(const glm::vec3& a, const glm::vec3& b, float sag, float apart)
+{
+    const glm::vec3 way = b - a;
+    const float length = glm::length(way);
+    const int bulbs = std::max(2, static_cast<int>(std::round(length / apart)));
+    const int parts = bulbs * 4;
+    const auto at = [&](float t) { return a + way * t - glm::vec3(0.0f, sag * 4.0f * t * (1.0f - t), 0.0f); };
+    std::vector<glm::vec3> line;
+    for (int i = 0; i <= parts; ++i)
+    {
+        line.push_back(at(static_cast<float>(i) / static_cast<float>(parts)));
+    }
+    Mesh(Finish::Rubber, Tube(line, 0.011f, 0.0f, 6));
+    for (int i = 0; i < bulbs; ++i)
+    {
+        // A holder clamped on the cable, the bulb screwed up into it
+        const glm::vec3 pin = at((static_cast<float>(i) + 0.5f) / static_cast<float>(bulbs));
+        Mesh(Finish::Rubber, Lathe({{0.031f, -0.085f}, {0.034f, -0.06f}, {0.024f, -0.01f}, {0.017f, 0.02f}, {0.004f, 0.024f}}, pin, 0.0f, 10));
+        Mesh(kit.Lit(0.95f) ? Finish::Lit : Finish::GlassDark,
+             Lathe({{0.002f, -0.2f}, {0.026f, -0.194f}, {0.044f, -0.175f}, {0.051f, -0.15f}, {0.044f, -0.122f}, {0.03f, -0.098f}, {0.026f, -0.08f}}, pin, 0.0f, 12));
+    }
+}
+
 void Works::Beam(Finish finish, const glm::vec3& a, const glm::vec3& b, float wide, float deep, bool solid)
 {
     const glm::vec3 way = b - a;
@@ -430,6 +568,12 @@ void Works::Rail(const glm::vec3& a, const glm::vec3& b, bool solid)
     }
     Rod(Finish::Steel, a + up, b + up, 0.055f);
     Rod(Finish::Steel, a + up * 0.52f, b + up * 0.52f, 0.035f);
+    // Rounded off where it ends, and where it meets the next
+    for (const glm::vec3& end : {a, b})
+    {
+        Ball(Finish::Steel, end + up, 0.074f);
+        Ball(Finish::DarkSteel, end + up * 0.52f, 0.066f);
+    }
     if (solid)
     {
         // Up a slope as well, and whichever way it runs
@@ -506,6 +650,18 @@ void Works::Prop(const std::string& name, const glm::vec3& at, float turn, bool 
     thing.yaw = yaw + turn;
     thing.solid = solid;
     kit.out.props.push_back(std::move(thing));
+    if (name == "noticeboard")
+    {
+        for (const PropKit::Pin& pin : PropKit::Pins(kit.random.Next()))
+        {
+            Standing sheet;
+            sheet.name = pin.name;
+            sheet.at = At(at.x, at.y, at.z) + Turn(yaw + turn) * pin.at;
+            sheet.yaw = yaw + turn;
+            sheet.solid = false;
+            kit.out.props.push_back(std::move(sheet));
+        }
+    }
     if (name == "shelving" || name == "workbench")
     {
         Stock(name, at, turn);
@@ -774,7 +930,7 @@ bool Works::Lamp(const glm::vec3& at, const glm::vec3& way, const glm::vec3& col
         const float size = range > 40.0f ? 1.3f : range > 18.0f ? 1.0f : 0.7f;
         const glm::vec3 pin{at.x, eye - 0.36f * size, at.z};
         Fit(Fitting::Flood, pin, std::atan2(to.x, to.z) * kDegrees, -std::asin(std::clamp(to.y, -1.0f, 1.0f)) * kDegrees, size, colour, lit);
-        from = pin + to * 0.12f * size;
+        from = pin + to * 0.27f * size;
     }
     else if (head && hang > 0.0f && range < 14.0f)
     {
@@ -802,6 +958,32 @@ bool Works::Lamp(const glm::vec3& at, const glm::vec3& way, const glm::vec3& col
         kit.out.lamps.push_back({At(from.x, from.y, from.z), Way(to), colour, intensity, range, inner, outer});
     }
     return lit;
+}
+
+bool Works::WallLamp(const glm::vec3& at, const glm::vec3& root, const glm::vec3& way, const glm::vec3& colour, float intensity, float range, float inner, float outer)
+{
+    const float high = at.y + 0.32f;
+    std::vector<glm::vec3> line;
+    if (root.y > 0.0f && std::abs(root.y - high) > 0.1f)
+    {
+        line.push_back(root);
+    }
+    else
+    {
+        // A plate on the wall, bolted
+        const glm::vec3 foot{root.x, high, root.z};
+        const glm::vec3 out = glm::normalize(glm::vec3(at.x - root.x, 0.0f, at.z - root.z));
+        Rod(Finish::DarkSteel, foot - out * 0.02f, foot + out * 0.02f, 0.17f);
+        for (const float s : {-0.055f, 0.055f})
+        {
+            Rod(Finish::Steel, foot + out * 0.015f + glm::vec3(0.0f, s, 0.0f), foot + out * 0.03f + glm::vec3(0.0f, s, 0.0f), 0.022f);
+        }
+    }
+    line.push_back({root.x, high, root.z});
+    line.push_back({at.x, high, at.z});
+    line.push_back({at.x, at.y + 0.075f, at.z});
+    Pipe(Finish::DarkSteel, line, 0.05f, 0.14f);
+    return Lamp(at, way, colour, intensity, range, inner, outer);
 }
 
 void Works::Fit(Fitting fitting, const glm::vec3& at, float turn, float tip, float size, const glm::vec3& colour, bool lit)
@@ -881,6 +1063,14 @@ void Works::Sign(const std::string& text, const glm::vec3& at, float turn, float
     sign.height = high;
     sign.width = std::min(most, std::max(3.0f * high, (0.62f * static_cast<float>(text.size()) + 1.4f) * high / 0.8f));
     sign.style = style;
+    sign.plate = kit.plate;
+    if (style == KestrelStation::Sign::Style::Painted)
+    {
+        // The plate it is painted on
+        const float a = glm::radians(turn);
+        const glm::vec3 back{std::sin(a), 0.0f, std::cos(a)};
+        Turned(Finish::Steel, at + back * 0.012f, {sign.width + 0.008f, sign.height + 0.008f, 0.014f}, {0.0f, turn, 0.0f}, false);
+    }
     kit.out.signs.push_back(std::move(sign));
 }
 

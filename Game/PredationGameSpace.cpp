@@ -448,7 +448,7 @@ void PredationGame::SetSpaceSky(Environment& environment)
     const float fromStar = std::max(glm::length(ship), 0.05f);
     const glm::vec3 towardsStar = glm::normalize(toWorld(-ship));
     environment.sunDirection = -towardsStar;
-    environment.sunColor = glm::mix(system->starColor, glm::vec3(1.0f), 0.15f);
+    environment.sunColor = glm::mix(system->LightColor(), glm::vec3(1.0f), 0.15f);
     // No brighter than a clear noon on the ground, however near the star
     environment.sunIntensity = 1.7f * std::clamp(std::sqrt(system->luminosity) / fromStar, 0.35f, 1.3f);
     // As big as the star is from here
@@ -458,6 +458,7 @@ void PredationGame::SetSpaceSky(Environment& environment)
     // A companion star, where the system has one (StarSystem::companion)
     environment.secondSun = glm::vec4(0.0f);
     environment.secondSunColor = glm::vec4(0.0f);
+    environment.secondSunShare = glm::vec3(0.0f);
     if (system->HasCompanion())
     {
         const glm::vec3 apart = system->CompanionAt(clock) - ship;
@@ -467,6 +468,7 @@ void PredationGame::SetSpaceSky(Environment& environment)
         const float ratio = system->companionLuminosity / first * (fromStar * fromStar) / (distance * distance);
         environment.secondSun = glm::vec4(glm::normalize(toWorld(apart)), std::clamp(0.00465f * system->companionRadius / distance * 1.3f, 0.0009f, 0.06f));
         environment.secondSunColor = glm::vec4(glm::mix(system->companionColor, glm::vec3(1.0f), 0.15f), 0.55f * std::clamp(ratio, 0.012f, 1.0f));
+        environment.secondSunShare = glm::clamp(glm::mix(system->companionColor, glm::vec3(1.0f), 0.15f) * system->SecondShare() / environment.sunColor, glm::vec3(0.0f), glm::vec3(1.0f));
     }
 
     std::vector<std::pair<float, int>> points;

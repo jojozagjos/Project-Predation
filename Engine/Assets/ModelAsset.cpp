@@ -117,9 +117,9 @@ MeshData ModelAsset::BuildPartMesh(const ModelPart& part) const
     switch (part.shape)
     {
     case PartShape::Cylinder:
-        return Primitives::Cylinder(part.size.x * 0.5f, part.size.y, 16);
+        return Primitives::Cylinder(part.size.x * 0.5f, part.size.y, Primitives::Sides(part.size.x * 0.5f));
     case PartShape::Sphere:
-        return Primitives::Sphere(part.size.x * 0.5f, 16, 12);
+        return Primitives::Sphere(part.size.x * 0.5f, 28, 18);
     case PartShape::Mesh:
     {
         // An imported mesh carries its own vertices

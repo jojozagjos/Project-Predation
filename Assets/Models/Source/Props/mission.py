@@ -197,7 +197,7 @@ def note_lamp():
     p.lathe("DarkSteel", [(0.0, 0.085), (0.02, 0.083), (0.026, 0.06), (0.068, 0.004), (0.07, 0.0), (0.066, 0.0), (0.022, 0.056), (0.0, 0.07)], (0, 0.295, -0.196), seg=24)
     p.cyl("Steel", (0.0, 0.022, 0.04), 0.008, 0.01, seg=10, bevel=0.002)
     q = Prop("mission_note_bulb", 33)
-    q.lathe("Own", [(0.0, -0.012), (0.02, -0.008), (0.03, 0.006), (0.028, 0.02), (0.014, 0.036), (0.0, 0.038)], seg=16)
+    q.lathe("Own", [(0.0, -0.012), (0.02, -0.008), (0.03, 0.006), (0.0305, 0.012), (0.029, 0.02), (0.024, 0.0285), (0.016, 0.0345), (0.008, 0.0372), (0.0, 0.038)], seg=24)
     return [p, q]
 
 # A faulted terminal's supply box
@@ -663,8 +663,8 @@ def plant():
     k.cyl("Steel", (0, 0, 0.004), 0.016, 0.03, "z", 16, bevel=0.002, tint=BRASS)
     k.cyl("Steel", (0, 0, -0.02), 0.0075, 0.05, "z", 12)
     m = Prop("plant_valve_wheel", 119)
-    n = 30
-    m.tube("Plastic", [(0.058 * math.cos(2 * math.pi * q / n) * (1 + 0.05 * math.cos(q * 2 * math.pi / 5)), 0.058 * math.sin(2 * math.pi * q / n) * (1 + 0.05 * math.cos(q * 2 * math.pi / 5)), 0) for q in range(n)], 0.0085, 10, closed=True, tint=RED)
+    n = 48
+    m.tube("Plastic", [(0.058 * math.cos(2 * math.pi * q / n), 0.058 * math.sin(2 * math.pi * q / n), 0) for q in range(n)], 0.0085, 12, closed=True, tint=RED)
     for q in range(4):
         an = math.pi / 2 * q
         m.tube("Plastic", [(0, 0, 0.004), (0.056 * math.cos(an), 0.056 * math.sin(an), 0.0)], 0.006, 8, tint=RED)

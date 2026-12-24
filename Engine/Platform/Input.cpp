@@ -268,6 +268,13 @@ void Input::SetAction(std::string_view action, const std::vector<Binding>& bindi
         m_actions[key].clear();
         return;
     }
+    for (auto& [other, theirs] : m_actions)
+    {
+        if (other != key)
+        {
+            std::erase_if(theirs, [&](const Binding& each) { return std::any_of(bindings.begin(), bindings.end(), [&](const Binding& mine) { return mine.kind == each.kind && mine.code == each.code; }); });
+        }
+    }
     m_actions[key] = bindings;
 }
 

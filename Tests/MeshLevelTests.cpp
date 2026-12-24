@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <glm/geometric.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 
@@ -28,6 +29,9 @@ TEST_CASE("A round thing has fewer triangles further off and keeps its shape", "
     const std::vector<glm::vec3> positions = Positions(ball);
     const MeshLevels levels = MakeMeshLevels(positions, ball.indices);
     REQUIRE(levels.count >= 2);
+    // Its own come first, and the levels after
+    REQUIRE(levels.level[0].first == ball.indices.size());
+    CHECK(std::equal(ball.indices.begin(), ball.indices.end(), levels.indices.begin()));
     uint32_t before = static_cast<uint32_t>(ball.indices.size());
     float error = 0.0f;
     for (int i = 0; i < levels.count; ++i)

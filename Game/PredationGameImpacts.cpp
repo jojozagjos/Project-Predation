@@ -195,7 +195,7 @@ constexpr uint32_t kDrips = 4;
 glm::vec3 PredationGame::AirLight(const glm::vec3& at) const
 {
     const Environment& air = m_scene.GetEnvironment();
-    const bool under = m_map == MapChoice::Ship && m_outpostGround.Built() ? UnderOutpostRoof(at, 0.0f) : m_facility.Built() ? m_facility.Indoors(at) : m_eyeOutdoors < 0.5f;
+    const bool under = m_map == MapChoice::Ship && OutpostStanding() ? UnderOutpostRoof(at, 0.0f) : m_facility.Built() ? m_facility.Indoors(at) : m_eyeOutdoors < 0.5f;
     glm::vec3 light = (air.ambientSky * 0.6f + air.ambientGround * 0.4f) * (under ? 0.45f : 1.0f);
     if (!under)
     {
@@ -320,7 +320,7 @@ void PredationGame::DisturbWildlife(float dt, float daylight, float storm)
     }
     m_facility.UpdateWildlife(m_scene, m_app->GetMeshes(), m_campaign.clock, dt, m_renderEye, daylight, storm, m_shotsHeard, threats);
     std::vector<Wildlife::Struck> hit = m_facility.TakeWildlifeStruck();
-    if (m_outpostGround.Built())
+    if (OutpostStanding())
     {
         // A ship coming down near them puts them up as a shot does
         std::vector<Wildlife::Shot> loud = m_shotsHeard;

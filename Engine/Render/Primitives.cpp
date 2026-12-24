@@ -306,6 +306,13 @@ MeshData Frustum(float bottomRadius, float topRadius, float height, int segments
     return mesh;
 }
 
+int Sides(float radius)
+{
+    // No flat of it more than a millimetre and a half off the round
+    const float off = std::clamp(0.0015f / std::max(radius, 1.0e-3f), 0.0f, 1.0f);
+    return std::clamp(static_cast<int>(std::ceil(glm::pi<float>() / std::acos(1.0f - off))), 12, 72);
+}
+
 MeshData Cylinder(float radius, float height, int segments)
 {
     segments = std::max(3, segments);

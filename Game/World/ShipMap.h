@@ -209,6 +209,8 @@ public:
     void SetGear(bool rooms, bool stage);
     // How far the stage ship's feet are out past where they stand, with less weight on them or more
     void SetGearReach(float metres) { m_gearReach = metres; }
+    // How high the stage ship is where it stands
+    float StageStands() const { return (m_stageAtShip ? ShipSpec::kOrigin : ShipSpec::kStage).y; }
     static constexpr float kGearTravel = 0.24f;
     void SetStair(bool rooms, bool stage);
     // The stage's straight to how they are wanted
@@ -238,6 +240,10 @@ public:
     void PaintGear(Scene& scene);
     // Whether the ship is standing at an outpost
     void SetField(Scene& scene, MeshLibrary& meshes, bool shown, const FieldLook& look);
+    // The outpost's streets and yards made, not shown yet, for the ship on its way down to it
+    void MakeField(Scene& scene, MeshLibrary& meshes, const FieldLook& look);
+    // Not wanted after all: gone the next time it is set
+    void DropField() { m_fieldAhead = false; }
     // For the cinematics of taking off and setting down
     void SetStageAtShip(bool atShip);
     const FieldLook& Field() const { return m_fieldLook; }
@@ -441,6 +447,7 @@ private:
     VehicleProp m_field;
     OutpostProps m_fieldThings;
     bool m_fieldShown = false;
+    bool m_fieldAhead = false;
     FieldLook m_fieldLook;
     // The lamps kept ready for whichever outpost it is, round the rooms
     std::vector<int> m_fieldLamps;

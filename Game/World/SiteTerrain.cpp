@@ -16,8 +16,10 @@
 #include <iterator>
 #include <functional>
 #include <limits>
+#include <map>
 #include <queue>
 #include <thread>
+#include <unordered_map>
 
 namespace pred
 {
@@ -830,7 +832,10 @@ float SiteTerrain::RangeRise(float x, float z) const
         float scale = 3000.0f;
         for (uint32_t octave = 0; octave < 6; ++octave)
         {
-            float n = 1.0f - std::abs(Noise(p.x / scale, p.y / scale, s + 11u + octave) * 2.0f - 1.0f);
+            // Its crests worn round
+            constexpr float kWorn = 0.14f;
+            const float v = Noise(p.x / scale, p.y / scale, s + 11u + octave) * 2.0f - 1.0f;
+            float n = 1.0f - (std::sqrt(v * v + kWorn * kWorn) - kWorn);
             n *= n;
             sum += n * weight * size;
             weight = std::clamp(n * 1.6f, 0.0f, 1.0f);
@@ -876,6 +881,38 @@ float SiteTerrain::RangeRise(float x, float z) const
     return 0.0f;
 }
 
+std::vector<MeshData> SiteTerrain::InSquares(const MeshData& mesh)
+{
+    constexpr float kSquare = 3000.0f;
+    struct Square
+    {
+        MeshData mesh;
+        std::unordered_map<uint32_t, uint32_t> placed;
+    };
+    std::map<std::pair<int, int>, Square> squares;
+    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+    {
+        const glm::vec3 middle = (mesh.vertices[mesh.indices[t]].position + mesh.vertices[mesh.indices[t + 1]].position + mesh.vertices[mesh.indices[t + 2]].position) / 3.0f;
+        Square& square = squares[{static_cast<int>(std::floor(middle.x / kSquare)), static_cast<int>(std::floor(middle.z / kSquare))}];
+        for (size_t k = 0; k < 3; ++k)
+        {
+            const uint32_t index = mesh.indices[t + k];
+            const auto [at, fresh] = square.placed.try_emplace(index, static_cast<uint32_t>(square.mesh.vertices.size()));
+            if (fresh)
+            {
+                square.mesh.vertices.push_back(mesh.vertices[index]);
+            }
+            square.mesh.indices.push_back(at->second);
+        }
+    }
+    std::vector<MeshData> out;
+    for (auto& [key, square] : squares)
+    {
+        out.push_back(std::move(square.mesh));
+    }
+    return out;
+}
+
 MeshData SiteTerrain::RangeMesh(const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown, float snowLine) const
 {
     MeshData mesh;
@@ -884,8 +921,8 @@ MeshData SiteTerrain::RangeMesh(const glm::vec3& ground, const glm::vec3& rock, 
         return mesh;
     }
     // Rings about the site, closest together where the land is highest
-    constexpr int kRound = 960;
-    constexpr int kOut = 56;
+    constexpr int kRound = 1280;
+    constexpr int kOut = 220;
     const glm::vec2 middle = m_origin + glm::vec2(m_size * 0.5f);
     struct Corner
     {
@@ -2859,7 +2896,7 @@ std::vector<float> SiteTerrain::FarLines() const
     std::vector<float> offsets{0.0f};
     for (float o = 0.0f; o < kFar;)
     {
-        o += o < inner ? 16.0f : std::clamp(o * 0.06f, 16.0f, 600.0f);
+        o += o < inner ? 16.0f : std::clamp(o * 0.035f, 10.0f, 320.0f);
         offsets.push_back(std::min(o, kFar));
     }
     std::vector<float> lines;
@@ -2984,7 +3021,8 @@ MeshData SiteTerrain::FarMesh(const glm::vec3& ground, const glm::vec3& rock, co
         // Its alpha how much of it is a stream's bed
         return channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (channel(1.0f - 0.6f * bed) << 24);
     };
-    for (int j = 0; j < n; ++j)
+    mesh.vertices.resize(static_cast<size_t>(n) * static_cast<size_t>(n));
+    ForRows(n - 1, [&](int j)
     {
         for (int i = 0; i < n; ++i)
         {
@@ -2996,9 +3034,9 @@ MeshData SiteTerrain::FarMesh(const glm::vec3& ground, const glm::vec3& rock, co
             vertex.normal = glm::normalize(glm::vec3(-(Natural(x + e, z) - Natural(x - e, z)), 2.0f * e, -(Natural(x, z + e) - Natural(x, z - e))));
             vertex.uv = {SecondLean(x, z), kLeanKnown};
             vertex.color = pack(Colour(x, z, vertex.normal, ground, rock, grown), 0.0f);
-            mesh.vertices.push_back(vertex);
+            mesh.vertices[static_cast<size_t>(j) * static_cast<size_t>(n) + static_cast<size_t>(i)] = vertex;
         }
-    }
+    });
     // Every square of it but those wholly inside the height field
     const float hole = inner - 6.0f;
     for (int j = 0; j + 1 < n; ++j)

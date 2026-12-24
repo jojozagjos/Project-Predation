@@ -224,30 +224,17 @@ void main()
 	}
 	if (mode > 1.5 && mode < 2.5)
 	{
-		// The light round a star and the fire standing off its edge, on a square facing the camera
+		// The light round a star, even all round it, on a square facing the camera
 		vec2 p = v_texcoord0 * 2.0 - vec2_splat(1.0);
 		float r = length(p);
-		vec3 round = vec3(p / max(r, 1.0e-4), u_planetMode.z * 0.006);
 		float past = max(r - 0.2, 0.0) / 0.2; // in the star's own radii
 		vec3 low;
 		vec3 mid;
 		vec3 high;
 		StarColours(u_planetLightColor.rgb, low, mid, high);
-		// Drawn out along the way it blows, thicker one side than another, no two streams alike
-		float bent = PlanetFbmN(vec3(round.xy * 1.7, past * 0.6 + round.z), 3) - 0.5;
-		vec2 blown = mul(mat2(cos(bent * 0.9), -sin(bent * 0.9), sin(bent * 0.9), cos(bent * 0.9)), round.xy);
-		float thick = PlanetFbmN(vec3(blown * 2.6, past * 0.25 + round.z), 4);
-		float wisp = PlanetFbmN(vec3(blown * 7.0, past * 0.9 - round.z * 3.0), 4);
-		float reach = mix(3.6, 2.0, smoothstep(0.3, 0.7, thick));
-		float corona = exp(-past * reach) * (0.8 + 0.4 * wisp) * 0.3 + exp(-past * 8.0) * 0.45 + exp(-past * 30.0) * 0.4;
-		// Tongues and arches of it, a few places round the edge, torn as they rise
-		float where = smoothstep(0.52, 0.68, PlanetFbmN(vec3(round.xy * 2.3, round.z * 2.0 + 5.0), 3));
-		vec2 torn = round.xy * 13.0 + vec2_splat((PlanetFbmN(vec3(round.xy * 9.0, past * 7.0 + round.z * 4.0), 3) - 0.5) * 2.4);
-		float tongue = PlanetFbmN(vec3(torn, past * 9.0 - round.z * 8.0), 4);
-		float high_ = 0.03 + 0.24 * where;
-		float fire = smoothstep(0.42, 0.68, tongue + 0.3 * (1.0 - past / high_)) * smoothstep(high_, high_ * 0.35, past) * (0.25 + 0.75 * where);
+		float corona = exp(-past * 2.4) * 0.26 + exp(-past * 8.0) * 0.45 + exp(-past * 30.0) * 0.4;
 		float inside = smoothstep(0.193, 0.203, r);
-		vec3 colour = (mix(mid, high, exp(-past * 5.0) * 0.6) * corona + mix(low * 2.2, mid, tongue) * fire * 1.15) * mix(0.22, 1.0, inside);
+		vec3 colour = mix(mid, high, exp(-past * 5.0) * 0.6) * corona * mix(0.22, 1.0, inside);
 		colour *= smoothstep(1.0, 0.55, r);
 		gl_FragColor = vec4(Develop(colour), 1.0);
 		return;

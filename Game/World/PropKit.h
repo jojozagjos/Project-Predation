@@ -29,6 +29,14 @@ bool Has(const std::string& name);
 // Every model there is, by name
 std::vector<std::string> Names();
 
+// What is pinned to a noticeboard, about the board's own foot
+struct Pin
+{
+    const char* name = "";
+    glm::vec3 at{0.0f};
+};
+std::vector<Pin> Pins(uint64_t seed);
+
 } // namespace PropKit
 
 } // namespace pred

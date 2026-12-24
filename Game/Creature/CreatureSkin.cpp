@@ -4,6 +4,7 @@
 
 #include "Engine/Animation/IK.h"
 #include "Engine/Core/ParallelFor.h"
+#include "Engine/Core/Workers.h"
 #include "Engine/Render/MeshSimplify.h"
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/Sdf.h"
@@ -2871,32 +2872,52 @@ void SkinMesh(const MeshData& mesh, const std::vector<SkinWeights>& skinWeights,
 {
     const size_t count = mesh.vertices.size();
     out.resize(count);
-    glm::vec3 lo(std::numeric_limits<float>::max());
-    glm::vec3 hi(-std::numeric_limits<float>::max());
-    for (size_t v = 0; v < count; ++v)
+    // A piece at a time, on several threads
+    constexpr size_t kAtOnce = 1024;
+    const size_t jobs = (count + kAtOnce - 1) / kAtOnce;
+    std::vector<AABB> boxes(jobs);
+    const auto skin = [&](int job)
     {
-        const MeshVertex& source = mesh.vertices[v];
-        const SkinWeights& weights = skinWeights[v];
-        glm::mat4 blended = skinning[weights.bone[0]] * weights.weight[0];
-        for (size_t k = 1; k < 4; ++k)
+        glm::vec3 lo(std::numeric_limits<float>::max());
+        glm::vec3 hi(-std::numeric_limits<float>::max());
+        const size_t first = static_cast<size_t>(job) * kAtOnce;
+        for (size_t v = first; v < std::min(first + kAtOnce, count); ++v)
         {
-            if (weights.weight[k] > 0.0f)
+            const MeshVertex& source = mesh.vertices[v];
+            const SkinWeights& weights = skinWeights[v];
+            glm::mat4 blended = skinning[weights.bone[0]] * weights.weight[0];
+            for (size_t k = 1; k < 4; ++k)
             {
-                blended += skinning[weights.bone[k]] * weights.weight[k];
+                if (weights.weight[k] > 0.0f)
+                {
+                    blended += skinning[weights.bone[k]] * weights.weight[k];
+                }
             }
+            MeshVertex& vertex = out[v];
+            vertex.position = glm::vec3(blended * glm::vec4(source.position, 1.0f));
+            const glm::vec3 normal = glm::mat3(blended) * source.normal;
+            const float length = glm::length(normal);
+            vertex.normal = length > 1e-8f ? normal / length : source.normal;
+            vertex.uv = source.uv;
+            vertex.color = source.color;
+            lo = glm::min(lo, vertex.position);
+            hi = glm::max(hi, vertex.position);
         }
-        MeshVertex& vertex = out[v];
-        vertex.position = glm::vec3(blended * glm::vec4(source.position, 1.0f));
-        const glm::vec3 normal = glm::mat3(blended) * source.normal;
-        const float length = glm::length(normal);
-        vertex.normal = length > 1e-8f ? normal / length : source.normal;
-        vertex.uv = source.uv;
-        vertex.color = source.color;
-        lo = glm::min(lo, vertex.position);
-        hi = glm::max(hi, vertex.position);
+        boxes[static_cast<size_t>(job)] = {lo, hi};
+    };
+    if (jobs > 1)
+    {
+        Workers::Get().Run(static_cast<int>(jobs), skin);
     }
-    bounds.min = lo;
-    bounds.max = hi;
+    else if (jobs == 1)
+    {
+        skin(0);
+    }
+    bounds = AABB{};
+    for (const AABB& box : boxes)
+    {
+        bounds.Expand(box);
+    }
 }
 
 float SkinMarkingAt(const CreatureAnatomy& anatomy, const glm::vec3& p, const glm::vec3& n, float unit)

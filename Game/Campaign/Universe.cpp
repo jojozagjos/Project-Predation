@@ -1134,7 +1134,7 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
         return system;
     }
     // A close pair warms its planets together
-    const bool closePair = system.HasCompanion() && system.companionApart < 1.0f;
+    const bool closePair = system.ClosePair();
     if (closePair)
     {
         system.luminosity += system.companionLuminosity;
@@ -1336,6 +1336,17 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
                 area.latLon = PlanetLand::Nearest(wanted.latLon, PlanetLand::LookSeed(world.seed), world.oceanAmount, false, -60.0f, 60.0f);
                 area.charted = true;
                 world.regions.push_back(area);
+            }
+        }
+    }
+    // A far one goes round outside every world here
+    if (system.HasCompanion() && !closePair)
+    {
+        for (const Body& body : system.bodies)
+        {
+            if (body.kind == BodyKind::Planet)
+            {
+                system.companionApart = std::max(system.companionApart, body.orbit * 2.5f);
             }
         }
     }

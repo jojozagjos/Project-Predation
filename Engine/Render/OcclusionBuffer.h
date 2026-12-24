@@ -25,6 +25,8 @@ public:
     // Whether all of it is behind them. Never says so of a thing any of which might be seen.
     bool Hides(const glm::vec3& centre, float radius) const;
     bool Hides(const AABB& bounds, const glm::mat4& model) const;
+    // How far ahead anything can be seen in a part of the picture (0 to 1 across and down it), or a very long way
+    float Deepest(float x0, float x1, float y0, float y1) const;
 
 private:
     void Face(const std::array<glm::vec3, 4>& corners, const glm::vec3& normal);

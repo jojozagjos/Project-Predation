@@ -29,6 +29,13 @@ public:
     // Where a point of the system is drawn
     static glm::vec3 Place(const StarSystem& system, const glm::vec3& au);
     static float DrawnRadius(const Body& body);
+    // Its star or stars as drawn, the brightest first
+    struct Sun
+    {
+        glm::vec3 at{0.0f};
+        float radius = kStarRadius;
+    };
+    static std::vector<Sun> Suns(const StarSystem& system, double clock);
     // Every body of a system where it is at `clock`
     static std::vector<Drawn> Layout(const StarSystem& system, double clock);
     static glm::vec3 ShipAt(const StarSystem& system, const std::vector<Drawn>& drawn, double clock, const glm::vec3& au);

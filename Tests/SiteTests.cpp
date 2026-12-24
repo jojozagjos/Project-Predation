@@ -7,6 +7,7 @@
 #include "Game/World/GasLeaks.h"
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/Landmark.h"
+#include "Game/World/MapBuilder.h"
 #include "Game/World/SiteMap.h"
 #include "Game/World/CaveWorks.h"
 #include "Game/World/SitePlan.h"
@@ -40,6 +41,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace pred;
@@ -573,6 +575,163 @@ TEST_CASE("Print which seeds' sites have which structures round them, and where"
     }
     WARN(text);
 }
+TEST_CASE("Print what stands off the ground at sites", "[.feet]")
+{
+    const char* from = std::getenv("PRED_FEET_FROM");
+    const char* count = std::getenv("PRED_FEET_COUNT");
+    const uint32_t first = from != nullptr ? static_cast<uint32_t>(std::atoi(from)) : 1u;
+    const uint32_t many = count != nullptr ? static_cast<uint32_t>(std::atoi(count)) : 4u;
+    std::string text;
+    for (uint32_t seed = first; seed < first + many; ++seed)
+    {
+        Scene scene;
+        MeshLibrary meshes;
+        meshes.SetHeadless(true);
+        PhysicsWorld physics;
+        PhysicsWorld::Settings settings;
+        settings.workerThreads = 1;
+        REQUIRE(physics.Init(settings));
+        SiteMap site;
+        SiteMap::Look look;
+        look.terrain = static_cast<SiteTerrain::Shape>((seed * 7u) % 13u);
+        const std::array biomes{"desert", "temperate", "rocky", "jungle", "frozen", "barren", "volcanic", "crystalline", "toxic"};
+        look.biome = biomes[seed % biomes.size()];
+        site.SetLook(look);
+        std::vector<MapBuilder::DrawnFoot> drawn;
+        MapBuilder::s_drawnFeet = &drawn;
+        site.Build(static_cast<uint16_t>(seed), scene, meshes, physics, nullptr);
+        MapBuilder::s_drawnFeet = nullptr;
+        // A model's pieces are one thing
+        {
+            std::map<std::pair<std::string, std::array<float, 16>>, size_t> known;
+            std::vector<MapBuilder::DrawnFoot> whole;
+            for (MapBuilder::DrawnFoot& piece : drawn)
+            {
+                std::array<float, 16> where{};
+                std::copy_n(&piece.where[0][0], 16, where.begin());
+                const bool placed = piece.where != glm::mat4(1.0f);
+                const auto [at, fresh] = known.try_emplace({piece.name + (placed ? "" : std::to_string(whole.size())), where}, whole.size());
+                if (fresh)
+                {
+                    whole.push_back(std::move(piece));
+                    continue;
+                }
+                MapBuilder::DrawnFoot& into = whole[at->second];
+                into.feet.insert(into.feet.end(), piece.feet.begin(), piece.feet.end());
+                into.faces.insert(into.faces.end(), piece.faces.begin(), piece.faces.end());
+                float lowest = 1.0e9f;
+                for (const glm::vec3& foot : into.feet)
+                {
+                    lowest = std::min(lowest, foot.y);
+                }
+                std::erase_if(into.feet, [&](const glm::vec3& foot) { return foot.y > lowest + 0.05f; });
+            }
+            drawn = std::move(whole);
+        }
+        // Every triangle drawn, by the metre it is over
+        std::unordered_map<uint64_t, std::vector<std::pair<uint32_t, uint32_t>>> over;
+        const auto cell = [](int x, int z) { return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(z); };
+        for (uint32_t d = 0; d < drawn.size(); ++d)
+        {
+            for (uint32_t t = 0; t + 2 < drawn[d].faces.size(); t += 3)
+            {
+                const glm::vec3* p = &drawn[d].faces[t];
+                const glm::vec3 low = glm::min(glm::min(p[0], p[1]), p[2]);
+                const glm::vec3 high = glm::max(glm::max(p[0], p[1]), p[2]);
+                if (high.x - low.x > 200.0f || high.z - low.z > 200.0f)
+                {
+                    continue;
+                }
+                for (int x = static_cast<int>(std::floor(low.x - 0.02f)); x <= static_cast<int>(std::floor(high.x + 0.02f)); ++x)
+                {
+                    for (int z = static_cast<int>(std::floor(low.z - 0.02f)); z <= static_cast<int>(std::floor(high.z + 0.02f)); ++z)
+                    {
+                        over[cell(x, z)].emplace_back(d, t);
+                    }
+                }
+            }
+        }
+        const auto under = [&](const glm::vec3& at, const MapBuilder::DrawnFoot& self)
+        {
+            const float ground = at.y - site.Terrain().GroundHeight(at.x, at.z);
+            float gap = ground < 0.04f ? 0.0f : std::min(ground, 9.0f);
+            const auto found = over.find(cell(static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.z))));
+            if (gap <= 0.0f || found == over.end())
+            {
+                return gap;
+            }
+            for (const auto& [d, t] : found->second)
+            {
+                if (&drawn[d] == &self)
+                {
+                    continue;
+                }
+                const glm::vec3* p = &drawn[d].faces[t];
+                // Beside it within 2 cm as well as under it
+                const glm::vec3 low = glm::min(glm::min(p[0], p[1]), p[2]) - glm::vec3(0.02f);
+                const glm::vec3 high = glm::max(glm::max(p[0], p[1]), p[2]) + glm::vec3(0.02f);
+                if (at.x < low.x || at.x > high.x || at.z < low.z || at.z > high.z || low.y > at.y + 0.02f)
+                {
+                    continue;
+                }
+                const glm::vec3 normal = glm::cross(p[1] - p[0], p[2] - p[0]);
+                const float size = glm::length(normal);
+                if (size < 1.0e-9f)
+                {
+                    continue;
+                }
+                if (std::abs(glm::dot(at - p[0], normal / size)) < 0.03f && high.y > at.y)
+                {
+                    return 0.0f;
+                }
+                if (std::abs(normal.y) < size * 0.05f)
+                {
+                    continue;
+                }
+                const glm::vec2 a{p[0].x, p[0].z};
+                const glm::vec2 b{p[1].x, p[1].z};
+                const glm::vec2 c{p[2].x, p[2].z};
+                const glm::vec2 q{at.x, at.z};
+                const auto side = [&](const glm::vec2& u, const glm::vec2& v) { return (v.x - u.x) * (q.y - u.y) - (v.y - u.y) * (q.x - u.x); };
+                const float ab = side(a, b);
+                const float bc = side(b, c);
+                const float ca = side(c, a);
+                if (std::min({ab, bc, ca}) < -1.0e-4f && std::max({ab, bc, ca}) > 1.0e-4f)
+                {
+                    continue;
+                }
+                const float y = p[0].y - (normal.x * (at.x - p[0].x) + normal.z * (at.z - p[0].z)) / normal.y;
+                if (y < at.y + 0.03f)
+                {
+                    gap = std::min(gap, std::max(at.y - y, 0.0f));
+                }
+            }
+            return gap;
+        };
+        for (const MapBuilder::DrawnFoot& foot : drawn)
+        {
+            float worst = 0.0f;
+            float best = 9.0f;
+            for (const glm::vec3& at : foot.feet)
+            {
+                const RayHit hit = physics.RayCastStatic(at + glm::vec3(0.0f, 0.02f, 0.0f), {0.0f, -1.0f, 0.0f}, 6.0f);
+                const float gap = std::min(under(at, foot), hit ? std::max(hit.distance - 0.02f, 0.0f) : 9.0f);
+                worst = std::max(worst, gap);
+                best = std::min(best, gap);
+            }
+            const glm::vec3 at{foot.where[3]};
+            if (worst > 0.05f && !site.Plan().OnBuilding({at.x, at.z}, 0.6f))
+            {
+                char line[240];
+                std::snprintf(line, sizeof(line), "seed %u %s at %.1f %.2f %.1f gap %.2f to %.2f\n", seed, foot.name.c_str(), static_cast<double>(foot.feet.empty() ? at.x : foot.feet[0].x),
+                              static_cast<double>(foot.feet.empty() ? at.y : foot.feet[0].y), static_cast<double>(foot.feet.empty() ? at.z : foot.feet[0].z), static_cast<double>(best), static_cast<double>(worst));
+                text += line;
+            }
+        }
+    }
+    WARN(text);
+}
+
 TEST_CASE("Print what is drawn near a point of a site's building", "[.near]")
 {
     const char* seedText = std::getenv("PRED_NEAR_SEED");

@@ -104,6 +104,8 @@ public:
     BodyHandle Body() const { return m_body; }
     // Moved a certain way for a moment, to look at it
     void Show(RigAction action);
+    // Its whole body starting at something over there, 0 to 1
+    void Start(const glm::vec3& from, float strength);
     float Health() const { return m_health; }
     float MaxHealth() const { return m_maxHealth; }
     bool Alive() const { return m_health > 0.0f; }
@@ -487,6 +489,7 @@ private:
     float m_film = 0.0f;   // the clear third lid, across and back
     float m_filmAt = 3.0f;
     float m_startle = 0.0f; // it has just seen somebody
+    float m_startled = 0.0f;
     bool m_lookedLast = false;
     float m_glanceAt = 0.0f;
     glm::vec3 m_glance{0.0f, 0.0f, -1.0f};

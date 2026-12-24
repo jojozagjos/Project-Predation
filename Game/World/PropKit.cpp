@@ -146,6 +146,34 @@ std::vector<std::string> Names()
     return names;
 }
 
+std::vector<Pin> Pins(uint64_t seed)
+{
+    uint64_t state = seed;
+    const auto unit = [&state]
+    {
+        state = (state ^ (state >> 31)) * 0x9E3779B97F4A7C15ull + 0x632BE59BD9B4E019ull;
+        return static_cast<float>((state ^ (state >> 29)) >> 40 & 0xFFFFull) / 65536.0f;
+    };
+    constexpr float kFace = 0.004f;
+    std::vector<Pin> pins;
+    const bool left = unit() < 0.5f;
+    pins.push_back({"pin_plan", {left ? -0.435f : 0.435f, 1.755f, kFace}});
+    // Three more along the top beside it, and five under
+    const int safety = static_cast<int>(unit() * 8.0f);
+    for (int slot = 0; slot < 8; ++slot)
+    {
+        const bool over = slot < 3;
+        const float x = over ? (left ? 1.0f : -1.0f) * (-0.07f + static_cast<float>(slot) * 0.255f) : -0.53f + static_cast<float>(slot - 3) * 0.265f;
+        const float y = (over ? 1.755f : 1.31f) + (unit() - 0.5f) * 0.05f;
+        const float roll = unit();
+        if (slot == safety || roll < 0.75f)
+        {
+            pins.push_back({slot == safety ? "pin_safety" : roll < 0.55f ? "pin_page" : "pin_note", {x, y, kFace}});
+        }
+    }
+    return pins;
+}
+
 } // namespace PropKit
 
 } // namespace pred

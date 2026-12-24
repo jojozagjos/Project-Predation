@@ -1,6 +1,8 @@
 #include "Engine/Core/SlicedWork.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <utility>
 
 #ifndef NOMINMAX
@@ -40,6 +42,8 @@ void SlicedWork::Start(std::function<void()> work)
     m_work = std::move(work);
     m_failed = nullptr;
     m_longest = 0.0;
+    m_runs.clear();
+    m_rested = std::source_location::current();
     m_running = true;
     if (t_home == nullptr)
     {
@@ -72,6 +76,7 @@ void __stdcall SlicedWork::Entry(void* self)
 void SlicedWork::Resume()
 {
     m_since = std::chrono::steady_clock::now();
+    m_restedAt = m_since;
     t_inside = this;
     SwitchToFiber(m_fiber);
     t_inside = nullptr;
@@ -115,8 +120,47 @@ bool SlicedWork::Inside()
     return t_inside != nullptr && !t_inside->m_whole;
 }
 
-void SlicedWork::Rest(bool waiting)
+std::string SlicedWork::Slowest() const
 {
+    const auto name = [](const std::source_location& where)
+    {
+        const char* file = std::strrchr(where.file_name(), '\\');
+        return std::string(file != nullptr ? file + 1 : where.file_name()) + ":" + std::to_string(where.line());
+    };
+    std::string said;
+    for (const Run& run : m_runs)
+    {
+        char ms[24];
+        std::snprintf(ms, sizeof(ms), "%.0f ms ", run.milliseconds);
+        said += (said.empty() ? "" : ", ") + std::string(ms) + name(run.from) + " to " + name(run.to);
+    }
+    return said;
+}
+
+void SlicedWork::Rest(bool waiting, std::source_location where)
+{
+    if (Inside())
+    {
+        SlicedWork& work = *t_inside;
+        const double took = Since(work.m_restedAt);
+        if (took > 3.0)
+        {
+            const auto same = std::find_if(work.m_runs.begin(), work.m_runs.end(), [&](const Run& run)
+                                           { return run.from.line() == work.m_rested.line() && run.to.line() == where.line(); });
+            if (same == work.m_runs.end())
+            {
+                work.m_runs.push_back({took, work.m_rested, where});
+            }
+            else
+            {
+                same->milliseconds = std::max(same->milliseconds, took);
+            }
+            std::sort(work.m_runs.begin(), work.m_runs.end(), [](const Run& a, const Run& b) { return a.milliseconds > b.milliseconds; });
+            work.m_runs.resize(std::min<size_t>(work.m_runs.size(), 16));
+        }
+        work.m_rested = where;
+        work.m_restedAt = std::chrono::steady_clock::now();
+    }
     if (Inside() && (waiting || Since(t_inside->m_since) >= t_inside->m_budget))
     {
         SwitchToFiber(t_home);

@@ -445,7 +445,11 @@ void PredationGame::ServeCampaignRequests()
 
 void PredationGame::UpdateCampaign(float dt)
 {
-    m_campaignNoticeFor = std::max(m_campaignNoticeFor - dt, 0.0f);
+    // Kept for when the shuttle is down or docked
+    if (!ShuttleFlying())
+    {
+        m_campaignNoticeFor = std::max(m_campaignNoticeFor - dt, 0.0f);
+    }
     if (m_sessionMode == SessionMode::Client)
     {
         for (NetClient::Document& document : m_client.TakeDocuments())
@@ -505,7 +509,7 @@ void PredationGame::SetOut()
 
 void PredationGame::DrawCampaignNotice()
 {
-    if (m_campaignNoticeFor <= 0.0f || m_campaignNotice.empty())
+    if (m_campaignNoticeFor <= 0.0f || m_campaignNotice.empty() || ShuttleFlying())
     {
         return;
     }
@@ -1012,6 +1016,7 @@ void PredationGame::RegisterCampaignCommands()
             m_siteWaterPreview = water;
             SendSiteChoices();
             CampaignChanged();
+            m_outpostAtOnce = true;
             GoToMap(MapChoice::Ship);
             if (scratch)
             {
@@ -1105,7 +1110,7 @@ void PredationGame::RegisterCampaignCommands()
                                  }
                                  else if (argument == 2)
                                  {
-                                     words = {"any", "abandoned"};
+                                     words = {"any"};
                                      for (const OwnerDef& owner : m_universeData.owners)
                                      {
                                          words.push_back(owner.id);

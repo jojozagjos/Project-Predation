@@ -398,7 +398,7 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
                 {
                     bgfx::setVertexBuffer(0, mesh->vertexBuffer);
                 }
-                bgfx::setIndexBuffer(mesh->indexBuffer);
+                bgfx::setIndexBuffer(mesh->indexBuffer, 0, mesh->indexCount);
                 // Both sides
                 bgfx::setState(BGFX_STATE_WRITE_R | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
                 bgfx::submit(static_cast<bgfx::ViewId>(view), m_program);

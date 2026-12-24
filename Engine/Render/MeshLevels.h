@@ -14,7 +14,7 @@
 
 namespace pred
 {
-// A mesh with fewer triangles, for further off: a run of its levels' indices, over the same vertices
+// A mesh with fewer triangles, for further off: a run of its indices, over the same vertices
 struct MeshLevel
 {
     uint32_t first = 0;
@@ -26,7 +26,7 @@ struct MeshLevels
 {
     static constexpr size_t kMost = 4;
     static constexpr size_t kFewestTriangles = 300; // not worth it for less
-    std::vector<uint32_t> indices;                  // every level's, one after another
+    std::vector<uint32_t> indices;                  // the mesh's own and then every level's, one after another
     std::vector<MeshVertex> vertices;               // their own, or empty for the mesh's
     std::array<MeshLevel, kMost> level;
     int count = 0;

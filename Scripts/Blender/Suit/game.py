@@ -35,10 +35,10 @@ RAYS = ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmis
 QUADS = {"SuitHigh": 1900, "Gauntlet": 170, "Boot": 330, "WorkCloth": 1600, "WorkBoot": 330}
 # (The hands reduced, not remeshed: at the grain a remesh can close, the fingers' gaps closed and two fingers ran into one.)
 # (The thin rims and caps their own: by size, the visor's rim kept 88 of its 3900 and its inner edge went jagged, the toe cap 72 and the boot
-# poked through it, the neck's gaiter a ribbed tube with a hole in it -- you, 2026-12-06.)
+# poked through it, the neck's gaiter a ribbed tube with a hole in it.)
 TRIS = {"Helmet": 1800, "Glove": 2000, "VisorGasket": 900, "ToeCap": 360, "HeelCap": 260, "NeckGaiter": 1100, "NeckRing": 360, "SealCollar": 360, "HelmetBase": 300,
         # (The printed patches fine enough to follow the curve under them: at forty triangles a patch was its rim and its middle, flat
-        # between, and across the arm the sleeve came up through all of it but the middle -- you, 2026-12-07.)
+        # between, and across the arm the sleeve came up through all of it but the middle.)
         "ChestPatch": 500, "NameTape": 500, "SleevePatch": 600, "HelmetNumber": 200,
         # (The suit locker's other kinds -- build_options.py -- and the work clothes.)
         "HelmetCrown": 500, "VisorBars": 320, "PackFrame": 1000, "PackTanks": 700, "PackStraps": 500, "Gaiter": 600, "GaiterStraps": 400, "ShaftPlate": 220,
@@ -173,7 +173,7 @@ PRINTS_ON = {"ChestPatch": ("LP_ChestPlate", 0.0016), "NameTape": ("LP_ChestPlat
 
 def lift_prints(names=None):
     # The printed patches lifted clear of the light copy of what they lie on: that is coarser than the full-detail surface they were laid
-    # on, and bulged up through them -- the end of the CIRRA mark sank into the chest plate (you, 2026-12-06). Each corner is lifted as far
+    # on, and bulged up through them -- the end of the CIRRA mark sank into the chest plate. Each corner is lifted as far
     # as the furthest-sunk corner within a patch's thickness of it, so the patch's face and back go up together.
     from mathutils.bvhtree import BVHTree
     from mathutils.kdtree import KDTree
@@ -530,7 +530,7 @@ def surface_weights(ob, sources, stiff, near=1):
     # blended from the corners of the face it lies in -- or of the `near` nearest corners, the nearer counting the more, for a piece
     # that has to bend evenly along its length -- drawn together over the piece by `stiff`. (From the one nearest corner, a print on
     # the sleeve moved as that corner did while the cloth under it moved as its face did, and the two went through each other --
-    # you, 2026-12-07: the CIRRA mark on the arm.)
+    # the CIRRA mark on the arm.)
     from mathutils.kdtree import KDTree
     if near <= 1:
         at = surface_sampler(sources)
@@ -614,7 +614,7 @@ def under_plates(cloth, plates):
 
 def legs_off_the_waist(W, co):
     # The thighs' pull on the cloth let go of by the belt, the hips' instead: bone heat carried it up past the waist, and with the knees
-    # drawn up (swimming's kick) the waist was pulled in from under the belt's pouches, which hung in the water round it (you, 2026-12-13).
+    # drawn up (swimming's kick) the waist was pulled in from under the belt's pouches, which hung in the water round it.
     keep = 1.0 - smoothstep(co[:, 2], 0.94, 1.05)
     for side in ("left", "right"):
         leg = BONES.index("upper_leg_" + side)
@@ -647,7 +647,7 @@ def assign_weights():
     # first, from the cloth), so the patches, the regulator and the harness move with the plate they lie on.
     plates = [LP.objects[n] for n in ("LP_ChestPlate", "LP_BackPlate") if n in LP.objects]
     # Each plate one hard block on the trunk, and the cloth under it with it (half-stiff, the plate bent with the cloth, the name tape on
-    # it and the regulator moving about -- you, 2026-12-07), eased back to the cloth's own over a few centimetres past its edge.
+    # it and the regulator moving about), eased back to the cloth's own over a few centimetres past its edge.
     for plate in plates:
         WEIGHTS[plate.name] = np.repeat(trunk_only(surface_weights(plate, [cloth], 1.0)), len(plate.data.vertices), axis=0)
     if plates:
@@ -662,7 +662,7 @@ def assign_weights():
         for piece in [o for o in LP.objects if o.name == "LP_PackTanks" or o.name.startswith("LP_LampCell")]:
             WEIGHTS[piece.name] = np.repeat(WEIGHTS[pack.name][:1], len(piece.data.vertices), axis=0)
     # Each pouch on the belt, and its flap with it, as one block on the hips: weighted corner by corner from the cloth, it stretched as the
-    # body moved (you, 2026-12-06: the pouches at the back).
+    # body moved.
     for pouch in [o for o in LP.objects if o.name.startswith("LP_Pouch_")]:
         row = trunk_only(surface_weights(pouch, [cloth], 1.0))
         for piece in (pouch, LP.objects.get(pouch.name.replace("Pouch_", "PouchFlap_"))):

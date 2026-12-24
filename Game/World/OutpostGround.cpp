@@ -9,7 +9,6 @@
 #include <array>
 #include <cmath>
 #include <map>
-#include <numeric>
 #include <string>
 #include <utility>
 
@@ -263,6 +262,31 @@ void OutpostGround::Ring(Kind kind, const glm::vec2& at, float radius, float wid
     }
 }
 
+void OutpostGround::Way(Kind kind, const std::vector<glm::vec2>& line, float wide, bool round)
+{
+    for (size_t i = 0; i + 1 < line.size(); ++i)
+    {
+        Bar(kind, line[i], line[i + 1], wide);
+        if (i == 0)
+        {
+            continue;
+        }
+        const glm::vec2 in = glm::normalize(line[i] - line[i - 1]);
+        const glm::vec2 on = glm::normalize(line[i + 1] - line[i]);
+        if (round || glm::dot(in, on) < -0.2f)
+        {
+            Disc(kind, line[i], wide * 0.5f, 24);
+            continue;
+        }
+        // The corner outside the bend, out to a point
+        const float side = Cross(in, on) > 0.0f ? 1.0f : -1.0f;
+        const glm::vec2 a = glm::vec2(in.y, -in.x) * (side * wide * 0.5f);
+        const glm::vec2 b = glm::vec2(on.y, -on.x) * (side * wide * 0.5f);
+        const glm::vec2 out = (a + b) / (1.0f + glm::dot(in, on));
+        Put(kind, {line[i], line[i] + a, line[i] + out, line[i] + b});
+    }
+}
+
 void OutpostGround::Carriageways()
 {
     Piece piece;
@@ -401,14 +425,14 @@ void OutpostGround::Sort() const
                 }
                 if (in)
                 {
-                    m_bins[static_cast<size_t>(z * m_binsWide + x)].push_back(static_cast<uint16_t>(i));
+                    m_bins[static_cast<size_t>(z * m_binsWide + x)].push_back(static_cast<uint32_t>(i));
                 }
             }
         }
     }
 }
 
-const std::vector<uint16_t>* OutpostGround::Near(const glm::vec2& at) const
+const std::vector<uint32_t>* OutpostGround::Near(const glm::vec2& at) const
 {
     Sort();
     const glm::ivec2 bin(glm::floor((at - m_binLow) / kBin));
@@ -421,12 +445,12 @@ const std::vector<uint16_t>* OutpostGround::Near(const glm::vec2& at) const
 
 OutpostGround::Kind OutpostGround::At(const glm::vec2& at) const
 {
-    const std::vector<uint16_t>* near = Near(at);
+    const std::vector<uint32_t>* near = Near(at);
     if (near == nullptr)
     {
         return kBare;
     }
-    for (const uint16_t i : *near)
+    for (const uint32_t i : *near)
     {
         const Piece& piece = m_pieces[i];
         if (piece.what != What::Convex)
@@ -473,7 +497,7 @@ bool OutpostGround::Made(const glm::vec2& at, float margin) const
     return false;
 }
 
-void OutpostGround::Fill(Kind kind, float gap)
+void OutpostGround::Fill(Kind kind, float gap, const std::function<bool(const glm::vec2&)>& leave)
 {
     constexpr float kStep = 0.25f;
     const glm::vec4 all = Bounds() + glm::vec4(-gap, -gap, gap, gap);
@@ -531,7 +555,8 @@ void OutpostGround::Fill(Kind kind, float gap)
         {
             const size_t i = static_cast<size_t>(z * wide + x);
             const float v[4] = {left(x, z), left(x + 1, z), left(x + 1, z + 1), left(x, z + 1)};
-            const bool bare = made[i] == 0 || made[i + 1] == 0 || made[i + static_cast<size_t>(wide)] == 0 || made[i + static_cast<size_t>(wide) + 1] == 0;
+            const bool kept = leave && leave(at(x, z));
+            const bool bare = !kept && (made[i] == 0 || made[i + 1] == 0 || made[i + static_cast<size_t>(wide)] == 0 || made[i + static_cast<size_t>(wide) + 1] == 0);
             const int in = (v[0] < 0.0f) + (v[1] < 0.0f) + (v[2] < 0.0f) + (v[3] < 0.0f);
             if (bare && in == 4)
             {
@@ -576,7 +601,7 @@ void OutpostGround::Fill(Kind kind, float gap)
 
 float OutpostGround::KerbLeft(const glm::vec2& at) const
 {
-    const std::vector<uint16_t>* near = Near(at);
+    const std::vector<uint32_t>* near = Near(at);
     float nearest = kKerbSlope;
     for (size_t n = 0; near != nullptr && n < near->size(); ++n)
     {
@@ -705,24 +730,23 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
             const glm::vec2 b = poly[(k + 1) % poly.size()];
             const glm::vec2 along = b - a;
             const float length = glm::length(along);
-            if (length < 0.01f)
+            if (length < 0.002f)
             {
                 continue;
             }
             const glm::vec2 outward = glm::vec2(along.y, -along.x) / length;
-            // None to a sliver, whose neighbour has its own right behind
-            const float deep = std::accumulate(poly.begin(), poly.end(), 0.0f, [&](float most, const glm::vec2& p) { return std::max(most, glm::dot(a - p, outward)); });
-            if (deep < 0.03f)
-            {
-                continue;
-            }
             // How far down it is just past a part of the edge, or nothing where the ground there is level with it
             const auto drop = [&](float t)
             {
                 const glm::vec2 at = a + along * t;
                 const glm::vec2 past = at + outward * 0.02f;
+                // A sliver along another's edge: that one has the side
+                if (const Kind behind = At(at - outward * 0.02f); behind != kind && behind != kBare)
+                {
+                    return 1.0f;
+                }
                 const Kind other = At(past);
-                const float there = other == kBare ? bare - top - 0.2f : Height(other, past);
+                const float there = other == kBare ? bare - top - 0.5f : Height(other, past);
                 return Height(kind, at) - there < 0.012f ? 1.0f : there;
             };
             const auto side = [&](float from, float to, float there)
@@ -739,16 +763,24 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
                 }
                 mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
             };
+            // Looked at every hand's breadth or two along it
+            const int looks = std::max(3, static_cast<int>(std::ceil(length / 0.2f)));
             const float inset = std::min(0.02f / length, 0.25f);
-            const float middle = drop(0.5f);
-            const float atStart = drop(inset);
-            const float atEnd = drop(1.0f - inset);
-            if ((middle == 1.0f) == (atStart == 1.0f) && (middle == 1.0f) == (atEnd == 1.0f))
+            int level = 0;
+            float lowest = 1.0f;
+            for (int n = 0; n < looks; ++n)
             {
-                if (middle != 1.0f)
-                {
-                    side(0.0f, 1.0f, std::min({middle, atStart, atEnd}));
-                }
+                const float there = drop(glm::mix(inset, 1.0f - inset, static_cast<float>(n) / static_cast<float>(looks - 1)));
+                level += there == 1.0f ? 1 : 0;
+                lowest = std::min(lowest, there);
+            }
+            if (level == looks)
+            {
+                continue;
+            }
+            if (level == 0)
+            {
+                side(0.0f, 1.0f, lowest);
                 continue;
             }
             // Covered along only part of it
@@ -772,7 +804,7 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
         for (int x = from.x; x < to.x; ++x)
         {
             const glm::vec2 lo = glm::vec2(static_cast<float>(x), static_cast<float>(z)) * kCell;
-            const std::vector<uint16_t>* near = Near(lo + glm::vec2(kCell * 0.5f));
+            const std::vector<uint32_t>* near = Near(lo + glm::vec2(kCell * 0.5f));
             if (near == nullptr || near->empty())
             {
                 continue;
@@ -804,13 +836,13 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
             const glm::vec2 lo{square.x, square.y};
             const glm::vec2 hi = lo + glm::vec2(square.z);
             const glm::vec2 cell = (lo + hi) * 0.5f;
-            const std::vector<uint16_t>* near = Near(cell);
+            const std::vector<uint32_t>* near = Near(cell);
             if (near == nullptr || near->empty())
             {
                 continue;
             }
             rest.assign(1, Poly{{lo.x, lo.y}, {hi.x, lo.y}, {hi.x, hi.y}, {lo.x, hi.y}});
-            for (const uint16_t i : *near)
+            for (const uint32_t i : *near)
             {
                 const Piece& piece = m_pieces[i];
                 if (rest.empty())

@@ -191,6 +191,8 @@ Parts OutpostParts(const std::function<void(Outpost::Works&)>& build)
     Outpost::Works works{kit};
     build(works);
     ground.Draw(kit.top, 0.0f, made.solid);
+    // Only bumped into, never seen
+    std::erase_if(made.solid.parts, [](const ModelPart& part) { return part.name.rfind("solid_", 0) == 0; });
     Parts parts = Cargo::Drawn(made.solid);
     const auto add = [&](Parts more) { parts.insert(parts.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end())); };
     add(Cargo::Drawn(made.dressing));

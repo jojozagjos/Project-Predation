@@ -12,8 +12,10 @@
 #include "Engine/Scene/Scene.h"
 
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/vector_relational.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -99,7 +101,8 @@ bool SceneRenderer::InHiddenRegion(const glm::vec3& centre) const
 
 bool SceneRenderer::TooFarIndoors(const MeshRenderer& renderer, const glm::vec3& centre, float radius, const glm::vec3& eye) const
 {
-    return m_outOfDoors && renderer.outdoorDistance > 0.0f && glm::distance(centre, eye) - radius > renderer.outdoorDistance;
+    const bool another = m_outOfDoors || centre.x < m_ownLow.x || centre.x > m_ownHigh.x || centre.z < m_ownLow.y || centre.z > m_ownHigh.y;
+    return another && renderer.outdoorDistance > 0.0f && glm::distance(centre, eye) - radius > renderer.outdoorDistance;
 }
 
 bool SceneRenderer::OutOfReach(const glm::vec3& centre) const
@@ -124,6 +127,8 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uEmissive = bgfx::createUniform("u_emissive", bgfx::UniformType::Vec4);
     m_uLightDirection = bgfx::createUniform("u_lightDirection", bgfx::UniformType::Vec4);
     m_uLightColor = bgfx::createUniform("u_lightColor", bgfx::UniformType::Vec4);
+    m_uSecondSun = bgfx::createUniform("u_secondSun", bgfx::UniformType::Vec4);
+    m_uSecondShare = bgfx::createUniform("u_secondShare", bgfx::UniformType::Vec4);
     m_uAmbientSky = bgfx::createUniform("u_ambientSky", bgfx::UniformType::Vec4);
     m_uAmbientGround = bgfx::createUniform("u_ambientGround", bgfx::UniformType::Vec4);
     m_uFogColor = bgfx::createUniform("u_fogColor", bgfx::UniformType::Vec4);
@@ -189,9 +194,9 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
 
     // The clustered lamps' three textures
     const uint64_t exact = BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP;
-    m_lightData = bgfx::createTexture2D(6, kClusterMostLights, false, 1, bgfx::TextureFormat::RGBA32F, exact);
+    m_lightData = bgfx::createTexture2D(kClusterLightTexels, kClusterMostLights, false, 1, bgfx::TextureFormat::RGBA32F, exact);
     m_clusterGrid = bgfx::createTexture2D(kClusterAcross * kClusterUp, kClusterSlices, false, 1, bgfx::TextureFormat::RG32F, exact);
-    m_lightIndex = bgfx::createTexture2D(kClusterIndexRow, kClusterIndexRows, false, 1, bgfx::TextureFormat::R32F, exact);
+    m_lightIndex = bgfx::createTexture2D(kClusterIndexRow, kClusterIndexRows, false, 1, bgfx::TextureFormat::RGBA16, exact);
     m_sLightData = bgfx::createUniform("s_lightData", bgfx::UniformType::Sampler);
     m_sClusterGrid = bgfx::createUniform("s_clusterGrid", bgfx::UniformType::Sampler);
     m_sLightIndex = bgfx::createUniform("s_lightIndex", bgfx::UniformType::Sampler);
@@ -201,7 +206,6 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uClusterViewProj = bgfx::createUniform("u_clusterViewProj", bgfx::UniformType::Mat4);
     m_uThing = bgfx::createUniform("u_thing", bgfx::UniformType::Mat4);
     m_uFullbright = bgfx::createUniform("u_fullbright", bgfx::UniformType::Vec4);
-    m_cellLights.resize(static_cast<size_t>(kClusterAcross * kClusterUp * kClusterSlices));
 
     // Occlusion is not required for a picture
     const bgfx::ProgramHandle depthProgram = shaders.LoadProgram("vs_shadow", "fs_shadow");
@@ -279,7 +283,7 @@ void SceneRenderer::Shutdown()
 
     const bgfx::UniformHandle uniforms[] = {
         m_uBaseColor,      m_uMaterialParams,  m_uEmissive,        m_uLightDirection,
-        m_uLightColor,     m_uAmbientSky,      m_uAmbientGround,   m_uFogColor,
+        m_uLightColor,     m_uSecondSun,       m_uSecondShare,     m_uAmbientSky,      m_uAmbientGround,   m_uFogColor,
         m_uFogParams,      m_uMist,            m_uFogFrom,         m_uFarLand,         m_uFarColor,        m_uFarHaze,         m_uDeck,            m_uCameraPosition,  m_uGrade,           m_uLights,
         m_uSunShadowMtx,   m_uSunShadowAxis,   m_uSunShadowParams, m_uSkyShadowMtx,
         m_uSkyShadowAxis,  m_uSkyShadowParams, m_sBaseColor,       m_sSunShadow,
@@ -297,7 +301,7 @@ void SceneRenderer::Shutdown()
         }
     }
     m_uBaseColor = m_uMaterialParams = m_uEmissive = BGFX_INVALID_HANDLE;
-    m_uLightDirection = m_uLightColor = m_uAmbientSky = m_uAmbientGround = BGFX_INVALID_HANDLE;
+    m_uLightDirection = m_uLightColor = m_uSecondSun = m_uSecondShare = m_uAmbientSky = m_uAmbientGround = BGFX_INVALID_HANDLE;
     m_uFogColor = m_uFogParams = m_uMist = m_uFogFrom = m_uFarLand = m_uFarColor = m_uFarHaze = m_uDeck = m_uCameraPosition = BGFX_INVALID_HANDLE;
     m_uGrade = m_uLights = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_uOutput))
@@ -359,6 +363,11 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
 
     bgfx::setUniform(m_uLightDirection, lightDirection);
     bgfx::setUniform(m_uLightColor, lightColor);
+    const glm::vec3 share = environment.secondSunShare;
+    const glm::vec4 second{glm::vec3(environment.secondSun), share.r + share.g + share.b > 1.0e-3f && environment.secondSun.w > 0.0f ? 1.0f : 0.0f};
+    const glm::vec4 secondShare{share * second.w, 0.0f};
+    bgfx::setUniform(m_uSecondSun, glm::value_ptr(second));
+    bgfx::setUniform(m_uSecondShare, glm::value_ptr(secondShare));
     bgfx::setUniform(m_uAmbientSky, ambientSky);
     bgfx::setUniform(m_uAmbientGround, ambientGround);
     bgfx::setUniform(m_uFogColor, fogColor);
@@ -416,10 +425,10 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     bgfx::setUniform(m_uSkyShadowAxis, glm::value_ptr(m_skyShadow.Axis()));
 
     const float sunParams[4] = {1.0f / static_cast<float>(std::max<uint16_t>(m_sunShadow.Resolution(), 1)),
-                                m_shadowSettings.sunBias, sun ? 1.0f : 0.0f,
+                                m_shadowSettings.sunBias, sun && m_shadowSettings.sunFar > 0.0f ? 0.5f + 0.5f * m_shadowSettings.sunFar : 0.0f,
                                 m_shadowSettings.sunNormalOffset};
     const float skyParams[4] = {1.0f / static_cast<float>(std::max<uint16_t>(m_skyShadow.Resolution(), 1)),
-                                m_shadowSettings.skyBias, sky ? 1.0f : 0.0f,
+                                m_shadowSettings.skyBias, sky ? 1.0f - 0.5f * m_shadowSettings.skyOpen : 0.0f,
                                 m_shadowSettings.skyNormalOffset};
     bgfx::setUniform(m_uSunNearShadowMtx, glm::value_ptr(m_sunNearShadow.TextureMatrix()));
     bgfx::setUniform(m_uSunNearShadowAxis, glm::value_ptr(m_sunNearShadow.Axis()));
@@ -429,7 +438,7 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     bgfx::setUniform(m_uSunFarShadowMtx, glm::value_ptr(m_sunFarShadow.TextureMatrix()));
     bgfx::setUniform(m_uSunFarShadowAxis, glm::value_ptr(m_sunFarShadow.Axis()));
     const float farParams[4] = {1.0f / static_cast<float>(std::max<uint16_t>(m_sunFarShadow.Resolution(), 1)),
-                                m_shadowSettings.sunBias, sun ? 1.0f : 0.0f, m_shadowSettings.sunNormalOffset};
+                                m_shadowSettings.sunBias, sun && m_shadowSettings.sunFar > 0.0f ? 0.5f + 0.5f * m_shadowSettings.sunFar : 0.0f, m_shadowSettings.sunNormalOffset};
     bgfx::setUniform(m_uSunFarShadowParams, farParams);
     const float farTexel[4] = {m_sunFarShadow.TexelSize(), m_shadowSettings.skyOnlyAt.x, m_shadowSettings.skyOnlyAt.y, m_shadowSettings.skyOnlyAt.z};
     bgfx::setUniform(m_uSunFarShadowTexel, farTexel);
@@ -797,10 +806,11 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     };
     const uint32_t turn = m_shadowTurn++ % 12;
     const glm::vec3 down{0.0f, -1.0f, 0.0f};
-    const bool sunDue = settings.sunEnabled && due(m_sunDrawn, turn % 6 == 1 || turn % 6 == 3, environment.sunDirection, 1.5f);
+    const bool sunFar = settings.sunEnabled && settings.sunFar > 0.0f;
+    const bool sunDue = sunFar && due(m_sunDrawn, turn % 6 == 1 || turn % 6 == 3, environment.sunDirection, 1.5f);
     const bool sunNearDue = settings.sunEnabled && due(m_sunNearDrawn, turn % (m_outOfDoors ? 2 : 4) == 0, environment.sunDirection, 0.5f);
     const bool skyDue = settings.skyEnabled && due(m_skyDrawn, turn == 5, down, 1.5f);
-    const bool sunFarDue = settings.sunEnabled && due(m_sunFarDrawn, turn == 11, environment.sunDirection, 12.0f);
+    const bool sunFarDue = sunFar && due(m_sunFarDrawn, turn == 11, environment.sunDirection, 12.0f);
 
     // Both maps are fitted around the player
     if (sunDue)
@@ -1470,7 +1480,7 @@ void SceneRenderer::DrawDecals(bgfx::ViewId view)
     {
         PlaceFrom(view, model);
         bgfx::setVertexBuffer(0, mesh->vertexBuffer);
-        bgfx::setIndexBuffer(mesh->indexBuffer);
+        bgfx::setIndexBuffer(mesh->indexBuffer, 0, mesh->indexCount);
         bgfx::setState(state);
         bgfx::submit(view, m_decalProgram);
     }
@@ -1517,7 +1527,8 @@ void SceneRenderer::BindClusterTextures()
 }
 
 void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& centre, float radius,
-                                 bool bounded, const glm::vec3& boxLo, const glm::vec3& boxHi, std::vector<int>& cells)
+                                 bool bounded, const glm::vec3& boxLo, const glm::vec3& boxHi, std::vector<int>& cells, int from, int to,
+                                 const ClusterDepths* deepest)
 {
     cells.clear();
     // In view space the camera looks down -z, and a point's depth is -z
@@ -1544,11 +1555,12 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
     }
     float nearest = -hi.z;
     float farthest = -lo.z;
-    if (farthest < kClusterNear || nearest > kClusterFar)
+    constexpr float kEye = 0.02f;
+    if (farthest < kEye || nearest > kClusterFar)
     {
         return;
     }
-    nearest = std::max(nearest, kClusterNear);
+    nearest = std::max(nearest, kEye);
     farthest = std::min(farthest, kClusterFar);
 
     // Which cells across and up
@@ -1577,10 +1589,18 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
     const float perLog = static_cast<float>(kClusterSlices) / std::log(kClusterFar / kClusterNear);
     const auto slice = [&](float depth)
     { return std::clamp(static_cast<int>(std::floor(std::log(depth / kClusterNear) * perLog)), 0, kClusterSlices - 1); };
-    const auto sliceStart = [&](int index) { return kClusterNear * std::exp(static_cast<float>(index) / perLog); };
+    const auto sliceStart = [&](int index) { return index == 0 ? kEye : kClusterNear * std::exp(static_cast<float>(index) / perLog); };
     const int x0 = column(ndcLoX, kClusterAcross), x1 = column(ndcHiX, kClusterAcross);
     const int y0 = column(ndcLoY, kClusterUp), y1 = column(ndcHiY, kClusterUp);
-    const int s0 = slice(nearest), s1 = slice(farthest);
+    const int s0 = std::max(slice(nearest), from), s1 = std::min(slice(farthest), to - 1);
+    if (s0 > s1)
+    {
+        return;
+    }
+    // Its room, looked at from each cell
+    const glm::mat3 turned = glm::transpose(glm::mat3(view));
+    const glm::vec3 eye = -(turned * glm::vec3(view[3]));
+    const glm::mat3 across{glm::abs(turned[0]), glm::abs(turned[1]), glm::abs(turned[2])};
 
     // Of those, the ones the sphere itself reaches
     const float reach2 = radius * radius;
@@ -1602,6 +1622,11 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
             }
             for (int x = x0; x <= x1; ++x)
             {
+                // Behind a wall
+                if (deepest != nullptr && d0 > (*deepest)[static_cast<size_t>(y * kClusterAcross + x)])
+                {
+                    continue;
+                }
                 const float nx0 = -1.0f + 2.0f * static_cast<float>(x) / static_cast<float>(kClusterAcross);
                 const float nx1 = -1.0f + 2.0f * static_cast<float>(x + 1) / static_cast<float>(kClusterAcross);
                 const float cellLoX = std::min(nx0 * d0, nx0 * d1) / fx;
@@ -1609,6 +1634,15 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
                 const float dx = std::max({cellLoX - c.x, 0.0f, c.x - cellHiX});
                 if (dx * dx + dy * dy + dz * dz <= reach2)
                 {
+                    if (bounded)
+                    {
+                        const glm::vec3 middle = eye + turned * glm::vec3((cellLoX + cellHiX) * 0.5f, (cellLoY + cellHiY) * 0.5f, -(d0 + d1) * 0.5f);
+                        const glm::vec3 half = across * glm::vec3((cellHiX - cellLoX) * 0.5f, (cellHiY - cellLoY) * 0.5f, (d1 - d0) * 0.5f);
+                        if (glm::any(glm::greaterThan(middle - half, boxHi)) || glm::any(glm::lessThan(middle + half, boxLo)))
+                        {
+                            continue;
+                        }
+                    }
                     cells.push_back((s * kClusterUp + y) * kClusterAcross + x);
                 }
             }
@@ -1616,15 +1650,26 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
     }
 }
 
+std::array<uint16_t, 4> SceneRenderer::PackReference(const glm::vec3& fromEye, float range, size_t row)
+{
+    std::array<uint16_t, 4> out{};
+    float further = 0.05f; // what the rounding could have moved it
+    for (int c = 0; c < 3; ++c)
+    {
+        const float at = std::clamp(fromEye[c], -511.0f, 511.0f);
+        further += std::abs(at - fromEye[c]);
+        out[static_cast<size_t>(c)] = static_cast<uint16_t>(std::round((at / 1024.0f + 0.5f) * 65535.0f));
+    }
+    // The longest stands for any reach at all
+    const int reach = std::clamp(static_cast<int>(std::ceil((range + further) * 4.0f)), 0, 127);
+    out[3] = static_cast<uint16_t>(row * 128u + static_cast<size_t>(reach));
+    return out;
+}
+
 void SceneRenderer::BuildClusters()
 {
     PRED_PROFILE_SCOPE("Render: clusters");
     m_clusterStats = ClusterStats{};
-    for (std::vector<uint16_t>& cell : m_cellLights)
-    {
-        cell.clear();
-    }
-
     std::vector<size_t> order;
     order.reserve(m_packed.size());
     for (size_t i = 0; i < m_packed.size(); ++i)
@@ -1646,60 +1691,130 @@ void SceneRenderer::BuildClusters()
         m_clusterStats.truncated = true;
     }
 
-    m_lightRows.assign(static_cast<size_t>(kClusterMostLights) * kLightStride, 0.0f);
+    constexpr size_t kRowFloats = static_cast<size_t>(kClusterLightTexels) * 4u;
+    m_lightRows.assign(static_cast<size_t>(kClusterMostLights) * kRowFloats, 0.0f);
+    m_rowReferences.resize(order.size());
     for (size_t row = 0; row < order.size(); ++row)
     {
         const PackedLight& light = m_packed[order[row]];
-        std::copy(light.data, light.data + kLightStride, m_lightRows.begin() + static_cast<ptrdiff_t>(row * kLightStride));
-        // Every cell it reaches
-        ClusterCells(m_clusterView, m_clusterProjection, light.position, light.range, light.bounded, light.boundsMin,
-                     light.boundsMax, m_lightCells);
-        for (const int index : m_lightCells)
+        m_rowReferences[row] = PackReference(light.position - m_clusterEye, light.range, row);
+        const float* from = light.data;
+        float* const texels = m_lightRows.data() + row * kRowFloats;
+        // Its place, its reach below nought where it is kept in a room
+        std::copy(from, from + 3, texels);
+        texels[3] = light.bounded ? -light.range : light.range;
+        // Its colour as bright as it is, and in one number its shadow's slot, its bounce and its size
+        for (int c = 0; c < 3; ++c)
         {
-            std::vector<uint16_t>& cell = m_cellLights[static_cast<size_t>(index)];
-            if (cell.size() < static_cast<size_t>(kClusterMostPerCell))
+            texels[4 + c] = from[4 + c] * from[7];
+        }
+        const float bounce = std::clamp(std::round(from[23] * 200.0f), 0.0f, 63.0f);
+        const float size = std::clamp(std::round(from[14] * 50.0f) - 1.0f, 0.0f, 63.0f);
+        texels[7] = (from[15] + 1.0f) * 4096.0f + bounce * 64.0f + size;
+        // Its way folded into two numbers (an octahedron laid flat), and the cosines of its beam
+        const glm::vec3 way = glm::vec3(from[8], from[9], from[10]) / (std::abs(from[8]) + std::abs(from[9]) + std::abs(from[10]));
+        const auto fold = [&](float a, float b) { return way.z >= 0.0f ? a : (1.0f - std::abs(b)) * (a >= 0.0f ? 1.0f : -1.0f); };
+        texels[8] = fold(way.x, way.y);
+        texels[9] = fold(way.y, way.x);
+        texels[10] = from[11];
+        texels[11] = from[12];
+        std::copy(from + 16, from + 19, texels + 12);
+        std::copy(from + 20, from + 23, texels + 16);
+    }
+    ClusterDepths deepest;
+    deepest.fill(1.0e9f);
+    if (m_occlusionSet)
+    {
+        constexpr float kPast = 0.5f; // what stands out from a wall's far side by less is lit all the same
+        for (int y = 0; y < kClusterUp; ++y)
+        {
+            for (int x = 0; x < kClusterAcross; ++x)
             {
-                cell.push_back(static_cast<uint16_t>(row));
-            }
-            else
-            {
-                m_clusterStats.truncated = true;
+                const float left = static_cast<float>(x) / kClusterAcross;
+                const float top = 1.0f - static_cast<float>(y + 1) / kClusterUp;
+                deepest[static_cast<size_t>(y * kClusterAcross + x)] = m_occlusion.Deepest(left, left + 1.0f / kClusterAcross, top, top + 1.0f / kClusterUp) + kPast;
             }
         }
     }
-
-    const size_t cells = m_cellLights.size();
-    const size_t most = static_cast<size_t>(kClusterIndexRow) * kClusterIndexRows;
-    m_gridTexels.assign(cells * 2, 0.0f);
-    m_indexTexels.assign(most, 0.0f);
-    size_t next = 0;
-    for (size_t c = 0; c < cells; ++c)
+    // Every cell each reaches, a few slices to a thread
+    constexpr int kSlicesEach = 4;
+    constexpr int kLots = (kClusterSlices + kSlicesEach - 1) / kSlicesEach;
+    constexpr size_t kEach = static_cast<size_t>(kClusterAcross) * kClusterUp * kSlicesEach;
+    m_lots.resize(kLots);
+    Workers::Get().Run(kLots, [&](int which)
     {
-        const std::vector<uint16_t>& list = m_cellLights[c];
-        const size_t count = std::min(list.size(), most - next);
-        if (count < list.size())
+        ClusterLot& lot = m_lots[static_cast<size_t>(which)];
+        const int first = which * kSlicesEach;
+        lot.pairs.clear();
+        lot.counts.assign(kEach, 0);
+        lot.starts.resize(kEach);
+        lot.busiest = 0;
+        lot.full = false;
+        for (size_t row = 0; row < order.size(); ++row)
+        {
+            const PackedLight& light = m_packed[order[row]];
+            ClusterCells(m_clusterView, m_clusterProjection, light.position, light.range, light.bounded, light.boundsMin, light.boundsMax, lot.found, first,
+                         std::min(first + kSlicesEach, kClusterSlices), &deepest);
+            for (const int index : lot.found)
+            {
+                const size_t cell = static_cast<size_t>(index) - static_cast<size_t>(first) * kClusterAcross * kClusterUp;
+                if (lot.counts[cell] >= kClusterMostPerCell)
+                {
+                    lot.full = true;
+                    continue;
+                }
+                lot.busiest = std::max(lot.busiest, ++lot.counts[cell]);
+                lot.pairs.emplace_back(static_cast<uint16_t>(cell), static_cast<uint16_t>(row));
+            }
+        }
+        // Each cell's together, the brightest first as they came
+        uint32_t next = 0;
+        for (size_t cell = 0; cell < kEach; ++cell)
+        {
+            lot.starts[cell] = next;
+            next += lot.counts[cell];
+        }
+        lot.references.resize(lot.pairs.size());
+        for (const auto& [cell, row] : lot.pairs)
+        {
+            lot.references[lot.starts[cell]++] = m_rowReferences[row];
+        }
+    });
+
+    constexpr size_t cells = static_cast<size_t>(kClusterAcross) * kClusterUp * kClusterSlices;
+    constexpr size_t most = static_cast<size_t>(kClusterIndexRow) * kClusterIndexRows;
+    m_gridTexels.assign(cells * 2, 0.0f);
+    m_indexTexels.resize(most);
+    size_t next = 0;
+    for (size_t which = 0; which < m_lots.size(); ++which)
+    {
+        const ClusterLot& lot = m_lots[which];
+        m_clusterStats.truncated = m_clusterStats.truncated || lot.full;
+        m_clusterStats.busiestCell = std::max<size_t>(m_clusterStats.busiestCell, lot.busiest);
+        if (next + lot.references.size() > most)
         {
             m_clusterStats.truncated = true;
+            break;
         }
-        m_gridTexels[c * 2 + 0] = static_cast<float>(next);
-        m_gridTexels[c * 2 + 1] = static_cast<float>(count);
-        for (size_t k = 0; k < count; ++k)
+        std::copy(lot.references.begin(), lot.references.end(), m_indexTexels.begin() + static_cast<ptrdiff_t>(next));
+        for (size_t cell = 0; cell < std::min(kEach, cells - which * kEach); ++cell)
         {
-            m_indexTexels[next + k] = static_cast<float>(list[k]);
+            float* const texel = &m_gridTexels[(which * kEach + cell) * 2];
+            texel[0] = static_cast<float>(next + lot.starts[cell] - lot.counts[cell]);
+            texel[1] = static_cast<float>(lot.counts[cell]);
         }
-        next += count;
-        m_clusterStats.busiestCell = std::max(m_clusterStats.busiestCell, list.size());
+        next += lot.references.size();
     }
     m_clusterStats.lights = order.size();
     m_clusterStats.references = next;
 
     const uint16_t rows = static_cast<uint16_t>(std::max<size_t>(order.size(), 1));
-    bgfx::updateTexture2D(m_lightData, 0, 0, 0, 0, 6, rows, bgfx::copy(m_lightRows.data(), static_cast<uint32_t>(rows) * 6u * 16u));
+    bgfx::updateTexture2D(m_lightData, 0, 0, 0, 0, kClusterLightTexels, rows, bgfx::copy(m_lightRows.data(), static_cast<uint32_t>(rows) * kClusterLightTexels * 16u));
     bgfx::updateTexture2D(m_clusterGrid, 0, 0, 0, 0, static_cast<uint16_t>(kClusterAcross * kClusterUp),
                           static_cast<uint16_t>(kClusterSlices), bgfx::copy(m_gridTexels.data(), static_cast<uint32_t>(cells * 2 * 4)));
     const uint16_t indexRows = static_cast<uint16_t>(std::max<size_t>((next + kClusterIndexRow - 1) / kClusterIndexRow, 1));
     bgfx::updateTexture2D(m_lightIndex, 0, 0, 0, 0, static_cast<uint16_t>(kClusterIndexRow), indexRows,
-                          bgfx::copy(m_indexTexels.data(), static_cast<uint32_t>(indexRows) * kClusterIndexRow * 4u));
+                          bgfx::copy(m_indexTexels.data(), static_cast<uint32_t>(indexRows) * kClusterIndexRow * 8u));
 
     const float params[4] = {static_cast<float>(kClusterAcross), static_cast<float>(kClusterUp), static_cast<float>(kClusterSlices), 1.0f};
     const float depth[4] = {kClusterNear, static_cast<float>(kClusterSlices) / std::log(kClusterFar / kClusterNear), 0.0f, 0.0f};

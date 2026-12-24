@@ -758,7 +758,7 @@ void PredationGame::UpdateAmbience(float dt)
     const bool comingDown = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Shuttle().Aboard(m_renderEye) &&
                             m_renderEye.y - m_facility.Plan().origin.y < (sky.deckCover > 0.0f ? sky.deckBase : 1500.0f) + 150.0f;
     const bool atSite = m_screen == Screen::Playing && m_facility.Built() && (m_facility.Contains(m_renderEye) || comingDown);
-    const bool atOutpost = !atSite && m_screen == Screen::Playing && m_outpostGround.Built() && m_outpostGround.Contains(m_renderEye);
+    const bool atOutpost = !atSite && m_screen == Screen::Playing && OutpostStanding() && m_outpostGround.Contains(m_renderEye);
     const SiteMap::Look& look = atOutpost ? m_outpostGround.GetLook() : m_facility.GetLook();
     const Weather::Kind kind = atSite || atOutpost ? Weather::KindOf(look.weather) : Weather::Kind::None;
     const float amount = std::clamp(look.weatherAmount, 0.0f, 1.0f);

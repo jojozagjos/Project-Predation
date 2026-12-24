@@ -494,33 +494,6 @@ void PredationGame::UpdateRebinding()
         return;
     }
 
-    // Taken off whatever else had it
-    std::vector<std::pair<std::string, std::vector<Input::Binding>>> edits;
-    for (const auto& [action, bindings] : input.Bindings())
-    {
-        if (action == m_rebinding)
-        {
-            continue;
-        }
-        std::vector<Input::Binding> kept;
-        for (const Input::Binding& binding : bindings)
-        {
-            if (binding.kind != chosen.kind || binding.code != chosen.code)
-            {
-                kept.push_back(binding);
-            }
-        }
-        if (kept.size() != bindings.size())
-        {
-            edits.emplace_back(action, std::move(kept));
-        }
-    }
-    // Applied after the walk
-    for (auto& [action, kept] : edits)
-    {
-        input.SetAction(action, kept);
-    }
-
     input.SetAction(m_rebinding, {chosen});
     input.SaveBindings(Paths::UserBindings(), ChangedActions());
     m_rebinding.clear();
@@ -1290,15 +1263,7 @@ void PredationGame::ReturnToTitle()
     CloseCampaign();
     // Nothing of where the ship stood is left round the title's shot
     m_ship.SetField(m_scene, m_app->GetMeshes(), false, FieldLook{});
-    if (m_outpostGround.Built())
-    {
-        m_outpostGround.Clear(m_scene, m_app->GetPhysics(), nullptr);
-        m_outpostLife.Clear(m_scene, m_app->GetPhysics());
-    }
-    if (m_outpostInteriors.Planned())
-    {
-        ClearOutpostInteriors();
-    }
+    ClearOutpost();
     StopSession();
     ClearCreatures();
     m_voiceMemory.Clear();

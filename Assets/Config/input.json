@@ -8,7 +8,7 @@
     "jump": [ "Space" ],
     "sprint": [ "Left Shift" ],
     "walk": [ "Left Alt" ],
-    "crouch": [ "Left Ctrl", "C" ],
+    "crouch": [ "Left Ctrl" ],
     "prone": [ "Z" ],
 
     "lean_left": [ "Q" ],
@@ -30,8 +30,6 @@
     "slot_7": [ "7" ],
     "slot_8": [ "8" ],
 
-    "move_up": [ "Space" ],
-    "move_down": [ "Left Ctrl" ],
     "orbit": [ "Mouse3" ],
     "toggle_camera": [ "P" ],
     "respawn": [ "F5" ],

@@ -349,7 +349,7 @@ def build_gloves(M):
             bends += [(joints[k], (joints[k + 1] - joints[k - 1]).normalized(), k) for k in (1, 2)]
             digits.append(joints)
         # The thumb as a hand's is: its first bone inside the palm, from the heel of the hand by the wrist down to its knuckle at the palm's
-        # edge a third of the way down (the thumb leaves the palm there, not at the wrist: you, 2026-12-06, the thumb way too far back), then
+        # edge a third of the way down (the thumb leaves the palm there, not at the wrist), then
         # out and down beside the index finger and turned in a little towards it, its tip about level with the index finger's knuckle.
         joints = [Vector((X + inward.x * 0.004, 0.016, 0.868)), Vector((X + inward.x * 0.011, 0.036, 0.821))]
         for L, dv in ((0.031, (0.85, 0.12, 0.5)), (0.025, (0.78, -0.08, 0.62))):
@@ -447,7 +447,7 @@ def helmet_cage(name):
 def helmet_base(M, jaw="HelmetJaw", name="HelmetBase"):
     # The helmet's foot closed underneath: a rubber neck seal from just inside the band round its foot in to the gaiter -- from under
     # the chin there was nothing there but the band's and the shell's edges cut through each other, ragged black holes up into the
-    # helmet (you, 2026-12-07: make under the helmet and the neck look better). Its underside a little under the band's foot and the
+    # helmet. Its underside a little under the band's foot and the
     # shell's, so neither shows through it.
     jb = bvh_of(jaw)
     z0, z1, inner, n = 1.4835, 1.4895, 0.093, 72
@@ -513,12 +513,11 @@ def build_helmet(M):
     bo.use_hole_tolerant = True
     bake_modifiers(gl)
     # The brow, ending in points before the ears (it stood out past them, square-ended), just clear above the visor's gasket (laid
-    # across it, the gasket came through it -- you, 2026-12-07: the top of the visor).
+    # across it, the gasket came through it: the top of the visor).
     top = [(-0.124, 1.748), (-0.105, 1.772), (-0.05, 1.784), (0, 1.787), (0.05, 1.784), (0.105, 1.772), (0.124, 1.748)]
     bot = [(0.118, 1.745), (0.10, 1.757), (0.05, 1.7665), (0, 1.768), (-0.05, 1.7665), (-0.10, 1.757), (-0.118, 1.745)]
     brow = plate("HelmetBrow", [Vector((x, 0, z)) for x, z in top + bot], Y_, 0.0, 0.3, 0.002, 0.009, M["hard_dark"], source="HelmetCage", bevel=0.0022)
-    # The band round the helmet's foot, in one piece (you, 2026-12-01: everything should connect -- a jaw guard and a separate neck guard
-    # met under the ear in a lump): high at the chin, sweeping back under the ears and round the nape.
+    # The band round the helmet's foot, in one piece: high at the chin, sweeping back under the ears and round the nape.
     cb0 = bvh_of("HelmetCage")
     # A rubber gasket round the visor, over the edge of the opening (the cut edge showed, ragged, between the glass and the band).
     gpts = chaikin([Vector((x, 0, z)) for x, z in VISOR])
@@ -538,7 +537,7 @@ def build_helmet(M):
     cb = bvh_of("HelmetCage")
     stripe = strap("HelmetStripe", cb, [(0, 0.12, 1.79), (0, 0.06, 1.835), (0, 0.0, 1.85), (0, -0.06, 1.835), (0, -0.11, 1.79)], lambda p: Vector((0, 0.006, 1.66)),
                    0.022, 0.0025, 0.0008, M["accent"], samples=50)
-    # The back (you, 2026-12-01: did not like it): a neck guard wrapping the nape from ear to ear (with the jaw guard, a band right round the helmet's
+    # The back: a neck guard wrapping the nape from ear to ear (with the jaw guard, a band right round the helmet's
     # foot), a recessed vent high on the back, and the port the pack's air comes into on the neck guard.
     # (The shell tucked in a little under the guard: its surface showed through the guard's thin top edge.)
     co, nr = arrays(shell.data)

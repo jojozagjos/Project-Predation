@@ -1753,3 +1753,33 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1694 | Kerbs ended in a square cut | A kerb comes down to every drive and path that crosses it, bends are smooth, and the paving's sides have no gaps. |
 | 1695 | Red lamps burnt the ceiling white | No lamp lights what is right beside it hotter than it does a little further off. |
 | 1696 | A test of a world with no air had a blue sky | test_site with a biome that never has air shows it without any. |
+| 1697 | (Your note) "Buffers rejected" on the test map | The simpler versions of a model for far off share its triangles list instead of each taking one of a limited number. |
+| 1698 | (Your note) Faults in the models | All 506 models photographed and gone through; z-fighting, sharp tubes, loose and crossing parts put right in their sources and made again. |
+| 1699 | (Your note) Pipes, railings, a blocked door | Pipes bend smoothly with flanges, silo landings have railings, nothing stands before the comms hut's door. |
+| 1700 | (Your note) Fairy lights | Strung on a wire that hangs between its two ends, each bulb on it. |
+| 1701 | (Your note) Hopper, conveyor and winder house | Made again: the ropes run from the drum to the wheel, and the shed is lit and fitted out. |
+| 1702 | (Your note) Grey bar at the landing pad | Gone. |
+| 1703 | (Your note) "Abandoned" twice when completing test_outpost | A fault of the list only: once now. |
+| 1704 | (Your note) Signs and boards | Lettering drawn finer; no fire and evacuation boards out of doors; no board left empty. |
+| 1705 | (Your note) Shadows across flood lamps | A lamp is not shaded by its own housing. |
+| 1706 | (Your note) Fences, road and path sides, corners | Fences go round something and have gates; made ground has a side wherever it ends; some corners of paths are square. |
+| 1707 | (Your note) Rubble and vehicles in open halls | What stands in a hall fits it and suits it. |
+| 1708 | (Your note) A desert outpost half made | The graphics upgrade ran out of room on the card for it. All of it is made, and before it is seen. |
+| 1709 | (Your note) More at outposts | Approach lights, a water tower, a lattice radar tower, solar panels, wind turbines, road lamps, marker posts. |
+| 1710 | (Your note) Hills with torn textures and knife edges | The far land is smoothed, its surface has no woven pattern, and it is drawn in squares. |
+| 1711 | (Your note) Things floating or leaning wrong | Lamps are on brackets, trolleys and hoops stand wholly on what is under them, turned to it; a check goes over whole sites. |
+| 1712 | (Your note) Mine chute, tower desk, shed by the signal tower, empty boards | The chute misses the headframe, the desk leaves the doorway free, no closed shed without an inside, boards have papers on them. |
+| 1713 | (Your note) Lights round the landing pad | Real fittings, let into its edge. |
+| 1714 | (Your note) One key for each action | Crouch is Left Ctrl only. |
+| 1715 | (Your note) Ship seats, throttle, black bars | Seats made again, the pedestal at the helm removed, the skirting no longer flickers or gaps at corners. |
+| 1716 | (Your note) Lights round the sun that turned with the camera | Gone. |
+| 1717 | (Your note) More than one sun | Suns go round each other close in and the planets go round both; both light the ground, water and planets. |
+| 1718 | (Your note) Landing gear through the ground | Its feet stop on the pad in the landing. |
+| 1719 | (Your note) Creatures lean less into turns, hands no longer snap | The lean is small and slow; a hand goes from one hold to the next by the shorter way. |
+| 1720 | (Your note) Creatures hear shots | A shot near them startles, draws or drives them off by what they are; it gives way to being hit or narrowly missed and to what they are busy with, and wears off. They notice lights going out as well. |
+| 1721 | (Your note) Giants' tentacles and lamp through walls and body | All of a tentacle keeps out of walls and ceilings, and the light keeps clear of the body. |
+| 1722 | (Your note) Travel to a planet with no visible load | An outpost is made in short pieces while in orbit; handovers from the flight film to play line up. |
+| 1723 | (Your note) Stutter when drawing a gun | A gun once made is kept: 30 to 56 ms each time before. |
+| 1724 | (Your note) Stutter from sound and helper threads | The game no longer waits on the sound thread, and the threads a frame waits for go before other programs. |
+| 1725 | (Your note) Stutter when ice breaks | The sheet is cut on another thread. |
+| 1726 | (Your note) Frame rate indoors at outposts | Walls far off hide what is behind them, another building's inside is left out sooner, lamps behind walls are not worked out: 155 to 173 frames a second in the largest hall, about 200 out of doors. |

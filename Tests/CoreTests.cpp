@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -216,6 +217,27 @@ TEST_CASE("A rebound key is saved, and only the ones that changed", "[input][bin
     CHECK(restarted.ActionHasKey("crouch", SDL_SCANCODE_C));
 
     std::filesystem::remove_all(dir, ec);
+}
+
+TEST_CASE("Every action has a key of its own", "[input][bindings]")
+{
+    Input input;
+    REQUIRE(input.LoadBindings(Paths::AssetsRoot() / "Config" / "input.json"));
+    std::map<std::string, std::string> taken;
+    for (const auto& [action, bindings] : input.Bindings())
+    {
+        INFO(action);
+        REQUIRE(bindings.size() == 1);
+        const auto [place, fresh] = taken.emplace(Input::BindingName(bindings.front()), action);
+        INFO("also on " << place->second);
+        CHECK(fresh);
+    }
+    // A key given to another action leaves the first
+    Input::Binding space;
+    REQUIRE(Input::ParseBinding("Space", space));
+    input.SetAction("reload", {space});
+    CHECK(input.ActionHasKey("reload", SDL_SCANCODE_SPACE));
+    CHECK_FALSE(input.ActionHasKey("jump", SDL_SCANCODE_SPACE));
 }
 
 TEST_CASE("An action cleared on purpose stays cleared", "[input][bindings]")

@@ -48,11 +48,11 @@ void FlyCamera::Update(const Input& input, float dt, bool looking)
     {
         move -= Right();
     }
-    if (input.IsActionDown("move_up"))
+    if (input.IsActionDown("jump"))
     {
         move += glm::vec3(0.0f, 1.0f, 0.0f);
     }
-    if (ctrlMovesDown && input.IsActionDown("move_down"))
+    if (ctrlMovesDown && input.IsActionDown("crouch"))
     {
         move -= glm::vec3(0.0f, 1.0f, 0.0f);
     }

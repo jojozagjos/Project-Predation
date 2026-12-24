@@ -323,9 +323,10 @@ void TurbineSet(Works& w, float front, float back, float pipe)
     w.Bump({-0.95f, 0.4f, at - 0.9f}, {0.95f, 2.7f, at + 2.3f});
     w.Bump({-1.2f, 0.4f, at + 2.3f}, {1.2f, 2.95f, at + 4.1f});
     // Fed from over it, and what it lets go down through the floor
-    w.Rod(Finish::Steel, {0.0f, y + 0.6f, at + 0.6f}, {0.0f, 3.5f, at + 0.6f}, 0.36f);
-    w.Rod(Finish::Steel, {-s * 0.18f, 3.5f, at + 0.6f}, {pipe, 3.5f, at + 0.6f}, 0.36f);
-    w.Rod(Finish::Steel, {pipe, 3.68f, at + 0.6f}, {pipe, 0.55f, at + 0.6f}, 0.36f, true);
+    w.Pipe(Finish::Steel, {{0.0f, y + 0.6f, at + 0.6f}, {0.0f, 3.5f, at + 0.6f}, {pipe, 3.5f, at + 0.6f}, {pipe, 0.0f, at + 0.6f}}, 0.36f, 0.45f, true);
+    w.Flange({pipe, 2.3f, at + 0.6f}, {0.0f, 1.0f, 0.0f}, 0.36f);
+    w.Flange({0.0f, y + 1.05f, at + 0.6f}, {0.0f, 1.0f, 0.0f}, 0.36f);
+    w.Round(Finish::DarkSteel, {pipe, 0.0f, at + 0.6f}, 0.56f, 0.04f, false);
     w.Rod(Finish::Rust, {s * 0.5f, 2.95f, at + 0.6f}, {s * 0.5f, 3.5f, at + 0.6f}, 0.08f);
     w.Rod(Finish::Rust, {s * 0.5f, 2.95f, at + 0.35f}, {s * 0.5f, 2.95f, at + 0.85f}, 0.05f);
     w.Rod(Finish::Steel, {0.0f, y - 0.6f, at + 3.1f}, {0.0f, 0.3f, at + 3.1f}, 1.3f);
@@ -456,8 +457,7 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
         w.Box(Finish::Trim, {out + side * 0.74f - 0.07f, 0.0f, deep - kThick - 0.04f}, {out + side * 0.74f + 0.07f, 2.3f, deep + 0.04f}, false);
     }
     w.Box(Finish::Trim, {out - 0.81f, 2.29f, deep - kThick - 0.04f}, {out + 0.81f, 2.42f, deep + 0.04f}, false);
-    w.Lamp({out, 2.75f, deep + 0.45f}, {0.0f, -1.0f, 0.15f}, kSodium, 12.0f, 9.0f, 90.0f, 150.0f);
-    w.Box(Finish::DarkSteel, {out - 0.05f, 2.8f, deep - 0.02f}, {out + 0.05f, 2.88f, deep + 0.4f}, false);
+    w.WallLamp({out, 2.75f, deep + 0.45f}, {out, 0.0f, deep}, {0.0f, -1.0f, 0.15f}, kSodium, 12.0f, 9.0f, 90.0f, 150.0f);
     // Its sides, glazed high up
     const float bay = (deep - 2.0f * kThick) / std::max(2.0f, std::round((deep - 2.0f * kThick) / 5.5f));
     for (const float side : {-1.0f, 1.0f})
@@ -480,8 +480,11 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
             w.Box(Finish::Trim, {edge - 0.11f, gutter - 0.12f, -kEnds + 0.04f}, {edge + 0.11f, gutter + 0.07f, deep + kEnds - 0.04f}, false);
             for (const float v : {0.35f, deep - 0.35f})
             {
-                w.Rod(Finish::Trim, {side * (half + 0.09f), 0.0f, v}, {side * (half + 0.09f), gutter - 0.45f, v}, 0.11f);
-                w.Rod(Finish::Trim, {side * (half + 0.09f), gutter - 0.47f, v}, {edge, gutter - 0.08f, v}, 0.11f);
+                w.Pipe(Finish::Trim, {{side * (half + 0.09f), 0.03f, v}, {side * (half + 0.09f), gutter - 0.5f, v}, {edge, gutter - 0.28f, v}, {edge, gutter - 0.08f, v}}, 0.11f, 0.12f);
+                for (const float y : {0.6f, gutter * 0.5f, gutter - 0.9f})
+                {
+                    w.Box(Finish::DarkSteel, {side * (half + 0.075f) - 0.075f, y, v - 0.08f}, {side * (half + 0.075f) + 0.075f, y + 0.04f, v + 0.08f}, false);
+                }
             }
         }
     }
@@ -569,8 +572,7 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
         w.Rod(Finish::DarkSteel, {u, high + 0.1f, v}, {u, Over(under, u) - 0.01f, v}, 0.03f);
         w.Lamp({u, high, v}, {0.0f, -1.0f, 0.0f}, kFlood, 46.0f, 20.0f, 95.0f, 155.0f);
     }
-    w.Box(Finish::DarkSteel, {-0.06f, doorHigh + 0.72f, -0.95f}, {0.06f, doorHigh + 0.8f, 0.02f}, false);
-    w.Lamp({0.0f, doorHigh + 0.62f, -1.0f}, {0.0f, -1.0f, -0.25f}, kSodium, 26.0f, 14.0f, 90.0f, 150.0f);
+    w.WallLamp({0.0f, doorHigh + 0.5f, -1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, -1.0f, -0.25f}, kSodium, 26.0f, 14.0f, 90.0f, 150.0f);
     if (!name.empty())
     {
         w.Sign(name, {0.0f, std::max(doorHigh + 1.35f, (wallTop + end[end.size() / 2].y) * 0.5f - 0.2f), -0.05f}, 0.0f, 0.9f, Sign::Style::Lit, wide * 0.5f);
@@ -642,7 +644,6 @@ void Hangar(Works& w, float wide, float deep, float eave, Roof roof, Inside insi
         }
         const float pipe = -side * (in - 0.4f);
         w.Rod(Finish::Steel, {pipe, 0.55f, 4.0f}, {pipe, 0.55f, clear - 1.0f}, 0.24f, true);
-        w.Rod(Finish::Steel, {pipe, 0.0f, clear - 1.02f}, {pipe, 0.67f, clear - 1.02f}, 0.24f, true);
         w.Prop("console", {side * (in - 0.75f), 0.0f, 2.2f}, side > 0.0f ? 90.0f : -90.0f);
         TurbineSet(w, 5.4f, clear - 1.6f, pipe);
         break;
@@ -811,10 +812,11 @@ void Dome(Works& w, float radius, const std::string& name)
     }
     for (int i = 0; i < 3; ++i)
     {
-        const float a = kTau * (static_cast<float>(i) + 0.17f) / 3.0f;
+        // Each under a rib
+        const float a = kTau * (static_cast<float>(i) * 5.0f + 1.5f) / static_cast<float>(kSides);
         const glm::vec3 p{r * 0.45f * std::sin(a), kDrum + 0.1f, middle - r * 0.45f * std::cos(a)};
         w.Lamp(p, {0.0f, -1.0f, 0.0f}, kWarm, 14.0f, 14.0f, 110.0f, 165.0f);
-        w.Rod(Finish::DarkSteel, p + glm::vec3(0.0f, 0.09f, 0.0f), {p.x, kDrum + 0.18f + high * 0.82f, p.z}, 0.025f);
+        w.Rod(Finish::DarkSteel, p + glm::vec3(0.0f, 0.09f, 0.0f), {p.x, kDrum + 0.18f + high * 0.885f, p.z}, 0.025f);
     }
     w.Roof(-radius * 0.72f, middle - radius * 0.72f, radius * 0.72f, middle + radius * 0.72f, kDrum + high * 0.5f);
 }
@@ -914,10 +916,7 @@ void Tower(Works& w, int laps, const std::string& name)
         }
         if (f % 4 == 1)
         {
-            w.Lamp(at(0.0f, 0.3f, low + kUp + 2.2f), {0.0f, -1.0f, 0.0f}, kWarm, 8.0f, 7.5f, 120.0f, 170.0f);
-            const glm::vec3 lamp = at(0.0f, 0.3f, low + kUp + 2.3f);
-            const glm::vec3 to = at(0.0f, kFlight * 0.5f, low + kUp + 2.26f);
-            w.Box(Finish::DarkSteel, glm::min(lamp, to) - glm::vec3(0.04f), glm::max(lamp, to) + glm::vec3(0.04f), false);
+            w.WallLamp(at(0.0f, 0.2f, low + kUp + 2.1f), at(0.0f, kFlight * 0.5f, 0.0f), {0.0f, -1.0f, 0.0f}, kWarm, 8.0f, 7.5f, 120.0f, 170.0f);
         }
     }
     // The room at the top: its floor round the stair's last flight
@@ -975,17 +974,16 @@ void Tower(Works& w, int laps, const std::string& name)
     w.Box(Finish::Trim, {-half + 0.25f, head + 0.05f, v0 + 0.25f}, {half - 0.25f, head + 0.2f, v0 + 0.31f}, false);
     w.Box(Finish::Trim, {-half + 0.25f, head + 0.05f, v1 - 0.31f}, {half - 0.25f, head + 0.2f, v1 - 0.25f}, false);
     // What is worked at up there
-    w.Prop("console", {0.9f, deck, v1 - kWalk - 1.15f}, 0.0f);
+    w.Prop("console", {r - 1.12f, deck, v1 - kWalk - 0.9f}, 0.0f);
     w.Prop("desk_b", {-r + 0.95f, deck, mid + 0.7f}, -90.0f);
-    w.Prop("cabinet_a", {r - 0.5f, deck, mid + 0.5f}, 90.0f);
+    w.Prop("cabinet_a", {r - 0.5f, deck, mid + 0.3f}, 90.0f);
     w.Lamp({0.0f, head - 0.25f, mid + 0.6f}, {0.0f, -1.0f, 0.0f}, kWarm, 11.0f, 8.0f, 120.0f, 170.0f, true, 0.16f);
     // On its roof
     w.Prop("roof_dish", {-1.6f, head + 0.24f, mid + 1.2f}, random.Range(0.0f, 360.0f), false);
     w.Prop("roof_unit_a", {1.5f, head + 0.28f, mid - 1.4f}, 90.0f, false);
     w.Round(Finish::DarkSteel, {2.2f, head + 0.28f, mid + 2.0f}, 0.12f, 6.0f, false);
     w.Beacon({2.2f, head + 6.28f, mid + 2.0f});
-    w.Lamp({0.0f, 2.85f, -0.4f}, {0.0f, -1.0f, -0.1f}, kSodium, 12.0f, 9.0f, 90.0f, 150.0f);
-    w.Box(Finish::DarkSteel, {-0.05f, 2.9f, -0.35f}, {0.05f, 2.96f, 0.02f}, false);
+    w.WallLamp({0.0f, 2.75f, -0.45f}, {0.0f, 0.0f, 0.0f}, {0.0f, -1.0f, -0.1f}, kSodium, 12.0f, 9.0f, 90.0f, 150.0f);
     if (!name.empty())
     {
         w.Sign(name, {0.0f, deck - 1.2f, -0.05f}, 0.0f, 0.7f, Sign::Style::Painted, kTowerWide - 0.5f);
@@ -1177,8 +1175,7 @@ void Hut(Works& w, float radius, float deep, bool bunks, const std::string& name
         w.Lamp({0.0f, kFoot + radius - 0.32f, v}, {0.0f, -1.0f, 0.0f}, kWarm, 13.0f, 9.0f, 115.0f, 165.0f);
         w.Rod(Finish::DarkSteel, {0.0f, kFoot + radius - 0.24f, v}, {0.0f, kFoot + radius + 0.02f, v}, 0.05f);
     }
-    w.Lamp({0.0f, kDoorHigh + 0.5f, -0.25f}, {0.0f, -1.0f, -0.1f}, kSodium, 11.0f, 8.0f, 90.0f, 150.0f);
-    w.Box(Finish::DarkSteel, {-0.04f, kDoorHigh + 0.55f, -0.2f}, {0.04f, kDoorHigh + 0.61f, 0.37f}, false);
+    w.WallLamp({0.0f, std::min(kDoorHigh + 0.75f, kFoot + radius - 0.45f), -0.2f}, {0.0f, 0.0f, 0.35f}, {0.0f, -1.0f, -0.1f}, kSodium, 11.0f, 8.0f, 90.0f, 150.0f);
     if (!name.empty() && radius > 2.7f)
     {
         w.Sign(name, {0.0f, kDoorHigh + 0.36f, 0.31f}, 0.0f, 0.3f, Sign::Style::Painted, 2.6f);
@@ -1316,7 +1313,7 @@ void Modules(Works& w, int long_, int rows, const std::string& name)
                 tube(Finish::Rubber, u, 1.32f, 0.08f, v1 - 0.22f, v1 + kNeck + 0.22f, true);
                 w.Box(Finish::Grate, {u - 0.7f, kFloor - 0.1f, v1 - 0.018f}, {u + 0.7f, kFloor, v1 + kNeck + 0.018f});
             }
-            w.Lamp({u, centre + kIn - 0.3f, (v0 + v1) * 0.5f}, {0.0f, -1.0f, 0.0f}, kWarm, 9.0f, 7.5f, 120.0f, 170.0f);
+            w.Lamp({u, centre + kIn - 0.3f, (v0 + v1) * 0.5f}, {0.0f, -1.0f, 0.0f}, kWarm, 9.0f, 7.5f, 120.0f, 170.0f, true, 0.2f);
             // What is in it
             const float mid = (v0 + v1) * 0.5f;
             switch (random.Int(0, 3))
@@ -1349,8 +1346,7 @@ void Modules(Works& w, int long_, int rows, const std::string& name)
             w.Rail({u + side * 0.68f, kFloor, porch - 1.2f}, {u + side * 0.68f, kFloor, porch});
             w.Box(Finish::DarkSteel, {u + side * 0.6f - 0.05f, 0.0f, porch - 1.15f}, {u + side * 0.6f + 0.05f, kFloor - 0.1f, porch - 1.05f}, false);
         }
-        w.Lamp({u, centre + kRadius + 0.35f, porch - 0.5f}, {0.0f, -1.0f, -0.1f}, kSodium, 12.0f, 8.0f, 90.0f, 150.0f);
-        w.Beam(Finish::DarkSteel, {u, centre + kRadius, porch + 0.4f}, {u, centre + kRadius + 0.42f, porch - 0.4f}, 0.06f, 0.06f);
+        w.WallLamp({u, centre + kRadius + 0.35f, porch - 0.5f}, {u, centre + kRadius - 0.05f, porch + 0.4f}, {0.0f, -1.0f, -0.1f}, kSodium, 12.0f, 8.0f, 90.0f, 150.0f);
     }
     const float back = porch + static_cast<float>(long_) * (kLength + kNeck) - kNeck;
     if (rows > 1)

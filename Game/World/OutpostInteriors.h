@@ -31,11 +31,11 @@ public:
     bool BuildNext(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, WorldObjects::Placements& doors);
     void Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights);
 
-    // Whether the next is worked out, for BuildNext not to wait on it
-    bool Ready() const;
     bool Planned() const { return m_planned; }
     bool Done() const { return m_next >= m_entries.size(); }
     size_t Count() const { return m_entries.size(); }
+    // The doors of those built
+    std::vector<WorldObjects::Placements> Doors() const;
     // Its mirrors: the middle of each and the way it faces
     std::vector<std::pair<glm::vec3, glm::vec3>> Mirrors() const;
     // What the crew can use in those built, one building's after another's
@@ -53,6 +53,8 @@ public:
     void FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const;
     // Under one of their roofs
     bool Indoors(const glm::vec3& at) const;
+    // The ground plan of the building it is in or over
+    bool BoxRound(const glm::vec3& at, glm::vec2& low, glm::vec2& high) const;
     // Its buildings as planned, in the world
     const FacilityLayout& Layout(size_t index) const { return m_entries[index].plan.layout; }
 
@@ -64,14 +66,15 @@ private:
         Entity door;
         BodyHandle body;
         std::unique_ptr<FacilityMap> map;
+        std::future<std::shared_ptr<FacilityMap::Prepared>> prepared;
     };
     FacilityMap* MapOf(int& window) const;
     void RemoveStandIn(Scene& scene, PhysicsWorld& physics, Entry& entry);
 
-    void PrepareNext();
+    // The next few worked out on other threads
+    void PrepareAhead();
 
     std::vector<Entry> m_entries;
-    std::future<std::shared_ptr<FacilityMap::Prepared>> m_prepared; // the next one's
     size_t m_next = 0;
     uint32_t m_structure = 0;
     MeshLibrary* m_meshes = nullptr;

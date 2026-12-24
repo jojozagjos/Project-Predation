@@ -128,7 +128,6 @@ if exist "%BUILD_DIR%\GeneratedAssets\Shaders" (
     exit /b 1
 )
 
-rem (No README.txt in it: you, 2026-11-22.)
 
 echo [package] Zipping...
 if exist "!ZIP!" del /q "!ZIP!"

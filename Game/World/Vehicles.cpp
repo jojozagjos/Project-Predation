@@ -356,7 +356,7 @@ glm::mat4 Matrix(const CinePose& pose)
 bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, std::shared_ptr<ModelAsset> model, const CinePose& home,
                         uint32_t overlapGroup, const std::string& prefix)
 {
-    LoadingPulse();
+    LoadingRest();
     Clear(scene, physics);
     if (model == nullptr)
     {
@@ -372,6 +372,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
         {
             continue;
         }
+        LoadingRest();
         const glm::mat4 local = m_model->PartMatrixAt(part, nullptr, 0.0f);
         for (const MeshVertex& vertex : m_model->BuildPartMesh(part).vertices)
         {
@@ -392,6 +393,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
     std::vector<Gathered> gathered;
     for (const ModelPart& part : m_model->parts)
     {
+        LoadingRest();
         const Material material = MaterialOf(part, part.color);
         const bool collider = part.name.rfind("solid_", 0) == 0;
         if (m_merged)
@@ -458,7 +460,10 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
             Transform where;
             where.position = glm::vec3(world[3]);
             where.rotation = glm::normalize(glm::quat_cast(glm::mat3(world)));
-            const BodyHandle shell = physics->CreateMeshBody(m_model->BuildPartMesh(part), where);
+            const MeshData felt = m_model->BuildPartMesh(part);
+            const BodyHandle shell = LoadingSliced() && felt.vertices.size() > 1500
+                                         ? physics->CreateMeshBody(LoadingAside([&felt] { return PhysicsWorld::PrepareMesh(felt); }), where)
+                                         : physics->CreateMeshBody(felt, where);
             if (!shell.IsValid())
             {
                 continue;

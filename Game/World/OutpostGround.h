@@ -6,6 +6,7 @@
 #include <glm/vec4.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace pred
@@ -72,8 +73,10 @@ public:
     void Disc(Kind kind, const glm::vec2& at, float radius, int sides = 40);
     // A ring `wide`, out to `radius`
     void Ring(Kind kind, const glm::vec2& at, float radius, float wide, int sides = 40);
-    // Whatever is bare in a gap no wider than `gap` between made pieces, filled
-    void Fill(Kind kind, float gap);
+    // Whatever is bare in a gap no wider than `gap` between made pieces, filled; nowhere `leave` says
+    void Fill(Kind kind, float gap, const std::function<bool(const glm::vec2&)>& leave = {});
+    // Bars one after another along a line, `wide`, their corners round or square
+    void Way(Kind kind, const std::vector<glm::vec2>& line, float wide, bool round);
     // Where the roads themselves come in the order, and the pavements beside them
     void Carriageways();
     void Pavements();
@@ -116,12 +119,12 @@ private:
         glm::vec2 hi{0.0f};
     };
     void Sort() const;
-    const std::vector<uint16_t>* Near(const glm::vec2& at) const;
+    const std::vector<uint32_t>* Near(const glm::vec2& at) const;
     Look LookOf(Kind kind) const;
 
     std::vector<Piece> m_pieces;
     // Which pieces are in each square of the ground
-    mutable std::vector<std::vector<uint16_t>> m_bins;
+    mutable std::vector<std::vector<uint32_t>> m_bins;
     mutable glm::vec2 m_binLow{0.0f};
     mutable int m_binsWide = 0;
     mutable int m_binsDeep = 0;

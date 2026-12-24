@@ -124,7 +124,6 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
         builder.BeginBatching(48.0f, true);
         const Material wood = WoodOf();
         const Material leaves = LeavesOf();
-        size_t made = 0;
         for (const Outpost::Standing& thing : things)
         {
             Transform where = WhereOf(thing);
@@ -208,10 +207,7 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
                 physics->SetOverlapGroup(body, structure);
                 m_bodies.push_back(body);
             }
-            if (++made % 32 == 0)
-            {
-                LoadingPulse();
-            }
+            LoadingRest();
         }
     }
     for (const Entity entity : m_entities)

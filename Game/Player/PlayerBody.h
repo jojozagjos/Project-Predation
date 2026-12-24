@@ -17,6 +17,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -346,6 +347,8 @@ public:
     std::vector<ThrownMagazine> TakeThrown() { return std::exchange(m_thrown, {}); }
 
     void SetWeapon(Scene& scene, MeshLibrary& meshes, const WeaponDefinition* definition);
+    // All of them made ahead of being drawn
+    void PrepareWeapons(Scene& scene, MeshLibrary& meshes, std::span<const WeaponDefinition> weapons);
     // Puts a model in the hands directly, without going through the weapon database or the disk
     void SetWeaponFromModel(Scene& scene, MeshLibrary& meshes, const WeaponDefinition& definition,
                             const ModelAsset& model);
@@ -478,6 +481,10 @@ private:
     glm::vec3 ClearOfWorld(PhysicsWorld& physics, const glm::vec3& eye, glm::vec3 wanted,
                            float clearance) const;
     void DestroyWeapon(Scene& scene);
+    // Every gun as it was first made, for the next time it is drawn
+    struct MadeWeapon;
+    void KeepWeapon(const WeaponDefinition& definition, const Scene& scene, const MeshLibrary& meshes) const;
+    bool TakeKeptWeapon(Scene& scene, const MeshLibrary& meshes, const WeaponDefinition& definition);
     // The reach-and-pull crawl
     void UpdateCrawlArms(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,
                          float dt, bool supportArmOnly);

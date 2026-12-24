@@ -13,6 +13,8 @@ uniform vec4 u_waterSky;
 uniform vec4 u_waterHorizon;
 uniform vec4 u_waterSun;
 uniform vec4 u_waterSunColor;
+uniform vec4 u_waterSecondSun;   // xyz = towards a second sun, w = whether there is one
+uniform vec4 u_waterSecondShare; // rgb = how much of the sunlight is its
 uniform vec4 u_waterAmbient;
 uniform vec4 u_waterFog;
 uniform vec4 u_waterHaze;      // x = one over the haze's scale height
@@ -240,7 +242,9 @@ void main()
 	float flash = max(u_waterFogParams.z, 0.0);
 	sky += vec3(0.75, 0.8, 1.0) * flash * 1.5;
 	vec3 L = normalize(u_waterSun.xyz);
-	vec3 glint = u_waterSunColor.rgb * pow(max(dot(R, L), 0.0), 600.0) * 40.0 * u_waterSun.w;
+	vec3 firstShare = vec3_splat(1.0) - u_waterSecondShare.rgb;
+	vec3 L2 = u_waterSecondSun.w > 0.5 ? normalize(u_waterSecondSun.xyz) : L;
+	vec3 glint = u_waterSunColor.rgb * (firstShare * pow(max(dot(R, L), 0.0), 600.0) + u_waterSecondShare.rgb * pow(max(dot(R, L2), 0.0), 600.0)) * 40.0 * u_waterSun.w;
 
 	// The big waves' crests here, worked out as they are drawn, each pixel its own
 	float crestUp = 0.0;
@@ -273,7 +277,7 @@ void main()
 		float lit = step(0.975, WaterHash(facet + vec2_splat(floor(t * 6.0 + WaterHash(facet * 0.37) * 9.0))));
 		float speck = 1.0 - smoothstep(0.08, 0.22, length(fract(at) - vec2(0.5, 0.5) + (vec2(WaterHash(facet + vec2_splat(1.3)), WaterHash(facet + vec2_splat(4.1))) - vec2_splat(0.5)) * 0.4));
 		float keep = WaterKeep(7.0, pixel);
-		float lobe = pow(max(dot(R, L), 0.0), 35.0);
+		vec3 lobe = firstShare * pow(max(dot(R, L), 0.0), 35.0) + u_waterSecondShare.rgb * pow(max(dot(R, L2), 0.0), 35.0);
 		glint += u_waterSunColor.rgb * u_waterSun.w * lobe * mix(0.25, lit * speck * 9.0, keep) * (still ? 0.0 : 1.0);
 	}
 

@@ -1,5 +1,5 @@
 # The work clothes: what is worn aboard before the suit goes on (Phase 9). A coverall tucked into work boots, gloves, a belt, knee pads;
-# a soft hood over the head, and goggles. Grey, the gloves and the boots black (you, 2026-12-14). Run after build_options.py, in the same namespace.
+# a soft hood over the head, and goggles. Grey, the gloves and the boots black. Run after build_options.py, in the same namespace.
 
 
 def worn(ob, part, bone=None, like=None, stiff=0.0):
@@ -13,7 +13,7 @@ def worn(ob, part, bone=None, like=None, stiff=0.0):
 
 def coverall(M, cover):
     # By the suit's own way of making its cloth (build_volume, detail), its folds with it: the suit's own size but at the waist (a
-    # tenth and more slimmer everywhere, it was "way too skinny": you, 2026-12-14). (They make it under the suit's own
+    # tenth and more slimmer everywhere). (They make it under the suit's own
     # names: the suit's put aside while they do.)
     kept = {n: bpy.data.objects[n] for n in ("SuitSmooth", "SuitHigh")}
     for n, ob in kept.items():
@@ -107,8 +107,7 @@ def work_collar(M, cover):
 
 def work_hood(M):
     # The head covered by what is worn under the suit's helmet: a soft hood over all of it, a neck warmer pulled up and a pair of
-    # goggles on that (you, 2026-12-14: the bare head was "kind of scary", and a helmet here "doesn't make sense", one
-    # under another). Each one smooth surface from a field: how far each point is from each of these shapes, blended into one another.
+    # goggles on that. Each one smooth surface from a field: how far each point is from each of these shapes, blended into one another.
     import openvdb
     h = 0.0014
     lo = np.array([-0.104, -0.135, 1.42])

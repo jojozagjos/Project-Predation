@@ -139,7 +139,7 @@ void PredationGame::RegisterCommands()
                                 m_host.RespawnPlayer(event.player, event.position);
                                 m_host.Broadcast(event);
                             });
-    console.RegisterCommand("yard", "Stand in front of a model in the test map's yard: yard <part of its name> [n]",
+    console.RegisterCommand("yard", "Stand in front of a model in the test map's yard: yard <part of its name|#n> [n] [round it from the air, degrees]",
                             [this](const std::vector<std::string>& args)
                             {
                                 int skip = args.size() >= 3 ? std::atoi(args[2].c_str()) : 0;
@@ -148,10 +148,27 @@ void PredationGame::RegisterCommands()
                                     std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                                     return text;
                                 };
+                                const bool numbered = args.size() >= 2 && args[1].front() == '#';
+                                skip = numbered ? std::atoi(args[1].c_str() + 1) : skip;
                                 for (const ModelYard::Place& place : ModelYard::Places())
                                 {
-                                    if (args.size() >= 2 && lower(place.name).find(lower(args[1])) != std::string::npos && skip-- == 0)
+                                    if (args.size() >= 2 && (numbered || lower(place.name).find(lower(args[1])) != std::string::npos) && skip-- == 0)
                                     {
+                                        if (args.size() >= 4)
+                                        {
+                                            // All of it in the picture, from over it a little
+                                            const float round = glm::radians(static_cast<float>(std::atof(args[3].c_str())));
+                                            const glm::vec3 middle = place.at + glm::vec3(0.0f, place.size.y * 0.5f, 0.0f);
+                                            const float off = std::max(glm::length(place.size) * 0.95f, 0.35f);
+                                            const glm::vec3 way{std::sin(round) * 0.9f, 0.42f, std::cos(round) * 0.9f};
+                                            m_camera.position = middle + way * off;
+                                            m_cameraMode = CameraMode::Fly;
+                                            m_editor.Camera().position = m_camera.position;
+                                            m_lookYaw = -round;
+                                            m_lookPitch = -std::atan2(0.42f, 0.9f);
+                                            PRED_LOG_INFO(Gameplay, "yard {}: {}", args[1], place.name);
+                                            return;
+                                        }
                                         const float back = place.size.z * 0.5f + std::clamp(std::max(place.size.x, place.size.y) * 1.1f, 1.3f, 60.0f);
                                         const glm::vec3 at{place.at.x, 0.05f, place.at.z + back};
                                         m_player.Teleport(at);

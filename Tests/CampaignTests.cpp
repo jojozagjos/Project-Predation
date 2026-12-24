@@ -581,6 +581,58 @@ TEST_CASE("The map draws planets outwards in order, moons by their planets, and 
     CHECK(view.Pick({0.02f, 0.02f}, drawn, 16.0f / 9.0f, false) != planet.index);
 }
 
+TEST_CASE("Two suns: a close pair stand clear of every orbit on the map and share their light, a far one is outside them all", "[campaign][map]")
+{
+    Universe universe;
+    universe.Reset(99, &ShippedData());
+    int close = 0;
+    int far = 0;
+    for (const SystemId id : universe.Near(glm::vec3(0.0f), 90.0f))
+    {
+        {
+            const StarSystem* there = universe.System(id);
+            REQUIRE(there != nullptr);
+            const StarSystem& system = *there;
+            if (!system.HasCompanion() || system.bodies.empty())
+            {
+                continue;
+            }
+            const std::vector<SystemMapView::Drawn> drawn = SystemMapView::Layout(system, 0.0);
+            for (const double clock : {0.0, 5000.0, 21000.0})
+            {
+                const std::vector<SystemMapView::Sun> suns = SystemMapView::Suns(system, clock);
+                REQUIRE(suns.size() == 2);
+                CHECK(glm::distance(suns[0].at, suns[1].at) > suns[0].radius + suns[1].radius);
+                for (const Body& body : system.bodies)
+                {
+                    if (body.kind != BodyKind::Planet)
+                    {
+                        continue;
+                    }
+                    const float orbit = glm::length(drawn[body.index].at);
+                    if (system.ClosePair())
+                    {
+                        for (const SystemMapView::Sun& sun : suns)
+                        {
+                            CHECK(glm::length(sun.at) + sun.radius < orbit - drawn[body.index].radius);
+                        }
+                    }
+                    else
+                    {
+                        CHECK(glm::length(suns[1].at) - suns[1].radius > orbit);
+                    }
+                }
+            }
+            CHECK(system.SecondShare() >= 0.0f);
+            CHECK(system.SecondShare() <= 0.5f + 1.0e-4f);
+            CHECK((system.SecondShare() > 0.0f) == system.ClosePair());
+            ++(system.ClosePair() ? close : far);
+        }
+    }
+    CHECK(close > 0);
+    CHECK(far > 0);
+}
+
 TEST_CASE("The ship crosses to another system, arrives at its edge, and can be turned part way", "[campaign][travel]")
 {
     Universe universe;

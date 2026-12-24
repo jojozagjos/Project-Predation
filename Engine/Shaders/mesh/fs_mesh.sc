@@ -21,6 +21,8 @@ uniform vec4 u_materialParams;
 uniform vec4 u_emissive;        // rgb = emissive radiance
 uniform vec4 u_lightDirection;  // xyz = direction towards the light
 uniform vec4 u_lightColor;      // rgb = colour, w = intensity
+uniform vec4 u_secondSun;       // xyz = direction towards a second sun, w = whether there is one
+uniform vec4 u_secondShare;     // rgb = how much of the light above is the second one's
 uniform vec4 u_ambientSky;      // rgb = light from above
 uniform vec4 u_ambientGround;   // rgb = bounce from below
 uniform vec4 u_fogColor;
@@ -216,7 +218,7 @@ uniform vec4 u_fullbright;
 // How much sky reaches a surface
 #define SKY_REACH 1.15
 
-float skyReaching(vec3 P, vec3 N, float slack)
+float skyMapReaching(vec3 P, vec3 N, float slack)
 {
 	if (u_sunFarShadowTexel.w > 0.0)
 	{
@@ -254,6 +256,11 @@ float skyReaching(vec3 P, vec3 N, float slack)
 	                         P + sideways * (SKY_REACH * lateral), N, slack);
 	open *= 1.0 / 3.0;
 	return mix(here, max(here, open), lateral);
+}
+
+float skyReaching(vec3 P, vec3 N, float slack)
+{
+	return mix(1.0, skyMapReaching(P, N, slack), clamp(u_skyShadowParams.z * 2.0 - 1.0, 0.0, 1.0));
 }
 
 // How much slack a surface needs before it stops shadowing itself
@@ -352,6 +359,8 @@ float sunReaching(vec3 P, vec3 N, float NoL)
 		                               shadowSlack(u_sunFarShadowParams.y, NoL, 6.0, u_sunFarShadowTexel.x, 2.0));
 		far = mix(site, far, mainWeight);
 	}
+	// Weaker from high over the land (ShadowSettings::sunFar)
+	far = mix(1.0, far, clamp(u_sunShadowParams.z * 2.0 - 1.0, 0.0, 1.0));
 	return mix(far, near, nearWeight) * grazing;
 }
 
@@ -566,27 +575,49 @@ vec3 clusteredLights(vec3 P, vec3 N, vec3 V, float NoV, float roughness, vec3 f0
 	int first = int(cell.x + 0.5);
 	int count = int(cell.y + 0.5);
 	vec3 color = vec3_splat(0.0);
+	vec3 here = P - u_cameraPosition.xyz;
 	for (int k = 0; k < MOST_CLUSTER_LIGHTS; ++k)
 	{
 		if (k >= count)
 		{
 			break;
 		}
+		// Where it is from the eye, roughly, and which it is with how far it reaches (SceneRenderer::PackReference)
 		int at = first + k;
 		int row = at / LIGHT_INDEX_ROW;
-		int light = int(texelFetch(s_lightIndex, ivec2(at - row * LIGHT_INDEX_ROW, row), 0).x + 0.5);
-		vec4 place = texelFetch(s_lightData, ivec2(0, light), 0);
+		vec4 rough = texelFetch(s_lightIndex, ivec2(at - row * LIGHT_INDEX_ROW, row), 0);
+		int packed = int(rough.w * 65535.0 + 0.5);
+		int light = packed / 128;
+		float reach = float(packed - light * 128) * 0.25;
+		vec3 apart = (rough.xyz - vec3_splat(0.5)) * 1024.0 - here;
 		// Too far off to reach this point, for all that it reaches some of its cell
-		vec3 apart = place.xyz - P;
-		BRANCH if (dot(apart, apart) < place.w * place.w)
+		BRANCH if (dot(apart, apart) < reach * reach || reach > 31.7)
 		{
-			// Nor out of the room it is kept in
-			vec4 boxLow = texelFetch(s_lightData, ivec2(4, light), 0);
-			vec4 boxHigh = texelFetch(s_lightData, ivec2(5, light), 0);
-			BRANCH if (boxLow.w < 0.5 || (all(greaterThanEqual(P, boxLow.xyz)) && all(lessThanEqual(P, boxHigh.xyz))))
+			vec4 place = texelFetch(s_lightData, ivec2(0, light), 0);
+			// Nor out of the room it is kept in, its reach written below nought where it is kept in one
+			bool kept = place.w < 0.0;
+			vec4 boxLow = vec4_splat(0.0);
+			vec4 boxHigh = vec4_splat(0.0);
+			BRANCH if (kept)
 			{
-				color += shadeLight(place, texelFetch(s_lightData, ivec2(1, light), 0),
-				                    texelFetch(s_lightData, ivec2(2, light), 0), texelFetch(s_lightData, ivec2(3, light), 0),
+				boxLow = texelFetch(s_lightData, ivec2(3, light), 0);
+				boxHigh = texelFetch(s_lightData, ivec2(4, light), 0);
+			}
+			BRANCH if (!kept || (all(greaterThanEqual(P, boxLow.xyz)) && all(lessThanEqual(P, boxHigh.xyz))))
+			{
+				vec4 tint = texelFetch(s_lightData, ivec2(1, light), 0);
+				vec4 beam = texelFetch(s_lightData, ivec2(2, light), 0);
+				// Its shadow's slot, its bounce and its size, in one number
+				float slot = floor(tint.w / 4096.0);
+				float rest = tint.w - slot * 4096.0;
+				float bounce = floor(rest / 64.0);
+				vec3 way = vec3(beam.xy, 1.0 - abs(beam.x) - abs(beam.y));
+				way.xy = way.z >= 0.0 ? way.xy : (vec2_splat(1.0) - abs(way.yx)) * vec2(way.x >= 0.0 ? 1.0 : -1.0, way.y >= 0.0 ? 1.0 : -1.0);
+				boxLow.w = kept ? 1.0 : 0.0;
+				boxHigh.w = bounce * 0.005;
+				place.w = abs(place.w);
+				float most = max(max(tint.r, tint.g), max(tint.b, 1.0e-6));
+				color += shadeLight(place, vec4(tint.rgb / most, most), vec4(normalize(way), beam.z), vec4(beam.w, 1.0, (rest - bounce * 64.0 + 1.0) * 0.02, slot - 1.0),
 				                    boxLow, boxHigh, false, P, N, V, NoV, roughness, f0, diffuse, diffuseColor) * waterPath(place.xyz, P);
 			}
 		}
@@ -612,6 +643,32 @@ vec4 OnSide(vec2 uv, vec2 dx, vec2 dy, vec2 place, out vec3 bump)
 		vec4 w = texture2DGrad(s_baseColor, wide, dxW, dyW);
 		c = mix(c, vec4(pow(w.rgb, vec3_splat(2.2)), w.a), inWide);
 		c.rgb *= 0.8 + 0.4 * SurfaceClouds(place * 0.041 + vec2_splat(17.0));
+	}
+	return c;
+}
+
+// The steep rock on a side of something, its colour linear and its roughness: a turned copy across it in patches, and far off one far larger
+vec4 RockSide(vec2 uv, vec2 dx, vec2 dy, float other, float far, out vec3 bump)
+{
+	vec2 at = vec2(-uv.y, uv.x) * 0.43 + vec2(0.31, 0.57);
+	vec2 ox = vec2(-dx.y, dx.x) * 0.43;
+	vec2 oy = vec2(-dy.y, dy.x) * 0.43;
+	vec4 c = mix(texture2DGrad(s_steepColor, uv, dx, dy), texture2DGrad(s_steepColor, at, ox, oy), other);
+	c.rgb = pow(c.rgb, vec3_splat(2.2));
+	// The turned copy's bumps turned back
+	vec3 q = texture2DGrad(s_steepNormal, at, ox, oy).xyz * 2.0 - 1.0;
+	bump = mix(texture2DGrad(s_steepNormal, uv, dx, dy).xyz * 2.0 - 1.0, vec3(q.y, -q.x, q.z), other);
+	if (far > 0.0)
+	{
+		mat2 turn = mat2(0.829, -0.559, 0.559, 0.829);
+		vec2 wide = mul(turn, uv) * 0.137 + vec2(0.73, 0.19);
+		vec2 wx = mul(turn, dx) * 0.137;
+		vec2 wy = mul(turn, dy) * 0.137;
+		vec4 w = texture2DGrad(s_steepColor, wide, wx, wy);
+		c = mix(c, vec4(pow(w.rgb, vec3_splat(2.2)), w.a), far);
+		vec3 n = texture2DGrad(s_steepNormal, wide, wx, wy).xyz * 2.0 - 1.0;
+		n.xy = mul(mat2(0.829, 0.559, -0.559, 0.829), n.xy);
+		bump = mix(bump, n, far);
 	}
 	return c;
 }
@@ -660,7 +717,7 @@ void main()
 			// Ground that stands otherwise than its smoothed normal says: laid on as it stands, not drawn out along it
 			vec3 face = abs(normalize(cross(dFdx(v_fromEye), dFdy(v_fromEye)) + N * 1e-12));
 			vec3 off = facing - face;
-			facing = mix(facing, face, smoothstep(0.08, 0.28, max(off.x, max(off.y, off.z))));
+			facing = mix(facing, face, smoothstep(0.14, 0.45, max(off.x, max(off.y, off.z))));
 		}
 		vec3 blend = pow(facing, vec3_splat(4.0));
 		blend /= max(blend.x + blend.y + blend.z, 1e-4);
@@ -845,55 +902,39 @@ void main()
 		if (rock > 0.001)
 		{
 			float other = smoothstep(0.35, 0.65, SurfacePatches(vec2(v_worldPos.x + v_worldPos.y * 0.7, v_worldPos.z - v_worldPos.y * 0.6) * 0.09));
-			vec2 oX = vec2(-sX.y, sX.x) * 0.43 + vec2(0.31, 0.57);
-			vec2 oY = vec2(-sY.y, sY.x) * 0.43 + vec2(0.31, 0.57);
-			vec2 oZ = vec2(-sZ.y, sZ.x) * 0.43 + vec2(0.31, 0.57);
+			float away = 0.75 * smoothstep(25.0, 130.0, length(v_fromEye));
 			vec3 rockAlbedo = vec3_splat(0.0);
 			float rockRough = 0.0;
 			vec3 rockSum = vec3_splat(0.0);
 			if (blend.x > 0.0)
 			{
-				vec2 gx = dxX * steepScale;
-				vec2 gy = dyX * steepScale;
-				vec2 ox = vec2(-gx.y, gx.x) * 0.43;
-				vec2 oy = vec2(-gy.y, gy.x) * 0.43;
-				vec4 rc = mix(texture2DGrad(s_steepColor, sX, gx, gy), texture2DGrad(s_steepColor, oX, ox, oy), other);
-				rockAlbedo += pow(rc.rgb, vec3_splat(2.2)) * blend.x;
+				vec3 r = vec3_splat(0.0);
+				vec4 rc = RockSide(sX, dxX * steepScale, dyX * steepScale, other, away, r);
+				rockAlbedo += rc.rgb * blend.x;
 				rockRough += rc.a * blend.x;
-				// The turned copy's bumps turned back
-				vec3 q = texture2DGrad(s_steepNormal, oX, ox, oy).xyz * 2.0 - 1.0;
-				vec3 r = mix(texture2DGrad(s_steepNormal, sX, gx, gy).xyz * 2.0 - 1.0, vec3(q.y, -q.x, q.z), other);
 				r = vec3(r.xy * vec2(s.x, 1.0) + Ng.zy, abs(r.z) * Ng.x);
 				rockSum += r.zyx * blend.x;
 			}
 			if (blend.y > 0.0)
 			{
-				vec2 gx = dxY * steepScale;
-				vec2 gy = dyY * steepScale;
-				vec2 ox = vec2(-gx.y, gx.x) * 0.43;
-				vec2 oy = vec2(-gy.y, gy.x) * 0.43;
-				vec4 rc = mix(texture2DGrad(s_steepColor, sY, gx, gy), texture2DGrad(s_steepColor, oY, ox, oy), other);
-				rockAlbedo += pow(rc.rgb, vec3_splat(2.2)) * blend.y;
+				vec3 r = vec3_splat(0.0);
+				vec4 rc = RockSide(sY, dxY * steepScale, dyY * steepScale, other, away, r);
+				rockAlbedo += rc.rgb * blend.y;
 				rockRough += rc.a * blend.y;
-				vec3 q = texture2DGrad(s_steepNormal, oY, ox, oy).xyz * 2.0 - 1.0;
-				vec3 r = mix(texture2DGrad(s_steepNormal, sY, gx, gy).xyz * 2.0 - 1.0, vec3(q.y, -q.x, q.z), other);
 				r = vec3(r.xy * vec2(s.y, 1.0) + Ng.xz, abs(r.z) * Ng.y);
 				rockSum += r.xzy * blend.y;
 			}
 			if (blend.z > 0.0)
 			{
-				vec2 gx = dxZ * steepScale;
-				vec2 gy = dyZ * steepScale;
-				vec2 ox = vec2(-gx.y, gx.x) * 0.43;
-				vec2 oy = vec2(-gy.y, gy.x) * 0.43;
-				vec4 rc = mix(texture2DGrad(s_steepColor, sZ, gx, gy), texture2DGrad(s_steepColor, oZ, ox, oy), other);
-				rockAlbedo += pow(rc.rgb, vec3_splat(2.2)) * blend.z;
+				vec3 r = vec3_splat(0.0);
+				vec4 rc = RockSide(sZ, dxZ * steepScale, dyZ * steepScale, other, away, r);
+				rockAlbedo += rc.rgb * blend.z;
 				rockRough += rc.a * blend.z;
-				vec3 q = texture2DGrad(s_steepNormal, oZ, ox, oy).xyz * 2.0 - 1.0;
-				vec3 r = mix(texture2DGrad(s_steepNormal, sZ, gx, gy).xyz * 2.0 - 1.0, vec3(q.y, -q.x, q.z), other);
 				r = vec3(r.xy * vec2(-s.z, 1.0) + Ng.xy, abs(r.z) * Ng.z);
 				rockSum += r.xyz * blend.z;
 			}
+			// Lighter and darker over a hillside
+			rockAlbedo *= 0.8 + 0.4 * SurfaceClouds(vec2(v_worldPos.x + v_worldPos.y * 0.6, v_worldPos.z - v_worldPos.y * 0.5) * 0.027 + vec2(5.3, 2.9));
 			rockAlbedo *= u_steepParams.xyz;
 			vec3 rockN = normalize(rockSum);
 			rockAlbedo = mix(vec3_splat(dot(rockAlbedo, vec3(0.2126, 0.7152, 0.0722))), rockAlbedo, 0.35);
@@ -1292,7 +1333,16 @@ void main()
 		}
 	}
 	sunReaches *= printShade;
-	vec3 color = (diffuse + specular) * radiance * NoL * sunReaches;
+	vec3 color = (diffuse + specular) * radiance * (vec3_splat(1.0) - u_secondShare.rgb) * NoL * sunReaches;
+	// A second sun close by the first, behind the same things
+	if (u_secondSun.w > 0.5)
+	{
+		vec3 L2 = normalize(u_secondSun.xyz);
+		vec3 H2 = normalize(L2 + V);
+		float NoL2 = max(dot(N, L2), 0.0);
+		vec3 specular2 = distributionGGX(max(dot(N, H2), 0.0), roughness) * visibilitySmith(NoV, NoL2, roughness) * fresnelSchlick(f0, max(dot(V, H2), 0.0));
+		color += (diffuse + specular2) * radiance * u_secondShare.rgb * NoL2 * sunReaches;
+	}
 	// A leaf lit from behind glows with the light through it
 	if (u_materialParams.w > 1.5)
 	{

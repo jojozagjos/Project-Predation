@@ -126,6 +126,14 @@ class Prop:
         bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(centre)) @ turn(pitch, yaw, roll) @ lie, verts=bm.verts)
         self.add("Display" if name.startswith("scr_") else "Print", bm)
 
+    @staticmethod
+    def fine(r, seg):
+        """As many sides as it takes to look round, where it was meant to: half a millimetre off at the most."""
+        if r < 1e-4:
+            return seg
+        need = math.ceil(math.pi / math.acos(max(0.0, 1.0 - 0.0005 / r)))
+        return max(seg, min(need, 56))
+
     def cyl(self, kind, centre, r, length, axis="y", seg=16, bevel=0.0, r2=None, tint=WHITE):
         """A cylinder (a cone, r2 its far end) along an axis about its middle."""
         r2 = r if r2 is None else r2
@@ -139,6 +147,8 @@ class Prop:
 
     def lathe(self, kind, profile, at=(0, 0, 0), axis="y", seg=20, oval=(1.0, 1.0), tint=WHITE, sharp=38.0, pitch=0.0, yaw=0.0, roll=0.0, ripple=None):
         """A profile [(radius, along)] turned round an axis; `oval` scales it across; `ripple`(angle, along) scales the radius."""
+        if seg >= 10 and not ripple:  # Fewer than that has its corners on purpose
+            seg = self.fine(max(r for r, _ in profile) * max(oval), seg)
         bm = bmesh.new()
         rings = []
         for radius, along in profile:
@@ -178,6 +188,9 @@ class Prop:
 
     def tube(self, kind, points, r, seg=8, bend=0.0, closed=False, tint=WHITE, flat=1.0):
         """A round bar or a pipe along points, its corners bent to a radius."""
+        if seg >= 6 and r >= 0.01:
+            seg = self.fine(r, seg)
+        steps = 5 if bend < 0.05 else 9
         pts = [Vector(p) for p in points]
         if bend > 0.0:
             out = []
@@ -190,8 +203,8 @@ class Prop:
                 u, w = (a - p), (c - p)
                 cut = min(bend, u.length * 0.45, w.length * 0.45)
                 p0, p2 = p + u.normalized() * cut, p + w.normalized() * cut
-                for k in range(5):
-                    t = k / 4.0
+                for k in range(steps):
+                    t = k / (steps - 1.0)
                     out.append((1 - t) ** 2 * p0 + 2 * t * (1 - t) * p + t * t * p2)
             pts = out
         n = len(pts)

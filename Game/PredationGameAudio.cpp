@@ -199,7 +199,7 @@ const SiteMap* PredationGame::GroundHere(const glm::vec3& at) const
     {
         return &m_facility;
     }
-    if (m_outpostGround.Built() && m_outpostGround.Contains(at))
+    if (OutpostStanding() && m_outpostGround.Contains(at))
     {
         return &m_outpostGround;
     }

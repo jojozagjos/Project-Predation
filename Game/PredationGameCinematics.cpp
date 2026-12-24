@@ -381,7 +381,8 @@ void PredationGame::ShowSprung(size_t which, const CinePose& pose, float dt)
         return;
     }
     Suspension& legs = m_sprung[which];
-    const float sag = legs.Step(pose.position.y - vehicle->Home().position.y, dt);
+    const float stands = which == 2 && dt > 0.0f ? m_ship.StageStands() : vehicle->Home().position.y;
+    const float sag = legs.Step(pose.position.y - stands, dt);
     if (which == 2)
     {
         m_ship.SetGearReach(legs.reach);
@@ -1501,14 +1502,14 @@ void PredationGame::RegisterCinematicCommands()
                             });
 #if PRED_DEV_TOOLS
     // Nobody playing the game can skip, pause, hurry or start a cinematic
-    console.RegisterCommand("cine_play", "Play a cinematic: cine_play <name> [from seconds]", [this](const std::vector<std::string>& args)
+    console.RegisterCommand("cine_play", "Play a cinematic: cine_play <name> [from seconds] [live: as the game plays it]", [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 2)
                                 {
                                     m_app->GetConsole().PrintError("usage: cine_play <name> [from seconds]");
                                     return;
                                 }
-                                PlayCinematic(args[1], args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.0f, true);
+                                PlayCinematic(args[1], args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.0f, args.size() < 4 || args[3] != "live");
                             });
     console.RegisterCommand("cine_restart", "Play the cinematic playing again from its start", [this](const std::vector<std::string>&)
                             {

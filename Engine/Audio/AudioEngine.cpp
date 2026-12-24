@@ -9,6 +9,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 
@@ -25,6 +26,27 @@ constexpr float kReserve = 0.045f;
 constexpr float kReserveMost = 0.12f;
 
 } // namespace
+
+AudioEngine::Hold::Hold(const AudioEngine& engine) : m_engine(engine)
+{
+    if (!m_engine.m_mutex.try_lock())
+    {
+        const auto from = std::chrono::steady_clock::now();
+        m_engine.m_asking.fetch_add(1, std::memory_order_acq_rel);
+        m_engine.m_mutex.lock();
+        m_engine.m_asking.fetch_sub(1, std::memory_order_acq_rel);
+        const double waited = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+        if (waited > 2.0)
+        {
+            PRED_LOG_DEBUG(Engine, "Sound: held up {:.1f} ms", waited);
+        }
+    }
+}
+
+AudioEngine::Hold::~Hold()
+{
+    m_engine.m_mutex.unlock();
+}
 
 AudioEngine::~AudioEngine()
 {
@@ -84,7 +106,7 @@ void AudioEngine::Feed()
         if (started && waiting == 0)
         {
             reserve = std::min(reserve + 0.02f, kReserveMost);
-            std::lock_guard lock(m_mutex);
+            const Hold lock(*this);
             ++m_stats.starved;
         }
         const int wanted = static_cast<int>(reserve * static_cast<float>(m_settings.sampleRate)) - waiting;
@@ -111,21 +133,21 @@ void AudioEngine::Shutdown()
         m_stream = nullptr;
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     m_voices.clear();
     m_streams.clear();
 }
 
 float AudioEngine::SecondsOf(SoundId sound) const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     return sound < m_sounds.size() ? m_sounds[sound].Seconds() : 0.0f;
 }
 
 SoundId AudioEngine::Add(const std::string& name, SoundData data)
 {
     LoadingPulse();
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     const auto existing = m_byName.find(name);
     if (existing != m_byName.end())
     {
@@ -144,14 +166,14 @@ SoundId AudioEngine::Add(const std::string& name, SoundData data)
 
 SoundId AudioEngine::Find(const std::string& name) const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     const auto found = m_byName.find(name);
     return found == m_byName.end() ? kInvalidSound : found->second;
 }
 
 std::string AudioEngine::NameOf(SoundId id) const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     for (const auto& [name, known] : m_byName)
     {
         if (known == id)
@@ -164,7 +186,7 @@ std::string AudioEngine::NameOf(SoundId id) const
 
 void AudioEngine::SetVoiceOcclusion(VoiceId id, float occlusion)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (Voice* voice = FindVoice(id))
     {
         voice->occlusion = std::isfinite(occlusion) ? std::clamp(occlusion, 0.0f, 2.0f) : 0.0f;
@@ -173,7 +195,7 @@ void AudioEngine::SetVoiceOcclusion(VoiceId id, float occlusion)
 
 void AudioEngine::SetVoiceRadio(VoiceId id, bool radio)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (Voice* voice = FindVoice(id))
     {
         voice->radio = radio;
@@ -182,7 +204,7 @@ void AudioEngine::SetVoiceRadio(VoiceId id, bool radio)
 
 void AudioEngine::SetRoom(const Room& room)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (!std::isfinite(room.size) || !std::isfinite(room.damping) || !std::isfinite(room.wet))
     {
         return;
@@ -194,13 +216,13 @@ void AudioEngine::SetRoom(const Room& room)
 
 void AudioEngine::SetSubmerged(float amount)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     m_submerged = std::isfinite(amount) ? std::clamp(amount, 0.0f, 1.0f) : m_submerged;
 }
 
 void AudioEngine::SetVacuum(float amount)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     m_vacuum = std::isfinite(amount) ? std::clamp(amount, 0.0f, 1.0f) : m_vacuum;
 }
 
@@ -274,7 +296,7 @@ void AudioEngine::ProcessReverb(const float* send, float* out, int frames)
 
 VoiceId AudioEngine::Play(const PlayDesc& desc)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (desc.stream != kInvalidStream)
     {
         // A stream is allowed to be empty
@@ -352,7 +374,7 @@ const AudioEngine::Stream* AudioEngine::FindStream(StreamId id) const
 
 StreamId AudioEngine::OpenStream(int sampleRate)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (m_streams.size() >= kInvalidStream)
     {
         return kInvalidStream;
@@ -374,7 +396,7 @@ void AudioEngine::PushStream(StreamId stream, const float* samples, size_t count
     {
         return;
     }
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     Stream* target = FindStream(stream);
     if (target == nullptr || !target->open)
     {
@@ -401,14 +423,14 @@ void AudioEngine::PushStream(StreamId stream, const float* samples, size_t count
 
 size_t AudioEngine::StreamQueued(StreamId stream) const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     const Stream* target = FindStream(stream);
     return target == nullptr ? 0 : target->pending.size();
 }
 
 void AudioEngine::CloseStream(StreamId stream)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     Stream* target = FindStream(stream);
     if (target == nullptr)
     {
@@ -420,7 +442,7 @@ void AudioEngine::CloseStream(StreamId stream)
 
 void AudioEngine::Stop(VoiceId voice)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     const auto found = std::find_if(m_voices.begin(), m_voices.end(),
                                     [&](const Voice& candidate) { return candidate.id == voice; });
     if (found != m_voices.end())
@@ -432,7 +454,7 @@ void AudioEngine::Stop(VoiceId voice)
 
 void AudioEngine::StopAll()
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     for (Voice& voice : m_voices)
     {
         voice.stopping = true;
@@ -442,7 +464,7 @@ void AudioEngine::StopAll()
 
 void AudioEngine::SetVoicePosition(VoiceId voice, const glm::vec3& position)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (Voice* found = FindVoice(voice); found != nullptr && std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z))
     {
         found->position = position;
@@ -451,7 +473,7 @@ void AudioEngine::SetVoicePosition(VoiceId voice, const glm::vec3& position)
 
 void AudioEngine::SetVoiceGain(VoiceId voice, float gain)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (Voice* found = FindVoice(voice); found != nullptr && std::isfinite(gain))
     {
         found->gain = std::max(gain, 0.0f);
@@ -460,7 +482,7 @@ void AudioEngine::SetVoiceGain(VoiceId voice, float gain)
 
 void AudioEngine::SetVoicePitch(VoiceId voice, float pitch)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (Voice* found = FindVoice(voice); found != nullptr && std::isfinite(pitch))
     {
         found->pitch = std::clamp(pitch, 0.05f, 8.0f);
@@ -469,14 +491,14 @@ void AudioEngine::SetVoicePitch(VoiceId voice, float pitch)
 
 bool AudioEngine::IsPlaying(VoiceId voice) const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     return FindVoice(voice) != nullptr;
 }
 
 void AudioEngine::SetListener(const glm::vec3& position, const glm::vec3& forward,
                              const glm::vec3& up)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) || !std::isfinite(forward.x) ||
         !std::isfinite(forward.y) || !std::isfinite(forward.z))
     {
@@ -495,19 +517,19 @@ void AudioEngine::SetListener(const glm::vec3& position, const glm::vec3& forwar
 
 void AudioEngine::SetMasterGain(float gain)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     m_masterGain = std::clamp(gain, 0.0f, 4.0f);
 }
 
 void AudioEngine::SetHush(float level)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     m_hush = std::clamp(level, 0.0f, 1.0f);
 }
 
 void AudioEngine::SetWorldHeld(bool held)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     for (Voice& voice : m_voices)
     {
         voice.frozen = held && !voice.helmet;
@@ -519,19 +541,19 @@ void AudioEngine::SetWorldHeld(bool held)
 
 void AudioEngine::SetMuted(bool muted)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     m_muted = muted;
 }
 
 float AudioEngine::MasterGain() const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     return m_masterGain;
 }
 
 AudioEngine::Stats AudioEngine::GetStats() const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     Stats stats = m_stats;
     stats.voices = static_cast<int>(m_voices.size());
     return stats;
@@ -539,7 +561,7 @@ AudioEngine::Stats AudioEngine::GetStats() const
 
 void AudioEngine::Capture(float seconds)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     m_captured.clear();
     m_captureWanted = static_cast<size_t>(std::clamp(seconds, 0.1f, 60.0f) * static_cast<float>(m_settings.sampleRate)) * 2;
     m_captured.reserve(m_captureWanted + 2048);
@@ -547,7 +569,7 @@ void AudioEngine::Capture(float seconds)
 
 bool AudioEngine::TakeCapture(std::vector<float>& out)
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     if (m_captureWanted == 0 || m_captured.size() < m_captureWanted)
     {
         return false;
@@ -560,7 +582,7 @@ bool AudioEngine::TakeCapture(std::vector<float>& out)
 
 std::vector<std::string> AudioEngine::Sounding() const
 {
-    std::lock_guard lock(m_mutex);
+    const Hold lock(*this);
     std::vector<std::string> lines;
     for (const Voice& voice : m_voices)
     {
@@ -591,7 +613,12 @@ void AudioEngine::Mix(float* out, int frames)
     {
         return;
     }
-    std::lock_guard lock(m_mutex);
+    // Whoever is waiting goes first
+    while (m_asking.load(std::memory_order_acquire) > 0)
+    {
+        std::this_thread::yield();
+    }
+    const std::lock_guard mixing(m_mutex);
     MixLocked(out, frames);
 }
 

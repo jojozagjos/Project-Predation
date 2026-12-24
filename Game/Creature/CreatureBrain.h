@@ -301,6 +301,12 @@ public:
     void OnKinKilled(int byPlayer, const glm::vec3& from, const glm::vec3& body, bool seen, float time);
     // A round went by it or struck beside it
     void OnShotPast(int byPlayer, const glm::vec3& from, float time);
+    // A bang or a flash: it starts at it, less each time, on top of whatever it is doing
+    void OnBang(const glm::vec3& from, float strength, const char* what, float time);
+    // The lights where it is went on or out, at this switch
+    void OnLights(bool on, const glm::vec3& at, float time);
+    // Whether it has started at something since the last time anybody asked
+    bool TakeStart(glm::vec3& from, float& strength);
     // Whether it has a reason to make no sound
     bool KeepsQuiet() const;
     // It is dead, really
@@ -975,6 +981,14 @@ private:
     float m_awayAfterBlowUntil = -1.0f;
     float m_nextHitAndRunAt = -1.0f;
     float m_shotAt = -1.0e9f;
+    // When a round last went by it
+    float m_passedAt = -1.0e9f;
+    // Started at something: what at, how hard, until when it stands and stares, and whether its body has shown it yet
+    glm::vec3 m_startFrom{0.0f};
+    float m_startStrength = 0.0f;
+    float m_startUntil = -1.0f;
+    float m_startAt = -1.0e9f;
+    bool m_startPending = false;
     Behavior m_shotDuring{};
     int m_shotBy = -1;
     // Shot while running from it

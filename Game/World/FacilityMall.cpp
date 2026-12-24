@@ -220,6 +220,10 @@ struct Fitter
             Box(Kind::DarkSteel, By(edge, a - 0.025f, base, kIn - 0.025f), By(edge, a + 0.025f, base + kRailHigh - 0.02f, kIn + 0.025f));
         }
         Rod(Kind::Steel, By(edge, low0, base + kRailHigh, kIn), By(edge, low1, base + kRailHigh, kIn), 0.055f);
+        for (const float a : {low0, low1})
+        {
+            Put(Form::Ball, Kind::Steel, By(edge, a, base + kRailHigh, kIn), glm::vec3(0.064f));
+        }
         if (style == 0)
         {
             for (int k = 1; k <= 4; ++k)

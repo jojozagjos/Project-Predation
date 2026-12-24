@@ -228,7 +228,7 @@ void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
 
 void PredationGame::DrawShipPanels()
 {
-    if (m_shipPanels.empty() || glm::distance(m_renderEye, ShipSpec::kOrigin) > ShipSpec::kReach)
+    if (m_shipPanels.empty() || !ShipScreensSeen())
     {
         return;
     }

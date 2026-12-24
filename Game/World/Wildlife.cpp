@@ -1,5 +1,6 @@
 #include "Game/World/Wildlife.h"
 
+#include "Engine/Core/Workers.h"
 #include "Engine/Render/Material.h"
 #include "Game/Creature/CreatureTraits.h"
 #include "Game/World/Surfaces.h"
@@ -651,12 +652,24 @@ void Wildlife::UpdateBirds(MeshLibrary& meshes, double clock, float dt, float da
     const bool out = daylight > 0.15f && storm < 0.6f;
     const bool seen = out && m_out && !m_centres.empty();
     m_out = out;
-    AABB bounds;
-    size_t at = 0;
     m_centres.clear();
+    // Each bird's shape made after, on several threads
+    struct Posed
+    {
+        float span;
+        float flap;
+        float lag;
+        float fold;
+        size_t plumage;
+        glm::vec3 at;
+        glm::quat turn;
+        bool shown;
+    };
+    std::vector<Posed> posed;
+    std::vector<Plumage> plumages;
     for (Flock& flock : m_flocks)
     {
-        const Plumage plumage = Feathers(static_cast<int>(flock.kind), flock.dark, flock.light);
+        plumages.push_back(Feathers(static_cast<int>(flock.kind), flock.dark, flock.light));
         for (const Shot& shot : shots)
         {
             if (!seen)
@@ -814,19 +827,40 @@ void Wildlife::UpdateBirds(MeshLibrary& meshes, double clock, float dt, float da
                 turn = facing * glm::angleAxis(0.12f * wander.z, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(climb + 0.08f, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(bank, glm::vec3(0.0f, 0.0f, -1.0f));
                 bird.turn = turn;
             }
-            const glm::mat4 placed = glm::translate(glm::mat4(1.0f), bird.at) * glm::mat4_cast(turn);
-            const MeshData shape = BirdShape(flock.wingspan, flap, lag, fold, plumage);
-            if (out || bird.shot)
-            {
-                Place(m_birdVertices, at, shape, placed, bounds);
-            }
-            else
-            {
-                Hide(m_birdVertices, at, shape.vertices.size(), bird.at + glm::vec3(0.0f, -1000.0f, 0.0f));
-                bounds.Expand(bird.at);
-            }
-            at += shape.vertices.size();
+            posed.push_back({flock.wingspan, flap, lag, fold, plumages.size() - 1, bird.at, turn, out || bird.shot});
         }
+    }
+    if (posed.empty())
+    {
+        return;
+    }
+    // Every bird has as many corners as the next
+    const size_t each = m_birdVertices.size() / posed.size();
+    constexpr size_t kAtOnce = 6;
+    const size_t jobs = (posed.size() + kAtOnce - 1) / kAtOnce;
+    std::vector<AABB> boxes(jobs);
+    Workers::Get().Run(static_cast<int>(jobs), [&](int job)
+    {
+        const size_t first = static_cast<size_t>(job) * kAtOnce;
+        AABB& box = boxes[static_cast<size_t>(job)];
+        for (size_t k = first; k < std::min(first + kAtOnce, posed.size()); ++k)
+        {
+            const Posed& bird = posed[k];
+            if (!bird.shown)
+            {
+                Hide(m_birdVertices, k * each, each, bird.at + glm::vec3(0.0f, -1000.0f, 0.0f));
+                box.Expand(bird.at);
+                continue;
+            }
+            const glm::mat4 placed = glm::translate(glm::mat4(1.0f), bird.at) * glm::mat4_cast(bird.turn);
+            Place(m_birdVertices, k * each, BirdShape(bird.span, bird.flap, bird.lag, bird.fold, plumages[bird.plumage]), placed, box);
+        }
+    });
+    AABB bounds;
+    for (const AABB& box : boxes)
+    {
+        bounds.Expand(box.min);
+        bounds.Expand(box.max);
     }
     meshes.UpdateDynamic(m_birdMesh, m_birdVertices, bounds);
 }

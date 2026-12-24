@@ -31,9 +31,9 @@ void LoadingPulse()
     }
 }
 
-void LoadingRest(bool waiting)
+void LoadingRest(bool waiting, std::source_location where)
 {
-    SlicedWork::Rest(waiting);
+    SlicedWork::Rest(waiting, where);
     LoadingPulse();
 }
 

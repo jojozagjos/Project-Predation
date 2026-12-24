@@ -6,6 +6,7 @@
 #include "Game/Items/ItemDatabase.h"
 #include "Game/World/Cargo.h"
 #include "Game/World/KestrelStation.h"
+#include "Game/World/FacilityMall.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/Outpost.h"
 #include "Game/World/OutpostInteriors.h"
@@ -710,6 +711,32 @@ TEST_CASE("Nothing at an outpost hangs in the air, in it or out on the land", "[
         for (const Outpost::Layout::Building& building : planned->buildings)
         {
             boxes.push_back(TurnedBox::Of("building", glm::mat4(1.0f), {building.box.x, building.floor - 0.5f, building.box.y}, {building.box.z, building.roof + 1.0f, building.box.w}));
+            // What stands out over its way in: a roof, and what holds that up or frames it
+            const FacilityMall::Board board = FacilityMall::NameBoard(building.layout);
+            if (!board.there)
+            {
+                continue;
+            }
+            const FacilityMall::Canopy canopy = FacilityMall::FrontCanopy(building.layout);
+            const glm::vec3 along{board.facing.z, 0.0f, -board.facing.x};
+            const auto box = [&](const glm::vec3& a, const glm::vec3& b) { boxes.push_back(TurnedBox::Of("front", glm::mat4(1.0f), glm::min(a, b), glm::max(a, b))); };
+            const glm::vec3 foot{board.at.x - board.facing.x * 0.32f, building.floor, board.at.z - board.facing.z * 0.32f};
+            const float half = board.size.x * 0.5f + 0.5f;
+            if (canopy.there)
+            {
+                box({canopy.rect.x, building.floor + canopy.under, canopy.rect.y}, {canopy.rect.z, building.floor + canopy.under + 0.25f, canopy.rect.w});
+            }
+            const bool columns = canopy.there && canopy.under > 3.5f;
+            const float out = columns ? glm::length(glm::vec2(canopy.rect.z - canopy.rect.x, canopy.rect.w - canopy.rect.y) * glm::vec2(board.facing.x, board.facing.z)) - 0.5f : 0.8f;
+            for (const float s : {-1.0f, 1.0f})
+            {
+                if (columns || !canopy.there)
+                {
+                    const glm::vec3 middle = foot + along * (s * (columns ? half : half + 0.35f)) + board.facing * out;
+                    const glm::vec3 reach = columns ? glm::vec3(0.25f, 0.0f, 0.25f) : glm::abs(along) * 0.35f + glm::abs(board.facing) * 0.79f;
+                    box(middle - reach, middle + reach + glm::vec3(0.0f, 4.0f, 0.0f));
+                }
+            }
         }
         const std::vector<std::string> floating = FloatingParts(boxes, KestrelStation::kSlabTop, 0.05f);
         for (size_t k = 0; k < floating.size() && k < 12; ++k)

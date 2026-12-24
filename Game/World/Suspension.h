@@ -30,7 +30,7 @@ struct Suspension
             m_known = true;
             m_height = height;
         }
-        const bool free = height > travel || height < -0.02f;
+        const bool free = height > travel || height < -0.75f * travel;
         if (free)
         {
             m_down = false;

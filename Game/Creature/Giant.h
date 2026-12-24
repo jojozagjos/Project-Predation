@@ -444,6 +444,8 @@ private:
     Entity m_glowEntity;
     Entity m_eyeEntity;
     std::vector<MeshVertex> m_skinned;
+    // Out of its own skin by `apart`; `every` how many of it are looked at
+    glm::vec3 OffSkin(const glm::vec3& at, const glm::vec3& origin, float apart, size_t every) const;
     std::vector<MeshVertex> m_glowSkinned;
     std::vector<MeshVertex> m_eyeSkinned;
     std::vector<BoneBox> m_boxes;

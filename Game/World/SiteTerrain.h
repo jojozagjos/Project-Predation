@@ -166,6 +166,8 @@ public:
     // The land round the site out to the horizon, drawn only
     MeshData FarMesh(const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown = nullptr) const;
     static constexpr float kFar = 12000.0f;
+    // Either of them in squares, each drawn only where it is looked at
+    static std::vector<MeshData> InSquares(const MeshData& mesh);
     // The high ground on the skyline, drawn only; snow on it above `snowLine` metres
     MeshData RangeMesh(const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown, float snowLine) const;
     static constexpr float kRangeFrom = 3600.0f;

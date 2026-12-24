@@ -206,7 +206,11 @@ void WinderHouse(Drawer& d, const glm::vec3& house, uint32_t seed, SiteStructure
     }
     if (draw.Chance(0.7f))
     {
-        stand("noticeboard", {-2.8f, -front}, glm::pi<float>());
+        const glm::vec3 board = stand("noticeboard", {-1.7f, -front}, glm::pi<float>());
+        for (const PropKit::Pin& pin : PropKit::Pins(draw.Next()))
+        {
+            d.Model(pin.name, board + glm::vec3(-pin.at.x, pin.at.y, -pin.at.z), glm::pi<float>());
+        }
     }
     switch (draw.Int(0, 2))
     {

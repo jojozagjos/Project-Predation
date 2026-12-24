@@ -81,6 +81,7 @@ struct Kit
     glm::vec3 trim{0.17f, 0.18f, 0.19f};
     glm::vec3 warning{0.80f, 0.62f, 0.12f};
     glm::vec3 concrete{0.42f, 0.41f, 0.38f};
+    Rgb plate{32, 35, 38}; // its signs
     float top = 0.0f;  // the made ground's top, in the ship's frame
     int count = 0;
 
@@ -111,6 +112,13 @@ struct Works
     // From one point to another
     void Rod(Finish finish, const glm::vec3& a, const glm::vec3& b, float diameter, bool solid = false);
     void Beam(Finish finish, const glm::vec3& a, const glm::vec3& b, float wide, float deep, bool solid = false);
+    void Ball(Finish finish, const glm::vec3& at, float diameter);
+    // Along a line, bent round its corners `bend` out
+    void Pipe(Finish finish, const std::vector<glm::vec3>& line, float diameter, float bend, bool solid = false);
+    // A bolted joint round a pipe, along `way`
+    void Flange(const glm::vec3& at, const glm::vec3& way, float diameter);
+    // Lamps on a cable hung from one point to another
+    void Strand(const glm::vec3& a, const glm::vec3& b, float sag, float apart = 1.1f);
     // Shaped, its corners in this frame
     void Mesh(Finish finish, MeshData mesh, bool solid = false);
     // A fence from one point to another, seen from its -z side, with a gate of so wide at its end. No post at the end
@@ -156,6 +164,8 @@ struct Works
 
     // A lamp that lights: where, which way, and how bright
     bool Lamp(const glm::vec3& at, const glm::vec3& way, const glm::vec3& colour, float intensity, float range, float inner, float outer, bool head = true, float hang = 0.0f);
+    // The same on an arm bent out from `root`, straight across from the wall where that is given no height
+    bool WallLamp(const glm::vec3& at, const glm::vec3& root, const glm::vec3& way, const glm::vec3& colour, float intensity, float range, float inner, float outer);
     // The lamp itself, one of fixtures.glb, its glass glowing if it is lit
     enum class Fitting : uint8_t
     {
@@ -178,6 +188,8 @@ struct Works
 
 // A round bar along a line in one upright plane, `across` square to it
 MeshData Sweep(const std::vector<glm::vec3>& line, const glm::vec3& across, float radius, int sides = 12);
+// A pipe along any line, its corners bent `bend` out and its ends shut
+MeshData Tube(const std::vector<glm::vec3>& corners, float radius, float bend, int sides = 14);
 // Something turned: its outline from its foot up as (radius, height), about `middle`, `thick` inward from it or solid to its middle
 MeshData Lathe(const std::vector<glm::vec2>& outline, const glm::vec3& middle, float thick = 0.0f, int sides = 24, float from = 0.0f, float to = 360.0f);
 
