@@ -86,6 +86,8 @@ public:
     bool Made(const glm::vec2& at, float margin = 0.0f) const;
     // How high the ground stands over the slab's top
     float Height(Kind kind, const glm::vec2& at) const;
+    // How much of the kerb stands here: none where a path or a drive crosses it, all of it kKerbSlope off
+    float KerbLeft(const glm::vec2& at) const;
 
     // All of it, as meshes to stand on, its top at `top` over ground at `bare`
     void Draw(float top, float bare, ModelAsset& out);

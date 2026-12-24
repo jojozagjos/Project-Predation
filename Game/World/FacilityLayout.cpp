@@ -3480,9 +3480,10 @@ struct Planner
         for (const FacilityLayout::Room& room : plan.rooms)
         {
             const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
-            // A lamp to every two cells or so each way
-            const int across = std::max(1, (size.x + 1) / 2);
-            const int along = std::max(1, (size.y + 1) / 2);
+            // A lamp to every two cells or so each way, or to three where they hang high
+            const int apart = kept && room.tall ? 3 : 2;
+            const int across = std::max(1, (size.x + apart - 1) / apart);
+            const int along = std::max(1, (size.y + apart - 1) / apart);
             for (int i = 0; i < across; ++i)
             {
                 for (int k = 0; k < along; ++k)

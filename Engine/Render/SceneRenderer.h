@@ -5,6 +5,7 @@
 #include "Engine/Render/OcclusionBuffer.h"
 #include "Engine/Render/ShadowMap.h"
 #include "Engine/Render/TextureLibrary.h"
+#include "Engine/Scene/Entity.h"
 
 #include <bgfx/bgfx.h>
 #include <glm/mat4x4.hpp>
@@ -99,10 +100,12 @@ public:
     void SetDrawRegion(const glm::vec3& centre, float radius);
     // Places not drawn at all
     void SetHiddenRegions(std::vector<std::pair<glm::vec3, glm::vec3>> regions) { m_hiddenRegions = std::move(regions); }
-    bool InHiddenRegion(const Mesh& mesh, const glm::mat4& model) const;
+    bool InHiddenRegion(const glm::vec3& centre) const;
     // Nothing drawn but what stands within `radius` of here; 0 for everything
-    bool OutOfReach(const Mesh& mesh, const glm::mat4& model) const;
+    bool OutOfReach(const glm::vec3& centre) const;
     void SetOnlyNear(const glm::vec3& centre, float radius) { m_onlyNear = glm::vec4(centre, radius); }
+    // Whether the eye is out of doors, where little of a far building's inside shows (MeshRenderer::outdoorDistance)
+    void SetOutOfDoors(bool out) { m_outOfDoors = out; }
     // The camera the next Draw is seen from, which lights it with clustered lamps
     void SetClusterCamera(const glm::mat4& view, const glm::mat4& projection);
     // Everything its own colour, unlit
@@ -161,14 +164,80 @@ private:
     void SetEnvironmentUniforms(const Environment& environment, const glm::vec3& cameraPosition,
                                 bool withShadows);
     void SubmitDepth(bgfx::ViewId view, const Mesh& mesh, const glm::mat4& model,
-                     const ShadowMap& map, const Material* cutout = nullptr);
+                     const ShadowMap& map, const Material* cutout = nullptr, int level = 0);
     uint64_t DrawState() const;
     void SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Material& material, const glm::mat4& model,
-                    uint64_t state);
+                    uint64_t state, int level = 0);
+
+    // A material as the shader is given it
+    struct Look
+    {
+        std::array<glm::vec4, 10> values{};
+        std::array<uint16_t, 6> pictures{};
+        bool soft = false;
+        bool operator==(const Look& other) const = default;
+        uint64_t Key() const;
+    };
+    Look LookOf(const Mesh& mesh, const Material& material) const;
+    void SetLook(const Look& look);
+    void SetOutput(bool onScreen);
+    void SetThing(const Look& look, const glm::mat4& model);
+    // What is the same for all of them: the shadow maps, the lamps
+    void BindShared();
+    static uint64_t StateFor(const Material& material, uint64_t state);
+
+    // A pane, drawn after everything solid
+    struct GlassDraw
+    {
+        const Mesh* mesh = nullptr;
+        glm::mat4 model{1.0f};
+        Material material;
+        glm::vec3 centre{0.0f};
+    };
+
+    // One thing in view
+    struct Seen
+    {
+        Entity entity;
+        const Mesh* mesh = nullptr;
+        const Material* material = nullptr;
+        glm::mat4 model{1.0f};
+        float away = 0.0f;
+        int level = 0;
+        bool depthFirst = false;
+        Look look;
+        uint64_t key = 0;
+    };
+    std::vector<Seen> m_seen;
+    std::vector<uint32_t> m_order;
+    // What a worker finds among its share of the scene (Draw)
+    struct Found
+    {
+        std::vector<Seen> seen;
+        // Out of sight, and never drawn yet
+        std::vector<std::pair<const Mesh*, const Material*>> unready;
+        std::vector<GlassDraw> glass;
+        std::vector<std::pair<const Mesh*, glm::mat4>> marks;
+        size_t occluded = 0;
+    };
+    std::vector<Found> m_found;
+    void Find(const Scene& scene, const MeshLibrary& meshes, const glm::vec3& eye, bool main, uint32_t begin, uint32_t end, Found& out);
+    // What casts a shadow this frame, and into which of the maps
+    struct Caster
+    {
+        const Mesh* mesh = nullptr;
+        const Material* material = nullptr;
+        glm::mat4 model{1.0f};
+        float scale = 1.0f;
+        Entity entity;
+        uint8_t maps = 0;
+    };
+    std::vector<std::vector<Caster>> m_casters;
+    void SubmitSeen(bgfx::ViewId view, uint64_t state);
 
     // The world's depth on its own (Renderer::kViewDepth)
     bool DepthFirst(const Material& material, bool small) const;
-    void SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance);
+    void SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, uint32_t order, int level, bool plainAgain);
 
     OcclusionBuffer m_occlusion;
     bool m_occlusionSet = false;
@@ -177,6 +246,7 @@ private:
     // Meshes and textures drawn once already: the graphics card takes a thing in the first time it is drawn, so what is out of sight is
     // drawn at no size a few at a time before it is seen
     bool FirstDraw(const Mesh& mesh, TextureHandle texture);
+    bool Drawn(const Mesh& mesh, TextureHandle texture) const;
     std::vector<bool> m_textureDrawn;
 
     bgfx::ProgramHandle m_program = BGFX_INVALID_HANDLE;
@@ -188,13 +258,6 @@ private:
     bgfx::ProgramHandle m_shadowCutProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_decalProgram = BGFX_INVALID_HANDLE;
     std::vector<std::pair<const Mesh*, glm::mat4>> m_decals;
-    struct GlassDraw
-    {
-        const Mesh* mesh = nullptr;
-        glm::mat4 model{1.0f};
-        Material material;
-        glm::vec3 centre{0.0f};
-    };
     std::vector<GlassDraw> m_glassDraws;
     bgfx::UniformHandle m_sCutout = BGFX_INVALID_HANDLE;
 
@@ -338,6 +401,21 @@ private:
     bool m_regionEnabled = false;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_hiddenRegions;
     glm::vec4 m_onlyNear{0.0f};
+    bool m_outOfDoors = false;
+    float m_pixelsARadian = 0.0f; // of the picture, up its middle
+    bool TooFarIndoors(const MeshRenderer& renderer, const glm::vec3& centre, float radius, const glm::vec3& eye) const;
+    // Where each entity is as a sphere, worked out again when it moves or its mesh changes
+    struct Placed
+    {
+        Transform at;
+        AABB bounds;
+        glm::vec3 centre{0.0f};
+        float radius = 0.0f;
+        bool sized = false;
+        bool known = false;
+    };
+    const Placed& PlacedOf(Entity entity, const Transform& transform, const Mesh& mesh);
+    std::vector<Placed> m_placed;
     glm::vec3 m_regionCentre{0.0f};
     float m_regionRadius = 0.0f;
     bool InView(const glm::vec3& centre, float radius) const;
@@ -364,6 +442,8 @@ private:
     bgfx::UniformHandle m_uClusterParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uClusterDepth = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uClusterForward = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uClusterViewProj = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uThing = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFullbright = BGFX_INVALID_HANDLE;
     bool m_fullbright = false;
     std::vector<std::vector<uint16_t>> m_cellLights;

@@ -41,6 +41,8 @@ struct MeshRenderer
     bool ignoresHiddenRegions = false;
     // Not drawn past this far from the camera
     float drawDistance = 0.0f;
+    // Indoors: not drawn past this far from an eye out of doors (SceneRenderer::SetOutOfDoors), 0 for any distance
+    float outdoorDistance = 0.0f;
     // Drawn however small it looks
     bool keepSmall = false;
 };
@@ -232,21 +234,34 @@ public:
     template <typename Fn>
     void ForEachMeshRenderer(Fn&& fn) const
     {
-        ForEachRenderable(std::forward<Fn>(fn), Pass::Camera);
+        ForEachRenderable(std::forward<Fn>(fn), Pass::Camera, 0, SlotCount());
+    }
+
+    // The same split up: only those in slots `begin` up to `end`, of SlotCount()
+    uint32_t SlotCount() const { return static_cast<uint32_t>(m_slots.size()); }
+    template <typename Fn>
+    void ForEachMeshRenderer(uint32_t begin, uint32_t end, Fn&& fn) const
+    {
+        ForEachRenderable(std::forward<Fn>(fn), Pass::Camera, begin, std::min(end, SlotCount()));
+    }
+    template <typename Fn>
+    void ForEachShadowCaster(uint32_t begin, uint32_t end, Fn&& fn) const
+    {
+        ForEachRenderable(std::forward<Fn>(fn), Pass::Shadow, begin, std::min(end, SlotCount()));
     }
 
     // Every one that should be in a shadow map
     template <typename Fn>
     void ForEachShadowCaster(Fn&& fn) const
     {
-        ForEachRenderable(std::forward<Fn>(fn), Pass::Shadow);
+        ForEachRenderable(std::forward<Fn>(fn), Pass::Shadow, 0, SlotCount());
     }
 
     // Every one a mirror should show
     template <typename Fn>
     void ForEachReflected(Fn&& fn) const
     {
-        ForEachRenderable(std::forward<Fn>(fn), Pass::Reflection);
+        ForEachRenderable(std::forward<Fn>(fn), Pass::Reflection, 0, SlotCount());
     }
 
     Environment& GetEnvironment() { return m_environment; }
@@ -254,9 +269,9 @@ public:
 
 private:
     template <typename Fn>
-    void ForEachRenderable(Fn&& fn, Pass pass) const
+    void ForEachRenderable(Fn&& fn, Pass pass, uint32_t begin, uint32_t end) const
     {
-        for (uint32_t i = 0; i < static_cast<uint32_t>(m_slots.size()); ++i)
+        for (uint32_t i = begin; i < end; ++i)
         {
             if (!m_slots[i].alive || !m_meshRenderers[i].has_value())
             {

@@ -265,6 +265,7 @@ int LevelLights::Add(Scene& scene, MeshLibrary& meshes, LightKind kind, LightMoo
     {
         // A lamp does not shadow the room it lights
         renderer->castsShadow = false;
+        renderer->outdoorDistance = kind == LightKind::Ceiling ? 150.0f : 0.0f;
     }
     if (m_housingMeshes[which].IsValid())
     {
@@ -275,6 +276,7 @@ int LevelLights::Add(Scene& scene, MeshLibrary& meshes, LightKind kind, LightMoo
             renderer->castsShadow = false;
             // A dark shell round the lamp, under its glow
             renderer->drawDistance = 110.0f;
+            renderer->outdoorDistance = kind == LightKind::Ceiling ? 40.0f : 0.0f;
         }
     }
     m_lights.push_back(light);

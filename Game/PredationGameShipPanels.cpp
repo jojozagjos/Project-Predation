@@ -103,7 +103,7 @@ void PredationGame::BuildShipPanels()
         // Set into a console, the housing is shallow
         const bool table = panel.page == ShipMap::PanelPage::Chart; // Let into the navigation table's top
         const bool flat = std::abs((panel.pose.rotation * glm::vec3(0.0f, 0.0f, 1.0f)).y) > 0.7f; // Tipped up, still mostly up
-        MakeScreenGlass(picture, flat ? 0.3f : 0.22f);
+        MakeScreenGlass(picture, flat ? 0.6f : 0.22f);
         char name[48];
         std::snprintf(name, sizeof(name), "ship_panel_%dx%d", static_cast<int>(panel.size.x * 1000.0f), static_cast<int>(panel.size.y * 1000.0f));
         const Entity entity = m_scene.CreateMeshEntity("ship_panel", at, meshes.Upload(quad, name), picture);

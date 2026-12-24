@@ -3,6 +3,7 @@
 #include "Engine/Core/Math.h"
 #include "Engine/Core/Paths.h"
 #include "Engine/Core/Time.h"
+#include "Engine/Core/Workers.h"
 #include "Engine/Debug/Console.h"
 #include "Engine/Platform/Input.h"
 #include "Engine/Render/Mesh.h"
@@ -791,4 +792,27 @@ TEST_CASE("A spring settles where it should however long the frames are", "[math
         CHECK(furthest < 12.0f);
         CHECK(std::abs(value - 2.0f) < 0.01f);
     }
+}
+
+TEST_CASE("Work shared out is all done, each job once", "[core]")
+{
+    pred::Workers workers(4);
+    for (int round = 0; round < 400; ++round)
+    {
+        const int jobs = round % 37;
+        std::vector<std::atomic<int>> done(static_cast<size_t>(jobs));
+        workers.Run(jobs, [&](int job) { done[static_cast<size_t>(job)].fetch_add(1); });
+        for (const std::atomic<int>& each : done)
+        {
+            REQUIRE(each.load() == 1);
+        }
+    }
+    // Work that itself shares some out, and none at all to share it with
+    std::atomic<int> inner{0};
+    workers.Run(8, [&](int) { workers.Run(5, [&](int) { inner.fetch_add(1); }); });
+    CHECK(inner.load() == 40);
+    pred::Workers alone(0);
+    int count = 0;
+    alone.Run(9, [&](int) { ++count; });
+    CHECK(count == 9);
 }

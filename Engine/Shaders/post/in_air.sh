@@ -152,10 +152,11 @@ vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 				{
 					// The sun through what of it lies towards the sun, from this point
 					float shade = CloudDensity(p + u_cloudSun.xyz * 90.0, 0.0) + 0.8 * CloudDensity(p + u_cloudSun.xyz * 300.0, 0.0);
-					float sunlit = exp(-shade * u_cloud.w * 170.0);
+					// Straight through it, or scattered round inside it
+					float sunlit = max(exp(-shade * u_cloud.w * 170.0), 0.55 * exp(-shade * u_cloud.w * 45.0));
 					float powder = 1.0 - 0.55 * exp(-d * u_cloud.w * 900.0);
 					float high = clamp((p.y - u_cloud.x) / max(u_cloud.y - u_cloud.x, 1.0), 0.0, 1.0);
-					vec3 lit = u_cloudLight.rgb * u_cloudSun.w * sunlit * lining * powder * 0.95 + u_cloudAmbient.rgb * (0.3 + 0.5 * high);
+					vec3 lit = u_cloudLight.rgb * u_cloudSun.w * sunlit * lining * powder * 0.95 + u_cloudAmbient.rgb * (0.45 + 0.4 * high);
 					// Lightning in it
 					if (u_cloudAt.w > 0.0)
 					{

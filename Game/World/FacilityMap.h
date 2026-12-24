@@ -169,6 +169,9 @@ public:
         int fitting = -1;      // the fitting (FacilityLayout::fittings) a plan of the building hangs on
     };
 
+    // How far off what stands in a building is drawn to an eye outside it
+    static constexpr float kSeenIndoors = 60.0f;
+
     // A flight of stairs
     struct Flight
     {

@@ -61,6 +61,8 @@ public:
     void SetBrightness(float brightness) { m_brightness = brightness; }
     // The sky's colour low over the horizon in these, as it is drawn
     glm::vec3 Horizon(const Environment& environment) const;
+    // The clear sky straight up, before the haze
+    static glm::vec3 Overhead(const Environment& environment);
     // As the world
     void SetLinearOutput(bool linear) { m_linear = linear; }
 

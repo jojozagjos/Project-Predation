@@ -2280,7 +2280,7 @@ void PredationGame::BuildHelm()
         glass.baseColorTexture = m_helmTexture;
         glass.emissive = glm::vec3(1.2f);
         glass.emissiveTextured = true;
-        MakeScreenGlass(glass, 0.3f); // Face up under the windscreen
+        MakeScreenGlass(glass, 0.6f); // Matt: it lies face up under the windscreen
         AddScreenHousing(m_scene, meshes, screen, {2.0f * w, 2.0f * h}, ScreenHousingStyle{0.035f, 0.05f, 0.03f + h * 0.84f, true});
         m_helmScreen = m_scene.CreateMeshEntity("helm_screen", screen, meshes.Upload(quad, "helm_screen"), glass);
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_helmScreen))

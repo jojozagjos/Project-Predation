@@ -2027,8 +2027,8 @@ void Lamps(const FacilityLayout& layout, Blueprint& out)
             // At an outpost, high-bay lamps
             if (outpost && placed.kind == LightKind::Ceiling)
             {
-                placed.range = 14.0f;
-                placed.strength = 5.0f;
+                placed.range = 12.0f;
+                placed.strength = 12.0f;
             }
         }
         placed.boundsMax = FacilityMap::ToWorld(tall ? lamp.floor + 1 : lamp.floor, glm::vec2(high + glm::ivec2(1))) + glm::vec3(0.0f, kClear + 0.02f, 0.0f);
@@ -3459,9 +3459,23 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             m_prints = Surfaces::OwnPrints(std::move(prepared->sheet));
             LoadingPulse();
         }
+        // Whether it stands inside, and not on its face or its roof
+        const auto within = [this](const glm::vec3& at)
+        {
+            const glm::ivec2 cell(glm::floor(glm::vec2(at.x - m_layout.origin.x, at.z - m_layout.origin.z) / FacilityLayout::kCell));
+            const int floor = static_cast<int>(std::floor((at.y - m_layout.origin.y + 0.3f) / FacilityLayout::kStorey));
+            if (floor < 0 || floor >= m_layout.floors)
+            {
+                return false;
+            }
+            const FacilityLayout::Cell here = m_layout.At(floor, cell.x, cell.y);
+            return here != FacilityLayout::Cell::Solid && here != FacilityLayout::Cell::Outside;
+        };
         for (size_t which = 0; which < drawn.size(); ++which)
         {
             const Dressing& dressing = *drawn[which];
+            const float fromOutside = within(dressing.centre) && dressing.text.rfind("blind", 0) != 0 ? kSeenIndoors : 0.0f;
+            builder.SetOutdoorDistance(fromOutside);
             Transform transform;
             transform.position = dressing.centre;
             transform.rotation = dressing.rotation;
@@ -3578,8 +3592,23 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             {
                 continue;
             }
-            builder.AddMesh(NameOf(dressing.kind), transform, mesh, mark ? kMark : pane ? kWindowGlass : materialOf(dressing.kind), false);
+            // Not from so far that none of it shows
+            const bool grown = dressing.form == Dressing::Form::Shrub || dressing.form == Dressing::Form::Tuft || dressing.form == Dressing::Form::Sprig;
+            if (mark || grown)
+            {
+                builder.BeginBatching(20.0f);
+                builder.SetDrawDistance(grown ? 90.0f : 70.0f);
+            }
+            else if (fromOutside > 0.0f)
+            {
+                builder.BeginBatching(16.0f);
+                builder.SetDrawDistance(110.0f);
+            }
+            builder.AddMesh(mark ? "facility_mark" : grown ? "facility_growth" : NameOf(dressing.kind), transform, mesh, mark ? kMark : pane ? kWindowGlass : materialOf(dressing.kind), false);
+            builder.SetDrawDistance(0.0f);
+            builder.BeginBatching(64.0f, true);
         }
+        builder.SetOutdoorDistance(0.0f);
         builder.SetShadows(true);
     }
     // The windows' glass

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Core/Math.h"
+#include "Engine/Render/MeshLevels.h"
 
 #include <bgfx/bgfx.h>
 #include <glm/vec2.hpp>
@@ -13,19 +14,6 @@
 
 namespace pred
 {
-// The single static-mesh vertex format
-struct MeshVertex
-{
-    glm::vec3 position{0.0f};
-    glm::vec3 normal{0.0f, 1.0f, 0.0f};
-    glm::vec2 uv{0.0f};
-    // Multiplied into the material's colour, in linear space
-    uint32_t color = 0xffffffffu;
-
-    static const bgfx::VertexLayout& Layout();
-    static void InitLayout();
-};
-
 // CPU-side geometry, before upload
 struct MeshData
 {
@@ -59,10 +47,23 @@ struct Mesh
     size_t fingerprint = 0;
     // How many have asked for it and not given it back (Release)
     uint32_t owners = 0;
+    // Which upload this is, for what is made of it later
+    uint64_t serial = 0;
+    // For further off, once they are made (MeshLevels)
+    bgfx::IndexBufferHandle levelBuffer = BGFX_INVALID_HANDLE;
+    // Their own, when they are not over the mesh's
+    bgfx::VertexBufferHandle levelVertices = BGFX_INVALID_HANDLE;
+    std::array<MeshLevel, MeshLevels::kMost> levels;
+    int levelCount = 0;
     // By the renderer, once at least (SceneRenderer::FirstDraw)
     mutable bool drawn = false;
 
     bool IsDynamic() const { return bgfx::isValid(dynamicVertexBuffer); }
+    // The coarsest that is out by no more than this, 0 for the mesh itself and 1 for the first of its levels
+    int LevelWithin(float error) const;
+    uint32_t TrianglesAt(int level) const { return (level > 0 ? levels[static_cast<size_t>(level - 1)].count : indexCount) / 3; }
+    // What is drawn of it at that level, its vertices and their order
+    void Bind(int level = 0) const;
     bool IsValid() const
     {
         return (bgfx::isValid(vertexBuffer) || bgfx::isValid(dynamicVertexBuffer)) && bgfx::isValid(indexBuffer);
@@ -87,7 +88,8 @@ class MeshLibrary
 public:
     ~MeshLibrary();
 
-    MeshHandle Upload(const MeshData& data, std::string name);
+    // `cards` for one of flat cards cut out by their picture, leaves and grass
+    MeshHandle Upload(const MeshData& data, std::string name, bool cards = false);
     // No graphics card behind it
     void SetHeadless(bool headless) { m_headless = headless; }
     // New geometry for a mesh that already exists, always
@@ -103,10 +105,16 @@ public:
     size_t Count() const { return m_meshes.size(); }
     const std::vector<Mesh>& All() const { return m_meshes; }
 
+    // Puts what the thread has made of them since on the card, a little a frame
+    void TakeLevels();
+
     void Shutdown();
 
 private:
     std::vector<Mesh> m_meshes;
+    MeshLevelMaker m_levels;
+    std::unordered_map<uint64_t, uint16_t> m_wanted; // whose levels are being made, by serial
+    uint64_t m_serial = 0;
     // Uploads are keyed by name
     std::unordered_map<std::string, uint16_t> m_byName;
     // Slots given back by Release, taken again before the list grows

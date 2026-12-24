@@ -77,6 +77,8 @@ struct Material
     bool soft = false;
     // How much it has been out in the weather, 0 to 1
     float weathering = 1.0f;
+    // The outside of something large that stands over open ground: its underside takes the light that comes back up off it
+    bool overGround = false;
     // Drawn this many metres nearer the eye than it is (lit where it is)
     float drawnNearer = 0.0f;
 

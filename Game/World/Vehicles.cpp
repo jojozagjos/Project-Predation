@@ -251,6 +251,11 @@ ModelAsset BayDoorsModel()
         }
         // The seal where the two meet, and the painted strip beside it
         piece("fx_seal_" + name, 0.01f, 0.06f, -0.006f, 0.0f, -length, length, black, nullptr, 0.0f, 0.0f);
+        // One leaf carries a strip across the gap between them
+        if (side < 0.0f)
+        {
+            piece("fx_gasket", -0.009f, 0.012f, -thickness + 0.03f, -0.02f, -length, length, black, nullptr, 0.0f, 0.0f);
+        }
         for (int stripe = 0; stripe < 35; ++stripe)
         {
             const float z0 = -length + static_cast<float>(stripe) * 0.4f;
@@ -506,6 +511,17 @@ void VehicleProp::SetFarVisible(Scene& scene)
         if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
         {
             renderer->farVisible = true;
+        }
+    }
+}
+
+void VehicleProp::SetOverGround(Scene& scene)
+{
+    for (const Entity entity : m_parts)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+        {
+            renderer->material.overGround = true;
         }
     }
 }

@@ -60,7 +60,7 @@ public:
                 continue;
             }
             const std::string meshName = m_prefix + batch.name + "_batch#" + std::to_string(m_boxCount++);
-            const MeshHandle mesh = Uploaded(m_meshes.Upload(batch.mesh, meshName));
+            const MeshHandle mesh = Uploaded(m_meshes.Upload(batch.mesh, meshName, batch.material.cutout));
             const Entity entity = m_scene.CreateMeshEntity(batch.name, Transform{}, mesh, batch.material);
             Keep(entity);
             if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
@@ -69,6 +69,7 @@ public:
                 renderer->levelGeometry = batch.shadows;
                 renderer->blocksSky = batch.blocksSky;
                 renderer->drawDistance = batch.drawDistance;
+                renderer->outdoorDistance = batch.outdoorDistance;
             }
         }
         m_batches.clear();
@@ -92,6 +93,8 @@ public:
     void SetBlocksSky(bool blocks) { m_blocksSky = blocks; }
     // How far off it is still drawn, when batched
     void SetDrawDistance(float distance) { m_drawDistance = distance; }
+    // And from out of doors, for what stands inside
+    void SetOutdoorDistance(float distance) { m_outdoorDistance = distance; }
 
     // Box: rendered as a box mesh, collided as a box shape
     void AddBox(const std::string& name, const Transform& transform, const glm::vec3& size,
@@ -238,6 +241,7 @@ private:
         bool shadows = true;
         bool blocksSky = true;
         float drawDistance = 0.0f;
+        float outdoorDistance = 0.0f;
     };
 
     static bool SameMaterial(const Material& a, const Material& b)
@@ -264,7 +268,7 @@ private:
         {
             Batch& batch = m_batches[index];
             if (batch.cell == cell && batch.cellSize == m_batchCell && batch.shadows == m_shadows && batch.blocksSky == m_blocksSky &&
-                batch.drawDistance == m_drawDistance && SameMaterial(batch.material, material))
+                batch.drawDistance == m_drawDistance && batch.outdoorDistance == m_outdoorDistance && SameMaterial(batch.material, material))
             {
                 batch.mesh.Append(data, transform);
                 return;
@@ -278,6 +282,7 @@ private:
         batch.shadows = m_shadows;
         batch.blocksSky = m_blocksSky;
         batch.drawDistance = m_drawDistance;
+        batch.outdoorDistance = m_outdoorDistance;
         batch.mesh.Append(data, transform);
         here.push_back(m_batches.size());
         m_batches.push_back(std::move(batch));
@@ -338,6 +343,7 @@ private:
     bool m_shadows = true;
     bool m_blocksSky = true;
     float m_drawDistance = 0.0f;
+    float m_outdoorDistance = 0.0f;
     std::vector<Batch> m_batches;
     // The batches by their cell and whether they cast shadows
     std::unordered_map<uint64_t, std::vector<size_t>> m_batchIndex;

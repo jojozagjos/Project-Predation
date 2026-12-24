@@ -3091,7 +3091,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // Lit and fogged as last frame's world was (the light changes slowly)
         const Environment& environment = m_scene.GetEnvironment();
         Weather::Light light;
-        light.light = environment.ambientSky * 1.4f + environment.ambientGround * 0.4f + environment.sunColor * environment.sunIntensity * 0.55f;
+        light.light = environment.ambientSky * 1.4f + environment.ambientGround * 0.4f + environment.sunColor * environment.sunIntensity * 0.35f;
         light.light += glm::vec3(0.75f, 0.8f, 1.0f) * m_lightningFlash * 1.2f;
         light.fogColour = environment.fogColor;
         light.fogStart = environment.fogStart;
@@ -3604,6 +3604,16 @@ void PredationGame::OnUpdate(double dt, double alpha)
         const StarSystem* siteSystem = (atSite || atOutpost) && m_campaignOpen ? CurrentSystem() : nullptr;
         const Body* siteBody = siteSystem != nullptr ? siteSystem->Find(atSite ? m_campaign.body : m_groundBody) : nullptr;
         const int siteRegion = atSite ? m_campaign.travel.region : m_groundRegion;
+        // A test's airless site, on a world that has air
+        Body emptied;
+        if (atSite && siteBody != nullptr && !m_siteBiomePreview.empty() && m_facility.GetLook().airless && siteBody->air > 0.0f)
+        {
+            emptied = *siteBody;
+            emptied.air = 0.0f;
+            emptied.clouds = 0.0f;
+            emptied.groundA = emptied.groundB = m_facility.GetLook().ground;
+            siteBody = &emptied;
+        }
         if (siteBody != nullptr && siteRegion >= 0 && siteRegion < static_cast<int>(siteBody->regions.size()))
         {
             // In a campaign, the sky of the world it is on, at the hour it is there
@@ -3633,9 +3643,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
             {
                 const glm::vec3 world = glm::mix(siteBody->groundA, siteBody->groundB, 0.4f);
                 const float sunUp = std::max(-environment.sunDirection.y, 0.0f);
-                environment.fogColor = world * (environment.sunColor * environment.sunIntensity * glm::mix(0.15f, 0.55f, sunUp) + environment.ambientSky);
+                environment.fogColor = world * (environment.sunColor * environment.sunIntensity * glm::mix(0.05f, 0.27f, sunUp) + environment.ambientSky);
                 // All of it gone into that colour before its edge, SiteTerrain::kFar out
-                environment.fogStart = 4000.0f;
+                environment.fogStart = 6500.0f;
                 environment.fogEnd = 10500.0f;
             }
             // The weather thickens it far more
@@ -4896,6 +4906,7 @@ void PredationGame::OnRender()
         }
         app.GetSceneRenderer().SetHiddenRegions(std::move(hidden));
     }
+    app.GetSceneRenderer().SetOutOfDoors((m_facility.Built() && m_facility.Contains(m_renderEye)) ? !m_facility.Indoors(m_renderEye) : m_outpostInteriors.Planned() && !m_outpostInteriors.Indoors(m_renderEye));
     if (cv_occlusion.Get() && m_facility.Built() && m_facility.Contains(m_renderEye))
     {
         PRED_PROFILE_SCOPE("Render: what walls hide");
@@ -5033,7 +5044,7 @@ void PredationGame::OnRender()
     m_airSprites = m_weather.Sprites();
     {
         const Environment& lit = m_scene.GetEnvironment();
-        const glm::vec3 light = lit.ambientSky * 1.4f + lit.ambientGround * 0.4f + lit.sunColor * lit.sunIntensity * 0.55f;
+        const glm::vec3 light = lit.ambientSky * 1.4f + lit.ambientGround * 0.4f + lit.sunColor * lit.sunIntensity * 0.35f;
         m_splashes.Sprites(m_airSprites, light, lit.fogColor, lit.fogStart, lit.fogEnd, viewPosition);
     }
     if (m_facility.Built())

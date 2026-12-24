@@ -1,5 +1,7 @@
 #include "Game/World/OutpostGround.h"
 
+#include "Engine/Core/ParallelFor.h"
+
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
@@ -16,7 +18,9 @@ namespace pred
 namespace
 {
 constexpr float kCell = 2.0f;
+constexpr int kFine = 4; // a cell on a bend is cut this many ways each side
 constexpr float kBin = 16.0f;
+constexpr float kKerbSlope = 1.6f;
 constexpr float kChunk = 64.0f;
 // How far round a junction's corners are cut
 constexpr float kFillet = 7.0f;
@@ -389,7 +393,7 @@ void OutpostGround::Sort() const
                 bool in = false;
                 if (piece.what == What::Convex)
                 {
-                    in = piece.lo.x <= lo.x + kBin && piece.hi.x >= lo.x && piece.lo.y <= lo.y + kBin && piece.hi.y >= lo.y;
+                    in = piece.lo.x <= lo.x + kBin + kKerbSlope && piece.hi.x >= lo.x - kKerbSlope && piece.lo.y <= lo.y + kBin + kKerbSlope && piece.hi.y >= lo.y - kKerbSlope;
                 }
                 else
                 {
@@ -570,17 +574,49 @@ void OutpostGround::Fill(Kind kind, float gap)
     }
 }
 
+float OutpostGround::KerbLeft(const glm::vec2& at) const
+{
+    const std::vector<uint16_t>* near = Near(at);
+    float nearest = kKerbSlope;
+    for (size_t n = 0; near != nullptr && n < near->size(); ++n)
+    {
+        const Piece& piece = m_pieces[(*near)[n]];
+        // Only what lies over the pavement crosses it
+        if (piece.what == What::Pavement)
+        {
+            break;
+        }
+        if (piece.what != What::Convex || piece.kind < Kind::Road || piece.lo.x > at.x + nearest || piece.hi.x < at.x - nearest || piece.lo.y > at.y + nearest ||
+            piece.hi.y < at.y - nearest)
+        {
+            continue;
+        }
+        bool in = true;
+        float away = 1.0e9f;
+        for (size_t k = 0; k < piece.points.size(); ++k)
+        {
+            const glm::vec2& a = piece.points[k];
+            const glm::vec2 along = piece.points[(k + 1) % piece.points.size()] - a;
+            in = in && Cross(along, at - a) >= 0.0f;
+            const float t = std::clamp(glm::dot(at - a, along) / std::max(glm::dot(along, along), 1.0e-6f), 0.0f, 1.0f);
+            away = std::min(away, glm::distance(at, a + along * t));
+        }
+        nearest = in ? 0.0f : std::min(nearest, away);
+    }
+    return nearest / kKerbSlope;
+}
+
 float OutpostGround::Height(Kind kind, const glm::vec2& at) const
 {
     if (kind == Kind::Kerb)
     {
-        return kKerbHigh;
+        return kKerbHigh * KerbLeft(at);
     }
     if (kind == Kind::Pavement)
     {
         // Down to what is beside it, over its width
         const float wide = std::max(PavementAt(at) - kKerbWide, 0.1f);
-        return kKerbHigh * std::clamp(1.0f - (ToRoad(at) - kKerbWide) / wide, 0.0f, 1.0f);
+        return kKerbHigh * KerbLeft(at) * std::clamp(1.0f - (ToRoad(at) - kKerbWide) / wide, 0.0f, 1.0f);
     }
     return 0.0f;
 }
@@ -645,8 +681,8 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
         Kind kind = Kind::Yard;
         MeshData mesh;
     };
-    std::map<std::array<int, 3>, Chunk> chunks;
-    const auto emit = [&](const Poly& poly, Kind kind, const glm::vec2& cell)
+    using Chunks = std::map<std::array<int, 3>, Chunk>;
+    const auto emitTo = [&](Chunks& chunks, const Poly& poly, Kind kind, const glm::vec2& cell)
     {
         Chunk& chunk = chunks[{static_cast<int>(kind), static_cast<int>(std::floor(cell.x / kChunk)), static_cast<int>(std::floor(cell.y / kChunk))}];
         chunk.kind = kind;
@@ -680,38 +716,93 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
             {
                 continue;
             }
-            const glm::vec2 past = (a + b) * 0.5f + outward * 0.02f;
-            const Kind other = At(past);
-            const float here = Height(kind, (a + b) * 0.5f);
-            const float there = other == kBare ? bare - top - 0.2f : Height(other, past);
-            if (here - there < 0.012f)
+            // How far down it is just past a part of the edge, or nothing where the ground there is level with it
+            const auto drop = [&](float t)
             {
+                const glm::vec2 at = a + along * t;
+                const glm::vec2 past = at + outward * 0.02f;
+                const Kind other = At(past);
+                const float there = other == kBare ? bare - top - 0.2f : Height(other, past);
+                return Height(kind, at) - there < 0.012f ? 1.0f : there;
+            };
+            const auto side = [&](float from, float to, float there)
+            {
+                const auto base = static_cast<uint32_t>(mesh.vertices.size());
+                const glm::vec3 normal{outward.x, 0.0f, outward.y};
+                const float low = top + there - 0.03f;
+                const glm::vec2 p = a + along * from;
+                const glm::vec2 q = a + along * to;
+                for (const glm::vec3& at : {glm::vec3(p.x, top + Height(kind, p), p.y), glm::vec3(q.x, top + Height(kind, q), q.y), glm::vec3(q.x, low, q.y), glm::vec3(p.x, low, p.y)})
+                {
+                    MeshVertex vertex{at, normal, {at.x + at.z, at.y}};
+                    mesh.vertices.push_back(vertex);
+                }
+                mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            };
+            const float inset = std::min(0.02f / length, 0.25f);
+            const float middle = drop(0.5f);
+            const float atStart = drop(inset);
+            const float atEnd = drop(1.0f - inset);
+            if ((middle == 1.0f) == (atStart == 1.0f) && (middle == 1.0f) == (atEnd == 1.0f))
+            {
+                if (middle != 1.0f)
+                {
+                    side(0.0f, 1.0f, std::min({middle, atStart, atEnd}));
+                }
                 continue;
             }
-            const auto base = static_cast<uint32_t>(mesh.vertices.size());
-            const glm::vec3 normal{outward.x, 0.0f, outward.y};
-            const float low = top + there - 0.03f;
-            for (const glm::vec3& p : {glm::vec3(a.x, top + Height(kind, a), a.y), glm::vec3(b.x, top + Height(kind, b), b.y), glm::vec3(b.x, low, b.y), glm::vec3(a.x, low, a.y)})
+            // Covered along only part of it
+            const int parts = std::max(2, static_cast<int>(std::ceil(length / 0.1f)));
+            for (int n = 0; n < parts; ++n)
             {
-                MeshVertex vertex{p, normal, {p.x + p.z, p.y}};
-                mesh.vertices.push_back(vertex);
+                const float there = drop((static_cast<float>(n) + 0.5f) / static_cast<float>(parts));
+                if (there != 1.0f)
+                {
+                    side(static_cast<float>(n) / static_cast<float>(parts), static_cast<float>(n + 1) / static_cast<float>(parts), there);
+                }
             }
-            mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
         }
     };
     const glm::vec4 all = Bounds();
     const glm::ivec2 from(glm::floor(glm::vec2(all.x, all.y) / kCell));
     const glm::ivec2 to(glm::ceil(glm::vec2(all.z, all.w) / kCell));
-    std::vector<Poly> rest;
-    std::vector<Poly> next;
-    Poly below;
-    Poly above;
+    std::vector<glm::vec3> cells; // its corner, and how wide
     for (int z = from.y; z < to.y; ++z)
     {
         for (int x = from.x; x < to.x; ++x)
         {
             const glm::vec2 lo = glm::vec2(static_cast<float>(x), static_cast<float>(z)) * kCell;
-            const glm::vec2 hi = lo + glm::vec2(kCell);
+            const std::vector<uint16_t>* near = Near(lo + glm::vec2(kCell * 0.5f));
+            if (near == nullptr || near->empty())
+            {
+                continue;
+            }
+            const float middle = ToRoad(lo + glm::vec2(kCell * 0.5f));
+            const float ends = (ToRoad(lo) + ToRoad(lo + glm::vec2(kCell)) + ToRoad(lo + glm::vec2(kCell, 0.0f)) + ToRoad(lo + glm::vec2(0.0f, kCell))) * 0.25f;
+            const bool bends = middle > -2.5f && middle < 6.0f && std::abs(ends - middle) > 0.01f;
+            const int cut = bends ? kFine : 1;
+            const float wide = kCell / static_cast<float>(cut);
+            for (int k = 0; k < cut * cut; ++k)
+            {
+                cells.emplace_back(lo.x + wide * static_cast<float>(k % cut), lo.y + wide * static_cast<float>(k / cut), wide);
+            }
+        }
+    }
+    // Shared out between the processors, and put together in the same order every time
+    constexpr int kJobs = 24;
+    std::vector<Chunks> parts(kJobs);
+    const auto lay = [&](int job)
+    {
+        const auto emit = [&](const Poly& poly, Kind kind, const glm::vec2& cell) { emitTo(parts[static_cast<size_t>(job)], poly, kind, cell); };
+        std::vector<Poly> rest;
+        std::vector<Poly> next;
+        Poly below;
+        Poly above;
+        for (size_t n = cells.size() * static_cast<size_t>(job) / kJobs; n < cells.size() * static_cast<size_t>(job + 1) / kJobs; ++n)
+        {
+            const glm::vec3& square = cells[n];
+            const glm::vec2 lo{square.x, square.y};
+            const glm::vec2 hi = lo + glm::vec2(square.z);
             const glm::vec2 cell = (lo + hi) * 0.5f;
             const std::vector<uint16_t>* near = Near(cell);
             if (near == nullptr || near->empty())
@@ -831,6 +922,31 @@ void OutpostGround::Draw(float top, float bare, ModelAsset& out)
                     }
                 }
                 rest.swap(next);
+            }
+        }
+    };
+    ParallelFor(
+        kJobs,
+        [&](size_t begin, size_t end)
+        {
+            for (size_t job = begin; job < end; ++job)
+            {
+                lay(static_cast<int>(job));
+            }
+        },
+        1);
+    Chunks chunks;
+    for (Chunks& part : parts)
+    {
+        for (auto& [key, chunk] : part)
+        {
+            Chunk& whole = chunks[key];
+            whole.kind = chunk.kind;
+            const auto base = static_cast<uint32_t>(whole.mesh.vertices.size());
+            whole.mesh.vertices.insert(whole.mesh.vertices.end(), chunk.mesh.vertices.begin(), chunk.mesh.vertices.end());
+            for (const uint32_t index : chunk.mesh.indices)
+            {
+                whole.mesh.indices.push_back(base + index);
             }
         }
     }

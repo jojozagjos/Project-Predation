@@ -86,6 +86,11 @@ void PredationGame::UpdatePerfReport()
                                     : id >= Renderer::kViewOcclusionFirst && id < Renderer::kViewPost          ? "occlusion"
                                     : id == Renderer::kViewPost                                                ? "finish"
                                     : id >= Renderer::kViewLampShadowFirst && id < Renderer::kViewOffscreenFirst ? "lamp shadows"
+                                    : id == Renderer::kViewStorm || id == Renderer::kViewStorm + 1             ? "clouds, storm"
+                                    : id == Renderer::kViewSolid                                               ? "solid copy"
+                                    : id == Renderer::kViewResolve                                             ? "air and light over it"
+                                    : id == Renderer::kViewResolve + 1                                         ? "smoothing"
+                                    : id == Renderer::kViewDecals                                              ? "marks"
                                     : id == Renderer::kViewUI                                                  ? "interface"
                                                                                                                : "other";
                 const double ms = 1000.0 * static_cast<double>(view.gpuTimeEnd - view.gpuTimeBegin) / static_cast<double>(gpu->gpuTimerFreq);

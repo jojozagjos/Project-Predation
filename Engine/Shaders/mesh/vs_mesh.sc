@@ -81,7 +81,7 @@ void main()
 			worldPosition.xz += vec2(a_color0.b - 0.5, a_color0.r * 0.3 - 0.1) * flat_ * up * 0.35;
 		}
 		// Further off, all of a shade
-		float shade = mix(mix(0.5, 1.0, smoothstep(0.0, 0.7, up)) * (0.6 + 0.8 * a_color0.b), 0.82, smoothstep(25.0, 70.0, far));
+		float shade = mix(mix(0.7, 1.5, up) * (0.65 + 0.7 * a_color0.b), 1.15, smoothstep(25.0, 70.0, far));
 		colour = vec4(vec3_splat(shade), grown);
 	}
 	// A plant's card

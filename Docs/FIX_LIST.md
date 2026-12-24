@@ -1743,3 +1743,13 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1684 | (Your note) Outposts on the same land as the sites | Outposts stand on the land the sites have: hills, canyons, craters, dunes, with their own ground levelled into it. |
 | 1685 | (Your note) Old docs and the folder | Eleven old plans and reviews are gone, with what was still open in them moved to the end of the master plan. Blender's backups, caches and old screenshots are gone from the folder too. |
 | 1686 | (Your note) New models in the test map | The lamps, hook and scope stand in the test map, and there is a new part of it with everything the outposts are built of: each kind of yard, the footbridge, the halls, the dome, the tower, the cabins, the hut and the modules. `yard` finds them by any part of their name. |
+| 1687 | Your note: a graphics upgrade | Sunlight is more than twice as strong against the sky's own light, so days have real sun and shade; the sky is a deeper blue overhead with a paler horizon; clouds are lit through; grass and leaves let the sun through them; lamps light a room off its walls and ceiling as well as straight down. |
+| 1688 | Your note: smooth at over 200 fps | Things far off are drawn with fewer triangles, things alike are drawn together, what is seen is worked out on several processor cores, and the main shader no longer has all its settings sent again for every draw. The open field went from 128 to 200 fps and the largest halls from 140 to 180-190, at 1600 by 900. |
+| 1689 | The shuttle's screen washed out in the sun | The flight screens under a windscreen are matt, so the sun no longer hides what they say. |
+| 1690 | Mountains glowing on airless worlds | Far land on a world with no air is as bright as the ground near by, and keeps its shape further off. |
+| 1691 | Rain on a window lay in rows | Each drop has its own place and size, with small ones between, and the large ones hang. |
+| 1692 | A seam of light under the ship | The shuttle bay's doors meet with a strip across the gap. |
+| 1693 | The underside of a ship was black by day | A ship's underside takes the light that comes back up off the ground round it. |
+| 1694 | Kerbs ended in a square cut | A kerb comes down to every drive and path that crosses it, bends are smooth, and the paving's sides have no gaps. |
+| 1695 | Red lamps burnt the ceiling white | No lamp lights what is right beside it hotter than it does a little further off. |
+| 1696 | A test of a world with no air had a blue sky | test_site with a biome that never has air shows it without any. |

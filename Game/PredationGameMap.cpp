@@ -2326,7 +2326,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     const double fromStar = std::max(glm::length(here), 1.0e-4);
     const float reaching = static_cast<float>(static_cast<double>(std::max(system.luminosity, 0.001f)) / (fromStar * fromStar));
     // Dimmer the more air it comes through
-    const float sunLight = 1.6f * day * glm::mix(1.0f, std::sqrt(throughMost), 0.6f) * (1.0f - 0.35f * body.clouds) * (1.0f - 0.2f * glm::smoothstep(0.2f, 1.0f, air)) *
+    const float sunLight = 3.6f * day * glm::mix(1.0f, std::sqrt(throughMost), 0.6f) * (1.0f - 0.35f * body.clouds) * (1.0f - 0.2f * glm::smoothstep(0.2f, 1.0f, air)) *
                            std::clamp(std::pow(reaching, 0.2f), 0.7f, 1.35f);
     environment.sunDisc = std::clamp(static_cast<float>(0.00465 * static_cast<double>(std::max(system.starRadius, 0.05f)) / fromStar), 0.0012f, 0.06f);
     const glm::vec3 between = nightWay * (1.0f - sunUp) + towardsSun * sunUp + glm::vec3(0.0f, 1.2f * sunUp * (1.0f - sunUp), 0.0f);
@@ -2339,9 +2339,10 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     if (air < 0.015f)
     {
         // No air at all
+        environment.sunIntensity *= 0.8f;
         environment.stars = 1.0f;
-        environment.ambientSky = glm::vec3(0.022f, 0.025f, 0.034f) + ground * sunLight * 0.045f + nightColour * nightGlow * 0.12f;
-        environment.ambientGround = ground * (0.08f * sunLight / 1.6f + 0.1f * nightGlow) + glm::vec3(0.01f);
+        environment.ambientSky = glm::vec3(0.022f, 0.025f, 0.034f) + ground * sunLight * 0.03f + nightColour * nightGlow * 0.12f;
+        environment.ambientGround = ground * (0.05f * sunLight + 0.1f * nightGlow) + glm::vec3(0.01f);
         environment.fogColor = glm::vec3(0.0f);
         environment.fogStart = 3000.0f;
         environment.fogEnd = 9000.0f;
@@ -2356,10 +2357,10 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     const glm::vec3 night = glm::vec3(0.045f, 0.054f, 0.078f) + nightColour * nightGlow * 0.12f;
     const glm::vec3 daySky = body.airColor * (0.3f + 0.25f * air) * glm::mix(0.55f, 1.0f, thick);
     environment.ambientSky = glm::mix(night, daySky, day);
-    const glm::vec3 haze = glm::mix(body.airColor, ground, 0.25f) * 0.42f;
+    const glm::vec3 haze = glm::mix(body.airColor, ground, 0.2f) * glm::mix(0.6f, 0.42f, low);
     // The haze round the horizon in the low sun's light
     environment.fogColor = glm::mix(night * 0.8f, glm::mix(haze, haze * glm::mix(glm::vec3(1.0f), 1.6f * through / throughMost, 0.75f), low), day);
-    environment.ambientGround = ground * (0.12f * day + 0.1f * nightGlow) + glm::vec3(0.018f, 0.02f, 0.026f);
+    environment.ambientGround = ground * (0.12f * day + 0.05f * sunLight + 0.1f * nightGlow) + glm::vec3(0.018f, 0.02f, 0.026f);
     // How far anybody can see
     float visibility = 1.0f;
     if (const WeatherDef* weather = m_universeData.Weather(body.weather))

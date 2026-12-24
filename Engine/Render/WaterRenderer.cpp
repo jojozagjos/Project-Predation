@@ -1,8 +1,8 @@
 #include "Engine/Render/WaterRenderer.h"
 
 #include "Engine/Render/Renderer.h"
-
 #include "Engine/Render/ShaderLibrary.h"
+#include "Engine/Render/SkyRenderer.h"
 #include "Engine/Scene/Scene.h"
 
 #include <glm/common.hpp>
@@ -71,7 +71,7 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const glm::vec4 from(view == Renderer::kViewTranslucent ? eye : glm::vec3(0.0f), 0.0f);
     bgfx::setUniform(m_uViewOrigin, glm::value_ptr(from));
     const float haze = std::clamp(environment.skyHaze, 0.0f, 1.0f);
-    const glm::vec3 open{environment.ambientSky.r * 1.9f, environment.ambientSky.g * 1.9f, environment.ambientSky.b * 2.1f};
+    const glm::vec3 open = SkyRenderer::Overhead(environment);
     const glm::vec3 hazed = environment.fogColor * 2.6f + glm::vec3(0.06f, 0.07f, 0.08f);
     const float roof = look.roofed ? 0.02f : 1.0f;
     const glm::vec3 zenith = glm::mix(open, hazed * 0.92f, haze) * look.skyBrightness * roof;

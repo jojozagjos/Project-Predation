@@ -95,6 +95,7 @@ public:
     // Drawn whole, its parts merged
     void SetMerged(bool merged) { m_merged = merged; }
     void SetFarVisible(Scene& scene);
+    void SetOverGround(Scene& scene);
     // Part of the level as the lamps see it
     void SetLevel(Scene& scene);
     // Whether it is in the sun's far shadow map (MeshRenderer::castsFarShadow)

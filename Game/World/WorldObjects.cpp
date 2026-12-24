@@ -58,6 +58,18 @@ void MarkLevel(Scene& scene, Entity entity)
     }
 }
 
+// What stands indoors, to an eye outside
+void SeenFromOutside(Scene& scene, const std::vector<Entity>& parts)
+{
+    for (const Entity part : parts)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->outdoorDistance = FacilityMap::kSeenIndoors;
+        }
+    }
+}
+
 // A model's parts in the world (PropKit, doors.py), one entity each, all at `at`
 std::vector<Entity> DrawModel(Scene& scene, MeshLibrary& meshes, const std::string& model, const Transform& at, const glm::mat4& fit, const std::string& name)
 {
@@ -378,6 +390,11 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
             index = AddDoor(scene, meshes, physics, interactions, door.hinge, door.closedYaw, door.openYaw, size, name, true, model);
         }
         m_doors[static_cast<size_t>(index)].locked = door.locked;
+        // One between rooms
+        if (!door.hatch && !door.rollUp && !door.slides && door.style != PlacedDoor::Style::Exit && door.style != PlacedDoor::Style::Airlock)
+        {
+            SeenFromOutside(scene, m_doors[static_cast<size_t>(index)].parts);
+        }
         // A pressure door
         m_doors[static_cast<size_t>(index)].slides = door.slides && !door.rollUp && !door.hatch;
         m_doors[static_cast<size_t>(index)].speed = door.style == PlacedDoor::Style::Airlock ? 1.5f : door.style == PlacedDoor::Style::Heavy ? 2.0f : 4.5f;
@@ -444,7 +461,9 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     }
     for (const PlacedThing& locker : placements.lockers)
     {
-        AddLocker(scene, meshes, physics, interactions, locker.position, locker.yaw);
+        const HidingSpot& spot = m_hidingSpots[static_cast<size_t>(AddLocker(scene, meshes, physics, interactions, locker.position, locker.yaw))];
+        SeenFromOutside(scene, spot.parts);
+        SeenFromOutside(scene, m_doors[static_cast<size_t>(spot.doorIndex)].parts);
     }
     for (const PlacedThing& crate : placements.ammoCrates)
     {

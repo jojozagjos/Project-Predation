@@ -5359,8 +5359,15 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
                 const glm::vec3 foot{x, m_terrain.Height(x, z) - 0.04f, z};
                 const auto base = static_cast<uint32_t>(mesh.vertices.size());
                 const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-                for (MeshVertex vertex : tuft.vertices)
+                // Two of its four crossed cards are enough further off, a little wider
+                const bool half = near > 34.0f;
+                for (size_t v = 0; v < tuft.vertices.size(); ++v)
                 {
+                    if (half && (v / 4) % 2 != 0)
+                    {
+                        continue;
+                    }
+                    MeshVertex vertex = tuft.vertices[v];
                     const float over = std::max(vertex.position.y * size * 0.9f * rise + 0.04f, 0.0f);
                     vertex.position = foot + turn * (vertex.position * glm::vec3(size * 1.15f * spread, size * 0.9f * rise, size * 1.15f * spread));
                     vertex.normal = glm::normalize(glm::mix(turn * vertex.normal, glm::vec3(0.0f, 1.0f, 0.0f), 0.5f));
@@ -5370,7 +5377,11 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
                 }
                 for (const uint32_t index : tuft.indices)
                 {
-                    mesh.indices.push_back(base + index);
+                    const uint32_t card = index / 4;
+                    if (!half || card % 2 == 0)
+                    {
+                        mesh.indices.push_back(base + (half ? card / 2 * 4 + index % 4 : index));
+                    }
                 }
             }
         }

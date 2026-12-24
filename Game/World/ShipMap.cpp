@@ -1882,6 +1882,7 @@ void ShipMap::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, Le
                      "ship_bay_");
     // The doors shut keep the bay's light in
     m_bayDoors.SetLevel(scene);
+    m_bayDoors.SetOverGround(scene);
     m_shuttle.Build(scene, meshes, &physics, Vehicles::Load("shuttle"), Pose(kShuttleHome), group, "ship_shuttle_");
     // A lamp lit in its cabin, which goes with it when it flies
     CinePose cabin;
@@ -2016,6 +2017,7 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     // Its outside, drawn round the rooms and never solid
     const auto hull = std::make_shared<ModelAsset>(HullModel(m_look));
     m_hull.Build(scene, meshes, nullptr, hull, Pose(glm::vec3(0.0f)), 0, "ship_hull_");
+    m_hull.SetOverGround(scene);
     MakeHullSolid(*hull);
     m_stageHull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(HullModel(m_look, true)), {kStage, {1.0f, 0.0f, 0.0f, 0.0f}}, 0,
                       "ship_stage_");
@@ -2225,6 +2227,7 @@ void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& loo
     m_hull.Clear(scene, nullptr);
     m_stageHull.Clear(scene, nullptr);
     m_hull.Build(scene, meshes, nullptr, hull, home, 0, "ship_hull_");
+    m_hull.SetOverGround(scene);
     MakeHullSolid(*hull);
     m_stageHull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(HullModel(m_look, true)), stage, 0, "ship_stage_");
     // The stair's flaps, in the paint

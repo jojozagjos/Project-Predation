@@ -469,3 +469,21 @@ TEST_CASE("Letters keep to their places and face whoever reads them", "[outpost]
         }
     }
 }
+
+TEST_CASE("A kerb comes down to a drive that crosses it", "[outpost]")
+{
+    using Kind = pred::OutpostGround::Kind;
+    pred::OutpostGround ground;
+    ground.roads.push_back({{{-40.0f, 0.0f}, {40.0f, 0.0f}}, 5.0f, 3.0f});
+    ground.Carriageways();
+    ground.Rect(Kind::Road, {-3.0f, 0.0f, 3.0f, 20.0f});
+    ground.Pavements();
+    // A yard under the pavement is no way across it
+    ground.Rect(Kind::Yard, {10.0f, 0.0f, 30.0f, 20.0f});
+    const float high = pred::OutpostGround::kKerbHigh;
+    CHECK(ground.Height(Kind::Kerb, {3.0f, 5.1f}) < 0.001f);
+    CHECK(ground.Height(Kind::Kerb, {3.8f, 5.1f}) > 0.02f);
+    CHECK(ground.Height(Kind::Kerb, {3.8f, 5.1f}) < high - 0.02f);
+    CHECK(std::abs(ground.Height(Kind::Kerb, {8.0f, 5.1f}) - high) < 0.001f);
+    CHECK(std::abs(ground.Height(Kind::Kerb, {20.0f, 5.1f}) - high) < 0.001f);
+}

@@ -106,6 +106,14 @@ glm::vec3 SkyRenderer::Horizon(const Environment& environment) const
     return Hazed(environment, dim, ClosedIn(environment)) * dim;
 }
 
+glm::vec3 SkyRenderer::Overhead(const Environment& environment)
+{
+    // Its colour deepest overhead, where there is least air
+    const glm::vec3 sky = environment.ambientSky * glm::vec3(1.9f, 1.9f, 2.1f);
+    const float most = std::max({sky.r, sky.g, sky.b, 1.0e-4f});
+    return sky * glm::pow(glm::max(sky / most, glm::vec3(0.0f)), glm::vec3(0.7f));
+}
+
 void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const glm::mat4& viewMatrix,
                        const glm::mat4& projection, bool behind)
 {
@@ -128,7 +136,7 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     // High over the weather, the weather is under the eye
     const float above = std::clamp(environment.skyAbove, 0.0f, 1.0f);
     const float haze = std::max(std::clamp(environment.skyHaze, 0.0f, 1.0f), close * close) * std::sqrt(above);
-    const glm::vec3 open{environment.ambientSky.r * 1.9f, environment.ambientSky.g * 1.9f, environment.ambientSky.b * 2.1f};
+    const glm::vec3 open = Overhead(environment);
     const glm::vec3 hazed = Hazed(environment, dim, close);
     // High up, the air under the eye
     const float thin = 1.0f - above;

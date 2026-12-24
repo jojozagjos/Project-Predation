@@ -1,6 +1,7 @@
 #include "Engine/Render/SceneRenderer.h"
 
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Workers.h"
 #include "Engine/Debug/FrameStats.h"
 #include "Engine/Render/DepthConvention.h"
 #include "Engine/Render/Mesh.h"
@@ -13,6 +14,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -43,6 +45,8 @@ constexpr int kReadiedMost = 32;
 // Bigger than this, a thing is tried by the box round it as well as the ball
 constexpr float kBoxedRadius = 0.6f;
 constexpr size_t kReadiedTriangles = 150000;
+// Slots of the scene a worker looks through at a time
+constexpr uint32_t kSlotsEach = 1024;
 // Too small to be worth drawing its depth first (SceneRenderer::DepthFirst), by the same measure
 constexpr float kDepthFirstRatio = 0.03f;
 
@@ -66,30 +70,41 @@ bool WorldSphere(const Mesh& mesh, const glm::mat4& model, glm::vec3& centre, fl
 }
 } // namespace
 
-bool SceneRenderer::InHiddenRegion(const Mesh& mesh, const glm::mat4& model) const
+const SceneRenderer::Placed& SceneRenderer::PlacedOf(Entity entity, const Transform& transform, const Mesh& mesh)
 {
-    if (m_hiddenRegions.empty())
+    if (m_placed.size() <= entity.index)
     {
-        return false;
+        m_placed.resize(entity.index + 1024u);
     }
+    Placed& placed = m_placed[entity.index];
+    if (!placed.known || placed.at.position != transform.position || placed.at.rotation != transform.rotation || placed.at.scale != transform.scale ||
+        placed.bounds.min != mesh.bounds.min || placed.bounds.max != mesh.bounds.max)
+    {
+        placed.at = transform;
+        placed.bounds = mesh.bounds;
+        placed.centre = transform.position;
+        placed.radius = 0.0f;
+        placed.sized = WorldSphere(mesh, transform.Matrix(), placed.centre, placed.radius);
+        placed.known = true;
+    }
+    return placed;
+}
+
+bool SceneRenderer::InHiddenRegion(const glm::vec3& centre) const
+{
     // By the middle of its bounds
-    glm::vec3 centre = glm::vec3(model[3]);
-    float radius = 0.0f;
-    WorldSphere(mesh, model, centre, radius);
     return std::any_of(m_hiddenRegions.begin(), m_hiddenRegions.end(), [&](const std::pair<glm::vec3, glm::vec3>& box)
                        { return glm::all(glm::greaterThanEqual(centre, box.first)) && glm::all(glm::lessThanEqual(centre, box.second)); });
 }
 
-bool SceneRenderer::OutOfReach(const Mesh& mesh, const glm::mat4& model) const
+bool SceneRenderer::TooFarIndoors(const MeshRenderer& renderer, const glm::vec3& centre, float radius, const glm::vec3& eye) const
 {
-    if (m_onlyNear.w <= 0.0f)
-    {
-        return false;
-    }
-    glm::vec3 centre = glm::vec3(model[3]);
-    float radius = 0.0f;
-    WorldSphere(mesh, model, centre, radius);
-    return glm::distance(centre, glm::vec3(m_onlyNear)) > m_onlyNear.w;
+    return m_outOfDoors && renderer.outdoorDistance > 0.0f && glm::distance(centre, eye) - radius > renderer.outdoorDistance;
+}
+
+bool SceneRenderer::OutOfReach(const glm::vec3& centre) const
+{
+    return m_onlyNear.w > 0.0f && glm::distance(centre, glm::vec3(m_onlyNear)) > m_onlyNear.w;
 }
 
 bool SceneRenderer::Init(ShaderLibrary& shaders)
@@ -183,6 +198,8 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uClusterParams = bgfx::createUniform("u_clusterParams", bgfx::UniformType::Vec4);
     m_uClusterDepth = bgfx::createUniform("u_clusterDepth", bgfx::UniformType::Vec4);
     m_uClusterForward = bgfx::createUniform("u_clusterForward", bgfx::UniformType::Vec4);
+    m_uClusterViewProj = bgfx::createUniform("u_clusterViewProj", bgfx::UniformType::Mat4);
+    m_uThing = bgfx::createUniform("u_thing", bgfx::UniformType::Mat4);
     m_uFullbright = bgfx::createUniform("u_fullbright", bgfx::UniformType::Vec4);
     m_cellLights.resize(static_cast<size_t>(kClusterAcross * kClusterUp * kClusterSlices));
 
@@ -236,7 +253,7 @@ void SceneRenderer::Shutdown()
         }
     }
     for (bgfx::UniformHandle* handle : {&m_sLightData, &m_sClusterGrid, &m_sLightIndex, &m_uClusterParams, &m_uClusterDepth,
-                                        &m_uClusterForward, &m_uFullbright})
+                                        &m_uClusterForward, &m_uClusterViewProj, &m_uThing, &m_uFullbright})
     {
         if (bgfx::isValid(*handle))
         {
@@ -473,8 +490,19 @@ void SceneRenderer::PlaceFrom(bgfx::ViewId view, const glm::mat4& model)
     bgfx::setUniform(m_uViewOrigin, glm::value_ptr(from));
 }
 
-void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, float distance)
+void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material, const glm::mat4& model, uint32_t order, int level, bool plainAgain)
 {
+    if (plainAgain)
+    {
+        // Nothing but where it is differs from the one before it
+        glm::mat4 placed = model;
+        placed[3] -= glm::vec4(m_eye, 0.0f);
+        bgfx::setTransform(glm::value_ptr(placed));
+        mesh.Bind(level);
+        bgfx::setState(BGFX_STATE_WRITE_Z | Depth::Test() | BGFX_STATE_CULL_CW | BGFX_STATE_MSAA);
+        bgfx::submit(Renderer::kViewDepth, m_depthProgram, order);
+        return;
+    }
     const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const float nearer[4] = {0.0f, 0.0f, 0.0f, material.drawnNearer};
     const float cut[4] = {0.0f, 0.0f, material.soft ? -1.0f : 0.0f, CutoutKind(material)};
@@ -496,77 +524,89 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
     }
     bgfx::setUniform(m_uOrganicBeat, nearer);
     PlaceFrom(Renderer::kViewDepth, model);
-    if (mesh.IsDynamic())
-    {
-        bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
-    }
-    else
-    {
-        bgfx::setVertexBuffer(0, mesh.vertexBuffer);
-    }
-    bgfx::setIndexBuffer(mesh.indexBuffer);
+    mesh.Bind(level);
     // A card is seen from both sides
     bgfx::setState(BGFX_STATE_WRITE_Z | Depth::Test() | (material.cutout ? 0 : BGFX_STATE_CULL_CW) | BGFX_STATE_MSAA);
-    // The nearest first
-    bgfx::submit(Renderer::kViewDepth, material.cutout ? m_depthCutProgram : m_depthProgram, static_cast<uint32_t>(std::clamp(distance, 0.0f, 60000.0f) * 64.0f));
+    bgfx::submit(Renderer::kViewDepth, material.cutout ? m_depthCutProgram : m_depthProgram, order);
 }
 
-void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Material& material,
-                               const glm::mat4& model, uint64_t state)
+uint64_t SceneRenderer::Look::Key() const
 {
-    const float baseColor[4] = {material.baseColor.r, material.baseColor.g, material.baseColor.b, std::clamp(material.weathering, 0.0f, 1.0f)};
-    const float materialParams[4] = {material.metallic, material.roughness, material.soft ? -1.0f : material.reflectivity,
-                                     material.glass > 0.0f ? -1.0f - std::clamp(material.glass, 0.0f, 1.0f) : CutoutKind(material)};
-    // A card is seen from both sides
-    if (material.cutout)
+    // By its pictures first
+    uint64_t key = 1469598103934665603ull;
+    const auto mix = [&key](uint64_t value) { key = (key ^ value) * 1099511628211ull; };
+    for (const glm::vec4& value : values)
     {
-        state &= ~BGFX_STATE_CULL_MASK;
+        for (int i = 0; i < 4; ++i)
+        {
+            mix(std::bit_cast<uint32_t>(value[i]));
+        }
     }
-    const float emissive[4] = {material.emissive.r, material.emissive.g, material.emissive.b, material.emissiveTextured ? 1.0f : material.emissiveByColour ? 2.0f : 0.0f};
+    return (static_cast<uint64_t>(pictures[0]) << 48) | (static_cast<uint64_t>(pictures[1]) << 32) | ((key ^ (key >> 32)) & 0xffffffffull);
+}
 
-    bgfx::setUniform(m_uBaseColor, baseColor);
-    bgfx::setUniform(m_uMaterialParams, materialParams);
-    bgfx::setUniform(m_uEmissive, emissive);
-    bgfx::setUniform(m_uOrganic, glm::value_ptr(material.organic));
-    const glm::vec4 organicBeat(glm::vec3(material.organicBeat), material.drawnNearer);
-    bgfx::setUniform(m_uOrganicBeat, glm::value_ptr(organicBeat));
-    const bool onScreen = view < Renderer::kViewOffscreenFirst;
-    const float output[4] = {m_linearOutput && onScreen ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
-    bgfx::setUniform(m_uOutput, output);
-
-    // Always bound
-    if (bgfx::isValid(m_sBaseColor) && m_textures != nullptr)
+SceneRenderer::Look SceneRenderer::LookOf(const Mesh& mesh, const Material& material) const
+{
+    Look look;
+    look.values[0] = {material.baseColor, std::clamp(material.weathering, 0.0f, 1.0f)};
+    look.values[1] = {material.metallic, material.roughness, material.soft ? -1.0f : material.reflectivity,
+                      material.glass > 0.0f ? -1.0f - std::clamp(material.glass, 0.0f, 1.0f) : CutoutKind(material)};
+    look.values[2] = {material.emissive, material.emissiveTextured ? 1.0f : material.emissiveByColour ? 2.0f : 0.0f};
+    look.values[3] = material.organic;
+    look.values[4] = {glm::vec3(material.organicBeat), material.drawnNearer};
+    look.values[5] = {material.surfaceScale > 0.0f ? 1.0f / material.surfaceScale : 0.0f, std::clamp(material.surfaceKeep, 0.0f, 1.0f),
+                      material.surfaceNatural ? 1.0f : 0.0f, material.surfaceOnRest && bgfx::isValid(mesh.restBuffer) ? 2.0f : material.surfaceOnThing ? 1.0f : 0.0f};
+    // The steep set
+    const bool steep = material.surfaceScale > 0.0f && material.steepScale > 0.0f && material.steepColorTexture.IsValid();
+    look.values[6] = {material.steepTint, steep ? 1.0f / material.steepScale : material.overGround ? -1.0f : 0.0f};
+    // The second ground set, in patches across the first
+    const bool blended = material.surfaceScale > 0.0f && material.blendScale > 0.0f && material.blendColorTexture.IsValid();
+    look.values[7] = {material.blendTint, blended ? 1.0f / material.blendScale : 0.0f};
+    // z: the normal map by the mesh's own coordinates
+    look.values[8] = {std::clamp(material.blendShare, 0.0f, 1.0f), std::max(material.blendShore, 0.0f),
+                      material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? (material.normalPacked ? 2.0f : 1.0f) : 0.0f, std::max(material.weave, 0.0f)};
+    // Worn paint
+    look.values[9] = {material.bareMetal, material.surfaceScale > 0.0f ? material.surfaceWear : 0.0f};
+    look.soft = material.soft;
+    if (m_textures != nullptr)
     {
-        bgfx::setTexture(0, m_sBaseColor, m_textures->Get(material.baseColorTexture));
-        // The surface maps, always bound like the colour
-        const TextureHandle normal = material.normalTexture.IsValid() ? material.normalTexture : m_textures->FlatNormal();
-        bgfx::setTexture(10, m_sNormalMap, m_textures->Get(normal));
-        const glm::vec4 surface{material.surfaceScale > 0.0f ? 1.0f / material.surfaceScale : 0.0f, std::clamp(material.surfaceKeep, 0.0f, 1.0f),
-                                material.surfaceNatural ? 1.0f : 0.0f,
-                                material.surfaceOnRest && bgfx::isValid(mesh.restBuffer) ? 2.0f : material.surfaceOnThing ? 1.0f : 0.0f};
-        bgfx::setUniform(m_uSurfaceParams, glm::value_ptr(surface));
-        // The steep set, the same way
-        const bool steep = material.surfaceScale > 0.0f && material.steepScale > 0.0f && material.steepColorTexture.IsValid();
-        bgfx::setTexture(12, m_sSteepColor, m_textures->Get(steep ? material.steepColorTexture : m_textures->White()));
-        bgfx::setTexture(13, m_sSteepNormal, m_textures->Get(steep && material.steepNormalTexture.IsValid() ? material.steepNormalTexture : m_textures->FlatNormal()));
-        const glm::vec4 steepParams{material.steepTint, steep ? 1.0f / material.steepScale : 0.0f};
-        bgfx::setUniform(m_uSteepParams, glm::value_ptr(steepParams));
-        // The second ground set, in patches across the first
-        const bool blended = material.surfaceScale > 0.0f && material.blendScale > 0.0f && material.blendColorTexture.IsValid();
-        bgfx::setTexture(11, m_sBlendColor, m_textures->Get(blended ? material.blendColorTexture : m_textures->White()));
-        bgfx::setTexture(14, m_sBlendNormal,
-                         m_textures->Get(blended && material.blendNormalTexture.IsValid() ? material.blendNormalTexture : m_textures->FlatNormal()));
-        const glm::vec4 blendParams{material.blendTint, blended ? 1.0f / material.blendScale : 0.0f};
-        // z: the normal map by the mesh's own coordinates
-        const glm::vec4 blendShape{std::clamp(material.blendShare, 0.0f, 1.0f), std::max(material.blendShore, 0.0f),
-                                   material.normalByUV && material.surfaceScale <= 0.0f && material.normalTexture.IsValid() ? (material.normalPacked ? 2.0f : 1.0f) : 0.0f, std::max(material.weave, 0.0f)};
-        bgfx::setUniform(m_uBlendParams, glm::value_ptr(blendParams));
-        bgfx::setUniform(m_uBlendShape, glm::value_ptr(blendShape));
-        // Worn paint, the same way
-        const glm::vec4 wearParams{material.bareMetal, material.surfaceScale > 0.0f ? material.surfaceWear : 0.0f};
-        bgfx::setUniform(m_uWearParams, glm::value_ptr(wearParams));
+        const auto at = [this](TextureHandle texture) { return m_textures->Get(texture).idx; };
+        const TextureHandle flat = m_textures->FlatNormal();
+        look.pictures = {at(material.baseColorTexture),
+                         at(material.normalTexture.IsValid() ? material.normalTexture : flat),
+                         at(steep ? material.steepColorTexture : m_textures->White()),
+                         at(steep && material.steepNormalTexture.IsValid() ? material.steepNormalTexture : flat),
+                         at(blended ? material.blendColorTexture : m_textures->White()),
+                         at(blended && material.blendNormalTexture.IsValid() ? material.blendNormalTexture : flat)};
     }
+    return look;
+}
 
+void SceneRenderer::SetLook(const Look& look)
+{
+    const bgfx::UniformHandle uniforms[] = {m_uBaseColor, m_uMaterialParams, m_uEmissive, m_uOrganic, m_uOrganicBeat,
+                                            m_uSurfaceParams, m_uSteepParams, m_uBlendParams, m_uBlendShape, m_uWearParams};
+    for (size_t i = 0; i < std::size(uniforms); ++i)
+    {
+        bgfx::setUniform(uniforms[i], glm::value_ptr(look.values[i]));
+    }
+    if (m_textures == nullptr)
+    {
+        return;
+    }
+    // Always bound, whether or not it has them
+    const std::pair<uint8_t, bgfx::UniformHandle> samplers[] = {{uint8_t{0}, m_sBaseColor},  {uint8_t{10}, m_sNormalMap},  {uint8_t{12}, m_sSteepColor},
+                                                                {uint8_t{13}, m_sSteepNormal}, {uint8_t{11}, m_sBlendColor}, {uint8_t{14}, m_sBlendNormal}};
+    for (size_t i = 0; i < std::size(samplers); ++i)
+    {
+        bgfx::setTexture(samplers[i].first, samplers[i].second, bgfx::TextureHandle{look.pictures[i]});
+    }
+    const bgfx::TextureHandle white = m_textures->Get({});
+    bgfx::setTexture(4, m_sReflection, look.soft && bgfx::isValid(m_marksTexture) ? m_marksTexture : bgfx::isValid(m_reflectionTexture) ? m_reflectionTexture : white);
+}
+
+void SceneRenderer::BindShared()
+{
     if (m_textures != nullptr)
     {
         const bgfx::TextureHandle white = m_textures->Get({});
@@ -576,53 +616,148 @@ void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Materi
         bgfx::setTexture(2, m_sSkyShadow, m_shadowsReady ? m_skyShadow.Texture() : white);
         bgfx::setTexture(3, m_sSpotShadow, m_shadowsReady ? m_spotShadow.Texture() : white);
         bgfx::setTexture(6, m_sLampShadow, m_lampShadows.Ready() ? m_lampShadows.Texture() : white);
-        // The mirror, for the same reason
-        bgfx::setTexture(4, m_sReflection,
-                         material.soft && bgfx::isValid(m_marksTexture) ? m_marksTexture : bgfx::isValid(m_reflectionTexture) ? m_reflectionTexture : white);
     }
-
     BindClusterTextures();
+}
+
+void SceneRenderer::SetOutput(bool onScreen)
+{
+    const bgfx::Stats* stats = bgfx::getStats();
+    const float output[4] = {m_linearOutput && onScreen ? 1.0f : 0.0f, 0.0f, 1.0f / static_cast<float>(std::max<uint16_t>(stats->width, 1)),
+                             1.0f / static_cast<float>(std::max<uint16_t>(stats->height, 1))};
+    bgfx::setUniform(m_uOutput, output);
+}
+
+void SceneRenderer::SetThing(const Look& look, const glm::mat4& model)
+{
+    // Only where the shader asks for it: set, it is sent
+    if (look.values[5].x > 0.0f && look.values[5].w > 0.5f && look.values[5].w < 1.5f)
+    {
+        bgfx::setUniform(m_uThing, glm::value_ptr(model));
+    }
+}
+
+uint64_t SceneRenderer::StateFor(const Material& material, uint64_t state)
+{
+    // A card is seen from both sides
+    return material.cutout ? state & ~BGFX_STATE_CULL_MASK : state;
+}
+
+void SceneRenderer::SubmitMesh(bgfx::ViewId view, const Mesh& mesh, const Material& material,
+                               const glm::mat4& model, uint64_t state, int level)
+{
+    const Look look = LookOf(mesh, material);
+    SetLook(look);
+    SetThing(look, model);
+    const bool onScreen = view < Renderer::kViewOffscreenFirst;
+    SetOutput(onScreen);
+    BindShared();
     if (!m_clustered)
     {
         UploadLightsFor(mesh, model);
     }
     PlaceFrom(view, model);
-    if (mesh.IsDynamic())
+    mesh.Bind(level);
+    if (mesh.IsDynamic() && bgfx::isValid(mesh.restBuffer))
     {
-        bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
-        if (bgfx::isValid(mesh.restBuffer))
-        {
-            bgfx::setVertexBuffer(1, mesh.restBuffer);
-        }
+        bgfx::setVertexBuffer(1, mesh.restBuffer);
     }
-    else
-    {
-        bgfx::setVertexBuffer(0, mesh.vertexBuffer);
-    }
-    bgfx::setIndexBuffer(mesh.indexBuffer);
-    bgfx::setState(state);
+    bgfx::setState(StateFor(material, state));
     bgfx::submit(view, m_program);
 
     ++m_stats.meshesSubmitted;
-    m_stats.trianglesSubmitted += mesh.indexCount / 3;
+    m_stats.trianglesSubmitted += mesh.TrianglesAt(level);
+}
+
+void SceneRenderer::SubmitSeen(bgfx::ViewId view, uint64_t state)
+{
+    // Their depth: plain things the nearest first, then what is cut out or drawn some way of its own
+    m_order.clear();
+    for (uint32_t i = 0; i < static_cast<uint32_t>(m_seen.size()); ++i)
+    {
+        if (m_seen[i].depthFirst)
+        {
+            m_order.push_back(i);
+        }
+    }
+    const auto plain = [](const Seen& seen) { return !seen.material->cutout && !seen.material->soft && seen.material->drawnNearer <= 0.0f; };
+    std::sort(m_order.begin(), m_order.end(),
+              [&](uint32_t a, uint32_t b)
+              {
+                  const bool first = plain(m_seen[a]);
+                  const bool second = plain(m_seen[b]);
+                  return first != second ? first : m_seen[a].away < m_seen[b].away;
+              });
+    bool after = false;
+    for (uint32_t i = 0; i < static_cast<uint32_t>(m_order.size()); ++i)
+    {
+        const Seen& seen = m_seen[m_order[i]];
+        const bool here = plain(seen);
+        SubmitDepthFirst(*seen.mesh, *seen.material, seen.model, i, seen.level, here && after);
+        after = here;
+    }
+
+    // Then themselves, those alike together, each setting only what is not as it was
+    m_order.resize(m_seen.size());
+    for (uint32_t i = 0; i < static_cast<uint32_t>(m_order.size()); ++i)
+    {
+        m_order[i] = i;
+    }
+    std::sort(m_order.begin(), m_order.end(), [&](uint32_t a, uint32_t b) { return m_seen[a].key != m_seen[b].key ? m_seen[a].key < m_seen[b].key : a < b; });
+    const uint64_t covered = (state & ~(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_MASK)) | BGFX_STATE_DEPTH_TEST_EQUAL;
+    const Look* before = nullptr;
+    for (const uint32_t i : m_order)
+    {
+        const Seen& seen = m_seen[i];
+        if (before == nullptr)
+        {
+            const bool onScreen = view < Renderer::kViewOffscreenFirst;
+            SetOutput(onScreen);
+            BindShared();
+        }
+        if (before == nullptr || !(*before == seen.look))
+        {
+            SetLook(seen.look);
+        }
+        SetThing(seen.look, seen.model);
+        if (!m_clustered)
+        {
+            UploadLightsFor(*seen.mesh, seen.model);
+        }
+        if (before == nullptr)
+        {
+            PlaceFrom(view, seen.model);
+        }
+        else
+        {
+            const bool world = view == Renderer::kViewMain;
+            glm::mat4 placed = seen.model;
+            placed[3] -= glm::vec4(world ? m_eye : glm::vec3(0.0f), 0.0f);
+            bgfx::setTransform(glm::value_ptr(placed));
+        }
+        before = &seen.look;
+        seen.mesh->Bind(seen.level);
+        if (seen.mesh->IsDynamic() && bgfx::isValid(seen.mesh->restBuffer))
+        {
+            bgfx::setVertexBuffer(1, seen.mesh->restBuffer);
+        }
+        bgfx::setState(StateFor(*seen.material, seen.depthFirst ? covered : state));
+        bgfx::submit(view, m_program, 0, static_cast<uint8_t>(BGFX_DISCARD_ALL & ~BGFX_DISCARD_BINDINGS));
+        ++m_stats.meshesSubmitted;
+        m_stats.trianglesSubmitted += seen.mesh->TrianglesAt(seen.level);
+    }
+    bgfx::discard(BGFX_DISCARD_ALL);
+    m_seen.clear();
 }
 
 void SceneRenderer::SubmitDepth(bgfx::ViewId view, const Mesh& mesh, const glm::mat4& model,
-                                const ShadowMap& map, const Material* cutout)
+                                const ShadowMap& map, const Material* cutout, int level)
 {
     const bool cut = cutout != nullptr && cutout->cutout && bgfx::isValid(m_shadowCutProgram) && m_textures != nullptr;
     // This map's range, immediately before this draw
     map.BindRange();
     bgfx::setTransform(glm::value_ptr(model));
-    if (mesh.IsDynamic())
-    {
-        bgfx::setVertexBuffer(0, mesh.dynamicVertexBuffer);
-    }
-    else
-    {
-        bgfx::setVertexBuffer(0, mesh.vertexBuffer);
-    }
-    bgfx::setIndexBuffer(mesh.indexBuffer);
+    mesh.Bind(level);
     // Red and depth only
     if (cut)
     {
@@ -663,7 +798,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const uint32_t turn = m_shadowTurn++ % 12;
     const glm::vec3 down{0.0f, -1.0f, 0.0f};
     const bool sunDue = settings.sunEnabled && due(m_sunDrawn, turn % 6 == 1 || turn % 6 == 3, environment.sunDirection, 1.5f);
-    const bool sunNearDue = settings.sunEnabled && due(m_sunNearDrawn, turn % 2 == 0, environment.sunDirection, 0.5f);
+    const bool sunNearDue = settings.sunEnabled && due(m_sunNearDrawn, turn % (m_outOfDoors ? 2 : 4) == 0, environment.sunDirection, 0.5f);
     const bool skyDue = settings.skyEnabled && due(m_skyDrawn, turn == 5, down, 1.5f);
     const bool sunFarDue = settings.sunEnabled && due(m_sunFarDrawn, turn == 11, environment.sunDirection, 12.0f);
 
@@ -708,59 +843,100 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     }
 
     m_stats.shadowsByName.clear();
-    scene.ForEachShadowCaster(
-        [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
+    PRED_PROFILE_SCOPE("Render: shadows");
+    enum : uint8_t
+    {
+        kSunMap = 1,
+        kNearMap = 2,
+        kFarMap = 4,
+        kSkyMap = 8,
+        kSpotMap = 16
+    };
+    if (!sunDue && !sunNearDue && !sunFarDue && !skyDue && !m_spotShadowLit)
+    {
+        return;
+    }
+    const uint32_t slots = scene.SlotCount();
+    if (m_placed.size() < slots)
+    {
+        m_placed.resize(slots + 1024u);
+    }
+    const int jobs = static_cast<int>((slots + kSlotsEach - 1) / kSlotsEach);
+    m_casters.resize(std::max(m_casters.size(), static_cast<size_t>(jobs)));
+    Workers::Get().Run(jobs,
+        [&](int job)
         {
-            if (!renderer.castsShadow)
+            std::vector<Caster>& out = m_casters[static_cast<size_t>(job)];
+            out.clear();
+            const uint32_t begin = static_cast<uint32_t>(job) * kSlotsEach;
+            scene.ForEachShadowCaster(begin, begin + kSlotsEach,
+                [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
+                {
+                    const Mesh* mesh = meshes.Get(renderer.mesh);
+                    if (mesh == nullptr || !mesh->IsValid())
+                    {
+                        return;
+                    }
+                    const Placed& placed = PlacedOf(entity, transform, *mesh);
+                    if ((!renderer.ignoresHiddenRegions && InHiddenRegion(placed.centre)) || OutOfReach(placed.centre))
+                    {
+                        return;
+                    }
+                    // Each map only what can fall inside it
+                    const glm::vec3 centre = placed.centre;
+                    const bool sized = !mesh->IsDynamic() && placed.sized;
+                    const float radius = sized ? placed.radius : 1.0e9f;
+                    uint8_t maps = 0;
+                    maps |= sunDue && (!sized || m_sunShadow.Covers(centre, radius)) ? kSunMap : 0;
+                    maps |= sunNearDue && (!sized || m_sunNearShadow.Covers(centre, radius)) ? kNearMap : 0;
+                    maps |= sunFarDue && renderer.castsFarShadow && renderer.outdoorDistance <= 0.0f && sized && radius >= kSunFarSmallest &&
+                                    m_sunFarShadow.Covers(centre, radius)
+                                ? kFarMap
+                                : 0;
+                    maps |= skyDue && renderer.blocksSky && (!sized || m_skyShadow.Covers(centre, radius)) ? kSkyMap : 0;
+                    maps |= m_spotShadowLit && (!sized || glm::distance(centre, first.position) < first.range + radius) ? kSpotMap : 0;
+                    if (maps != 0)
+                    {
+                        const float scale = std::max({std::abs(transform.scale.x), std::abs(transform.scale.y), std::abs(transform.scale.z), 1.0e-4f});
+                        out.push_back({mesh, &renderer.material, transform.Matrix(), scale, entity, maps});
+                    }
+                });
+        });
+    // As fine as each map can show
+    struct Into
+    {
+        uint8_t which;
+        bgfx::ViewId view;
+        const ShadowMap& map;
+        bool cut;
+        float error;
+    };
+    const Into intos[] = {{kSunMap, sunView, m_sunShadow, true, 0.012f},
+                          {kNearMap, sunNearView, m_sunNearShadow, true, 0.0f},
+                          {kFarMap, sunFarView, m_sunFarShadow, true, 0.2f},
+                          {kSkyMap, skyView, m_skyShadow, false, 0.06f},
+                          {kSpotMap, spotView, m_spotShadow, true, 0.0f}};
+    for (int job = 0; job < jobs; ++job)
+    {
+        for (const Caster& caster : m_casters[static_cast<size_t>(job)])
+        {
+            for (const Into& into : intos)
             {
-                return;
-            }
-            const Mesh* mesh = meshes.Get(renderer.mesh);
-            if (mesh == nullptr || !mesh->IsValid())
-            {
-                return;
-            }
-            const glm::mat4 model = transform.Matrix();
-            if ((!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, model)) || OutOfReach(*mesh, model))
-            {
-                return;
-            }
-            // Each map only what can fall inside it
-            glm::vec3 centre{0.0f};
-            float radius = 1.0e9f;
-            const bool sized = !mesh->IsDynamic() && WorldSphere(*mesh, model, centre, radius);
-            const auto into = [&](bgfx::ViewId view, const ShadowMap& map, const Material* cutout)
-            {
-                SubmitDepth(view, *mesh, model, map, cutout);
+                if ((caster.maps & into.which) == 0)
+                {
+                    continue;
+                }
+                const int level = caster.mesh->LevelWithin(into.error / caster.scale);
+                SubmitDepth(into.view, *caster.mesh, caster.model, into.map, into.cut ? caster.material : nullptr, level);
                 if (m_byName)
                 {
-                    auto& [draws, triangles] = m_stats.shadowsByName[scene.Name(entity)];
+                    auto& [draws, triangles] = m_stats.shadowsByName[scene.Name(caster.entity)];
                     ++draws;
-                    triangles += mesh->indexCount / 3;
+                    triangles += caster.mesh->TrianglesAt(level);
                 }
-            };
-            // In a map when its shadow can fall inside it
-            if (sunDue && (!sized || m_sunShadow.Covers(centre, radius)))
-            {
-                into(sunView, m_sunShadow, &renderer.material);
             }
-            if (sunNearDue && (!sized || m_sunNearShadow.Covers(centre, radius)))
-            {
-                into(sunNearView, m_sunNearShadow, &renderer.material);
-            }
-            if (sunFarDue && renderer.castsFarShadow && sized && radius >= kSunFarSmallest && m_sunFarShadow.Covers(centre, radius))
-            {
-                into(sunFarView, m_sunFarShadow, &renderer.material);
-            }
-            if (skyDue && renderer.blocksSky && (!sized || m_skyShadow.Covers(centre, radius)))
-            {
-                into(skyView, m_skyShadow, nullptr);
-            }
-            if (m_spotShadowLit && (!sized || glm::distance(centre, first.position) < first.range + radius))
-            {
-                into(spotView, m_spotShadow, &renderer.material);
-            }
-        });
+        }
+    }
 }
 
 void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldView, const Scene& scene,
@@ -876,20 +1052,21 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
     };
     std::vector<GlassDraw> clear;
     scene.ForEachReflected(
-        [&](Entity, const Transform& transform, const MeshRenderer& renderer)
+        [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
         {
             const Mesh* mesh = meshes.Get(renderer.mesh);
             if (mesh == nullptr || !mesh->IsValid())
             {
                 return;
             }
-            glm::vec3 centre{0.0f};
-            float radius = 0.0f;
-            if (!mesh->IsDynamic() && WorldSphere(*mesh, transform.Matrix(), centre, radius) && !seen(centre, radius))
+            const Placed& placed = PlacedOf(entity, transform, *mesh);
+            const glm::vec3 centre = placed.centre;
+            const float radius = placed.radius;
+            if (!mesh->IsDynamic() && placed.sized && (!seen(centre, radius) || TooFarIndoors(renderer, centre, radius, cameraPosition)))
             {
                 return;
             }
-            if ((!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, transform.Matrix())) || OutOfReach(*mesh, transform.Matrix()))
+            if ((!renderer.ignoresHiddenRegions && InHiddenRegion(centre)) || OutOfReach(centre))
             {
                 return;
             }
@@ -1074,6 +1251,7 @@ void SceneRenderer::SetCullFrustum(const glm::mat4& m)
         m_cullPlanes[i] = length > 1e-6f ? planes[i] / length : planes[i];
     }
     m_cullEnabled = true;
+    m_pixelsARadian = glm::length(glm::vec3(row1)) * static_cast<float>(bgfx::getStats()->height) * 0.5f;
 }
 
 void SceneRenderer::SetDrawRegion(const glm::vec3& centre, float radius)
@@ -1115,6 +1293,86 @@ bool SceneRenderer::FirstDraw(const Mesh& mesh, TextureHandle texture)
     return first;
 }
 
+bool SceneRenderer::Drawn(const Mesh& mesh, TextureHandle texture) const
+{
+    return mesh.drawn && (!texture.IsValid() || (texture.index < m_textureDrawn.size() && m_textureDrawn[texture.index]));
+}
+
+void SceneRenderer::Find(const Scene& scene, const MeshLibrary& meshes, const glm::vec3& eye, bool main, uint32_t begin, uint32_t end, Found& out)
+{
+    out.seen.clear();
+    out.unready.clear();
+    out.glass.clear();
+    out.marks.clear();
+    out.occluded = 0;
+    scene.ForEachMeshRenderer(begin, end,
+        [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
+        {
+            const Mesh* mesh = meshes.Get(renderer.mesh);
+            if (mesh == nullptr || !mesh->IsValid())
+            {
+                return;
+            }
+            const auto unseen = [&]
+            {
+                if (main && !mesh->IsDynamic() && !Drawn(*mesh, renderer.material.baseColorTexture))
+                {
+                    out.unready.emplace_back(mesh, &renderer.material);
+                }
+            };
+            const Placed& placed = PlacedOf(entity, transform, *mesh);
+            const glm::vec3 centre = placed.centre;
+            // Not a mesh whose vertices move (a skinned body)
+            const bool still = m_cullEnabled && !mesh->IsDynamic() && placed.sized;
+            const float radius = still ? placed.radius : 0.0f;
+            const float apart = glm::distance(centre, eye);
+            // Out of the picture, or too small at its distance to be seen in it
+            if ((still && !InView(centre, radius)) || (!renderer.ignoresHiddenRegions && InHiddenRegion(centre)) || OutOfReach(centre) ||
+                (still && TooFarIndoors(renderer, centre, radius, eye)) ||
+                (radius > 0.0f && !renderer.keepSmall && radius < kTinyCullRadius && radius < apart * kTinyCullRatio) ||
+                (radius > 0.0f && renderer.drawDistance > 0.0f && apart - radius > renderer.drawDistance) ||
+                (m_regionEnabled && !renderer.farVisible && placed.sized && glm::distance(centre, m_regionCentre) - placed.radius > m_regionRadius))
+            {
+                unseen();
+                return;
+            }
+            const glm::mat4 model = transform.Matrix();
+            // Nor what is wholly behind walls and floors
+            if (m_occlusionSet && radius > 0.0f && (m_occlusion.Hides(centre, radius) || (radius > kBoxedRadius && m_occlusion.Hides(mesh->bounds, model))))
+            {
+                ++out.occluded;
+                unseen();
+                return;
+            }
+            // Glass after the world, through it
+            if (renderer.material.glass > 0.0f)
+            {
+                out.glass.push_back({mesh, model, renderer.material, glm::vec3(model * glm::vec4((mesh->bounds.min + mesh->bounds.max) * 0.5f, 1.0f))});
+                return;
+            }
+            // A mark on a surface after the world, over it
+            if (renderer.material.decal)
+            {
+                out.marks.emplace_back(mesh, model);
+                return;
+            }
+            const float away = radius > 0.0f ? std::max(apart - radius, 0.0f) : 0.0f;
+            // Fewer triangles where none of the difference would show
+            constexpr float kPixelsOut = 1.0f;
+            const float scale = std::max({std::abs(transform.scale.x), std::abs(transform.scale.y), std::abs(transform.scale.z), 1.0e-4f});
+            Seen& seen = out.seen.emplace_back();
+            seen.entity = entity;
+            seen.mesh = mesh;
+            seen.material = &renderer.material;
+            seen.model = model;
+            seen.away = away;
+            seen.level = radius > 0.0f && mesh->levelCount > 0 ? mesh->LevelWithin(away * kPixelsOut / std::max(m_pixelsARadian, 1.0f) / scale) : 0;
+            seen.depthFirst = main && DepthFirst(renderer.material, radius > 0.0f && radius < away * kDepthFirstRatio);
+            seen.look = LookOf(*mesh, renderer.material);
+            seen.key = seen.look.Key();
+        });
+}
+
 void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrary& meshes,
                          const glm::vec3& cameraPosition)
 {
@@ -1137,100 +1395,63 @@ void SceneRenderer::Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrar
 
     m_decals.clear();
     m_occluded = 0;
+    const bool main = view == Renderer::kViewMain;
+    // Only what can be seen
+    const uint32_t slots = scene.SlotCount();
+    if (m_placed.size() < slots)
+    {
+        m_placed.resize(slots + 1024u);
+    }
+    const int jobs = static_cast<int>((slots + kSlotsEach - 1) / kSlotsEach);
+    m_found.resize(std::max(m_found.size(), static_cast<size_t>(jobs)));
+    {
+        PRED_PROFILE_SCOPE("Render: what is seen");
+        Workers::Get().Run(jobs,
+            [&](int job)
+            {
+                const uint32_t begin = static_cast<uint32_t>(job) * kSlotsEach;
+                Find(scene, meshes, cameraPosition, main, begin, begin + kSlotsEach, m_found[static_cast<size_t>(job)]);
+            });
+    }
+    PRED_PROFILE_SCOPE("Render: drawing it");
     int readied = 0;
     size_t readiedTriangles = 0;
-    // Out of sight and never drawn: drawn at no size, so many a frame
-    const auto ready = [&](const MeshRenderer& renderer, const Mesh& mesh)
+    for (int job = 0; job < jobs; ++job)
     {
-        if (view != Renderer::kViewMain || readied >= kReadiedMost || readiedTriangles >= kReadiedTriangles || mesh.IsDynamic() ||
-            !FirstDraw(mesh, renderer.material.baseColorTexture))
+        Found& found = m_found[static_cast<size_t>(job)];
+        // Never drawn: drawn at no size, so many a frame
+        for (const auto& [mesh, material] : found.unready)
         {
-            return;
+            if (readied >= kReadiedMost || readiedTriangles >= kReadiedTriangles)
+            {
+                break;
+            }
+            if (FirstDraw(*mesh, material->baseColorTexture))
+            {
+                ++readied;
+                readiedTriangles += mesh->indexCount / 3;
+                SubmitMesh(view, *mesh, *material, glm::scale(glm::mat4(1.0f), glm::vec3(0.0f)), state);
+            }
         }
-        ++readied;
-        readiedTriangles += mesh.indexCount / 3;
-        SubmitMesh(view, mesh, renderer.material, glm::scale(glm::mat4(1.0f), glm::vec3(0.0f)), state);
-    };
-    // Only what can be seen
-    scene.ForEachMeshRenderer(
-        [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
+        for (const Seen& seen : found.seen)
         {
-            const Mesh* mesh = meshes.Get(renderer.mesh);
-            if (mesh == nullptr || !mesh->IsValid())
+            if (main)
             {
-                return;
+                FirstDraw(*seen.mesh, seen.material->baseColorTexture);
             }
-            const glm::mat4 model = transform.Matrix();
-            if ((!renderer.ignoresHiddenRegions && InHiddenRegion(*mesh, model)) || OutOfReach(*mesh, model))
-            {
-                ready(renderer, *mesh);
-                return;
-            }
-            glm::vec3 centre;
-            float radius = 0.0f;
-            // Not a mesh whose vertices move (a skinned body)
-            if (m_cullEnabled && !mesh->IsDynamic() && WorldSphere(*mesh, model, centre, radius) && !InView(centre, radius))
-            {
-                ready(renderer, *mesh);
-                return;
-            }
-            // Nor what is too small at its distance to be seen
-            if (m_cullEnabled && !renderer.keepSmall && !mesh->IsDynamic() && radius > 0.0f && radius < kTinyCullRadius &&
-                radius < glm::distance(centre, cameraPosition) * kTinyCullRatio)
-            {
-                ready(renderer, *mesh);
-                return;
-            }
-            if (m_cullEnabled && renderer.drawDistance > 0.0f && radius > 0.0f &&
-                glm::distance(centre, cameraPosition) - radius > renderer.drawDistance)
-            {
-                ready(renderer, *mesh);
-                return;
-            }
-            if (m_regionEnabled && !renderer.farVisible && WorldSphere(*mesh, model, centre, radius) &&
-                glm::distance(centre, m_regionCentre) - radius > m_regionRadius)
-            {
-                ready(renderer, *mesh);
-                return;
-            }
-            // Nor what is wholly behind walls and floors
-            if (m_occlusionSet && !mesh->IsDynamic() && radius > 0.0f &&
-                (m_occlusion.Hides(centre, radius) || (radius > kBoxedRadius && m_occlusion.Hides(mesh->bounds, model))))
-            {
-                ++m_occluded;
-                ready(renderer, *mesh);
-                return;
-            }
-            // Glass after the world, through it
-            if (renderer.material.glass > 0.0f)
-            {
-                m_glassDraws.push_back({mesh, model, renderer.material, glm::vec3(model * glm::vec4((mesh->bounds.min + mesh->bounds.max) * 0.5f, 1.0f))});
-                return;
-            }
-            // A mark on a surface after the world, over it
-            if (renderer.material.decal)
-            {
-                m_decals.push_back({mesh, model});
-                return;
-            }
-            if (view == Renderer::kViewMain)
-            {
-                FirstDraw(*mesh, renderer.material.baseColorTexture);
-            }
-            const float away = radius > 0.0f ? std::max(glm::distance(centre, cameraPosition) - radius, 0.0f) : 0.0f;
-            const bool first = view == Renderer::kViewMain && DepthFirst(renderer.material, radius > 0.0f && radius < away * kDepthFirstRatio);
-            if (first)
-            {
-                SubmitDepthFirst(*mesh, renderer.material, model, away);
-            }
-            SubmitMesh(view, *mesh, renderer.material, model, first ? (state & ~(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_MASK)) | BGFX_STATE_DEPTH_TEST_EQUAL : state);
             if (m_byName)
             {
-                auto& [draws, triangles] = m_stats.byName[scene.Name(entity)];
+                auto& [draws, triangles] = m_stats.byName[scene.Name(seen.entity)];
                 ++draws;
-                triangles += mesh->indexCount / 3;
+                triangles += seen.mesh->TrianglesAt(seen.level);
             }
-        });
+        }
+        m_seen.insert(m_seen.end(), found.seen.begin(), found.seen.end());
+        m_glassDraws.insert(m_glassDraws.end(), found.glass.begin(), found.glass.end());
+        m_decals.insert(m_decals.end(), found.marks.begin(), found.marks.end());
+        m_occluded += found.occluded;
+    }
+    SubmitSeen(view, state);
     m_cullEnabled = false;
     m_regionEnabled = false;
     m_clustered = false;
@@ -1397,6 +1618,7 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
 
 void SceneRenderer::BuildClusters()
 {
+    PRED_PROFILE_SCOPE("Render: clusters");
     m_clusterStats = ClusterStats{};
     for (std::vector<uint16_t>& cell : m_cellLights)
     {
@@ -1485,6 +1707,8 @@ void SceneRenderer::BuildClusters()
     bgfx::setUniform(m_uClusterParams, params);
     bgfx::setUniform(m_uClusterDepth, depth);
     bgfx::setUniform(m_uClusterForward, forward);
+    const glm::mat4 fromEye = m_clusterProjection * glm::mat4(glm::mat3(m_clusterView));
+    bgfx::setUniform(m_uClusterViewProj, glm::value_ptr(fromEye));
     float torch[kMaxPunctualLights * kLightStride] = {};
     for (const PackedLight& light : m_packed)
     {

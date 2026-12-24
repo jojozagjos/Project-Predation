@@ -86,8 +86,13 @@ set(PRED_ENGINE_SOURCES
     Render/Primitives.cpp
     Render/SurfaceNets.cpp
     Render/MeshSimplify.h
+    Render/MeshVertex.h
+    Render/MeshLevels.h
+    Render/MeshLevels.cpp
     Render/MeshSimplify.cpp
     Core/ParallelFor.h
+    Core/Workers.h
+    Core/Workers.cpp
     Render/SceneRenderer.h
     Render/OcclusionBuffer.cpp
     Render/SceneRenderer.cpp

@@ -115,6 +115,35 @@ void MeshData::Append(const MeshData& other, const glm::mat4& transform)
     }
 }
 
+int Mesh::LevelWithin(float error) const
+{
+    int level = 0;
+    while (level < levelCount && levels[static_cast<size_t>(level)].error <= error)
+    {
+        ++level;
+    }
+    return level;
+}
+
+void Mesh::Bind(int level) const
+{
+    if (IsDynamic())
+    {
+        bgfx::setVertexBuffer(0, dynamicVertexBuffer);
+    }
+    else
+    {
+        bgfx::setVertexBuffer(0, level > 0 && bgfx::isValid(levelVertices) ? levelVertices : vertexBuffer);
+    }
+    if (level > 0)
+    {
+        const MeshLevel& run = levels[static_cast<size_t>(level - 1)];
+        bgfx::setIndexBuffer(levelBuffer, run.first, run.count);
+        return;
+    }
+    bgfx::setIndexBuffer(indexBuffer);
+}
+
 MeshLibrary::~MeshLibrary()
 {
     Shutdown();
@@ -147,7 +176,7 @@ size_t MeshFingerprintForTesting(const MeshData& data)
     return MeshFingerprintImpl(data);
 }
 
-MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
+MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool cards)
 {
     LoadingRest();
     if (data.vertices.empty() || data.indices.empty())
@@ -178,6 +207,15 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
         {
             bgfx::destroy(existing.indexBuffer);
         }
+        if (bgfx::isValid(existing.levelBuffer))
+        {
+            bgfx::destroy(existing.levelBuffer);
+        }
+        if (bgfx::isValid(existing.levelVertices))
+        {
+            bgfx::destroy(existing.levelVertices);
+        }
+        m_wanted.erase(existing.serial);
         existing = Mesh{};
     }
 
@@ -241,6 +279,29 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
     bgfx::setName(mesh.vertexBuffer, mesh.name.c_str());
     mesh.fingerprint = fingerprint;
     mesh.owners = owners;
+    mesh.serial = ++m_serial;
+    const uint64_t serial = mesh.serial;
+    const bool leveled = mesh.indexCount / 3 >= MeshLevels::kFewestTriangles;
+    const auto want = [&](uint16_t index)
+    {
+        if (!leveled)
+        {
+            return;
+        }
+        m_wanted[serial] = index;
+        if (cards)
+        {
+            m_levels.WantCards(serial, data.vertices, data.indices);
+            return;
+        }
+        std::vector<glm::vec3> positions;
+        positions.reserve(data.vertices.size());
+        for (const MeshVertex& vertex : data.vertices)
+        {
+            positions.push_back(vertex.position);
+        }
+        m_levels.Want(serial, std::move(positions), data.indices);
+    };
     PRED_LOG_DEBUG(Render, "Uploaded mesh '{}': {} vertices, {} triangles", mesh.name, mesh.vertexCount,
                    mesh.indexCount / 3);
 
@@ -249,12 +310,14 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name)
     {
         const uint16_t index = found->second;
         m_meshes[index] = std::move(mesh);
+        want(index);
         return MeshHandle{index};
     }
 
     const std::string named = mesh.name;
     const uint16_t handleIndex = Place(std::move(mesh));
     m_byName.emplace(named, handleIndex);
+    want(handleIndex);
     return MeshHandle{handleIndex};
 }
 
@@ -439,12 +502,52 @@ void MeshLibrary::Free(uint16_t index)
     {
         bgfx::destroy(mesh.restBuffer);
     }
+    if (bgfx::isValid(mesh.levelBuffer))
+    {
+        bgfx::destroy(mesh.levelBuffer);
+    }
+    if (bgfx::isValid(mesh.levelVertices))
+    {
+        bgfx::destroy(mesh.levelVertices);
+    }
+    m_wanted.erase(mesh.serial);
     if (const auto found = m_byName.find(mesh.name); found != m_byName.end() && found->second == index)
     {
         m_byName.erase(found);
     }
     mesh = Mesh{};
     m_free.push_back(index);
+}
+
+void MeshLibrary::TakeLevels()
+{
+    // As much as a frame may put on the card
+    constexpr size_t kMostIndices = 400000;
+    size_t taken = 0;
+    MeshLevelMaker::Made made;
+    while (taken < kMostIndices && m_levels.Take(made))
+    {
+        const auto found = m_wanted.find(made.serial);
+        if (found == m_wanted.end())
+        {
+            continue; // gone since
+        }
+        Mesh& mesh = m_meshes[found->second];
+        m_wanted.erase(found);
+        const bgfx::Memory* memory = bgfx::copy(made.levels.indices.data(), static_cast<uint32_t>(made.levels.indices.size() * sizeof(uint32_t)));
+        mesh.levelBuffer = bgfx::createIndexBuffer(memory, BGFX_BUFFER_INDEX32);
+        const std::vector<MeshVertex>& own = made.levels.vertices;
+        if (!own.empty())
+        {
+            mesh.levelVertices = bgfx::createVertexBuffer(bgfx::copy(own.data(), static_cast<uint32_t>(own.size() * sizeof(MeshVertex))), MeshVertex::Layout());
+        }
+        if (bgfx::isValid(mesh.levelBuffer) && (own.empty() || bgfx::isValid(mesh.levelVertices)))
+        {
+            mesh.levels = made.levels.level;
+            mesh.levelCount = made.levels.count;
+        }
+        taken += made.levels.indices.size();
+    }
 }
 
 const Mesh* MeshLibrary::Get(MeshHandle handle) const
@@ -458,6 +561,8 @@ const Mesh* MeshLibrary::Get(MeshHandle handle) const
 
 void MeshLibrary::Shutdown()
 {
+    m_levels.Stop();
+    m_wanted.clear();
     for (Mesh& mesh : m_meshes)
     {
         if (bgfx::isValid(mesh.vertexBuffer))
@@ -479,6 +584,16 @@ void MeshLibrary::Shutdown()
         {
             bgfx::destroy(mesh.restBuffer);
             mesh.restBuffer = BGFX_INVALID_HANDLE;
+        }
+        if (bgfx::isValid(mesh.levelBuffer))
+        {
+            bgfx::destroy(mesh.levelBuffer);
+            mesh.levelBuffer = BGFX_INVALID_HANDLE;
+        }
+        if (bgfx::isValid(mesh.levelVertices))
+        {
+            bgfx::destroy(mesh.levelVertices);
+            mesh.levelVertices = BGFX_INVALID_HANDLE;
         }
     }
     m_meshes.clear();

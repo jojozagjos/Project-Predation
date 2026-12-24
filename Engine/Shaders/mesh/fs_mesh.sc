@@ -39,7 +39,8 @@ uniform vec4 u_shelter;
 uniform vec4 u_marks[3];
 uniform vec4 u_groundParams;    // x = 1 with anything pressed into the ground
 uniform vec4 u_cameraPosition;
-uniform vec4 u_output;
+uniform vec4 u_output;          // zw = one over the picture's size
+uniform mat4 u_thing;           // how the thing lies, where a surface is laid on the thing itself
 uniform vec4 u_grade;
 
 // Lights that have a place
@@ -82,21 +83,33 @@ float SurfacePatches(vec2 p)
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// The same, without the squares it is made on showing
+// Beads of water in squares: xy where in one, z how much of one is here
+vec3 GlassBeads(vec2 cell, float pixel, float many, float least, float most)
+{
+	vec2 id = floor(cell);
+	// Without a sine, which goes to pieces on a site's large coordinates
+	vec4 h = fract(mod(id, 512.0).xyxy * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+	h += dot(h, h.wzxy + vec4_splat(33.33));
+	h = fract((h.xxyz + h.yzzw) * h.zywx);
+	float size = mix(least, most, h.z * h.z);
+	// Kept inside its square, a large one hanging lower and longer
+	vec2 d = fract(cell) - 0.5 - (h.xy - 0.5) * (1.0 - 2.6 * size);
+	float hang = h.z * h.z * 0.45;
+	d.y *= d.y > 0.0 ? 1.0 - hang * 0.8 : 1.0 - hang * 0.2;
+	d.x *= 1.0 + hang * 0.3 + 0.25 * (h.x - 0.5);
+	float soft = clamp(pixel, size * 0.12, 0.3);
+	return vec3(d / size, (1.0 - smoothstep(size - soft, size + soft, length(d))) * step(1.0 - many, h.w));
+}
+
 // Rain on a pane, in metres across it and up it: xy where in a drop, z how much of one is here
 vec3 GlassRain(vec2 at, float rain, float time)
 {
 	float pixel = max(length(fwidth(at)), 1.0e-5);
 	// Beads standing on it, more of them the wetter it is
-	vec2 cell = at * 13.0;
-	vec2 id = floor(cell);
-	float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
-	vec2 off = (vec2(h, fract(h * 7.13)) - 0.5) * 0.66;
-	float size = 0.05 + 0.12 * fract(h * 3.71) * fract(h * 3.71) + 0.02;
-	vec2 d = (fract(cell) - 0.5 - off) * vec2(1.0, 0.88);
-	float soft = clamp(pixel * 13.0, 0.02, 0.3);
-	float here = (1.0 - smoothstep(size - soft, size + soft, length(d))) * step(1.0 - rain * 0.5, fract(h * 13.1));
-	vec3 water = vec3(d / size, here);
+	vec3 water = GlassBeads(at * 27.0 + vec2(3.7, 1.9), pixel * 27.0, rain * 0.5, 0.08, 0.2);
+	water.z *= 0.8;
+	vec3 large = GlassBeads(at * 11.0, pixel * 11.0, rain * 0.6, 0.07, 0.22);
+	water = large.z > water.z ? large : water;
 	// Runs down it, each line its own pace and only ever down
 	float lane = floor(at.x * 9.0);
 	float hl = fract(sin(lane * 91.7) * 43758.5453);
@@ -118,6 +131,7 @@ vec3 GlassRain(vec2 at, float rain, float time)
 	return water;
 }
 
+// The same, without the squares it is made on showing
 float SurfaceClouds(vec2 p)
 {
 	float a = SurfacePatches(p);
@@ -349,37 +363,36 @@ float lampReaches(float slot, vec3 lamp, float range, vec3 P, vec3 N, vec3 way, 
 	float grain = wide > 0.0 ? wide : 1.0;
 	v += N * (0.01 + (slot < u_lampShadowParams.x - 0.5 ? 0.012 : 0.024) * grain * max(max(abs(v.x), abs(v.y)), abs(v.z)));
 	vec3 a = abs(v);
-	float face;
-	vec3 f;
-	vec3 up;
+	float face = 0.0;
+	float major;
+	vec2 ndc;
 	if (wide > 0.0)
 	{
-		face = 0.0;
-		f = way;
-		up = abs(way.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+		vec3 s = normalize(cross(way, abs(way.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+		major = dot(v, way);
+		ndc = vec2(dot(v, s), dot(v, cross(s, way)));
 	}
+	// Which side of the cube round it, and how that side lies
 	else if (a.x >= a.y && a.x >= a.z)
 	{
 		face = v.x > 0.0 ? 0.0 : 1.0;
-		f = vec3(v.x > 0.0 ? 1.0 : -1.0, 0.0, 0.0);
-		up = vec3(0.0, 1.0, 0.0);
+		major = a.x;
+		ndc = vec2(v.x > 0.0 ? v.z : -v.z, v.y);
 	}
 	else if (a.y >= a.z)
 	{
 		face = v.y > 0.0 ? 2.0 : 3.0;
-		f = vec3(0.0, v.y > 0.0 ? 1.0 : -1.0, 0.0);
-		up = vec3(0.0, 0.0, v.y > 0.0 ? 1.0 : -1.0);
+		major = a.y;
+		ndc = vec2(v.x, v.y > 0.0 ? v.z : -v.z);
 	}
 	else
 	{
 		face = v.z > 0.0 ? 4.0 : 5.0;
-		f = vec3(0.0, 0.0, v.z > 0.0 ? 1.0 : -1.0);
-		up = vec3(0.0, 1.0, 0.0);
+		major = a.z;
+		ndc = vec2(v.z > 0.0 ? -v.x : v.x, v.y);
 	}
-	vec3 s = normalize(cross(f, up));
-	vec3 u = cross(s, f);
-	float major = max(dot(v, f), 1e-4);
-	vec2 ndc = vec2(dot(v, s), dot(v, u)) / (major * grain);
+	major = max(major, 1e-4);
+	ndc /= major * grain;
 
 	// Fine tiles in the left half of the atlas, coarse ones in the right (LampShadows)
 	bool fine = slot < u_lampShadowParams.x - 0.5;
@@ -458,7 +471,8 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 	}
 	vec3 Lp = toLight / max(distance, 1e-4);
 
-	float attenuation = 1.0 / max(distance * distance, outerOn.z * outerOn.z);
+	// No hotter right beside it than this far off, or a ceiling lamp burns its own ceiling white
+	float attenuation = 1.0 / max(distance * distance, max(outerOn.z * outerOn.z, torch ? 0.0 : 0.55));
 	float window = clamp(1.0 - pow(distance / posRange.w, 4.0), 0.0, 1.0);
 	attenuation *= window * window;
 	// The last of its reach, where there is too little left of it to see
@@ -478,9 +492,11 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 		return vec3_splat(0.0);
 	}
 
-	// A lamp with a shadow of its own
+	// A lamp with a shadow of its own, looked up only where it shines straight on the surface: in a room, what is bounced comes from all round
 	float lampLit = 1.0;
-	if (!torch && outerOn.w > -0.5)
+	bool roomy = boxMin.w > 0.5;
+	float straight = cone * NoLp;
+	BRANCH if (!torch && outerOn.w > -0.5 && (straight > 0.0 || !roomy))
 	{
 		vec3 way = normalize(dirInner.xyz);
 		float wide = outerOn.x > 0.515038 && boxMax.w <= 0.0 ? sqrt(max(1.0 - outerOn.x * outerOn.x, 0.0)) / outerOn.x * 1.06 : 0.0;
@@ -496,7 +512,11 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 	{
 		// None of it on the outside of the roof it hangs under
 		float above = boxMin.w > 0.5 ? 0.0 : clamp(-cosAngle * 4.0, 0.0, 1.0) * clamp(-dot(N, Lp) * 4.0, 0.0, 1.0);
-		color += diffuseColor * colorIntensity.rgb * colorIntensity.w * attenuation * boxMax.w * lampLit * (1.0 - above);
+		// Its own shade keeps none of what bounces off the ground from the ceiling close over it
+		float hung = smoothstep(0.5, 0.9, dot(N, normalize(dirInner.xyz))) * clamp(-cosAngle * 6.0, 0.0, 1.0) * (1.0 - smoothstep(0.8, 1.2, -cosAngle * distance));
+		// Spread over the ceiling it hangs from, not a glare round it
+		float spread = 1.35 * window * window / (distance * distance + 2.5);
+		color += diffuseColor * colorIntensity.rgb * colorIntensity.w * spread * boxMax.w * (roomy ? mix(0.8, 0.55 + 0.45 * lampLit, smoothstep(0.0, 0.15, straight)) : max(lampLit, hung * 0.8)) * (1.0 - above);
 	}
 
 	if (cone * NoLp <= 0.0)
@@ -531,11 +551,12 @@ vec3 waterPath(vec3 from, vec3 P)
 	return exp(-k * vec3(1.5, 0.8, 0.55));
 }
 
-uniform vec4 u_viewOrigin; // where the view is drawn from
+// bgfx's own (u_viewProj, u_model, u_viewRect) are left out of this shader: with any of them all its uniforms are sent again for every draw
+uniform mat4 u_clusterViewProj; // from the eye
 
 vec3 clusteredLights(vec3 P, vec3 N, vec3 V, float NoV, float roughness, vec3 f0, vec3 diffuse, vec3 diffuseColor)
 {
-	vec4 clip = mul(u_viewProj, vec4(P - u_viewOrigin.xyz, 1.0));
+	vec4 clip = mul(u_clusterViewProj, vec4(P - u_cameraPosition.xyz, 1.0));
 	vec2 ndc = clip.xy / max(clip.w, 1e-4);
 	float across = clamp(floor((ndc.x * 0.5 + 0.5) * u_clusterParams.x), 0.0, u_clusterParams.x - 1.0);
 	float up = clamp(floor((ndc.y * 0.5 + 0.5) * u_clusterParams.y), 0.0, u_clusterParams.y - 1.0);
@@ -557,14 +578,18 @@ vec3 clusteredLights(vec3 P, vec3 N, vec3 V, float NoV, float roughness, vec3 f0
 		vec4 place = texelFetch(s_lightData, ivec2(0, light), 0);
 		// Too far off to reach this point, for all that it reaches some of its cell
 		vec3 apart = place.xyz - P;
-		if (dot(apart, apart) >= place.w * place.w)
+		BRANCH if (dot(apart, apart) < place.w * place.w)
 		{
-			continue;
+			// Nor out of the room it is kept in
+			vec4 boxLow = texelFetch(s_lightData, ivec2(4, light), 0);
+			vec4 boxHigh = texelFetch(s_lightData, ivec2(5, light), 0);
+			BRANCH if (boxLow.w < 0.5 || (all(greaterThanEqual(P, boxLow.xyz)) && all(lessThanEqual(P, boxHigh.xyz))))
+			{
+				color += shadeLight(place, texelFetch(s_lightData, ivec2(1, light), 0),
+				                    texelFetch(s_lightData, ivec2(2, light), 0), texelFetch(s_lightData, ivec2(3, light), 0),
+				                    boxLow, boxHigh, false, P, N, V, NoV, roughness, f0, diffuse, diffuseColor) * waterPath(place.xyz, P);
+			}
 		}
-		color += shadeLight(place, texelFetch(s_lightData, ivec2(1, light), 0),
-		                    texelFetch(s_lightData, ivec2(2, light), 0), texelFetch(s_lightData, ivec2(3, light), 0),
-		                    texelFetch(s_lightData, ivec2(4, light), 0), texelFetch(s_lightData, ivec2(5, light), 0), false,
-		                    P, N, V, NoV, roughness, f0, diffuse, diffuseColor) * waterPath(place.xyz, P);
 	}
 	return color;
 }
@@ -895,7 +920,7 @@ void main()
 		}
 		else
 		{
-			N = normalize(mul(u_model[0], vec4(N, 0.0)).xyz);
+			N = normalize(mul(u_thing, vec4(N, 0.0)).xyz);
 		}
 	}
 	// Or a model's own baked normal map, by its texture coordinates (Material::normalByUV)
@@ -944,7 +969,12 @@ void main()
 	}
 	vec3 V = normalize(u_cameraPosition.xyz - v_worldPos);
 	// A card is seen from both sides
-	if (cutout && dot(N, V) < 0.0)
+	if (u_materialParams.w > 1.5)
+	{
+		// Grass takes the light as the ground it stands on does
+		N = normalize(N + vec3(0.0, 1.2, 0.0));
+	}
+	else if (cutout && dot(N, V) < 0.0)
 	{
 		N = -N;
 	}
@@ -1078,7 +1108,8 @@ void main()
 	// How much of the sky reaches this point
 	float skySlack = shadowSlack(u_skyShadowParams.y, abs(N.y), 1.0, u_shadowTexelWorld.y, 1.0);
 	skySlack = mix(min(skySlack, 0.2), skySlack, smoothstep(0.3, 0.7, abs(N.y)));
-	float skyReaches = skyReaching(v_worldPos, N, skySlack);
+	// Grass by the sky straight over it alone
+	float skyReaches = skyReaching(v_worldPos, u_materialParams.w > 1.5 ? vec3(0.0, 1.0, 0.0) : N, skySlack);
 	// A pane mirrors all that lies in front of it, not what stands over one spot of it
 	bool pane = u_materialParams.w < -0.5;
 	if (pane)
@@ -1257,16 +1288,22 @@ void main()
 			float pixel = length(fwidth(v_worldPos.xz));
 			float strength = smoothstep(0.02, 0.4, under) * exp(-under / (reach * 1.5)) * smoothstep(0.1, 0.6, N.y) * open;
 			// About as much light on the whole as without it
-			sunReaches *= 1.0 + strength * (caustics(v_worldPos.xz, u_groundParams.y, pixel) * 3.2 - 0.38);
+			sunReaches *= 1.0 + strength * (caustics(v_worldPos.xz, u_groundParams.y, pixel) * 1.5 - 0.18);
 		}
 	}
 	sunReaches *= printShade;
 	vec3 color = (diffuse + specular) * radiance * NoL * sunReaches;
 	// A leaf lit from behind glows with the light through it
-	if (cutout && NoL <= 0.0 && u_lightColor.w > 0.0)
+	if (u_materialParams.w > 1.5)
+	{
+		// Most with the sun low behind it
+		float through = pow(max(-dot(V, L), 0.0), 3.0);
+		color += diffuseColor * vec3(1.15, 1.1, 0.5) * radiance * through * 0.3 * sunReaches;
+	}
+	else if (cutout && NoL <= 0.0 && u_lightColor.w > 0.0)
 	{
 		float behind = max(-dot(N, L), 0.0);
-		color += diffuseColor * radiance * behind * 0.35 * sunReaching(v_worldPos, -N, behind);
+		color += diffuseColor * vec3(1.15, 1.1, 0.6) * radiance * behind * 0.5 * sunReaching(v_worldPos, -N, behind);
 	}
 
 	// The lights that have a place
@@ -1290,9 +1327,20 @@ void main()
 	float hemisphere = N.y * 0.5 + 0.5;
 	vec3 ambient = mix(u_ambientGround.rgb, u_ambientSky.rgb, hemisphere);
 	// The sky is blocked by the same geometry that blocks the sun
-	ambient *= mix(u_grade.z, 1.0, skyReaches);
+	ambient *= mix(u_grade.z, 1.0, cutout ? 0.35 + 0.65 * skyReaches : skyReaches);
 
 	color += diffuseColor * ambient;
+	// The underside of something large, lit off the open ground round it
+	BRANCH if (u_steepParams.w < -0.5 && N.y < 0.3)
+	{
+		vec3 up = vec3(0.0, 1.0, 0.0);
+		float open = 0.0;
+		open += skyReaching(v_worldPos + vec3(4.0, 0.0, 0.0), up, skySlack) + skyReaching(v_worldPos - vec3(4.0, 0.0, 0.0), up, skySlack);
+		open += skyReaching(v_worldPos + vec3(0.0, 0.0, 4.0), up, skySlack) + skyReaching(v_worldPos - vec3(0.0, 0.0, 4.0), up, skySlack);
+		open += skyReaching(v_worldPos + vec3(7.0, 0.0, 7.0), up, skySlack) + skyReaching(v_worldPos - vec3(7.0, 0.0, 7.0), up, skySlack);
+		open += skyReaching(v_worldPos + vec3(7.0, 0.0, -7.0), up, skySlack) + skyReaching(v_worldPos - vec3(7.0, 0.0, -7.0), up, skySlack);
+		color += diffuseColor * u_ambientGround.rgb * (open * 0.125 * 1.6 * (1.0 - skyReaches) * smoothstep(0.3, -0.5, N.y));
+	}
 	// Lightning: the sky lit up for a moment, cold and white, from above and a little back off the ground
 	float flashReaches = u_shelter.w > -1.0e8 ? exp(-max(u_shelter.w - v_worldPos.y, 0.0) / max(u_groundParams.w, 0.5)) : 1.0;
 	color += diffuseColor * vec3(0.75, 0.8, 1.0) * u_ambientSky.w * mix(0.8, 2.4, hemisphere) * skyReaches * flashReaches;
@@ -1444,7 +1492,7 @@ void main()
 	{
 		if (mirrorAmount > 0.001)
 		{
-			vec2 screenAt = gl_FragCoord.xy / max(u_viewRect.zw, vec2_splat(1.0));
+			vec2 screenAt = gl_FragCoord.xy * u_output.zw;
 			color = mix(color, texture2DLod(s_reflection, screenAt, 0.0).rgb, mirrorAmount);
 		}
 		gl_FragColor = vec4(color, glassAlpha);
@@ -1462,7 +1510,7 @@ void main()
 	// The mirror, here at the very end
 	if (mirrorAmount > 0.001)
 	{
-		vec2 screen = gl_FragCoord.xy / max(u_viewRect.zw, vec2_splat(1.0));
+		vec2 screen = gl_FragCoord.xy * u_output.zw;
 		vec3 mirrored = texture2DLod(s_reflection, screen, 0.0).rgb;
 		color = mix(color, mirrored, mirrorAmount);
 	}
