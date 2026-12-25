@@ -173,6 +173,32 @@ bool ArmouryRules::LoadFromFile(const std::filesystem::path& file, std::string* 
     return true;
 }
 
+void ArmouryRules::SetGunThings(const WeaponDatabase& weapons)
+{
+    m_gunThings.clear();
+    for (const WeaponFitting& fitting : weapons.Fittings())
+    {
+        for (const std::string& gun : fitting.fits)
+        {
+            GunThing thing{fitting.key + ":" + gun, fitting.name, weapons.Find(gun)->name, fitting.cost, {}};
+            const auto effect = [&](const char* what, float left, bool lessIsGood)
+            {
+                if (const int by = static_cast<int>(std::lround((left - 1.0f) * 100.0f)); by != 0)
+                {
+                    thing.effects.push_back({std::string(what) + (by > 0 ? " +" : " ") + std::to_string(by) + "%", (by < 0) == lessIsGood});
+                }
+            };
+            effect("Noise", fitting.noise, true);
+            effect("Damage unseen", fitting.unseen, false);
+            effect("Recoil", fitting.kick, true);
+            effect("Damage", fitting.damage, false);
+            effect("Aim time", fitting.aimSeconds, true);
+            effect("Hip spread", fitting.spreadHip, true);
+            m_gunThings.push_back(std::move(thing));
+        }
+    }
+}
+
 const ArmouryRules::Upgrade* ArmouryRules::FindUpgrade(const std::string& key) const
 {
     const auto it = std::find_if(m_upgrades.begin(), m_upgrades.end(), [&](const Upgrade& u) { return u.key == key; });
@@ -437,6 +463,40 @@ bool BuySuitThing(CampaignState& campaign, const ArmouryRules& rules, const std:
     }
     campaign.credits -= price;
     campaign.suitParts.push_back(def.key);
+    return true;
+}
+
+bool BuyGunThing(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int thing)
+{
+    if (outpost.empty() || thing < 0 || thing >= static_cast<int>(rules.GunThings().size()))
+    {
+        return false;
+    }
+    const ArmouryRules::GunThing& def = rules.GunThings()[static_cast<size_t>(thing)];
+    if (campaign.credits < def.cost || std::find(campaign.gunParts.begin(), campaign.gunParts.end(), def.key) != campaign.gunParts.end())
+    {
+        return false;
+    }
+    campaign.credits -= def.cost;
+    campaign.gunParts.push_back(def.key);
+    // On at once
+    return FitGunThing(campaign, rules, thing);
+}
+
+bool FitGunThing(CampaignState& campaign, const ArmouryRules& rules, int thing)
+{
+    if (thing < 0 || thing >= static_cast<int>(rules.GunThings().size()))
+    {
+        return false;
+    }
+    const std::string& key = rules.GunThings()[static_cast<size_t>(thing)].key;
+    if (std::find(campaign.gunParts.begin(), campaign.gunParts.end(), key) == campaign.gunParts.end())
+    {
+        return false;
+    }
+    const size_t colon = key.find(':');
+    std::string& on = campaign.gunsFitted[key.substr(colon + 1)];
+    on = on == key.substr(0, colon) ? std::string() : key.substr(0, colon);
     return true;
 }
 

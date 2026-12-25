@@ -199,7 +199,7 @@ void PredationGame::UpdateVoice(float dt)
             audio.SetVoiceOcclusion(speaker.voice, occlusion);
             // Out of plain earshot, it is the radio that is heard, with its squelch either end
             const bool radio = !beside && listening && speaker.radioFor > 0.0f && (glm::distance(mouth, m_renderEye) > 8.0f || occlusion >= 1.0f);
-            audio.SetVoiceRadio(speaker.voice, radio);
+            audio.SetVoiceRadio(speaker.voice, radio, radio ? 0.65f * (1.0f - glm::smoothstep(0.15f, 0.75f, RadioStrength(mouth, m_renderEye))) : 0.0f);
             if (radio != speaker.radioOn)
             {
                 speaker.radioOn = radio;
@@ -246,6 +246,21 @@ float PredationGame::VoiceReach(float peak)
     // Speech peaks at a tenth to a third: heard in the same room, and only raised voices from further
     const float loud = glm::smoothstep(0.38f, 0.75f, peak);
     return loud > 0.0f ? NoiseReach::kVoice * (0.6f + 0.9f * loud) : peak > 0.05f ? kTalkReach : 0.0f;
+}
+
+float PredationGame::RadioStrength(const glm::vec3& from, const glm::vec3& to) const
+{
+    const float apart = glm::distance(from, to);
+    float lost = apart / 900.0f;
+    if (m_facility.Built() && m_facility.Contains(to))
+    {
+        const float ground = m_facility.Plan().landing.y;
+        const float one = std::max(ground - from.y - 4.0f, 0.0f);
+        const float other = std::max(ground - to.y - 4.0f, 0.0f);
+        lost += std::abs(one - other) / 60.0f + (std::min(one, other) > 0.0f ? apart / 260.0f : 0.0f);
+        lost += 0.3f * SiteWeatherAt(m_facility, m_campaign.clock);
+    }
+    return std::clamp(1.15f - lost, 0.15f, 1.0f);
 }
 
 bool PredationGame::TalkingOnRadio() const

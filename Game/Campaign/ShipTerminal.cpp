@@ -1,4 +1,5 @@
 #include "Game/Campaign/ShipTerminal.h"
+#include "Game/World/HullPattern.h"
 
 #include "Game/Campaign/Travel.h"
 #include "Game/Player/SuitChoice.h"
@@ -320,6 +321,15 @@ std::vector<int> ShipTerminal::Entries(const CampaignState& campaign, Page page,
             entries.push_back(i);
         }
     }
+    else if (m_armoury != nullptr && page == Page::Guns)
+    {
+        const std::vector<ArmouryRules::GunThing>& things = m_armoury->GunThings();
+        for (int i = 0; i < static_cast<int>(things.size()); ++i)
+        {
+            under(Up(things[static_cast<size_t>(i)].name));
+            entries.push_back(i);
+        }
+    }
     if (headings != nullptr)
     {
         *headings = std::move(names);
@@ -336,7 +346,8 @@ int ShipTerminal::RowCount(const CampaignState& campaign, Page page) const
     case Page::Cargo: return static_cast<int>(CargoRows(campaign).size());
     case Page::Stores:
     case Page::Refit:
-    case Page::Suit: return static_cast<int>(Entries(campaign, page).size());
+    case Page::Suit:
+    case Page::Guns: return static_cast<int>(Entries(campaign, page).size());
     case Page::Modules: return m_armoury != nullptr ? static_cast<int>(m_armoury->Modules().size()) : 0;
     case Page::Yard: return static_cast<int>(m_yard.size());
     case Page::Fitting: return Slots(campaign);
@@ -394,6 +405,19 @@ glm::vec3& ShipTerminal::PaintOf(CampaignState::Colors& colors, int part)
     case 2: return colors.accent;
     case 3: return colors.shuttleHull;
     default: return colors.shuttleTrim;
+    }
+}
+
+void ShipTerminal::PutPaint(CampaignState::Colors& colors, int press)
+{
+    const int part = PaintedPart(press);
+    if (part == kPattern)
+    {
+        colors.pattern = std::clamp(press & 0xFFFFFF, 0, HullPattern::kCount - 1);
+    }
+    else if (part >= 0 && part < kPainted)
+    {
+        PaintOf(colors, part) = PaintedColour(press);
     }
 }
 
@@ -629,7 +653,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     const auto costs = [&](int64_t price) { return campaign.credits >= price ? kCredits : kRed; };
     // The pages it has, as tabs
     static const std::array<const char*, static_cast<size_t>(Page::Count)> kPageNames{"CONTRACTS", "FINDINGS", "REPORT", "CARGO", "SHIP",    "SLOTS",
-                                                                                      "RECORD",    "STORES",   "SYSTEMS", "SUITS", "SHIPS", "MODULES", "PAINT",
+                                                                                      "RECORD",    "STORES",   "SYSTEMS", "SUITS", "ATTACHMENTS", "SHIPS", "MODULES", "PAINT",
                                                                                       "FABRICATE", "ANALYSE"};
     const int across = static_cast<int>(m_pages.size());
     const int stride = std::min((kWide - 32 + 6) / std::max(across, 1), 220);
@@ -998,7 +1022,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         constexpr int kMiddle = 520;
         panel(kListX0, kTop, kMiddle, kBottom);
-        turning("ship:" + ship->id, kListX0 + 10, kTop + 10, kMiddle - 10, kTop + 206);
+        turning("ship:" + ship->id + ":" + std::to_string(campaign.colors.pattern), kListX0 + 10, kTop + 10, kMiddle - 10, kTop + 206);
         y = kTop + 222;
         for (const std::string& line : Wrap(Up(ship->name), (kMiddle - kListX0 - 2 * kIn) / kLetter))
         {
@@ -1588,6 +1612,52 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         break;
     }
 
+    case Page::Guns:
+    {
+        if (m_armoury == nullptr || m_armoury->GunThings().empty() || entries.empty())
+        {
+            break;
+        }
+        const std::vector<ArmouryRules::GunThing>& things = m_armoury->GunThings();
+        const auto owned = [&](const std::string& key) { return std::find(campaign.gunParts.begin(), campaign.gunParts.end(), key) != campaign.gunParts.end(); };
+        list(static_cast<int>(entries.size()),
+             [&](int row, int x, int x1, int at)
+             {
+                 const ArmouryRules::GunThing& thing = things[static_cast<size_t>(entries[static_cast<size_t>(row)])];
+                 const bool have = owned(thing.key);
+                 text(x, at, Fit(Up(thing.gun), kRowLetters), kText);
+                 right(x1, at + 21, have ? "OWNED" : Money(thing.cost) + " CR", have ? kDim : costs(thing.cost));
+             });
+        details();
+        const int item = std::max(entries[static_cast<size_t>(view.selected)], 0);
+        const ArmouryRules::GunThing& thing = things[static_cast<size_t>(item)];
+        heading(thing.name);
+        text(kX, y, "FOR " + Up(thing.gun), kText);
+        y += kLine;
+        for (const ArmouryRules::GunThing::Effect& effect : thing.effects)
+        {
+            text(kX, y, Up(effect.text), effect.good ? kGreen : kRed);
+            y += kLine;
+        }
+        turning("good:" + thing.key, kX, y + 10, kX1, kBottom - 94);
+        y = kBottom - 82;
+        if (owned(thing.key))
+        {
+            note("OWNED", kDim);
+            break;
+        }
+        field("PRICE", Credits(thing.cost), costs(thing.cost));
+        if (campaign.credits >= thing.cost)
+        {
+            action("BUY", {Press::Kind::BuyGun, item});
+        }
+        else
+        {
+            note("NOT ENOUGH CREDITS", kRed);
+        }
+        break;
+    }
+
     case Page::Modules:
     {
         // What the yard has for a ship's slots
@@ -1681,7 +1751,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         const YardShip& ship = m_yard[static_cast<size_t>(view.selected)];
         const YardShip* own = Flown(campaign);
         const bool same = own == &ship || own == nullptr;
-        turning("ship:" + ship.id, kX, kTop + 12, kX1, kTop + 176);
+        turning("ship:" + ship.id + ":" + std::to_string(campaign.colors.pattern), kX, kTop + 12, kX1, kTop + 176);
         y = kTop + 190;
         para(ship.name, kAmber, 2);
         para(ship.maker, kDim, 1);
@@ -1846,7 +1916,23 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         details();
         const bool shuttle = view.selected >= 3;
-        turning(shuttle ? std::string("shuttle:") : "ship:" + campaign.ship, kDetailX0 + 10, kTop + 10, kDetailX1 - 10, kBottom - 40);
+        turning(shuttle ? std::string("shuttle:") : "ship:" + campaign.ship + ":" + std::to_string(colors.pattern), kDetailX0 + 10, kTop + 10, kDetailX1 - 10, shuttle ? kBottom - 40 : kBottom - 84);
+        // How the ship's paints lie on her
+        for (int i = 0; !shuttle && i < HullPattern::kCount; ++i)
+        {
+            const int wide = (kDetailX1 - kDetailX0 - 20) / HullPattern::kCount;
+            const int x0 = kDetailX0 + 10 + i * wide;
+            const int x1 = x0 + wide - 6;
+            const int y0 = kBottom - 76;
+            const bool on = i == colors.pattern;
+            fill(x0, y0, x1, y0 + 32, on ? kPicked : over(x0, y0, x1, y0 + 32) && !words.outpost.empty() ? kHot : kPanel);
+            box(x0, y0, x1, y0 + 32, on ? kAmber : kFaint);
+            centred(x0, x1, y0 + 9, HullPattern::kNames[static_cast<size_t>(i)], on ? kAmber : words.outpost.empty() ? kDim : kText);
+            if (!words.outpost.empty())
+            {
+                m_buttons.push_back({x0, y0, x1, y0 + 32, {Press::Kind::Paint, (kPattern << 24) | i}});
+            }
+        }
         if (const YardShip* ship = Flown(campaign); ship != nullptr || shuttle)
         {
             centred(kDetailX0, kDetailX1, kBottom - 27, shuttle ? "SHUTTLE" : ship->name, kAmber);

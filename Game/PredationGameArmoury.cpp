@@ -18,6 +18,7 @@ void PredationGame::LoadArmouryRules()
     {
         PRED_LOG_WARN(Gameplay, "Armoury: {} -- nothing in it, nothing sold, no upgrades", error);
     }
+    m_armouryRules.SetGunThings(m_weaponData);
     m_shipTerminal.SetArmoury(&m_armouryRules);
     std::vector<ShipTerminal::YardShip> yard;
     for (const ShipKind& kind : kShipKinds)
@@ -165,6 +166,29 @@ bool PredationGame::BuySuit(uint8_t player, int thing)
     return true;
 }
 
+bool PredationGame::BuyGun(uint8_t player, int thing, bool onlyFit)
+{
+    if (!IsAuthority() || !(onlyFit ? m_map == MapChoice::Ship && Armoury::FitGunThing(m_campaign, m_armouryRules, thing)
+                                    : Armoury::BuyGunThing(m_campaign, m_armouryRules, OutpostHere(), thing)))
+    {
+        return false;
+    }
+    PRED_LOG_INFO(Gameplay, "Player {} {} {}", player, onlyFit ? "changed" : "bought", m_armouryRules.GunThings()[static_cast<size_t>(thing)].key);
+    FitGuns();
+    CampaignChanged();
+    return true;
+}
+
+void PredationGame::FitGuns()
+{
+    for (size_t i = 0; i < m_weaponData.All().size(); ++i)
+    {
+        const std::string key = m_weaponData.All()[i].key;
+        const auto on = m_campaign.gunsFitted.find(key);
+        m_weaponData.Fit(key, m_campaignOpen && on != m_campaign.gunsFitted.end() ? on->second : std::string());
+    }
+}
+
 bool PredationGame::TakeShip(uint8_t player, int row)
 {
     // A ship at the yard
@@ -283,11 +307,11 @@ bool PredationGame::RemoveModule(uint8_t player, int slot)
 
 bool PredationGame::PaintShip(uint8_t player, int part, int colour)
 {
-    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part >= ShipTerminal::kPainted)
+    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part > ShipTerminal::kPattern)
     {
         return false;
     }
-    ShipTerminal::PaintOf(m_campaign.colors, part) = ShipTerminal::PaintedColour(colour);
+    ShipTerminal::PutPaint(m_campaign.colors, (part << 24) | (colour & 0xFFFFFF));
     CampaignChanged();
     return true;
 }
@@ -399,26 +423,10 @@ CampaignState PredationGame::CampaignToSave()
     Stock();
     saved.stock = m_campaign.stock;
     saved.stocked = true;
-    Inventory mine = m_inventory;
-    if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
+    // Not begun yet, the moment is still the one it was opened with
+    if (m_screen == Screen::Playing)
     {
-        mine.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
-    }
-    if (m_player.State().alive)
-    {
-        Armoury::HandBack(saved.stock, m_items, m_weaponData, mine);
-    }
-    if (m_sessionMode == SessionMode::Host)
-    {
-        for (const RemotePlayerView& remote : RemotePlayers())
-        {
-            std::map<ItemId, int> carried;
-            for (const ItemId id : Loadouts::Issued(m_items))
-            {
-                carried[id] = m_host.CarriedCount(remote.id, static_cast<uint16_t>(id));
-            }
-            Armoury::HandBack(saved.stock, m_items, carried, {});
-        }
+        saved.moment = KeepMoment(saved.stock);
     }
     return saved;
 }

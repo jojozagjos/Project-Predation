@@ -87,7 +87,7 @@ struct Link
                            {0.0f, 0.05f, 0.0f}));
 
         NetClient::Config clientConfig;
-        REQUIRE(client.Connect(std::move(clientTransport), "loopback", port, "tester", clientConfig));
+        REQUIRE(client.Connect(std::move(clientTransport), "loopback", port, "tester", clientConfig, "key-of-tester"));
     }
 
     void Run(int ticks, const PlayerInput& clientInput, const PlayerInput& hostInput = {})
@@ -814,6 +814,26 @@ TEST_CASE("A joining client is caught up only once it asks", "[net][session]")
     const std::vector<uint8_t> joined = link.host.TakeJoined();
     REQUIRE(joined.size() == 1);
     CHECK(joined[0] == link.client.PlayerId());
+    // And known again by what they say they are
+    CHECK(link.host.KeyOf(joined[0]) == "key-of-tester");
+    CHECK(link.host.KeyOf(9).empty());
+}
+
+TEST_CASE("The host is told what a client has on them", "[net][session]")
+{
+    NetConditions perfect;
+    Link link(41033, perfect);
+    link.Run(6, PlayerInput{});
+    REQUIRE(link.client.Connected());
+    const std::string kit = R"({"slots":[[0,"sidearm",1,8,24,-1]],"selected":0})";
+    link.client.SendKit(kit);
+    // More than it takes is not sent in pieces
+    link.client.SendKit(std::string(4000, 'x'));
+    link.Run(6, PlayerInput{});
+    const std::vector<NetHost::KitTold> told = link.host.TakeKits();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0].player == link.client.PlayerId());
+    CHECK(told[0].text == kit);
 }
 
 TEST_CASE("What a departing player was carrying is handed back", "[net][session]")
@@ -839,6 +859,9 @@ TEST_CASE("What a departing player was carrying is handed back", "[net][session]
     REQUIRE(departed[0].carried.size() == 1);
     CHECK(departed[0].carried[0].first == kKeycard);
     CHECK(departed[0].carried[0].second == 1);
+    CHECK(departed[0].name == "tester");
+    CHECK(departed[0].alive);
+    CHECK(departed[0].health == 100.0f);
 }
 
 TEST_CASE("The host times everybody's round trip and tells everybody", "[net][session][ping]")

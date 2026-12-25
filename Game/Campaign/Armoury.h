@@ -81,6 +81,22 @@ public:
     const std::vector<Module>& Modules() const { return m_modules; }
     const Module* FindModule(const std::string& key) const;
     const std::vector<SuitThing>& SuitThings() const { return m_suitThings; }
+    // A fitting for one kind of gun, as the weapons have it (WeaponDatabase::Fittings)
+    struct GunThing
+    {
+        std::string key; // "suppressor:sidearm"
+        std::string name;
+        std::string gun;
+        int64_t cost = 0;
+        struct Effect
+        {
+            std::string text;
+            bool good = true;
+        };
+        std::vector<Effect> effects;
+    };
+    const std::vector<GunThing>& GunThings() const { return m_gunThings; }
+    void SetGunThings(const WeaponDatabase& weapons);
     // Which modules an outpost's yard sells (indices into Modules), from its key
     std::vector<int> YardRange(const std::string& outpost) const;
     // How many tiers of an upgrade's refits a ship's own hull takes
@@ -104,6 +120,7 @@ private:
     std::vector<Part> m_parts;
     std::vector<Module> m_modules;
     std::vector<SuitThing> m_suitThings;
+    std::vector<GunThing> m_gunThings;
     std::map<std::string, std::map<std::string, int>> m_hulls; // by ship, by upgrade
     float m_wipeFee = 0.15f;
     int64_t m_wipeFeeKeeps = 300;
@@ -129,6 +146,9 @@ std::string CannotBuyModule(const CampaignState& campaign, const ArmouryRules& r
 bool BuyModule(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, const std::string& module);
 // One of the parts for the crew's suits bought, at an outpost
 bool BuySuitThing(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int thing);
+bool BuyGunThing(CampaignState& campaign, const ArmouryRules& rules, const std::string& outpost, int thing);
+// One that is owned, on or off its gun
+bool FitGunThing(CampaignState& campaign, const ArmouryRules& rules, int thing);
 // One of theirs put in a slot of the crew's ship (she has `slots`), whatever was there coming out
 bool PutIn(CampaignState& campaign, int slots, int slot, const std::string& module);
 bool TakeOut(CampaignState& campaign, int slot);

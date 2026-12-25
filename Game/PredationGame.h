@@ -83,6 +83,7 @@
 #include <glm/vec3.hpp>
 
 #include <array>
+#include <atomic>
 #include <future>
 #include <limits>
 #include <map>
@@ -254,7 +255,8 @@ private:
     // Whether the players are at the mission site
     bool AtSite() const;
     // The level's shape, for navigation
-    std::vector<glm::vec3> NavTriangles() const;
+    // For another thread to gather, and for this one to know when it no longer reads the site
+    std::function<std::vector<glm::vec3>()> NavTriangles() const;
     // The ways between its floors that are not floor
     std::vector<NavMesh::Link> NavLinks() const;
     NavSettings NavShape() const;
@@ -301,6 +303,39 @@ private:
     void RestoreWindows();
     // One of what was here before a tick, true when all are
     bool PlaceKeptFauna(const nlohmann::json& kept);
+    bool m_faunaAsLeft = false; // where they were too, the game resumed as it was saved
+    // The moment a campaign is saved at, and the crew who left and may come back (PredationGameMoment)
+    std::string MyKey();
+    std::string CrewKey(uint8_t player);
+    bool FromLocker(ItemId item) const;
+    bool WorkingAtSite() const;
+    nlohmann::json MyKit() const;
+    void WearKit(const nlohmann::json& kit);
+    nlohmann::json CountedKit(uint8_t player, std::map<ItemId, int> left) const;
+    // The job's own things taken out of a kit, to be left where its owner stood
+    std::vector<std::pair<uint16_t, int>> PartKit(nlohmann::json& one) const;
+    nlohmann::json KeepPlayer(uint8_t player, const glm::vec3& at, float yaw, float pitch, float health, bool alive, const std::string& name) const;
+    void RestoreSuit(uint8_t player, const nlohmann::json& one);
+    nlohmann::json SiteFingerprint() const;
+    nlohmann::json KeepWork() const;
+    bool RestoreWork(const nlohmann::json& work);
+    nlohmann::json KeepMoment(std::map<std::string, int>& stock);
+    void ResumeMoment();
+    // Somebody gone: what of theirs is left on the ground
+    std::vector<std::pair<uint16_t, int>> KeepLeaver(const NetHost::Departure& departure);
+    void BringBack(uint8_t player);
+    void PutPlayer(uint8_t player, const glm::vec3& at);
+    void CrewBackAboard();
+    bool SafeToStand(const glm::vec3& at) const;
+    std::optional<glm::vec3> PlaceKept(const nlohmann::json& one) const;
+    void UpdateMoment(float dt);
+    void ForgetMoment();
+    nlohmann::json m_crewAway = nlohmann::json::object(); // by key
+    std::map<uint8_t, std::string> m_crewKeys;
+    std::map<uint8_t, nlohmann::json> m_crewKits; // as each client last told it
+    std::string m_kitTold;
+    float m_kitTellIn = 0.0f;
+    float m_autosaveIn = 240.0f;
     bool m_faunaPlaced = false;
     std::string m_siteKey; // its area in the campaign's changes, empty outside one
     std::map<uint16_t, nlohmann::json> m_sitesKept;
@@ -463,6 +498,7 @@ private:
     int m_navPlace = -1000;
     void FinishNavRebuild();
     std::future<void> m_navRebuild;
+    std::shared_ptr<std::atomic<bool>> m_navGathered;
     std::unique_ptr<NavMesh> m_navSpare;
     bool m_navRebuilding = false;
     // spawn_creature asked for while the ground was still being mapped
@@ -756,6 +792,7 @@ private:
     void DrawInvite();
     // Leaving the lobby for the game, for the host and everybody with it
     void StartTheGame();
+    void StartTheGameNow();
     void DrawSettings();
     void DrawKeyBindings();
     void UpdateRebinding();
@@ -783,6 +820,10 @@ private:
     // Whatever is left of making it done at once
     void FinishSite();
     void SiteMade();
+    // In two frames when it is done between them
+    void SiteObjects();
+    bool SiteComing() const { return m_siteWork.Running() || m_siteHalfMade; }
+    bool m_siteHalfMade = false;
     // Whether what a world event tells of is part of the site
     bool OfTheSite(const WorldEventMessage& event) const;
     void EnterEditor(const std::string& modelName);
@@ -807,6 +848,9 @@ private:
     // The drawn stand-in for another player, or null if they have none here yet
     struct RemoteAvatar;
     RemoteAvatar* AvatarFor(uint8_t id);
+    // Somebody's hand put out to what they are using, for everybody to see
+    void ShowReach(uint8_t player, const glm::vec3& at, WorkGrip grip);
+    void ShareReach(uint8_t player, const glm::vec3& at, WorkGrip grip);
     void SendDynamicBodies();
     void ApplyDynamicBodies(const WorldStateMessage& state);
     void SendWorldToPlayer(uint8_t player);
@@ -1154,6 +1198,9 @@ private:
     void OpenLoadout();
     void CloseLoadout();
     void DrawLoadoutPanel();
+    // The locker's other tab: what goes on the guns aboard, between these two corners
+    void DrawAttachments(ImDrawList* list, glm::vec2 min, glm::vec2 max, float s, const std::vector<ItemId>& guns);
+    void RenderAttachmentGun();
     void DrawKit(const Loadout& kit);
     glm::vec3 LockerBy(const glm::vec3& from) const;
     // The armoury's things put down aboard taken back into it
@@ -1361,6 +1408,8 @@ private:
         BuyGood,
         FitUpgrade,
         BuySuit,
+        BuyGun,
+        FitGun, // aboard: one of them on or off its gun
         // At a Laboratory's bench
         StudySample,
         // At a Workshop's bench
@@ -1797,6 +1846,9 @@ private:
     bool BuyGood(uint8_t player, int good, int count);
     bool FitUpgrade(uint8_t player, int upgrade);
     bool BuySuit(uint8_t player, int thing);
+    bool BuyGun(uint8_t player, int thing, bool onlyFit);
+    // The crew's guns with what the campaign has on them
+    void FitGuns();
     // A module going into a slot, seen and heard from outside the ship
     void ShowFitting(float dt);
     std::string m_fitShip;
@@ -2066,6 +2118,8 @@ private:
     uint8_t m_radioFrom = 0xFF;
     float m_radioHeard = 0.0f;
     void DrawRadioScreen(ImageData& out, int high, const glm::vec3& here) const;
+    // How well a radio at one place is heard at another: far off, through the ground and in a storm less
+    float RadioStrength(const glm::vec3& from, const glm::vec3& to) const;
     // Talking with the hand radio held up
     bool TalkingOnRadio() const;
     // How far up to the helmet the radio has been brought, and where that is from where it is carried
@@ -2444,6 +2498,7 @@ private:
         float mantlePhase = 0.0f;
         // Their walk cycle last frame, for their footsteps
         float lastStridePhase = 0.0f;
+        float fallingAt = 0.0f; // metres a second, last frame
     };
     Screen m_screen = Screen::Title;
     bool m_paused = false;
@@ -2623,6 +2678,15 @@ private:
     MissionState m_surveySent;
     // Up close to a mission device
     MissionProps::Device m_device = MissionProps::Device::None;
+    // The hand working it: which, and how far into a press it is (1 to 0)
+    int m_deviceSide = 1;
+    float m_devicePress = 0.0f;
+    float m_deviceIn = 0.0f; // onto it, eased
+    glm::vec3 m_deviceHandAt{0.0f};
+    WorkGrip m_deviceGrip = WorkGrip::Point;
+    // mission_hand
+    int m_deviceTry = -1;
+    bool m_deviceTryPress = false;
     std::array<uint8_t, 32> m_deviceUsers{}; // who is at each, a bit a player, by MissionProps::Device
     float m_mapReleaseIn = 0.0f;
     int m_deviceStowedSlot = -1;
@@ -2730,6 +2794,12 @@ private:
     float m_loadoutScrolled = 0.0f; // as drawn, following it
     bool m_loadoutScrolling = false; // the bar is held
     std::vector<float> m_loadoutGlow;
+    bool m_loadoutGuns = false; // on the attachments' tab
+    ItemId m_gunShown = kInvalidItem;
+    std::string m_gunPicture; // which picture of it (ItemIcons::Turning)
+    bool m_gunPictured = false;
+    float m_gunTurn = 0.6f;
+    bool m_gunDragged = false;
     std::map<int, float> m_stowSince; // a pickup's index
     // Orders: how they stand, for which site, and (the host's) when the next come in
     OrderState m_order = OrderState::None;
@@ -3001,6 +3071,9 @@ private:
     void ShowPlaceCard(std::vector<std::string> lines, float delay = 0.0f);
     // Joining a game already under way
     float m_joinVeil = 0.0f;
+    // Up over a world just come into until it runs evenly: for how long, and how many even frames so far
+    float m_settling = 0.0f;
+    int m_evenFrames = 0;
     // Puffs a cinematic leaves in the air
     ItemId m_driveItem = kInvalidItem;
     // The optional goal's records drive (MissionPlan::extra)
@@ -3274,6 +3347,12 @@ private:
     static constexpr float kTalkReach = 9.0f; // metres, talking quietly
 
     float m_lastStridePhase = 0.0f;
+    glm::vec3 m_shuttleGlassAt{0.0f}; // where the site shuttle was last frame
+    glm::vec2 m_glassAir{0.0f};       // the air over her glass (Environment::glassAir)
+    // Landing: when last, and when a fall last hurt and how badly
+    double m_landedAt = -1.0;
+    double m_fallHurtAt = -100.0;
+    float m_fallHurt = 0.0f;
     int m_spectating = -1;
     // Set when a dead player asks to watch somebody else
     bool m_spectateNext = false;

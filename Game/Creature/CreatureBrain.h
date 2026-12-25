@@ -301,6 +301,10 @@ public:
     void OnKinKilled(int byPlayer, const glm::vec3& from, const glm::vec3& body, bool seen, float time);
     // A round went by it or struck beside it
     void OnShotPast(int byPlayer, const glm::vec3& from, float time);
+    // Whether it has them in sight
+    bool Sees(int player) const { return std::any_of(m_tracks.begin(), m_tracks.end(), [player](const Track& track) { return track.id == player && track.visible; }); }
+    // Whether it has no idea of them
+    bool Unaware(int player) const { return std::none_of(m_tracks.begin(), m_tracks.end(), [player](const Track& track) { return track.id == player && (track.visible || track.confidence > 0.3f); }); }
     // A bang or a flash: it starts at it, less each time, on top of whatever it is doing
     void OnBang(const glm::vec3& from, float strength, const char* what, float time);
     // The lights where it is went on or out, at this switch

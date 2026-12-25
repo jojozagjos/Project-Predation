@@ -116,53 +116,66 @@ bool PredationGame::AtSite() const
     return m_facility.Built() && m_facility.Contains(m_player.State().position);
 }
 
-std::vector<glm::vec3> PredationGame::NavTriangles() const
+std::function<std::vector<glm::vec3>()> PredationGame::NavTriangles() const
 {
-    std::vector<glm::vec3> all = m_app->GetPhysics().StaticTriangles();
+    auto gather = m_app->GetPhysics().StaticTrianglesLater();
     if (!m_facility.Built())
     {
-        // Parts of vehicles not in use are kept far under the ground
-        std::vector<glm::vec3> above;
-        above.reserve(all.size());
-        for (size_t i = 0; i + 2 < all.size(); i += 3)
+        return [gather = std::move(gather)]
         {
-            if (std::min({all[i].y, all[i + 1].y, all[i + 2].y}) > -200.0f)
+            const std::vector<glm::vec3> all = gather();
+            // Parts of vehicles not in use are kept far under the ground
+            std::vector<glm::vec3> above;
+            above.reserve(all.size());
+            for (size_t i = 0; i + 2 < all.size(); i += 3)
             {
-                above.insert(above.end(), {all[i], all[i + 1], all[i + 2]});
+                if (std::min({all[i].y, all[i + 1].y, all[i + 2].y}) > -200.0f)
+                {
+                    above.insert(above.end(), {all[i], all[i + 1], all[i + 2]});
+                }
             }
-        }
-        return above;
+            return above;
+        };
     }
     const bool site = NavOfSite();
-    const SitePlan& plan = m_facility.Plan();
+    const glm::vec3 origin = m_facility.Plan().origin;
+    const float size = m_facility.Plan().size;
+    glm::vec3 low;
+    glm::vec3 high;
+    m_facility.Bounds(low, high);
     constexpr float kSlack = 60.0f;
     // Nothing walks on the bed of a frozen lake
     const bool frozen = site && m_facility.GetLook().liquid == SiteMap::Look::Liquid::Ice && (m_facility.Terrain().HasWater() || m_facility.Terrain().HasStreams());
-    const auto underIce = [&](const glm::vec3& at)
+    return [this, gather = std::move(gather), site, origin, size, low, high, frozen]
     {
-        float surface = 0.0f;
-        return m_facility.WaterAt(at, surface) > 0.3f && at.y < surface - 0.3f;
-    };
-    std::vector<glm::vec3> kept;
-    kept.reserve(all.size());
-    for (size_t i = 0; i + 2 < all.size(); i += 3)
-    {
-        const glm::vec3 middle = (all[i] + all[i + 1] + all[i + 2]) / 3.0f;
-        // On the site, wholly within it, a margin round it
-        const auto near = [&](const glm::vec3& corner)
+        const std::vector<glm::vec3> all = gather();
+        const auto underIce = [&](const glm::vec3& at)
         {
-            const glm::vec3 local = corner - plan.origin;
-            return local.x > -kSlack && local.z > -kSlack && local.x < plan.size + kSlack && local.z < plan.size + kSlack;
+            float surface = 0.0f;
+            return m_facility.WaterAt(at, surface) > 0.3f && at.y < surface - 0.3f;
         };
-        // Nor, anywhere, a triangle hundreds of metres across
-        const float longest = std::max({glm::distance(all[i], all[i + 1]), glm::distance(all[i + 1], all[i + 2]), glm::distance(all[i + 2], all[i])});
-        if (longest < 300.0f && m_facility.Contains(middle) == site && (!site || (m_facility.InReach(middle) && near(all[i]) && near(all[i + 1]) && near(all[i + 2]))) &&
-            !(frozen && underIce(middle)))
+        std::vector<glm::vec3> kept;
+        kept.reserve(all.size());
+        for (size_t i = 0; i + 2 < all.size(); i += 3)
         {
-            kept.insert(kept.end(), {all[i], all[i + 1], all[i + 2]});
+            const glm::vec3 middle = (all[i] + all[i + 1] + all[i + 2]) / 3.0f;
+            // On the site, wholly within it, a margin round it
+            const auto near = [&](const glm::vec3& corner)
+            {
+                const glm::vec3 local = corner - origin;
+                return local.x > -kSlack && local.z > -kSlack && local.x < size + kSlack && local.z < size + kSlack;
+            };
+            const bool within = glm::all(glm::greaterThanEqual(middle, low)) && glm::all(glm::lessThanEqual(middle, high));
+            // Nor, anywhere, a triangle hundreds of metres across
+            const float longest = std::max({glm::distance(all[i], all[i + 1]), glm::distance(all[i + 1], all[i + 2]), glm::distance(all[i + 2], all[i])});
+            if (longest < 300.0f && within == site && (!site || (SiteMap::InReachOf(origin, size, middle) && near(all[i]) && near(all[i + 1]) && near(all[i + 2]))) &&
+                !(frozen && underIce(middle)))
+            {
+                kept.insert(kept.end(), {all[i], all[i + 1], all[i + 2]});
+            }
         }
-    }
-    return kept;
+        return kept;
+    };
 }
 
 NavSettings PredationGame::NavShape() const
@@ -213,7 +226,7 @@ std::vector<NavMesh::Link> PredationGame::NavLinks() const
 void PredationGame::BuildNavigation()
 {
     std::string error;
-    if (!m_nav.Build(NavTriangles(), NavShape(), &error, NavLinks()))
+    if (!m_nav.Build(NavTriangles()(), NavShape(), &error, NavLinks()))
     {
         PRED_LOG_ERROR(AI, "No navigation mesh, so no creature can move: {}", error);
     }
@@ -868,7 +881,24 @@ void PredationGame::MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, 
 
 bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, int shooter)
 {
-    MakeNoise(NoiseKind::Gunshot, origin, NoiseReach::kGunshot, shooter);
+    const WeaponDefinition* gun = shooter >= 0 ? WeaponHeldBy(static_cast<uint8_t>(shooter)) : nullptr;
+    const bool muffled = gun != nullptr && gun->hidesFlash;
+    MakeNoise(NoiseKind::Gunshot, origin, NoiseReach::kGunshot * (gun != nullptr ? gun->noise : 1.0f), shooter);
+    if (muffled && !m_noises.empty())
+    {
+        m_noises.back().muffled = true;
+    }
+    // One hit knows the way it came from, not quite where from, unless it is looking at them
+    const auto felt = [&](const Creature& creature)
+    {
+        if (!muffled || creature.Brain().Sees(shooter))
+        {
+            return origin;
+        }
+        const float off = std::min(glm::distance(origin, creature.Eye()) * 0.35f, 14.0f);
+        const auto some = [] { return 2.0f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX) - 1.0f; };
+        return origin + glm::vec3(some() * off, 0.0f, some() * off);
+    };
     m_downShot = m_downShot || (shooter >= 0 && AtSite());
     GasSpark(origin, shooter);
     if (IsAuthority() && shooter >= 0 && result)
@@ -877,12 +907,13 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
         const glm::vec3 along = result.position - origin;
         const float length2 = std::max(glm::dot(along, along), 1.0e-4f);
         const Creature* struck = CreatureForBody(result.body);
+        const float heeded = muffled ? 1.5f : 3.0f;
         for (const std::unique_ptr<Creature>& creature : m_creatures)
         {
             const float t = std::clamp(glm::dot(creature->Eye() - origin, along) / length2, 0.0f, 1.0f);
-            if (creature->Alive() && creature.get() != struck && glm::distance(origin + along * t, creature->Eye()) < 3.0f)
+            if (creature->Alive() && creature.get() != struck && glm::distance(origin + along * t, creature->Eye()) < heeded)
             {
-                creature->Brain().OnShotPast(shooter, origin, m_creatureClock);
+                creature->Brain().OnShotPast(shooter, felt(*creature), m_creatureClock);
             }
         }
     }
@@ -921,7 +952,8 @@ bool PredationGame::OnShotResolved(ShotResult& result, const glm::vec3& origin, 
     }
     if (IsAuthority())
     {
-        CreatureHurt(*creature, result.damage, shooter, origin, result.body, "shot");
+        const bool unseen = gun != nullptr && creature->Brain().Unaware(shooter);
+        CreatureHurt(*creature, result.damage * (unseen ? gun->unseen : 1.0f), shooter, felt(*creature), result.body, "shot");
     }
     result.surface = false;
     return true;
@@ -4112,15 +4144,18 @@ void PredationGame::RequestNavRebuild()
         return;
     }
     // The level's shape as it is now, taken here
-    std::vector<glm::vec3> triangles = NavTriangles();
+    auto gather = NavTriangles();
+    m_navGathered = std::make_shared<std::atomic<bool>>(false);
     std::vector<NavMesh::Link> links = NavLinks();
     m_navSpare = std::make_unique<NavMesh>();
     m_navRebuilding = true;
     NavMesh* spare = m_navSpare.get();
     m_navRebuild = std::async(std::launch::async,
-                              [spare, triangles = std::move(triangles), links = std::move(links), settings = NavShape()]()
+                              [spare, gather = std::move(gather), gathered = m_navGathered, links = std::move(links), settings = NavShape()]()
                               {
                                   const Background background;
+                                  const std::vector<glm::vec3> triangles = gather();
+                                  *gathered = true;
                                   std::string error;
                                   if (!spare->Build(triangles, settings, &error, links))
                                   {

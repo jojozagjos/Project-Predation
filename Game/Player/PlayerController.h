@@ -7,6 +7,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include <utility>
 #include <limits>
 #include <vector>
 
@@ -50,6 +51,9 @@ public:
 
     // Per-frame presentation
     void UpdateView(float frameDeltaSeconds, float alpha);
+
+    // How hard it has come down since this was last asked, metres a second
+    float TakeLanding() { return std::exchange(m_landed, 0.0f); }
 
     void Teleport(const glm::vec3& footPosition);
     // Moved along by what it is standing in or on as that moves (a lift's car)
@@ -152,6 +156,7 @@ private:
     bool m_replaying = false;
     // Written by Step, consumed by UpdateView
     float m_pendingLandingImpact = 0.0f;
+    float m_landed = 0.0f;
     // Whether this controller decides the player's health
     bool m_decidesDamage = true;
 

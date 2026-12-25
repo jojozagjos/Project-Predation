@@ -162,6 +162,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uSteepParams = bgfx::createUniform("u_steepParams", bgfx::UniformType::Vec4);
     m_uWearParams = bgfx::createUniform("u_wearParams", bgfx::UniformType::Vec4);
     m_uWind = bgfx::createUniform("u_wind", bgfx::UniformType::Vec4);
+    m_uGlassAir = bgfx::createUniform("u_glassAir", bgfx::UniformType::Vec4);
     m_uSurfaceWeather = bgfx::createUniform("u_surfaceWeather", bgfx::UniformType::Vec4);
     m_uShelter = bgfx::createUniform("u_shelter", bgfx::UniformType::Vec4);
     m_uMarks = bgfx::createUniform("u_marks", bgfx::UniformType::Vec4, 3);
@@ -291,7 +292,7 @@ void SceneRenderer::Shutdown()
         m_uSpotShadowMtx,  m_uSpotShadowAxis,  m_uSpotShadowParams, m_sSpotShadow,
         m_uShadowTexelWorld, m_uSunNearShadowMtx, m_uSunNearShadowAxis, m_uSunNearShadowParams,
         m_sSunNearShadow, m_sNormalMap, m_sBlendColor, m_uSurfaceParams,
-        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
+        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uGlassAir, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
         m_uSunFarShadowParams, m_uSunFarShadowTexel, m_sSunFarShadow};
     for (const bgfx::UniformHandle handle : uniforms)
     {
@@ -318,7 +319,7 @@ void SceneRenderer::Shutdown()
     m_uSunNearShadowMtx = m_uSunNearShadowAxis = m_uSunNearShadowParams = m_sSunNearShadow = BGFX_INVALID_HANDLE;
     m_uSunFarShadowMtx = m_uSunFarShadowAxis = m_uSunFarShadowParams = m_uSunFarShadowTexel = m_sSunFarShadow = BGFX_INVALID_HANDLE;
     m_sNormalMap = m_sBlendColor = m_uSurfaceParams = BGFX_INVALID_HANDLE;
-    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uGroundParams = BGFX_INVALID_HANDLE;
+    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uGlassAir = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uGroundParams = BGFX_INVALID_HANDLE;
 
     if (bgfx::isValid(m_reflectionTarget))
     {
@@ -389,6 +390,8 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     bgfx::setUniform(m_uCameraPosition, cameraPos);
     const float wind[4] = {environment.wind.x, environment.wind.y, environment.windClock, 0.0f};
     bgfx::setUniform(m_uWind, wind);
+    const float glassAir[4] = {environment.glassAir.x, environment.glassAir.y, 0.0f, 0.0f};
+    bgfx::setUniform(m_uGlassAir, glassAir);
     m_windNow = glm::make_vec4(wind);
     m_cameraNow = glm::make_vec4(cameraPos);
     const float surfaceWeather[4] = {std::clamp(environment.wetness, 0.0f, 1.0f), std::clamp(environment.snowCover, 0.0f, 1.0f),
@@ -1528,9 +1531,12 @@ void SceneRenderer::BindClusterTextures()
 
 void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& centre, float radius,
                                  bool bounded, const glm::vec3& boxLo, const glm::vec3& boxHi, std::vector<int>& cells, int from, int to,
-                                 const ClusterDepths* deepest)
+                                 const ClusterDepths* deepest, const Beam& beam)
 {
     cells.clear();
+    const bool narrow = beam.cosine > 0.05f;
+    const glm::vec3 way = narrow ? glm::normalize(glm::mat3(view) * beam.way) : glm::vec3(0.0f);
+    const float sine = std::sqrt(std::max(1.0f - beam.cosine * beam.cosine, 0.0f));
     // In view space the camera looks down -z, and a point's depth is -z
     const glm::vec3 c = glm::vec3(view * glm::vec4(centre, 1.0f));
     glm::vec3 lo = c - glm::vec3(radius);
@@ -1643,6 +1649,18 @@ void SceneRenderer::ClusterCells(const glm::mat4& view, const glm::mat4& project
                             continue;
                         }
                     }
+                    // Outside its beam, as a ball round the cell
+                    if (narrow)
+                    {
+                        const glm::vec3 half{(cellHiX - cellLoX) * 0.5f, (cellHiY - cellLoY) * 0.5f, (d1 - d0) * 0.5f};
+                        const glm::vec3 apart = glm::vec3((cellLoX + cellHiX) * 0.5f, (cellLoY + cellHiY) * 0.5f, -(d0 + d1) * 0.5f) - c;
+                        const float ahead = glm::dot(apart, way);
+                        const float aside = std::sqrt(std::max(glm::dot(apart, apart) - ahead * ahead, 0.0f));
+                        if (aside * beam.cosine - ahead * sine > glm::length(half))
+                        {
+                            continue;
+                        }
+                    }
                     cells.push_back((s * kClusterUp + y) * kClusterAcross + x);
                 }
             }
@@ -1674,7 +1692,8 @@ void SceneRenderer::BuildClusters()
     order.reserve(m_packed.size());
     for (size_t i = 0; i < m_packed.size(); ++i)
     {
-        if (!m_packed[i].pinned)
+        // Nor one that lights only what is behind walls
+        if (!m_packed[i].pinned && !(m_occlusionSet && m_occlusion.Hides(m_packed[i].position, m_packed[i].range)))
         {
             order.push_back(i);
         }
@@ -1754,7 +1773,8 @@ void SceneRenderer::BuildClusters()
         {
             const PackedLight& light = m_packed[order[row]];
             ClusterCells(m_clusterView, m_clusterProjection, light.position, light.range, light.bounded, light.boundsMin, light.boundsMax, lot.found, first,
-                         std::min(first + kSlicesEach, kClusterSlices), &deepest);
+                         std::min(first + kSlicesEach, kClusterSlices), &deepest,
+                         light.data[23] <= 0.0f ? Beam{{light.data[8], light.data[9], light.data[10]}, light.data[12]} : Beam{});
             for (const int index : lot.found)
             {
                 const size_t cell = static_cast<size_t>(index) - static_cast<size_t>(first) * kClusterAcross * kClusterUp;

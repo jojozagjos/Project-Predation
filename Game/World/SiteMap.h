@@ -171,6 +171,7 @@ public:
     bool Overhead(const glm::vec3& at) const;
     // Whether anything could walk there
     bool InReach(const glm::vec3& at) const;
+    static bool InReachOf(const glm::vec3& origin, float size, const glm::vec3& at);
     // A place on the ground kept within how far round the site anybody may go (SiteTerrain::kRoam)
     glm::vec3 WithinRoam(const glm::vec3& at) const;
     // The windsock by the pad turned and filled by the wind

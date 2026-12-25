@@ -96,6 +96,31 @@ struct WeaponDefinition
     glm::vec3 size{0.07f, 0.16f, 0.46f};
     glm::vec3 color{0.16f, 0.17f, 0.19f};
     float muzzleForward = 0.30f; // from the grip to the muzzle, along the barrel
+
+    // What is fitted to it (WeaponDatabase::Fit), and what that does
+    std::string fitting;
+    std::string fittingModel;
+    float noise = 1.0f;      // how far its shots are heard, of what they were
+    bool hidesFlash = false; // and little of a flash
+    float unseen = 1.0f;     // its damage to what has not found the shooter, times this
+};
+
+// Something that goes on a gun, from weapons.json's "fittings"
+struct WeaponFitting
+{
+    std::string key;
+    std::string name;
+    std::string model;             // in Assets/Models, its middle line along z from where it meets the muzzle
+    std::vector<std::string> fits; // weapons, by key
+    int cost = 0;
+    // What is left of each with it on
+    float noise = 1.0f;
+    float damage = 1.0f;
+    float kick = 1.0f;
+    float aimSeconds = 1.0f;
+    float spreadHip = 1.0f;
+    float unseen = 1.0f; // damage to what has not found the shooter
+    bool hidesFlash = false;
 };
 
 // Everything the weapon simulation needs from the player this tick

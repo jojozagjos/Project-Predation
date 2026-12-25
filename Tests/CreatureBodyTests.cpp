@@ -471,6 +471,70 @@ TEST_CASE("The head turns towards what it is looking at, within what a neck can 
     CHECK(rig.HeadTurn() < -0.6f);
 }
 
+TEST_CASE("Up against a wall, a creature turns its head or leans back, and never draws it into its body", "[creature][rig]")
+{
+    for (uint32_t seed = 1; seed <= 40; ++seed)
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        const CreatureSkin skin = CreatureSkin::Build(anatomy);
+        const auto stand = [&](float gap, float& shortest, float& deepest)
+        {
+            CreatureRig rig;
+            rig.Init(anatomy, skin, glm::vec3(0.0f), 0.0f);
+            RigInput input;
+            input.dt = 1.0f / 60.0f;
+            input.look = true;
+            float wall = -1.0e6f;
+            const auto probe = [&wall](const glm::vec3& from, const glm::vec3& direction, float reach, glm::vec3& hit)
+            {
+                // A floor, and a wall across its way
+                float nearest = reach;
+                bool found = false;
+                if (direction.y < -1.0e-4f && from.y / -direction.y < nearest && from.y > 0.0f)
+                {
+                    nearest = from.y / -direction.y;
+                    found = true;
+                }
+                if (direction.z < -1.0e-4f && (from.z - wall) / -direction.z < nearest && from.z > wall)
+                {
+                    nearest = (from.z - wall) / -direction.z;
+                    found = true;
+                }
+                hit = from + direction * nearest;
+                return found;
+            };
+            input.probe = probe;
+            input.headProbe = probe;
+            input.lookAt = {0.0f, anatomy.hipHeight, -20.0f};
+            for (int i = 0; i < 60; ++i)
+            {
+                input.time += input.dt;
+                rig.Update(input);
+            }
+            const auto nose = [&] { return glm::vec3(rig.Root() * rig.Bones()[static_cast<size_t>(skin.head)] * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)); };
+            const float free = rig.NeckOut();
+            // The wall comes up to it slowly, as it would walking up to one
+            const float from = nose().z - anatomy.headLength - 0.4f;
+            shortest = 1.0f;
+            for (int i = 0; i < 240; ++i)
+            {
+                wall = glm::mix(from, from + gap, std::min(static_cast<float>(i) / 120.0f, 1.0f));
+                input.time += input.dt;
+                input.position += rig.Shoved() * 3.0f * input.dt;
+                rig.Update(input);
+                shortest = std::min(shortest, rig.NeckOut() / std::max(free, 0.01f));
+            }
+            deepest = wall - nose().z;
+        };
+        float shortest = 1.0f;
+        float deepest = 0.0f;
+        stand(0.4f + anatomy.headLength * 0.8f, shortest, deepest);
+        INFO("seed " << seed << ": its neck at " << shortest << " of its length, the back of its head " << deepest << " m past the wall");
+        CHECK(shortest > 0.8f);
+        CHECK(deepest < 0.0f);
+    }
+}
+
 TEST_CASE("Killed, a creature falls as a ragdoll onto the floor and is still hit where it lies", "[creature][ragdoll]")
 {
     PhysicsWorld physics;

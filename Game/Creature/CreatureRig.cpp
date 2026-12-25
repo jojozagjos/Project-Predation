@@ -741,7 +741,7 @@ void CreatureRig::Update(const RigInput& input)
         }
         rise += 0.08f * a.hipHeight * std::max(Smooth(m_upright), held * (rearing > 0.0f ? 1.0f : 0.0f)) * (1.0f - duck);
     }
-    const glm::mat4 body = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, m_lift + bob - crouchDrop - lieDrop - m_restDown + rise, -forward) + jitter) * RotateAbout(pivot, glm::angleAxis(m_restTip, glm::vec3(1.0f, 0.0f, 0.0f))) * onSide * standUp *
+    const glm::mat4 body = glm::translate(glm::mat4(1.0f), glm::vec3(m_shove.x, m_lift + bob - crouchDrop - lieDrop - m_restDown + rise, m_shove.y - forward) + jitter) * RotateAbout(pivot, glm::angleAxis(m_restTip, glm::vec3(1.0f, 0.0f, 0.0f))) * onSide * standUp *
                            RotateAbout(pivot, glm::angleAxis(m_pitch + 0.11f * m_rock * room, glm::vec3(1.0f, 0.0f, 0.0f)) *
                                                   glm::angleAxis(roll, glm::vec3(0.0f, 0.0f, 1.0f)));
 
@@ -916,19 +916,93 @@ void CreatureRig::Update(const RigInput& input)
     chin += thrust;
 
     // Turned in three parts
-    const std::array<float, 3> share{0.3f, 0.3f, 0.4f};
-    for (size_t k = 0; k < 3; ++k)
+    struct Held
     {
-        const glm::quat turn = glm::angleAxis(-m_headYaw * share[k], up) * glm::angleAxis(m_headPitch * share[k] + duck * (k == 0 ? -0.8f : k == 2 ? 0.7f : 0.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
-                               (k == 2 ? glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), flinch, 0.7f) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-        const glm::mat4 about = RotateAbout(neck[k], turn);
-        for (size_t j = k + 1; j < neck.size(); ++j)
+        std::array<glm::vec3, 4> neck;
+        glm::vec3 hinge;
+        glm::vec3 chin;
+        glm::vec3 up;
+    };
+    const auto posed = [&](Held at, float yaw, float pitch)
+    {
+        const std::array<float, 3> share{0.3f, 0.3f, 0.4f};
+        for (size_t k = 0; k < 3; ++k)
         {
-            neck[j] = Apply(about, neck[j]);
+            const glm::quat turn = glm::angleAxis(-yaw * share[k], up) * glm::angleAxis(pitch * share[k] + duck * (k == 0 ? -0.8f : k == 2 ? 0.7f : 0.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
+                                   (k == 2 ? glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), flinch, 0.7f) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            const glm::mat4 about = RotateAbout(at.neck[k], turn);
+            for (size_t j = k + 1; j < at.neck.size(); ++j)
+            {
+                at.neck[j] = Apply(about, at.neck[j]);
+            }
+            at.hinge = Apply(about, at.hinge);
+            at.chin = Apply(about, at.chin);
+            at.up = glm::normalize(turn * at.up);
         }
-        hinge = Apply(about, hinge);
-        chin = Apply(about, chin);
-        headUp = glm::normalize(turn * headUp);
+        return at;
+    };
+    const Held aimed{neck, hinge, chin, headUp};
+    const auto& headProbe = input.headProbe ? input.headProbe : input.probe;
+    const float past = 0.06f + a.headLength * 0.2f; // left between its nose and a wall
+    // How much further it could go than its nose, and less than nothing when that is in something
+    const auto clear = [&](const Held& at, float further)
+    {
+        const glm::vec3 base = Apply(m_root, at.neck[0]);
+        const glm::vec3 nose = Apply(m_root, at.neck[3]);
+        const glm::vec3 side = glm::mat3(m_root) * (glm::normalize(glm::cross(at.neck[3] - at.neck[2] + glm::vec3(0.0f, 0.0f, -1.0e-4f), at.up)) * a.headWidth * 0.45f);
+        float least = further;
+        for (const float s : {0.0f, 1.0f, -1.0f})
+        {
+            const glm::vec3 way = nose + side * s - base;
+            const float length = glm::length(way);
+            glm::vec3 met;
+            if (length > 0.05f && headProbe(base, way / length, length + past + further, met))
+            {
+                least = std::min(least, glm::distance(base, met) - length - past);
+            }
+        }
+        return least;
+    };
+    // Turned aside or lifted from what is in its way, at its full length
+    const bool careful = headProbe && still <= 0.0f && m_feedReach < 0.05f && sleep < 0.05f;
+    if (careful)
+    {
+        glm::vec2 wanted{0.0f};
+        if (clear(posed(aimed, m_headYaw, m_headPitch), 0.05f) < 0.0f)
+        {
+            static constexpr std::array<glm::vec2, 14> kWays{{{0.0f, 0.4f}, {0.4f, 0.0f}, {-0.4f, 0.0f}, {0.0f, 0.75f}, {0.75f, 0.0f}, {-0.75f, 0.0f}, {0.75f, 0.35f}, {-0.75f, 0.35f},
+                                                              {1.15f, 0.0f}, {-1.15f, 0.0f}, {1.6f, 0.0f}, {-1.6f, 0.0f}, {1.6f, 0.35f}, {-1.6f, 0.35f}}};
+            float best = 1.0e9f;
+            for (const glm::vec2& way : kWays)
+            {
+                const float yaw = m_headYaw + way.x;
+                const float pitch = m_headPitch + way.y;
+                if (std::abs(yaw) > 1.75f || pitch > 1.1f)
+                {
+                    continue;
+                }
+                const float in = std::max(-clear(posed(aimed, yaw, pitch), 0.0f), 0.0f);
+                const float cost = std::abs(way.x) + 1.1f * way.y + 8.0f * in / std::max(a.neckLength + a.headLength, 0.1f) + (way.x * m_aside.x < -0.01f ? 0.5f : 0.0f);
+                if (cost < best)
+                {
+                    best = cost;
+                    wanted = way;
+                }
+            }
+        }
+        const glm::vec2 by = (wanted - m_aside) * Ease(7.0f, dt);
+        m_aside += glm::clamp(by, glm::vec2(-4.0f * dt), glm::vec2(4.0f * dt));
+    }
+    else
+    {
+        m_aside *= 1.0f - Ease(5.0f, dt);
+    }
+    {
+        const Held at = posed(aimed, std::clamp(m_headYaw + m_aside.x, -1.75f, 1.75f), m_headPitch + m_aside.y);
+        neck = at.neck;
+        hinge = at.hinge;
+        chin = at.chin;
+        headUp = at.up;
     }
     // Its mouth in what it is eating
     if (m_feedReach > 0.01f)
@@ -969,25 +1043,42 @@ void CreatureRig::Update(const RigInput& input)
         neck[2] = bentMiddle;
         neck[3] = bentFront;
     }
-    // Its head kept out of walls
-    if (const auto& headProbe = input.headProbe ? input.headProbe : input.probe)
+    // Still in something: its whole body leans away over its feet, and Creature steps it back (Shoved)
+    if (careful)
     {
-        const glm::vec3 base = Apply(m_root, neck[0]);
-        const glm::vec3 tip = Apply(m_root, neck[3]);
-        const glm::vec3 along = tip - base;
-        const float length = glm::length(along);
-        glm::vec3 met;
-        const float felt = length + 0.08f + m_anatomy->headLength * 0.4f;
-        if (length > 0.1f && headProbe(base, along / length, felt, met))
+        const float gap = clear({neck, hinge, chin, headUp}, 0.4f);
+        const glm::vec2 way{neck[3].x - neck[0].x, neck[3].z - neck[0].z};
+        const float flat = glm::length(way);
+        glm::vec2 wanted = m_shove;
+        if (gap < 0.0f && flat > 1.0e-3f)
         {
-            const float short_ = felt - glm::distance(base, met);
-            const glm::vec3 pullBack = Apply(rootInverse, base) - Apply(rootInverse, base + along / length * short_);
-            neck[1] += pullBack * 0.35f;
-            neck[2] += pullBack * 0.75f;
-            neck[3] += pullBack;
-            hinge += pullBack;
-            chin += pullBack;
+            wanted += way / flat * gap;
         }
+        else if (const float shoved = glm::length(m_shove); shoved > 1.0e-4f)
+        {
+            wanted *= std::max(shoved - std::max(gap - 0.02f, 0.0f), 0.0f) / shoved;
+        }
+        const float most = 0.32f * a.hipHeight + 0.1f * a.length;
+        if (const float far = glm::length(wanted); far > most)
+        {
+            wanted *= most / far;
+        }
+        m_shove += (wanted - m_shove) * Ease(9.0f, dt);
+        // The little that is left in the moment it takes
+        const glm::vec3 along = neck[3] - neck[0];
+        const float length = glm::length(along);
+        m_shorter += (std::clamp(-gap, 0.0f, 0.12f * length) - m_shorter) * Ease(12.0f, dt);
+        const glm::vec3 pullBack = along / std::max(length, 1.0e-3f) * -m_shorter;
+        neck[1] += pullBack * 0.35f;
+        neck[2] += pullBack * 0.75f;
+        neck[3] += pullBack;
+        hinge += pullBack;
+        chin += pullBack;
+    }
+    else
+    {
+        m_shove *= 1.0f - Ease(4.0f, dt);
+        m_shorter = 0.0f;
     }
     {
         const float spines = a.spines > 0 ? a.spineLength * 0.5f : 0.0f;
@@ -996,6 +1087,7 @@ void CreatureRig::Update(const RigInput& input)
         m_tops = {Apply(m_root, joints[0] + over), Apply(m_root, joints[3] + over), Apply(m_root, brow)};
         m_tops[2].y = std::max(m_tops[2].y, Apply(m_root, neck[3]).y + a.headDepth * 0.2f);
     }
+    m_neckOut = glm::distance(neck[0], neck[3]);
     m_bones[static_cast<size_t>(skin.neck[0])] = BoneFrame(neck[0], neck[1], headUp);
     m_bones[static_cast<size_t>(skin.neck[1])] = BoneFrame(neck[1], neck[2], headUp);
     // Its head tipped over to one side, watching (Life, above)

@@ -82,7 +82,7 @@ std::vector<std::string> ReadStrings(const nlohmann::json& object, const char* k
 // The keys this version reads
 const std::set<std::string>& KnownKeys()
 {
-    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "suitParts", "components",
+    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "suitParts", "gunParts", "gunsFitted", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
                                              "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited", "standing", "jobs", "firsts", "history"};
@@ -185,6 +185,10 @@ nlohmann::json CampaignState::ToJson() const
     out["universeSeed"] = universeSeed;
     out["clock"] = clock;
     out["learned"] = learned;
+    if (!moment.empty())
+    {
+        out["moment"] = moment;
+    }
     out["played"] = played;
     out["credits"] = credits;
     out["ship"] = ship;
@@ -192,6 +196,8 @@ nlohmann::json CampaignState::ToJson() const
     out["ships"] = ships;
     out["ownedModules"] = ownedModules;
     out["suitParts"] = suitParts;
+    out["gunParts"] = gunParts;
+    out["gunsFitted"] = gunsFitted;
     out["history"] = nlohmann::json::array();
     for (const Job& job : history)
     {
@@ -202,7 +208,7 @@ nlohmann::json CampaignState::ToJson() const
     out["suited"] = suited;
     out["studied"] = studied;
     out["upgrades"] = upgrades;
-    out["colors"] = {{"primary", Vec3(colors.primary)}, {"secondary", Vec3(colors.secondary)}, {"accent", Vec3(colors.accent)}, {"shuttleHull", Vec3(colors.shuttleHull)}, {"shuttleTrim", Vec3(colors.shuttleTrim)}};
+    out["colors"] = {{"pattern", colors.pattern}, {"primary", Vec3(colors.primary)}, {"secondary", Vec3(colors.secondary)}, {"accent", Vec3(colors.accent)}, {"shuttleHull", Vec3(colors.shuttleHull)}, {"shuttleTrim", Vec3(colors.shuttleTrim)}};
     out["location"] = {{"system", system}, {"body", body}, {"region", region}, {"landed", landed}, {"pad", pad}, {"doorOpen", doorOpen}};
     out["plan"] = {{"set", plan.set}, {"toSystem", plan.toSystem}, {"system", plan.system}, {"body", plan.body}, {"region", plan.region}};
     out["travel"] = {{"underway", travel.underway}, {"position", Vec3D(travel.position)}, {"velocity", Vec3(travel.velocity)},
@@ -281,6 +287,7 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.universeSeed = json.value("universeSeed", uint64_t{0});
         state.clock = json.value("clock", 0.0);
         state.learned = json.contains("learned") && json["learned"].is_object() ? json["learned"] : nlohmann::json::object();
+        state.moment = json.contains("moment") && json["moment"].is_object() ? json["moment"] : nlohmann::json::object();
         state.played = json.value("played", 0.0);
         state.credits = json.value("credits", int64_t{0});
         state.ship = json.value("ship", std::string("promise"));
@@ -336,6 +343,8 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
             }
         }
         state.suitParts = ReadStrings(json, "suitParts");
+        state.gunParts = ReadStrings(json, "gunParts");
+        state.gunsFitted = ReadMap<std::string>(json, "gunsFitted");
         state.ownedModules = ReadMap<int>(json, "ownedModules");
         if (!json.contains("ownedModules"))
         {
@@ -357,6 +366,8 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         }
         if (const auto colors = json.find("colors"); colors != json.end() && colors->is_object())
         {
+            const auto pattern = colors->find("pattern");
+            state.colors.pattern = pattern != colors->end() && pattern->is_number_integer() ? pattern->get<int>() : 0;
             state.colors.primary = ReadVec3(*colors, "primary", state.colors.primary);
             state.colors.secondary = ReadVec3(*colors, "secondary", state.colors.secondary);
             state.colors.accent = ReadVec3(*colors, "accent", state.colors.accent);

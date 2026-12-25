@@ -460,6 +460,12 @@ void PredationGame::RegisterMissionCommands()
                                 }
                                 PressTerminal(m_shipTerminal.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
                             });
+    console.RegisterCommand("mission_hand", "Up close to a device, put the pointer on one of its controls, and press it: mission_hand <control> [press] (-1: the mouse again)",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                m_deviceTry = args.size() >= 2 ? std::atoi(args[1].c_str()) : -1;
+                                m_deviceTryPress = args.size() >= 3;
+                            });
     console.RegisterCommand("mission_work",
                             "Work a mission thing as if pressed (a client asks the host, as a click does): mission_work <board 0-7|console 0-3|transmitter 0-2|marker n c|rack 0-6|plant 0-6|beacon 0-3|sample 0-7 (set 0-2, motor 3, feed 4, core 5, pack 6, cold case 7)|keypad 0-11|fusebox 0-8|cabinet 0-3>",
                             [this](const std::vector<std::string>& args)
@@ -979,7 +985,7 @@ void PredationGame::BroadcastMission(bool quiet, int player)
 
 bool PredationGame::MissionBreakerAt(glm::vec3& at, float& yaw) const
 {
-    if (!m_missionPlan.Valid())
+    if (!m_missionPlan.Valid() || m_missionPlan.building < 0 || static_cast<size_t>(m_missionPlan.building) >= m_facility.Plan().buildings.size())
     {
         return false;
     }
@@ -1258,10 +1264,26 @@ void PredationGame::UpdateDevice(float dt)
     const glm::vec2 pointer = input.MousePosition();
     const float halfHorizontal = std::tan(glm::radians(cv_fov.Get()) * 0.5f);
     const float halfVertical = halfHorizontal / (width / height);
-    const float x = (pointer.x / width) * 2.0f - 1.0f;
-    const float y = 1.0f - (pointer.y / height) * 2.0f;
+    float x = (pointer.x / width) * 2.0f - 1.0f;
+    float y = 1.0f - (pointer.y / height) * 2.0f;
     const glm::quat turn = glm::quatLookAtRH(glm::normalize(target - eye), glm::vec3(0.0f, 1.0f, 0.0f));
+    if (const auto controls = m_deviceTry >= 0 ? m_missionProps.Controls(m_device, m_scene, m_interactions, true) : std::vector<std::pair<Entity, glm::vec3>>{};
+        !controls.empty())
+    {
+        const glm::vec3 local = glm::inverse(turn) * (controls[static_cast<size_t>(m_deviceTry) % controls.size()].second - eye);
+        x = local.x / (std::max(-local.z, 0.05f) * halfHorizontal);
+        y = local.y / (std::max(-local.z, 0.05f) * halfVertical);
+    }
     const glm::vec3 direction = glm::normalize(turn * glm::vec3(x * halfHorizontal, y * halfVertical, -1.0f));
+    // A hand to it: over what is pointed at, onto it as it is worked, a screen touched only then
+    const glm::vec3 ahead = glm::normalize(target - eye);
+    m_deviceSide = x < -0.12f ? 0 : x > 0.12f ? 1 : m_deviceSide;
+    const bool worked = input.WasActionPressed("fire") || std::exchange(m_deviceTryPress, false);
+    if ((terminal || stand) && worked)
+    {
+        const float away = glm::distance(target, eye) / std::max(glm::dot(direction, ahead), 0.2f);
+        m_body.ReachWith(m_deviceSide, eye + direction * away, ahead, WorkGrip::Point, 0.1f);
+    }
     // The ship's terminal
     if (terminal)
     {
@@ -1306,9 +1328,32 @@ void PredationGame::UpdateDevice(float dt)
         }
     }
     m_missionProps.Hover(m_scene, under);
-    m_testerReading = on && Carries(LocalPlayerId(), m_items.IdOf("circuit_tester")) ? TesterReading(kind, payload) : std::string();
-    if (on && input.WasActionPressed("fire"))
+    const Interactable* hovered = on ? m_interactions.Find(under) : nullptr;
+    m_devicePress = hovered != nullptr && worked ? 1.0f : std::max(m_devicePress - dt / 0.3f, 0.0f);
+    if (hovered != nullptr && (m_devicePress <= 0.0f || worked))
     {
+        // Across to it, unless it is only now coming up
+        const glm::vec3 to = m_interactions.TouchPoint(m_scene, *hovered, eye, direction);
+        m_deviceHandAt = m_body.Reaching(m_deviceSide) < 0.3f ? to : glm::mix(m_deviceHandAt, to, 1.0f - std::exp(-(worked ? 60.0f : 16.0f) * dt));
+        // A handle, a wheel or a cap is taken hold of
+        const bool held = m_device == MissionProps::Device::Pump || m_device == MissionProps::Device::Valves || m_device == MissionProps::Device::Filler;
+        m_deviceGrip = held ? WorkGrip::Fist : GripFor(kind);
+    }
+    m_deviceIn = glm::mix(m_deviceIn, m_devicePress > 0.3f ? 1.0f : 0.0f, 1.0f - std::exp(-22.0f * dt));
+    if (hovered != nullptr || m_devicePress > 0.0f)
+    {
+        // A switch thrown or a lever pulled takes the hand down with it
+        const float drawn = m_deviceGrip == WorkGrip::Point ? 0.0f : 0.05f * glm::smoothstep(0.75f, 0.35f, m_devicePress) * (m_devicePress > 0.0f ? 1.0f : 0.0f);
+        const float off = 1.0f - m_deviceIn;
+        m_body.ReachWith(m_deviceSide, m_deviceHandAt - ahead * (0.06f * off) - glm::vec3(0.0f, 0.035f * off + drawn, 0.0f), ahead, m_deviceGrip);
+    }
+        m_testerReading = on && Carries(LocalPlayerId(), m_items.IdOf("circuit_tester")) ? TesterReading(kind, payload) : std::string();
+    if (on && worked)
+    {
+        if (hovered != nullptr && m_sessionMode == SessionMode::Host)
+        {
+            ShareReach(LocalPlayerId(), m_deviceHandAt, m_deviceGrip);
+        }
         WorkControl(kind, payload);
     }
 }

@@ -28,6 +28,8 @@ struct Noise
     NoiseKind kind = NoiseKind::Footstep;
     // Who made it, when a player did
     int player = -1;
+    // A gun with a suppressor: hard to place, and no flash to see
+    bool muffled = false;
 };
 
 // How far each kind of sound carries, in one place so they can be weighed against one another

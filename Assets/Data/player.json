@@ -30,8 +30,8 @@
   },
   "fall_damage": {
     "enabled": true,
-    "lethal_speed": 24.0,
-    "min_speed": 9.5
+    "lethal_speed": 22.2,
+    "min_speed": 10.2
   },
   "jump": {
     "buffer_time": 0.15,

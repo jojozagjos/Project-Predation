@@ -1,6 +1,8 @@
 #include "Engine/Render/MeshLevels.h"
 #include "Engine/Render/Primitives.h"
+#include "Game/World/HullPattern.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <glm/geometric.hpp>
 
@@ -100,4 +102,40 @@ TEST_CASE("Leaves further off are fewer and bigger, every one of them among the 
     // A thing that is not cards is left alone
     const MeshData ball = Primitives::Ellipsoid(glm::vec3(1.0f), 16, 12);
     CHECK(MakeCardLevels(ball.vertices, ball.indices).count == 0);
+}
+
+TEST_CASE("A hull's pattern cuts its paint without losing or doubling any of it", "[mesh][ship]")
+{
+    const auto area = [](const ModelAsset& model, const char* paint)
+    {
+        float sum = 0.0f;
+        for (const ModelPart& part : model.parts)
+        {
+            if (paint != nullptr && part.name.find(paint) == std::string::npos)
+            {
+                continue;
+            }
+            const MeshData mesh = model.BuildPartMesh(part);
+            for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+            {
+                const glm::vec3 a = mesh.vertices[mesh.indices[i]].position;
+                sum += 0.5f * glm::length(glm::cross(mesh.vertices[mesh.indices[i + 1]].position - a, mesh.vertices[mesh.indices[i + 2]].position - a));
+            }
+        }
+        return sum;
+    };
+    ModelAsset plain;
+    ModelPart body;
+    body.name = "body_paint_primary";
+    body.size = {6.0f, 4.0f, 20.0f};
+    plain.parts.push_back(body);
+    for (int pattern = 0; pattern < HullPattern::kCount; ++pattern)
+    {
+        INFO("pattern " << HullPattern::kNames[static_cast<size_t>(pattern)]);
+        ModelAsset laid = plain;
+        HullPattern::Lay(laid, pattern);
+        CHECK(area(laid, nullptr) == Catch::Approx(area(plain, nullptr)).epsilon(0.001));
+        CHECK((area(laid, "paint_primary") < area(plain, nullptr) * 0.99f) == (pattern > 0));
+        CHECK(area(laid, "paint_primary") > area(plain, nullptr) * 0.4f);
+    }
 }

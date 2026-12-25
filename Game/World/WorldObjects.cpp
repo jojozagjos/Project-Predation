@@ -651,31 +651,35 @@ int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
 
     const WeaponDefinition* weapon =
         m_weapons != nullptr ? m_weapons->Get(m_weapons->ForItem(definition->key)) : nullptr;
-    if (weapon != nullptr)
+    const auto [kept, fresh] = m_loose.try_emplace(definition->key + (weapon != nullptr ? "+" + weapon->fitting : std::string()));
+    std::vector<LoosePart>& look = kept->second;
+    if (fresh && weapon != nullptr)
     {
         const WeaponVisual visual = BuildWeaponVisual(*weapon, m_textures);
         for (size_t part = 0; part < visual.parts.size(); ++part)
         {
-            if (visual.parts[part].spare || (side >= 0 && visual.parts[part].rack > side))
+            if (!visual.parts[part].spare)
             {
-                continue;
+                // Parts may share a name
+                look.push_back({meshes.Upload(visual.parts[part].mesh, "pickup_" + definition->key + "_" + std::to_string(part)), visual.parts[part].material,
+                                visual.parts[part].rest, visual.parts[part].rack});
             }
-            // Parts may share a name
-            const MeshHandle partMesh = meshes.Upload(visual.parts[part].mesh, "pickup_" + definition->key + "_" + std::to_string(part));
-            pickup.parts.push_back(scene.CreateMeshEntity("pickup_" + definition->key, transform,
-                                                          partMesh, visual.parts[part].material));
-            pickup.partRest.push_back(visual.parts[part].rest);
         }
     }
-
-    if (pickup.parts.empty())
+    if (look.empty())
     {
         const std::vector<ItemPart> parts = ItemParts(*definition, nullptr, nullptr);
         for (size_t part = 0; part < parts.size(); ++part)
         {
-            const MeshHandle mesh = meshes.Upload(parts[part].mesh, "item_" + definition->key + "_" + std::to_string(part));
-            pickup.parts.push_back(scene.CreateMeshEntity("pickup_" + definition->key, transform, mesh, parts[part].material));
-            pickup.partRest.push_back(parts[part].transform);
+            look.push_back({meshes.Upload(parts[part].mesh, "item_" + definition->key + "_" + std::to_string(part)), parts[part].material, parts[part].transform, 0});
+        }
+    }
+    for (const LoosePart& part : look)
+    {
+        if (side < 0 || part.rack <= side)
+        {
+            pickup.parts.push_back(scene.CreateMeshEntity("pickup_" + definition->key, transform, part.mesh, part.material));
+            pickup.partRest.push_back(part.rest);
         }
     }
     pickup.entity = pickup.parts.front();
@@ -763,6 +767,10 @@ void WorldObjects::SetNetworkState(int index, const glm::vec3& position, const g
         return;
     }
     Pickup& pickup = m_pickups[static_cast<size_t>(index)];
+    if (!pickup.netValid || glm::distance(pickup.netPosition, position) > 0.004f || std::abs(glm::dot(pickup.netRotation, rotation)) < 0.99995f)
+    {
+        pickup.netStill = 0.0f;
+    }
     pickup.netPosition = position;
     pickup.netRotation = rotation;
     pickup.netValid = true;
@@ -775,8 +783,6 @@ void WorldObjects::FollowNetworkState(PhysicsWorld& physics, float dt)
         return;
     }
 
-    // Eased towards the host's answer
-    const float blend = 1.0f - std::exp(-18.0f * dt);
     for (Pickup& pickup : m_pickups)
     {
         if (!pickup.alive || !pickup.netValid || pickup.slide >= 0.0f || !physics.IsValid(pickup.body))
@@ -784,11 +790,20 @@ void WorldObjects::FollowNetworkState(PhysicsWorld& physics, float dt)
             continue;
         }
 
-        // Nothing of this machine's own is allowed to move it
-        physics.SetLinearVelocity(pickup.body, glm::vec3(0.0f));
-        physics.SetAngularVelocity(pickup.body, glm::vec3(0.0f));
-
+        // Falling and tumbling as it would here, drawn towards where the host has it; at rest, held just there
+        pickup.netStill += dt;
+        const bool still = pickup.netStill > 0.12f;
         const Transform current = physics.GetTransform(pickup.body);
+        if (still)
+        {
+            physics.SetLinearVelocity(pickup.body, glm::vec3(0.0f));
+            physics.SetAngularVelocity(pickup.body, glm::vec3(0.0f));
+        }
+        else if (glm::distance(current.position, pickup.netPosition) < 0.06f)
+        {
+            continue;
+        }
+        const float blend = 1.0f - std::exp((still ? -18.0f : -5.0f) * dt);
         Transform next;
         // A long way out means it was just spawned or teleported
         const bool far = glm::distance(current.position, pickup.netPosition) > 1.5f;

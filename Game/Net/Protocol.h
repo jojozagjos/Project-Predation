@@ -15,7 +15,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 86;
+inline constexpr uint16_t kProtocolVersion = 88;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -135,6 +135,8 @@ enum class WorldEventKind : uint8_t
     GasLit,
     // The power in a building (`index`) put out (`flag`) or back on
     PowerCut,
+    // Somebody's hand put out to something they used, at `position`, holding it as `item` says (WorkGrip)
+    Reached,
     Count
 };
 
@@ -213,7 +215,9 @@ enum class DocumentKind : uint8_t
     // What a test site is made as, over its world
     SiteChoices = 1,
     // What falls at the site, held there by the host (site_weather)
-    SiteWeather = 2
+    SiteWeather = 2,
+    // What somebody has on them, slot by slot: a client's to the host as it changes, and back to them when they rejoin
+    Kit = 3
 };
 struct DocumentPart
 {
@@ -464,6 +468,7 @@ struct JoinMessage
 {
     uint16_t protocolVersion = kProtocolVersion;
     std::string name;
+    std::string key; // which player it is, the same each time they come back (net.player_key)
 };
 
 struct WelcomeMessage

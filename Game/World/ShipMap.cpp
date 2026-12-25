@@ -1,4 +1,5 @@
 #include "Game/World/ShipMap.h"
+#include "Game/World/HullPattern.h"
 
 #include "Engine/Core/Loading.h"
 
@@ -1073,8 +1074,12 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         }
         ModelPart part = from;
         part.name = partName;
-        Paint(part, look);
         model.parts.push_back(std::move(part));
+    }
+    HullPattern::Lay(model, look.pattern);
+    for (ModelPart& part : model.parts)
+    {
+        Paint(part, look);
     }
     int count = 0;
     const auto name = [&](const char* stem) { return std::string(stem) + "_" + std::to_string(count++); };
@@ -1287,7 +1292,10 @@ void ShipMap::MakeField(Scene& scene, MeshLibrary& meshes, const FieldLook& look
         ClearBeacons(scene);
         if (!beacons.empty())
         {
-            const MeshHandle mesh = meshes.Upload(Primitives::Box({0.3f, 0.26f, 0.3f}), "outpost_beacon_light");
+            // Round the lamp's glass (Works::Beacon)
+            MeshData glass = Primitives::Cylinder(0.118f, 0.145f, 20);
+            glass.Append(Primitives::Sphere(0.118f, 20, 12), glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.075f, 0.0f)));
+            const MeshHandle mesh = meshes.Upload(glass, "outpost_beacon_light");
             Material red = Material::Diffuse({1.0f, 0.12f, 0.08f}, 0.3f);
             red.emissive = {6.0f, 0.5f, 0.3f};
             for (const glm::vec3& at : beacons)

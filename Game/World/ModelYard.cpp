@@ -1,3 +1,4 @@
+#include "Game/Weapons/WeaponAppearance.h"
 #include "Game/World/ModelYard.h"
 
 #include "Engine/Core/Loading.h"
@@ -285,6 +286,17 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
         {
             yard.Show(item.key, ItemLook(item, weapons, textures));
         }
+    }
+    for (const WeaponFitting& fitting : weapons.Fittings())
+    {
+        Parts parts;
+        for (const WeaponVisual::Part& part : FittingParts(fitting.model, textures))
+        {
+            MeshData mesh;
+            mesh.Append(part.mesh, part.rest);
+            parts.emplace_back(part.material, std::move(mesh));
+        }
+        yard.Show(fitting.key, parts);
     }
     const std::vector<std::string> doors{"door_", "locker", "ammo_crate"};
     const std::vector<std::string> caves{"adit_", "mine_cart"};

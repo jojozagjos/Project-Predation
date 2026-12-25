@@ -1507,7 +1507,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         {
             // Too far off to hear, its flash seen in the dark
             const glm::vec3 to{noise.position.x - ear.x, 0.0f, noise.position.z - ear.z};
-            if (gunshot && !walled && hasEyes && !m_asleep && !feeding && distance < 90.0f && glm::length(to) > 1.0f && glm::dot(glm::normalize(to), flatForward) > cosHalfField &&
+            if (gunshot && !noise.muffled && !walled && hasEyes && !m_asleep && !feeding && distance < 90.0f && glm::length(to) > 1.0f && glm::dot(glm::normalize(to), flatForward) > cosHalfField &&
                 senses.lightAt && senses.lightAt(noise.position) < 0.35f && (m_interest.resolved || m_interest.strength < 0.3f))
             {
                 OnBang(noise.position, 0.35f, "a flash far off", senses.time);
@@ -1517,7 +1517,7 @@ void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)
         }
         glm::vec3 where = noise.position;
         {
-            const float spread = std::min(distance * (walled ? 0.25f : 0.1f), walled ? 5.0f : 2.5f);
+            const float spread = std::min(distance * (walled ? 0.25f : 0.1f), walled ? 5.0f : 2.5f) * (noise.muffled ? 2.5f : 1.0f);
             const float angle = m_random.Unit() * glm::two_pi<float>();
             const float out = spread * std::sqrt(m_random.Unit());
             where += glm::vec3(std::cos(angle) * out, 0.0f, std::sin(angle) * out);

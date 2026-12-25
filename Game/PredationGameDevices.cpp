@@ -1083,7 +1083,7 @@ void PredationGame::DrawRadioScreen(ImageData& out, int high, const glm::vec3& h
     float strength = 0.0f;
     if (glm::vec3 from{0.0f}; hearing && PlayerPositionIfKnown(m_radioFrom, from))
     {
-        strength = std::clamp(1.15f - glm::distance(from, here) / 500.0f, 0.2f, 1.0f);
+        strength = RadioStrength(from, here);
     }
     for (int bar = 0; bar < 5; ++bar)
     {

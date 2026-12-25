@@ -804,12 +804,11 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         m_state.landedThisTick = true;
         m_state.landingImpactSpeed = m_state.fallPeakSpeed;
         m_pendingLandingImpact = std::max(m_pendingLandingImpact, m_state.fallPeakSpeed);
+        m_landed = std::max(m_landed, m_state.fallPeakSpeed);
 
         if (m_config.fallDamageEnabled && m_state.fallPeakSpeed > m_config.fallDamageMinSpeed)
         {
-            const float span = std::max(m_config.fallDamageLethalSpeed - m_config.fallDamageMinSpeed, 0.01f);
-            const float severity = (m_state.fallPeakSpeed - m_config.fallDamageMinSpeed) / span;
-            const float hurt = std::clamp(severity, 0.0f, 1.0f) * 100.0f * m_fit[SuitFit::Falls];
+            const float hurt = m_config.FallSeverity(m_state.fallPeakSpeed) * 100.0f * m_fit[SuitFit::Falls];
             ApplyDamage(m_letGo ? std::min(hurt, 35.0f) : hurt, "fall");
         }
         m_state.fallPeakSpeed = 0.0f;

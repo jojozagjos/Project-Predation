@@ -27,6 +27,8 @@
 
 union SDL_Event;
 
+struct ImDrawList;
+
 namespace pred
 {
 class Application;
@@ -78,7 +80,12 @@ public:
     // The simulation held still
     void SetSimulationHeld(bool held) { m_simulationHeld = held; }
     // While the game is getting ready, before its first frame
+    // From 0 again for another
     void ShowLoading(const std::string& what, float progress);
+    // How it looks, over whatever is drawn
+    void PaintLoading(ImDrawList* draw);
+    // Run once this frame is done with, before the next
+    void BetweenFrames(std::function<void()> work) { m_between = std::move(work); }
 
     Window& GetWindow() { return m_window; }
     Input& GetInput() { return m_input; }
@@ -142,6 +149,7 @@ private:
     FrameClock m_clock;
     // The loading screen (ShowLoading)
     void DrawLoading();
+    std::function<void()> m_between;
     std::string m_loadingWhat;
     float m_loadingAt = 0.0f;
     float m_loadingShown = 0.0f;

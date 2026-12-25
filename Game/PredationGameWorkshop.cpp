@@ -43,7 +43,7 @@ struct Kind
 const std::vector<Kind>& Kinds()
 {
     static const std::vector<Kind> kKinds{
-        {Device::Workshop, "workshop", "WORKSHOP", {Page::Refit, Page::Suit}, Outpost::Stand::Workshop, nullptr},
+        {Device::Workshop, "workshop", "WORKSHOP", {Page::Refit, Page::Suit, Page::Guns}, Outpost::Stand::Workshop, nullptr},
         {Device::Stores, "stores", "STORES", {Page::Stores, Page::Cargo}, Outpost::Stand::Stores, nullptr},
         {Device::Shipyard, "shipyard", "SHIPYARD", {Page::Yard, Page::Modules, Page::Paint}, Outpost::Stand::Shipyard, nullptr},
         {Device::Fabricator, "fabricator", "FABRICATOR", {Page::Make}, Outpost::Stand::Workshop, "workshop"},
@@ -360,7 +360,7 @@ void PredationGame::UpdateStands(float dt)
         if (stand.preview >= 0 && m_orderClock - stand.previewAt < 1.5f)
         {
             CampaignState shown = m_campaign;
-            ShipTerminal::PaintOf(shown.colors, ShipTerminal::PaintedPart(stand.preview)) = ShipTerminal::PaintedColour(stand.preview);
+            ShipTerminal::PutPaint(shown.colors, stand.preview);
             stand.screen.Draw(canvas, shown, stand.view, words, pointing ? stand.hover.x : -1, pointing ? stand.hover.y : -1);
             stand.redrawIn = 0.1f;
             m_app->GetTextures().Update(stand.texture, canvas.image);
@@ -566,6 +566,7 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
     case Kind::Buy: AskCampaign(CampaignAction::BuyGood, press.value, view.count); break;
     case Kind::Fit: AskCampaign(CampaignAction::FitUpgrade, press.value); break;
     case Kind::BuySuit: AskCampaign(CampaignAction::BuySuit, press.value); break;
+    case Kind::BuyGun: AskCampaign(CampaignAction::BuyGun, press.value); break;
     case Kind::Study: AskCampaign(CampaignAction::StudySample, press.value); break;
     case Kind::Make: AskCampaign(CampaignAction::MakeSupply, press.value); break;
     case Kind::TakeShip: AskCampaign(CampaignAction::TakeShip, press.value); break;
@@ -579,6 +580,7 @@ ShipTerminal::View PredationGame::PressScreen(ShipTerminal::View view, const Shi
     case Kind::PaintDefault:
     {
         CampaignState::Colors first;
+        AskCampaign(CampaignAction::PaintShip, ShipTerminal::kPattern, first.pattern);
         for (int part = 0; part < ShipTerminal::kPainted; ++part)
         {
             AskCampaign(CampaignAction::PaintShip, part, ShipTerminal::PaintPress(part, ShipTerminal::PaintOf(first, part)) & 0xFFFFFF);

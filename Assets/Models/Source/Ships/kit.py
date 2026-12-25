@@ -418,11 +418,11 @@ def hull_materials():
     paint_secondary and paint_accent -- and worn alike, patched in primer, bare where the paint went, scorched aft."""
     paint = dict(surface="helmet_composite", surface_scale=2.2, surface_on_thing=1, surface_keep=0.0)
     return dict(
-        primary=s.mat("paint_primary", (0.26, 0.27, 0.285), 0.6, 0.45, **paint),
-        secondary=s.mat("paint_secondary", (0.09, 0.095, 0.1), 0.62, 0.6, surface="helmet_composite", surface_scale=1.6, surface_on_thing=1, surface_keep=0.0),
-        accent=s.mat("paint_accent", (0.92, 0.52, 0.14), 0.5, 0.5, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0),
-        patch=s.mat("patch_primer", (0.30, 0.33, 0.28), 0.7, 0.35, surface="helmet_composite", surface_scale=1.4, surface_on_thing=1, surface_keep=0.0),
-        bare=s.mat("bare_metal", (0.42, 0.42, 0.43), 0.5, 0.85, surface="hull_plating", surface_scale=2.0, surface_on_thing=1, surface_keep=0.5),
+        primary=s.mat("paint_primary", (0.26, 0.27, 0.285), 0.75, 0.2, **paint),
+        secondary=s.mat("paint_secondary", (0.09, 0.095, 0.1), 0.75, 0.25, surface="helmet_composite", surface_scale=1.6, surface_on_thing=1, surface_keep=0.0),
+        accent=s.mat("paint_accent", (0.92, 0.52, 0.14), 0.68, 0.15, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0),
+        patch=s.mat("patch_primer", (0.30, 0.33, 0.28), 0.8, 0.1, surface="helmet_composite", surface_scale=1.4, surface_on_thing=1, surface_keep=0.0),
+        bare=s.mat("bare_metal", (0.42, 0.42, 0.43), 0.5, 0.85, surface="pipe_steel", surface_scale=1.0, surface_on_thing=1, surface_keep=0.1),
         dark=s.mat("frame_dark", (0.12, 0.12, 0.13), 0.55, 0.8, surface="hull_dark", surface_scale=2.0, surface_on_thing=1, surface_keep=0.4),
         scorch=s.mat("scorched", (0.07, 0.065, 0.06), 0.8, 0.5, surface="hull_scorched", surface_scale=2.5, surface_on_thing=1, surface_keep=0.5),
         hazard_y=s.mat("hazard_yellow", (0.78, 0.58, 0.1), 0.65, 0.2, surface="helmet_composite", surface_scale=1.0, surface_on_thing=1, surface_keep=0.0),

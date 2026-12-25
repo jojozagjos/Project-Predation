@@ -3,6 +3,7 @@
 #include "Engine/Core/Log.h"
 #include "Game/World/Exhaust.h"
 #include "Game/World/PartBuilder.h"
+#include "Game/World/HullPattern.h"
 #include "Game/World/ShipMap.h"
 
 #include <glm/geometric.hpp>
@@ -305,6 +306,7 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
         look.primary = livery.primary;
         look.secondary = livery.secondary;
         look.accent = livery.accent;
+        look.pattern = static_cast<int>((h >> 8) % static_cast<uint32_t>(HullPattern::kCount));
         const ModelAsset whole = ShipMap::VisitorHull(*kind, look);
         ModelAsset hull;
         ModelAsset jets;

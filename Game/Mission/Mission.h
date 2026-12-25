@@ -4,6 +4,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <nlohmann/json.hpp>
 
 #include <array>
 #include <cstdint>
@@ -296,6 +297,10 @@ struct MissionState
     // A console that has tripped, until a system is next started
     static constexpr uint8_t kConsoleTripped = 8;
     bool Launching() const { return launchIn >= 0.0f; }
+    // As far as the work has got, by name, for a save; what is only of the moment (a countdown, who is at what) is left out
+    nlohmann::json ToJson() const;
+    // What it does not say is left as it is
+    void Read(const nlohmann::json& json);
 };
 
 namespace MissionRules

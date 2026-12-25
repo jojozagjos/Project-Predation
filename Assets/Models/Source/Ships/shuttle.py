@@ -16,8 +16,8 @@ s.reset()
 box, cyl, socket, turned, boxpart = s.box, s.cyl, s.socket, s.turned_box, s.boxpart
 
 # Materials
-paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.6, 0.4, surface="helmet_composite", surface_scale=1.4, surface_on_thing=1, surface_keep=0.0)
-trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.55, 0.55, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
+paint = s.mat("shuttle_paint", (0.26, 0.27, 0.285), 0.75, 0.2, surface="helmet_composite", surface_scale=1.4, surface_on_thing=1, surface_keep=0.0)
+trim = s.mat("shuttle_trim", (0.07, 0.075, 0.08), 0.7, 0.25, surface="helmet_composite", surface_scale=0.8, surface_on_thing=1, surface_keep=0.0)
 lining = s.mat("shuttle_lining", (0.42, 0.43, 0.43), 0.62, 0.15, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0)
 panel = s.mat("shuttle_panel", (0.56, 0.57, 0.55), 0.55, 0.1, surface="helmet_composite", surface_scale=1.2, surface_on_thing=1, surface_keep=0.0)
 deck = s.mat("shuttle_deck", (0.44, 0.45, 0.43), 0.6, 0.4, surface="deck_plate", surface_scale=1.6, surface_on_thing=1, surface_keep=0.6)

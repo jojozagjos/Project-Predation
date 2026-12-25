@@ -1,6 +1,7 @@
 // What the screens show turning (ScreenModel)
 
 #include "Game/PredationGame.h"
+#include "Game/World/HullPattern.h"
 
 #include "Engine/Render/Primitives.h"
 #include "Game/Items/ItemAppearance.h"
@@ -140,11 +141,18 @@ template <typename Lights>
 void HullPicture(ScreenModel& into, const ShipKind& kind, const ShipHullLook& look, bool own, const Lights& lights)
 {
     // `own`: the crew's own paints on her, as they are when she is drawn
-    const std::shared_ptr<const ModelAsset> hull = Vehicles::Load(kind.hullModel);
-    if (hull == nullptr)
+    const std::shared_ptr<const ModelAsset> plain = Vehicles::Load(kind.hullModel);
+    if (plain == nullptr)
     {
         return;
     }
+    ModelAsset painted;
+    if (look.pattern > 0)
+    {
+        painted = *plain;
+        HullPattern::Lay(painted, look.pattern);
+    }
+    const ModelAsset* hull = look.pattern > 0 ? &painted : plain.get();
     for (const ModelPart& part : hull->parts)
     {
         std::string name = part.name;
@@ -244,17 +252,19 @@ const ScreenModel* PredationGame::ScreenPicture(const std::string& what)
     const std::string sort = what.substr(0, colon);
     std::string key = colon == std::string::npos ? std::string() : what.substr(colon + 1);
     int tier = 1;
-    if (sort == "upgrade" || sort == "suit")
+    if (sort == "upgrade" || sort == "suit" || sort == "ship")
     {
         const size_t at = key.rfind(':');
-        tier = at == std::string::npos ? 1 : std::max(std::atoi(key.c_str() + at + 1), 1);
+        tier = at == std::string::npos ? (sort == "ship" ? 0 : 1) : std::max(std::atoi(key.c_str() + at + 1), sort == "ship" ? 0 : 1);
         key = key.substr(0, at);
     }
     if (sort == "ship")
     {
         if (const ShipKind* kind = FindShipKind(key))
         {
-            model->Make([kind](ScreenModel& into) { HullPicture(into, *kind, ShipHullLook{}, true, [](const std::string&) { return false; }); });
+            ShipHullLook look;
+            look.pattern = tier;
+            model->Make([kind, look](ScreenModel& into) { HullPicture(into, *kind, look, true, [](const std::string&) { return false; }); });
         }
     }
     else if (sort == "slots")

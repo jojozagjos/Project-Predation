@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <functional>
 #include <vector>
 
 namespace pred
@@ -182,6 +183,8 @@ public:
 
     // Every triangle of every static body, in world space, three corners per triangle
     std::vector<glm::vec3> StaticTriangles() const;
+    // The same as they are now, for another thread to gather
+    std::function<std::vector<glm::vec3>()> StaticTrianglesLater() const;
 
     void DebugDraw(class DebugDraw& draw) const;
     const Stats& GetStats() const;

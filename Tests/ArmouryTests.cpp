@@ -301,3 +301,49 @@ TEST_CASE("A contract pays in kind only with what the crew has a use for", "[arm
     }
     CHECK_FALSE(wants("part:drive_coil"));
 }
+
+TEST_CASE("A gun's fitting is bought once, goes on and comes off, and leaves the gun as it was", "[armoury][weapons]")
+{
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "weapons.json"));
+    REQUIRE_FALSE(weapons.Fittings().empty());
+    ArmouryRules rules;
+    rules.SetGunThings(weapons);
+    REQUIRE_FALSE(rules.GunThings().empty());
+    const ArmouryRules::GunThing& first = rules.GunThings().front();
+    const std::string gun = first.key.substr(first.key.find(':') + 1);
+
+    CampaignState campaign;
+    campaign.credits = first.cost;
+    CHECK_FALSE(Armoury::FitGunThing(campaign, rules, 0));
+    CHECK_FALSE(Armoury::BuyGunThing(campaign, rules, "", 0));
+    REQUIRE(Armoury::BuyGunThing(campaign, rules, "somewhere", 0));
+    CHECK(campaign.credits == 0);
+    campaign.credits = first.cost;
+    CHECK_FALSE(Armoury::BuyGunThing(campaign, rules, "somewhere", 0));
+    CHECK(campaign.gunsFitted[gun] == weapons.Fittings().front().key);
+
+    // Kept with the campaign
+    CampaignState back;
+    REQUIRE(CampaignState::FromJson(campaign.ToJson(), back));
+    CHECK(back.gunParts == campaign.gunParts);
+    CHECK(back.gunsFitted == campaign.gunsFitted);
+
+    const WeaponDefinition plain = *weapons.Find(gun);
+    REQUIRE(weapons.Fit(gun, campaign.gunsFitted[gun]));
+    CHECK_FALSE(weapons.Fit(gun, campaign.gunsFitted[gun]));
+    CHECK(weapons.Find(gun)->noise < 0.5f);
+    CHECK(weapons.Find(gun)->damage == plain.damage);
+    CHECK(weapons.Find(gun)->unseen > 1.5f);
+    CHECK(weapons.Find(gun)->recoilPitch < plain.recoilPitch);
+    CHECK_FALSE(weapons.Find(gun)->fittingModel.empty());
+    REQUIRE(Armoury::FitGunThing(campaign, rules, 0));
+    REQUIRE(weapons.Fit(gun, campaign.gunsFitted[gun]));
+    CHECK(weapons.Find(gun)->damage == plain.damage);
+    CHECK(weapons.Find(gun)->aimSeconds == plain.aimSeconds);
+    CHECK(weapons.Find(gun)->noise == 1.0f);
+    CHECK(weapons.Find(gun)->unseen == 1.0f);
+    CHECK(weapons.Find(gun)->fittingModel.empty());
+    // Nothing goes on what it is not made for
+    CHECK_FALSE(weapons.Fit("burner", weapons.Fittings().front().key));
+}

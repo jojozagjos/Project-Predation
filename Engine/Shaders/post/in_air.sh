@@ -139,7 +139,10 @@ vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 			float through = 1.0;
 			vec3 gathered = vec3_splat(0.0);
 			float towardSun = dot(way, u_cloudSun.xyz);
-			float lining = 0.55 + 1.6 * pow(max(towardSun, 0.0), 6.0) + 0.25 * towardSun;
+			float lining = 0.55 + 0.25 * towardSun;
+			float ahead = 1.6 * pow(max(towardSun, 0.0), 6.0);
+			// Close by the sun, the thin edges of it burn
+			float rim = 3.5 * pow(max(towardSun, 0.0), 60.0) + 0.5 * pow(max(towardSun, 0.0), 14.0);
 			for (int i = 0; i < 48; ++i)
 			{
 				if (t >= leave)
@@ -155,8 +158,9 @@ vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 					// Straight through it, or scattered round inside it
 					float sunlit = max(exp(-shade * u_cloud.w * 170.0), 0.55 * exp(-shade * u_cloud.w * 45.0));
 					float powder = 1.0 - 0.55 * exp(-d * u_cloud.w * 900.0);
+					float thin = exp(-shade * u_cloud.w * 420.0) * (1.0 - 0.7 * d);
 					float high = clamp((p.y - u_cloud.x) / max(u_cloud.y - u_cloud.x, 1.0), 0.0, 1.0);
-					vec3 lit = u_cloudLight.rgb * u_cloudSun.w * sunlit * lining * powder * 0.95 + u_cloudAmbient.rgb * (0.45 + 0.4 * high);
+					vec3 lit = u_cloudLight.rgb * u_cloudSun.w * ((sunlit * lining + exp(-shade * u_cloud.w * 170.0) * ahead * 0.7) * powder * 0.95 + thin * rim) + u_cloudAmbient.rgb * (0.45 + 0.4 * high);
 					// Lightning in it
 					if (u_cloudAt.w > 0.0)
 					{
@@ -174,6 +178,9 @@ vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 				}
 				t += step;
 			}
+			// The sun behind it, spread through what is not too thick to let it
+			float glow = (pow(max(through, 0.0001), 0.25) - through) * smoothstep(0.02, 0.3, through);
+			gathered += u_cloudLight.rgb * u_cloudSun.w * glow * (2.2 * pow(max(towardSun, 0.0), 300.0) + 0.25 * pow(max(towardSun, 0.0), 40.0)) * (sky && eye.y < u_cloud.x ? 1.0 : 0.0);
 			// Far off, lost in the haze of the air between
 			float hazeFrom = eye.y > u_cloud.y ? 60000.0 : 18000.0;
 			float haze = smoothstep(hazeFrom, hazeFrom * 4.0, length(way.xz) * enter);
@@ -188,6 +195,27 @@ vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 			color = mix(marched, mix(color, farCloud, u_cloud.z * filled), haze);
 			float fogged = clamp((enter - u_aoFog.x) / max(u_aoFog.y - u_aoFog.x, 1.0), 0.0, 1.0) * (u_aoFog.y >= 1.0 ? 1.0 : 0.0);
 			color = mix(color, cloudless, fogged);
+		}
+		// Shafts of it down through the gaps, looking towards it from under them
+		if (eye.y < u_cloud.x && u_cloudSun.y > 0.06 && u_cloud.z > 0.15)
+		{
+			float facing = pow(max(dot(way, u_cloudSun.xyz), 0.0), 5.0);
+			if (facing > 0.02)
+			{
+				float reach = min(far, 3600.0);
+				float hop = reach / 7.0;
+				float at = hop * fract(52.9829189 * fract(0.06711056 * pixel.x + 0.00583715 * pixel.y) + u_postFlip.w);
+				float lit = 0.0;
+				for (int i = 0; i < 7; ++i)
+				{
+					vec3 p = eye + way * at;
+					lit += p.y < u_cloud.x ? DeckShade(p, u_cloudSun.xyz, u_cloud, u_cloudLight.w) - 0.3 : 0.0;
+					at += hop;
+				}
+				// None under a clear sky or a whole lid of it
+				float broken = smoothstep(0.15, 0.4, u_cloud.z) * (1.0 - smoothstep(0.8, 0.97, u_cloud.z));
+				color += u_cloudLight.rgb * u_cloudSun.w * facing * broken * (lit / 4.9) * 0.16 * (1.0 - exp(-reach / 1600.0));
+			}
 		}
 		color = mix(cloudless, color, curve * u_cloudRing.x * (u_stormOn.x > 0.5 ? texture2DLod(s_storm, uv, 0.0).a : 1.0));
 	}

@@ -186,6 +186,7 @@ bool PredationGame::PlaceKeptFauna(const nlohmann::json& kept)
     const int k = m_faunaNext++;
     if (k >= count)
     {
+        m_faunaAsLeft = false;
         return true;
     }
     const nlohmann::json& one = (*creatures)[static_cast<size_t>(k)];
@@ -193,7 +194,7 @@ bool PredationGame::PlaceKeptFauna(const nlohmann::json& kept)
     const float health = one.value("health", 1.0f);
     glm::vec3 at = place(one);
     // The living have moved about since
-    if (health > 0.0f)
+    if (health > 0.0f && !m_faunaAsLeft)
     {
         glm::vec3 elsewhere;
         if (FindUnseenPoint(seed ^ static_cast<uint32_t>(m_campaign.clock), elsewhere))

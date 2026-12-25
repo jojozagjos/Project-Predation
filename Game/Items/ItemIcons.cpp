@@ -151,6 +151,35 @@ bool ItemIcons::Build(const ItemDatabase& items, MeshLibrary& meshes, const Rend
                 load.tall = std::max(box.max.y - box.min.y, 1e-3f);
                 m_loads.push_back(std::move(load));
             }
+            // And the gun with each thing that goes on it
+            for (const WeaponFitting& fitting : weapons->Fittings())
+            {
+                if (std::find(fitting.fits.begin(), fitting.fits.end(), definition.key) == fitting.fits.end())
+                {
+                    continue;
+                }
+                WeaponDefinition with = *weapons->Get(weapons->ForItem(definition.key));
+                with.fittingModel = fitting.model;
+                Entry fitted;
+                fitted.key = fitting.key + ":" + definition.key;
+                MeshData gun;
+                const WeaponVisual look = BuildWeaponVisual(with, textures);
+                for (size_t i = 0; i < look.parts.size(); ++i)
+                {
+                    const WeaponVisual::Part& part = look.parts[i];
+                    if (part.spare || part.mesh.indices.empty())
+                    {
+                        continue;
+                    }
+                    gun.Append(part.mesh, part.rest);
+                    fitted.parts.push_back({meshes.Upload(part.mesh, "fitted_" + definition.key + "_" + std::to_string(i)), part.material, part.rest});
+                }
+                const AABB box = gun.ComputeBounds();
+                fitted.focus = (box.min + box.max) * 0.5f;
+                fitted.across = std::max(glm::length(glm::vec2(box.max.x - box.min.x, box.max.z - box.min.z)), 1e-3f);
+                fitted.tall = std::max(box.max.y - box.min.y, 1e-3f);
+                m_loads.push_back(std::move(fitted));
+            }
         }
     }
 

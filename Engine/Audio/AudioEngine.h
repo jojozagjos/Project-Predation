@@ -113,8 +113,8 @@ public:
     void SetVoiceGain(VoiceId voice, float gain);
     void SetVoicePitch(VoiceId voice, float pitch);
     void SetVoiceOcclusion(VoiceId voice, float occlusion);
-    // Heard over a hand radio: in the ear, thin, a little broken up
-    void SetVoiceRadio(VoiceId voice, bool radio);
+    // Heard over a hand radio: in the ear and thin. `broken`: how much of it is lost on the way, 0 to 1
+    void SetVoiceRadio(VoiceId voice, bool radio, float broken = 0.0f);
     // The room the listener is in
     void SetRoom(const Room& room);
     // How far under water the listener's ears are, 0 to 1
@@ -192,6 +192,11 @@ private:
         float radioLow1 = 0.0f;
         float radioLow2 = 0.0f;
         uint32_t radioNoise = 0x9E3779B9u;
+        // Whether this moment of it gets through, how long for, and how far that has taken
+        float radioBroken = 0.0f;
+        float radioThrough = 1.0f;
+        float radioThroughMixed = 1.0f;
+        int radioHeldFor = 0;
     };
 
     // A Schroeder-Moorer reverb (the Freeverb arrangement)

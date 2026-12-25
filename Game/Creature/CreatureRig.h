@@ -132,6 +132,10 @@ public:
     const std::vector<Foot>& Feet() const { return m_feet; }
     // Where a foot has come down since the last time anybody asked
     std::vector<glm::vec3> TakeFootfalls() { return std::exchange(m_footfalls, {}); }
+    // How far its body is leaning away from what its head is up against, in the world
+    glm::vec3 Shoved() const { return glm::mat3(m_root) * glm::vec3(m_shove.x, 0.0f, m_shove.y); }
+    // From where its neck leaves its body to its nose
+    float NeckOut() const { return m_neckOut; }
     // How far the head is turned from straight ahead, in radians, for the inspector
     float HeadTurn() const { return m_headYaw; }
 
@@ -164,6 +168,11 @@ private:
     float m_upright = 0.0f;   // this frame's RigInput::upright
     float m_headYaw = 0.0f;
     float m_headPitch = 0.0f;
+    // Keeping its head out of walls: turned aside and lifted, its body leant away in its own frame, and the neck drawn in a little
+    glm::vec2 m_aside{0.0f};
+    glm::vec2 m_shove{0.0f};
+    float m_shorter = 0.0f;
+    float m_neckOut = 0.0f;
     // How far down over something it is eating it has got, and how far its mouth is in it
     float m_feed = 0.0f;
     // Its weight coming down onto each foot as it is put down

@@ -4870,9 +4870,14 @@ float SiteMap::InCavern(const glm::vec3& at) const
 
 bool SiteMap::InReach(const glm::vec3& at) const
 {
+    return InReachOf(m_plan.origin, m_plan.size, at);
+}
+
+bool SiteMap::InReachOf(const glm::vec3& origin, float size, const glm::vec3& at)
+{
     constexpr float kFoot = 14.0f;
-    const glm::vec3 local = at - m_plan.origin;
-    return local.x > -kFoot && local.z > -kFoot && local.x < m_plan.size + kFoot && local.z < m_plan.size + kFoot;
+    const glm::vec3 local = at - origin;
+    return local.x > -kFoot && local.z > -kFoot && local.x < size + kFoot && local.z < size + kFoot;
 }
 
 void SiteMap::ShowFarLand(Scene& scene, const glm::vec3& eye, bool there)

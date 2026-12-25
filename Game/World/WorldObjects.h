@@ -75,6 +75,7 @@ public:
         glm::vec3 netPosition{0.0f};
         glm::quat netRotation{1.0f, 0.0f, 0.0f, 0.0f};
         bool netValid = false;
+        float netStill = 0.0f; // how long it has lain there, seconds
         bool alive = true;
         // Sliding out of what it was in (SlideOut), then held there until it is taken
         float slide = -1.0f;
@@ -242,6 +243,15 @@ public:
 private:
     // Meshes reused by pickups spawned at runtime
     std::vector<MeshHandle> m_itemMeshes;
+    // How each thing lying about looks, kept once it has been made: by its key, and what is fitted to it
+    struct LoosePart
+    {
+        MeshHandle mesh;
+        Material material;
+        glm::mat4 rest{1.0f};
+        int rack = 0;
+    };
+    std::unordered_map<std::string, std::vector<LoosePart>> m_loose;
 };
 
 } // namespace pred

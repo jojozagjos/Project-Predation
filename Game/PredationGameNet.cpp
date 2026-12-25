@@ -128,6 +128,10 @@ void PredationGame::ServeClientRequests()
                            glm::distance(focus, from), from.x, from.y, from.z, target->range);
             continue;
         }
+        if (kind != InteractionKind::Seat && kind != InteractionKind::Device && kind != InteractionKind::HidingSpot)
+        {
+            ShareReach(request.player, focus, GripFor(kind));
+        }
         PerformInteraction(kind, index, request.player);
     }
 
@@ -274,11 +278,12 @@ void PredationGame::ServeClientRequests()
         event.position = place;
         m_host.SendTo(player, event);
         SendWorldToPlayer(player);
+        BringBack(player);
     }
 
     for (const NetHost::Departure& departure : m_host.TakeDeparted())
     {
-        for (const auto& [item, count] : departure.carried)
+        for (const auto& [item, count] : KeepLeaver(departure))
         {
             const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(),
                                                   m_interactions, m_items, static_cast<ItemId>(item),
@@ -307,6 +312,8 @@ void PredationGame::ForgetPlayer(uint8_t player)
     FreeSeatOf(player);
     // The map, if they were at it
     LeaveMap(player);
+    m_crewKeys.erase(player);
+    m_crewKits.erase(player);
     m_voiceMemory.Forget(player);
     std::erase(m_overheard, static_cast<int>(player));
     m_grabImmunity.erase(player);
@@ -771,6 +778,13 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         }
         break;
 
+    case WorldEventKind::Reached:
+        if (event.player != LocalPlayerId())
+        {
+            ShowReach(event.player, event.position, static_cast<WorkGrip>(std::min<uint16_t>(event.item, static_cast<uint16_t>(WorkGrip::Point))));
+        }
+        break;
+
     case WorldEventKind::DeviceHeld:
         m_deviceUsers[event.index % m_deviceUsers.size()] = event.player;
         break;
@@ -1147,6 +1161,18 @@ void PredationGame::StartHosting()
 
 void PredationGame::StartTheGame()
 {
+    // Between frames, with the loading screen up for as long as it takes
+    m_app->BetweenFrames(
+        [this]
+        {
+            m_app->ShowLoading("Loading", 0.0f);
+            StartTheGameNow();
+            m_app->ShowLoading("Loading", 1.0f);
+        });
+}
+
+void PredationGame::StartTheGameNow()
+{
     m_inLobby = false;
     if (m_sessionMode == SessionMode::Host)
     {
@@ -1174,7 +1200,7 @@ bool PredationGame::JoinAddress(const std::string& address, int port)
 
     NetClient::Config config;
     if (!m_client.Connect(std::move(transport), address, static_cast<uint16_t>(port), PlayerName(),
-                          config))
+                          config, MyKey()))
     {
         m_titleStatus = "Could not reach " + address + ":" + std::to_string(port) +
                         ". Check they are still hosting and that their firewall is letting the "
@@ -1388,7 +1414,7 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
         m_client.Tick(input, m_player, dt);
         for (const WorldEventMessage& event : m_client.TakeWorldEvents())
         {
-            if (m_siteWork.Running() && OfTheSite(event))
+            if (SiteComing() && OfTheSite(event))
             {
                 m_siteEvents.push_back(event);
                 // The ship's own doors at once as well

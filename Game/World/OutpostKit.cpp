@@ -1076,11 +1076,12 @@ void Works::Sign(const std::string& text, const glm::vec3& at, float turn, float
 
 void Works::Beacon(const glm::vec3& at)
 {
-    Box(Finish::DarkSteel, at - glm::vec3(0.2f, 0.0f, 0.2f), at + glm::vec3(0.2f, 0.12f, 0.2f), false);
-    Box(Finish::Red, at + glm::vec3(-0.15f, 0.12f, -0.15f), at + glm::vec3(0.15f, 0.38f, 0.15f), false);
+    Round(Finish::DarkSteel, at - glm::vec3(0.0f, 0.01f, 0.0f), 0.34f, 0.13f, false);
+    Round(Finish::Red, at + glm::vec3(0.0f, 0.11f, 0.0f), 0.22f, 0.16f, false);
+    Ball(Finish::Red, at + glm::vec3(0.0f, 0.27f, 0.0f), 0.22f);
     if (kit.Lit())
     {
-        kit.out.beacons.push_back(At(at.x, at.y + 0.26f, at.z));
+        kit.out.beacons.push_back(At(at.x, at.y + 0.196f, at.z));
     }
 }
 

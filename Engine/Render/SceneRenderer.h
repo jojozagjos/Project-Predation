@@ -140,8 +140,8 @@ public:
     static constexpr float kClusterFar = 500.0f;
     static constexpr int kClusterMostLights = 512;
     static constexpr int kClusterIndexRow = 256;
-    static constexpr int kClusterIndexRows = 256;
-    static constexpr int kClusterMostPerCell = 96;
+    static constexpr int kClusterIndexRows = 1024;
+    static constexpr int kClusterMostPerCell = 160;
     static constexpr int kClusterLightTexels = 5; // what the shader reads of a lamp
 
     // Where the world's own views are drawn from (Renderer::DrawnFrom)
@@ -331,6 +331,7 @@ private:
     bgfx::UniformHandle m_uSteepParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uWearParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uWind = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uGlassAir = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSurfaceWeather = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uShelter = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMarks = BGFX_INVALID_HANDLE;
@@ -487,11 +488,17 @@ public:
     // A lamp as a cell lists it: where it is from the eye within 512 m to 2 cm, and which row it is with its reach rounded up
     static std::array<uint16_t, 4> PackReference(const glm::vec3& fromEye, float range, size_t row);
     // How far ahead each strip of cells can be seen, by strip
+    // Which way a lamp shines and the cosine of how wide, for one that lights nothing outside its beam
+    struct Beam
+    {
+        glm::vec3 way{0.0f, -1.0f, 0.0f};
+        float cosine = -1.0f;
+    };
     using ClusterDepths = std::array<float, static_cast<size_t>(kClusterAcross) * kClusterUp>;
     // The cells a lamp is put in
     static void ClusterCells(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& centre, float radius,
                              bool bounded, const glm::vec3& boxLo, const glm::vec3& boxHi, std::vector<int>& cells, int from = 0,
-                             int to = kClusterSlices, const ClusterDepths* deepest = nullptr);
+                             int to = kClusterSlices, const ClusterDepths* deepest = nullptr, const Beam& beam = {});
 };
 
 } // namespace pred

@@ -1081,3 +1081,19 @@ TEST_CASE("Deposits are found where their world has them, out on the open ground
     // What a hold is worth
     CHECK(rules.ValueOf({{"res_iron", 3}}) == 3 * rules.Find("res_iron")->value);
 }
+
+TEST_CASE("The moment a campaign was saved at is kept whole, whatever is in it", "[campaign][save]")
+{
+    CampaignState state;
+    // None, none written
+    CHECK_FALSE(state.ToJson().contains("moment"));
+    state.moment = {{"map", "site"}, {"players", {{"abc", {{"at", {1.5, 2.0, -3.0}}, {"health", 41.0}}}}}, {"derelict", {{"decks", 4}}}};
+    CampaignState back;
+    REQUIRE(CampaignState::FromJson(nlohmann::json::parse(state.ToJson().dump()), back));
+    CHECK(back.moment == state.moment);
+    // One from before, or broken
+    nlohmann::json old = state.ToJson();
+    old["moment"] = 12;
+    REQUIRE(CampaignState::FromJson(old, back));
+    CHECK(back.moment.empty());
+}

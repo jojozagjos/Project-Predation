@@ -173,6 +173,16 @@ void Inventory::Clear()
     }
 }
 
+bool Inventory::Put(int index, const Slot& what)
+{
+    if (index < 0 || index >= SlotCount() || !m_slots[static_cast<size_t>(index)].IsEmpty())
+    {
+        return false;
+    }
+    m_slots[static_cast<size_t>(index)] = what;
+    return true;
+}
+
 void Inventory::SetSlotAmmo(int index, int rounds, int reserve, int side)
 {
     if (index >= 0 && index < SlotCount())

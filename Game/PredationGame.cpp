@@ -924,6 +924,7 @@ void PredationGame::GoToMap(MapChoice map)
             // Back aboard from an expedition
             m_campaign.region = -1;
             ChooseLandingRegion(m_campaign.travel.region);
+            CrewBackAboard();
             SaveCampaign(true, "back aboard");
         }
     }
@@ -959,6 +960,11 @@ void PredationGame::GoToMap(MapChoice map)
 void PredationGame::ChangeFacility(uint16_t seed, bool slowly)
 {
     FinishSite();
+    // The creatures' map may still be reading the one that goes
+    while (m_navRebuilding && m_navGathered != nullptr && !*m_navGathered)
+    {
+        std::this_thread::yield();
+    }
     if (seed == 0)
     {
         seed = 1;
@@ -985,11 +991,17 @@ void PredationGame::ChangeFacility(uint16_t seed, bool slowly)
         return;
     }
     m_facility.Build(seed, m_scene, m_app->GetMeshes(), m_app->GetPhysics(), &m_levelLights);
+    SiteObjects();
     SiteMade();
 }
 
 void PredationGame::UpdateSiteWork()
 {
+    if (m_siteHalfMade)
+    {
+        SiteMade();
+        return;
+    }
     if (!m_siteWork.Running())
     {
         return;
@@ -1000,7 +1012,7 @@ void PredationGame::UpdateSiteWork()
     m_siteBuildTime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
     if (!m_siteWork.Running())
     {
-        SiteMade();
+        SiteObjects();
     }
 }
 
@@ -1009,16 +1021,26 @@ void PredationGame::FinishSite()
     if (m_siteWork.Running())
     {
         m_siteWork.Finish();
+        SiteObjects();
+    }
+    if (m_siteHalfMade)
+    {
         SiteMade();
     }
 }
 
-void PredationGame::SiteMade()
+void PredationGame::SiteObjects()
 {
-    const uint16_t seed = m_facility.Seed();
-    const auto built = std::chrono::steady_clock::now();
     // Its doors, lockers, crates and items went with it
     RebuildWorldObjects();
+    m_siteHalfMade = true;
+}
+
+void PredationGame::SiteMade()
+{
+    m_siteHalfMade = false;
+    const uint16_t seed = m_facility.Seed();
+    const auto built = std::chrono::steady_clock::now();
     // Everybody told of the site before its mission starts
     if (m_sessionMode == SessionMode::Host)
     {
@@ -1060,8 +1082,15 @@ void PredationGame::RebuildWorldObjects()
 {
     m_hidingSpot = -1;
     m_lockerStep.t = -1.0f;
-    StopOutpost();
-    m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
+    {
+        PRED_PROFILE_SCOPE("Objects: outpost");
+        StopOutpost();
+    }
+    {
+        PRED_PROFILE_SCOPE("Objects: clear");
+        m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
+    }
+    PRED_PROFILE_SCOPE("Objects: made");
     m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, &m_weaponData);
     m_world.AddFacility(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, m_ship.Placements());
     m_facilityDoorsFirst = m_world.Doors().size(); // The site's own doors from here on
@@ -1145,6 +1174,8 @@ void PredationGame::EnterWorld()
 {
     FinishSite();
     PRED_LOG_INFO(Gameplay, "Entering the world");
+    m_settling = 5.0f;
+    m_evenFrames = 0;
     // Read now, not as somebody dies
     DroneRig::Paint();
     // A new game starts aboard, whatever the last one was doing
@@ -1179,6 +1210,10 @@ void PredationGame::EnterWorld()
     SetCameraMode(CameraMode::FirstPerson);
     m_wantMouseCaptured = true;
     SpawnCreatures();
+    if (!m_enteringMap)
+    {
+        ResumeMoment();
+    }
 }
 
 // The key an action is on, as the player has it bound, for putting in a sentence
@@ -1641,6 +1676,36 @@ const SoundVariants& PredationGame::Sounds(const std::string& name) const
     return found != m_soundBank.end() ? found->second : kSilence;
 }
 
+void PredationGame::ShowReach(uint8_t player, const glm::vec3& at, WorkGrip grip)
+{
+    if (player == LocalPlayerId())
+    {
+        m_body.ReachTo(at, at - m_player.View().eyePosition, grip);
+    }
+    else if (RemoteAvatar* avatar = AvatarFor(player); avatar != nullptr && avatar->built)
+    {
+        avatar->body.ReachTo(at, at - avatar->view.eyePosition, grip, 0.3f);
+    }
+}
+
+void PredationGame::ShareReach(uint8_t player, const glm::vec3& at, WorkGrip grip)
+{
+    // Working a device up close, this machine's own hands are UpdateDevice's
+    if (player != LocalPlayerId() || !DeviceOpen())
+    {
+        ShowReach(player, at, grip);
+    }
+    if (m_sessionMode == SessionMode::Host)
+    {
+        WorldEventMessage event;
+        event.kind = WorldEventKind::Reached;
+        event.player = player;
+        event.item = static_cast<uint16_t>(grip);
+        event.position = at;
+        m_host.Broadcast(event);
+    }
+}
+
 void PredationGame::TryInteract()
 {
     const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
@@ -1662,6 +1727,12 @@ void PredationGame::TryInteract()
     if (!focus.valid)
     {
         return;
+    }
+    if (const Interactable* used = m_interactions.Find(focus.entity);
+        used != nullptr && focus.kind != InteractionKind::Device && focus.kind != InteractionKind::Seat && focus.kind != InteractionKind::HidingSpot)
+    {
+        const glm::vec3 at = m_interactions.TouchPoint(m_scene, *used, m_renderEye, m_renderForward);
+        m_sessionMode == SessionMode::Client ? ShowReach(LocalPlayerId(), at, GripFor(focus.kind)) : ShareReach(LocalPlayerId(), at, GripFor(focus.kind));
     }
     // A mission device
     if (focus.kind == InteractionKind::Device)
@@ -3054,6 +3125,14 @@ void PredationGame::OnUpdate(double dt, double alpha)
             Environment& surface = m_scene.GetEnvironment();
             surface.wetness = falling ? m_surfaceWet : 0.0f;
             surface.snowCover = falling ? m_surfaceSnow : 0.0f;
+            if (const Transform* glass = m_facility.Shuttle().Built() ? m_scene.GetTransform(m_facility.Shuttle().Part("seat_riser")) : nullptr)
+            {
+                const glm::vec3 gone = glass->position - std::exchange(m_shuttleGlassAt, glass->position);
+                const float speed = deltaSeconds > 0.0f && glm::length(gone) < 60.0f ? glm::dot(gone, glass->rotation * glm::vec3(0.0f, 0.0f, -1.0f)) / deltaSeconds : 0.0f;
+                m_glassAir.x = glm::mix(m_glassAir.x, glm::smoothstep(4.0f, 45.0f, speed), std::min(deltaSeconds * 3.0f, 1.0f));
+                m_glassAir.y = std::fmod(m_glassAir.y + m_glassAir.x * deltaSeconds * 1.4f, 1000.0f);
+            }
+            surface.glassAir = m_glassAir;
             // Or the sand or the ash that has blown in
             m_coverSnowy = kind == Weather::Kind::Snow || look.biome == "frozen";
             surface.cover = m_coverSnowy ? glm::vec4(0.78f, 0.8f, 0.84f, 1.0f) : kind == Weather::Kind::Ash ? glm::vec4(0.17f, 0.165f, 0.16f, 0.0f) : glm::vec4(look.ground, 0.0f);
@@ -3290,6 +3369,21 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 shaken.leanRoll += glm::radians(2.5f * std::sin(t * 1.3f) * steady + 9.0f * m_struggleKick * m_struggleSide) * shake;
                 shaken.eyePosition.y += 0.02f * std::sin(t * 3.9f) * carried * shake;
             }
+            // Hurt by a fall: knocked over to a side, then limping a while
+            if (const float since = static_cast<float>(m_time - m_fallHurtAt); m_fallHurt > 0.0f && since < 6.0f)
+            {
+                const float knocked = m_fallHurt * std::exp(-3.2f * since) * std::cos(since * 7.0f);
+                shaken.leanRoll += glm::radians(9.0f * knocked) * shake;
+                shaken.pitch -= glm::radians(7.0f * m_fallHurt * std::exp(-4.5f * since)) * shake;
+                const float limp = m_fallHurt * (1.0f - glm::smoothstep(2.0f, 6.0f, since)) * glm::smoothstep(0.3f, 0.8f, since) * std::clamp(m_player.State().HorizontalSpeed() / 2.0f, 0.0f, 1.0f);
+                const float step = std::max(std::sin(m_player.State().stridePhase * glm::two_pi<float>()), 0.0f);
+                shaken.eyePosition.y -= 0.05f * limp * step * shake;
+                shaken.leanRoll += glm::radians(2.2f * limp * step) * shake;
+            }
+            else
+            {
+                m_fallHurt = 0.0f;
+            }
             if (m_tremor > 0.0f)
             {
                 const float lifted = m_giantHeld == static_cast<int>(LocalPlayerId()) ? 0.2f : 1.0f; // Off the ground, in its grip
@@ -3376,7 +3470,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     const bool cameraAway = (CinematicFilmed() && !(Seated(LocalPlayerId()) && m_cameraMode == CameraMode::FirstPerson)) || m_cineHandBack > m_cineHandBackTotal * 0.1f;
     m_body.Tuning().hideHead = m_cameraMode == CameraMode::FirstPerson && m_player.State().alive && !cameraAway;
     // Nor any of it in the way of what it is working on
-    m_body.Tuning().scoped = (ScopeView() > 0.0f || (DeviceOpen() && m_deviceBlend > 0.0f)) && !cameraAway;
+    m_body.Tuning().scoped = (ScopeView() > 0.0f || (DeviceOpen() && m_deviceBlend > 0.0f && m_mySeat >= 0)) && !cameraAway;
 
     // Death hands the body over to the ragdoll, once
     if (!m_player.State().alive && !m_localCollapsed)
@@ -3402,8 +3496,24 @@ void PredationGame::OnUpdate(double dt, double alpha)
     m_body.Tuning().visible = m_suitLockerBlend <= 0.0f;
     m_body.SetLampLit(m_scene, m_torchOn && m_player.State().alive);
     laps.Mark("Update: suit");
-    m_body.Update(m_scene, m_player.State(), m_player.View(), m_player.Config(), app.GetPhysics(),
-                  deltaSeconds);
+    // Up close to a device, the body comes with the eye
+    PlayerState posed = m_player.State();
+    PlayerView bodyView = m_player.View();
+    if (DeviceOpen() && m_deviceBlend > 0.0f && m_mySeat < 0 && posed.alive)
+    {
+        // Within an arm's length of it, which the eye may not be
+        glm::vec3 eye;
+        glm::vec3 target;
+        const float closer = DeviceView(m_device, eye, target) ? std::clamp(glm::distance(eye, target) - 0.6f, 0.0f, 0.5f) * m_deviceBlend : 0.0f;
+        const glm::vec3 moved = m_renderEye - bodyView.eyePosition + m_renderForward * closer - glm::vec3(0.0f, 0.6f * closer, 0.0f);
+        posed.position += moved;
+        posed.velocity = glm::vec3(0.0f);
+        bodyView.eyePosition += moved;
+        bodyView.renderPosition += moved;
+        bodyView.yaw = std::atan2(m_renderForward.x, -m_renderForward.z);
+        bodyView.pitch = std::asin(std::clamp(m_renderForward.y, -1.0f, 1.0f));
+    }
+    m_body.Update(m_scene, posed, bodyView, m_player.Config(), app.GetPhysics(), deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;
     laps.Mark("Update: own body");
     // feet_check
@@ -4792,6 +4902,7 @@ void PredationGame::OnRender()
     Application& app = *m_app;
 
     m_itemIcons.Render(app.GetSceneRenderer(), app.GetMeshes());
+    RenderAttachmentGun();
 
     // The editor draws its own scene
     if (m_screen == Screen::Editor)

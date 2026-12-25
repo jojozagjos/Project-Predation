@@ -4120,3 +4120,35 @@ TEST_CASE("Leaning from standing still leaves the feet where they stand", "[body
         CHECK(lean * (harness.Bone(harness.Rig().head).x - headBefore.x) > 0.2f);
     }
 }
+
+TEST_CASE("A hand goes out to what is used, touches it and comes back", "[body][reach]")
+{
+    for (const WorkGrip grip : {WorkGrip::Point, WorkGrip::Fist, WorkGrip::Pinch})
+    {
+        BodyHarness harness;
+        for (int i = 0; i < 60; ++i)
+        {
+            harness.Tick();
+        }
+        const auto hand = [&] { return harness.body.GetPose().GlobalPosition(harness.body.Rig().hand[1]); };
+        const glm::vec3 resting = hand();
+        const PlayerView& view = harness.player.View();
+        const glm::vec3 at = view.eyePosition + view.Forward() * 0.55f + glm::vec3(0.1f, -0.15f, 0.0f);
+        harness.body.ReachTo(at, view.Forward(), grip);
+        float nearest = 10.0f;
+        float furthest = 0.0f;
+        glm::vec3 last = resting;
+        for (int i = 0; i < 60; ++i)
+        {
+            harness.Tick();
+            nearest = std::min(nearest, glm::distance(hand(), at));
+            furthest = std::max(furthest, glm::distance(hand(), last));
+            last = hand();
+        }
+        INFO("grip " << static_cast<int>(grip));
+        CHECK(nearest < 0.23f); // The wrist, a hand's length off it
+        CHECK(furthest < 0.16f); // In a frame: quick, never a jump
+        CHECK(harness.body.Reaching(1) == 0.0f);
+        CHECK(glm::distance(hand(), resting) < 0.03f);
+    }
+}

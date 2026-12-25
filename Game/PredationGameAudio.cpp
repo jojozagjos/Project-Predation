@@ -520,11 +520,28 @@ void PredationGame::UpdateSounds(float dt)
     }
 
     // Landing, which is an event rather than a phase
-    if (local.landedThisTick && local.fallPeakSpeed > 2.0f)
+    if (const float speed = m_player.TakeLanding(); speed > 2.0f && m_time - m_landedAt > 0.25)
     {
-        const float force = std::clamp(local.fallPeakSpeed / 9.0f, 0.2f, 1.0f);
-        PlaySound(m_sounds.land.Pick(), local.position, force * 0.7f, 1.0f, false);
+        m_landedAt = m_time;
+        const float force = std::clamp(speed / 9.0f, 0.2f, 1.0f);
+        const float hurt = m_player.Config().FallSeverity(speed);
+        PlaySound(m_sounds.land.Pick(), local.position, force * 0.7f + 0.3f * std::min(hurt * 4.0f, 1.0f), 1.0f - 0.2f * hurt, false);
         MakeNoise(NoiseKind::Impact, local.position, NoiseReach::kImpact * force, LocalPlayerId());
+        // One that hurt
+        if (hurt > 0.0f && local.alive)
+        {
+            m_fallHurt = std::max(m_fallHurt, 0.35f + 0.65f * hurt);
+            m_fallHurtAt = m_time;
+            PlaySound(m_sounds.hurt.Pick(), local.position, 0.5f + 0.5f * hurt, 1.0f, false);
+        }
+    }
+    for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
+    {
+        const float speed = std::exchange(avatar->fallingAt, avatar->state.grounded ? 0.0f : std::max(-avatar->state.velocity.y, 0.0f));
+        if (avatar->state.alive && avatar->state.grounded && speed > 3.0f)
+        {
+            PlaySound(m_sounds.land.Pick(), avatar->drawn, std::clamp(speed / 9.0f, 0.2f, 1.0f), 1.0f, true);
+        }
     }
 
 }

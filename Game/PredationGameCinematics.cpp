@@ -503,8 +503,19 @@ void PredationGame::UpdateCinematic(float dt)
         m_joinVeil = std::min(m_joinVeil, -1.0f);
     }
     m_joinVeil = m_joinVeil < 0.0f ? std::min(m_joinVeil + dt, 0.0f) : std::max(m_joinVeil - dt / 0.8f, 0.0f);
+    // A world just come into is not seen until all of it has been drawn once and it runs evenly
+    if (m_settling > 0.0f && m_screen == Screen::Playing && m_joinVeil >= 0.0f)
+    {
+        constexpr int kEven = 12;
+        m_settling = std::max(m_settling - m_lastFrameSeconds, 0.0f);
+        m_evenFrames = m_lastFrameSeconds < 0.045f ? m_evenFrames + 1 : 0;
+        if (m_evenFrames >= kEven)
+        {
+            m_settling = 0.0f;
+        }
+    }
     // Nor heard: everything already going there would start at once
-    m_app->GetAudio().SetHush(m_joinVeil < 0.0f ? 0.0f : 1.0f - std::min(m_joinVeil, 1.0f));
+    m_app->GetAudio().SetHush(m_joinVeil < 0.0f || m_settling > 0.0f ? 0.0f : 1.0f - std::min(m_joinVeil, 1.0f));
     // Nobody's body
     const auto inShuttle = [&](const glm::vec3& at)
     { return (m_facility.Shuttle().Built() && m_facility.Shuttle().Within(at, 0.3f)) || (m_ship.Shuttle().Built() && m_ship.Shuttle().Within(at, 0.3f)); };
@@ -1011,7 +1022,11 @@ void PredationGame::DrawCinematicOverlay()
         layer.Draw()->AddRectFilled(view->Pos, {view->Pos.x + view->Size.x, view->Pos.y + view->Size.y},
                                                        IM_COL32(0, 0, 0, static_cast<int>(255 * m_cineFadeIn)));
     }
-    if (m_joinVeil != 0.0f)
+    if (m_settling > 0.0f && m_screen == Screen::Playing)
+    {
+        m_app->PaintLoading(layer.Draw());
+    }
+    else if (m_joinVeil != 0.0f)
     {
         const ImGuiViewport* view = ImGui::GetMainViewport();
         const float cover = m_joinVeil < 0.0f ? 1.0f : std::min(m_joinVeil, 1.0f);

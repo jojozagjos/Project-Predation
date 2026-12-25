@@ -872,6 +872,11 @@ bool PredationGame::DoTerminalAction(uint8_t player, CampaignAction action, int 
         m_terminalDirty = true;
         return BuySuit(player, a);
 
+    case CampaignAction::BuyGun:
+    case CampaignAction::FitGun:
+        m_terminalDirty = true;
+        return BuyGun(player, a, action == CampaignAction::FitGun);
+
     case CampaignAction::MakeSupply:
         return MakeSupply(player, a);
     case CampaignAction::TakeShip:

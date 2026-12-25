@@ -285,7 +285,7 @@ const SoundVariants& PredationGame::GunshotFor(const WeaponDefinition* weapon) c
     // Each weapon its own report, from Assets/Audio/Weapons/<key>_shot/
     if (weapon != nullptr)
     {
-        const SoundVariants& own = Sounds("Weapons/" + weapon->key + "_shot");
+        const SoundVariants& own = Sounds("Weapons/" + weapon->key + (weapon->hidesFlash ? "_muffled" : "_shot"));
         if (!own.ids.empty())
         {
             return own;

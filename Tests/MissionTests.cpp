@@ -2531,3 +2531,44 @@ TEST_CASE("Salvage stands in a building of about half the sites, the same every 
     CHECK(with > kSites / 5);
     CHECK(with < kSites * 2 / 3);
 }
+
+TEST_CASE("Everything a mission has got to is saved and read back", "[mission][save]")
+{
+    // Each of them changed from what it starts as
+    nlohmann::json changed = MissionState{}.ToJson();
+    for (auto& [name, value] : changed.items())
+    {
+        if (value.is_boolean())
+        {
+            value = !value.get<bool>();
+        }
+        else if (value.is_number_integer())
+        {
+            value = value.get<int>() == 1 ? 2 : 1;
+        }
+        else if (value.is_number())
+        {
+            value = 0.25;
+        }
+    }
+    for (nlohmann::json& marker : changed["survey"])
+    {
+        marker = {{"setup", 3}, {"legs", 5}, {"ground", 7}, {"read", 0.5}};
+    }
+    MissionState state;
+    state.Read(changed);
+    CHECK(state.ToJson() == changed);
+    // A field added to it is to be saved too: in EachField, then here
+    CHECK(sizeof(MissionState) == 108);
+
+    // What is not there, or is not what it should be, is left as it was
+    MissionState kept;
+    kept.powered = false;
+    kept.progress = 0.4f;
+    kept.Read(nlohmann::json{{"progress", "half"}, {"stage", 99}, {"later", 3}});
+    CHECK_FALSE(kept.powered);
+    CHECK(kept.progress == 0.4f);
+    CHECK(kept.stage == MissionState::Stage::Over);
+    kept.Read(nlohmann::json::array());
+    CHECK_FALSE(kept.powered);
+}

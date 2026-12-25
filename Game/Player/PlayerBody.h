@@ -367,6 +367,12 @@ public:
     void SetHeldItemHold(const ItemHold& hold) { m_itemHold = hold; }
     // Where a use has the item right now, on top of where it is carried
     void SetHeldItemPose(ItemPose pose) { m_itemPose = std::move(pose); }
+    // A hand put out to something in the world and taken back: `into` the way it goes in, `hold` how long it stays there
+    void ReachTo(const glm::vec3& at, const glm::vec3& into, WorkGrip grip, float hold = 0.16f);
+    // The same with one hand, for as long as it is asked for every frame (0 left, 1 right)
+    void ReachWith(int side, const glm::vec3& at, const glm::vec3& into, WorkGrip grip, float hold = 0.05f);
+    // How far a hand is out (0 to 1)
+    float Reaching(int side) const { return m_reach[static_cast<size_t>(side)].out; }
     // How brightly the carried item glows
     void SetHeldItemGlow(Scene& scene, const glm::vec3& emissive);
     // What the carried item is drawn with, for a device to paint its screen on
@@ -493,6 +499,8 @@ private:
     // Arms are solved before legs on purpose
     void UpdateClimbFades(const PlayerState& state, float dt);
     void UpdateArms(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt);
+    // A hand out to what is being used
+    void UpdateReach(const PlayerView& view, float dt);
     // Poses the right arm to carry a held item and puts the item in the hand
     bool HoldingWithBoth() const;
     void UpdateHeldItem(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,
@@ -616,6 +624,8 @@ private:
     glm::vec3 m_weaponHold{0.0f};
     // Where the shoulders sit in the chest when nothing is being held
     std::array<glm::vec3, 2> m_shoulderRest{glm::vec3(0.0f), glm::vec3(0.0f)};
+    std::string m_weaponFitting;
+    float m_flashShown = 1.0f;
     float m_muzzleFlash = 0.0f;
  public:
     // Set when a shot is fired
@@ -806,6 +816,15 @@ private:
     ItemHold m_itemHold;
     bool m_itemFresh = false; // just taken in hand
     ItemPose m_itemPose;
+    struct Reach
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 into{0.0f, 0.0f, -1.0f};
+        WorkGrip grip = WorkGrip::Point;
+        float hold = 0.0f; // seconds left of it
+        float out = 0.0f;
+    };
+    std::array<Reach, 2> m_reach;
     bool m_hasHeldItem = false;
     Transform m_heldItemTransform;
     float m_gaitWeight = 0.0f;

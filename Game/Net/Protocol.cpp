@@ -224,6 +224,12 @@ void WriteJoin(BitWriter& writer, const JoinMessage& message)
     {
         writer.WriteByte(static_cast<uint8_t>(message.name[i]));
     }
+    const size_t key = std::min(message.key.size(), kMaxNameLength);
+    writer.WriteBits(static_cast<uint32_t>(key), 5);
+    for (size_t i = 0; i < key; ++i)
+    {
+        writer.WriteByte(static_cast<uint8_t>(message.key[i]));
+    }
 }
 
 bool ReadJoin(BitReader& reader, JoinMessage& out)
@@ -240,6 +246,17 @@ bool ReadJoin(BitReader& reader, JoinMessage& out)
     {
         const uint8_t byte = reader.ReadByte();
         out.name.push_back(byte >= 32 && byte < 127 ? static_cast<char>(byte) : '?');
+    }
+    const uint32_t key = reader.ReadBits(5);
+    if (reader.Overran() || key > kMaxNameLength)
+    {
+        return false;
+    }
+    out.key.clear();
+    for (uint32_t i = 0; i < key; ++i)
+    {
+        const uint8_t byte = reader.ReadByte();
+        out.key.push_back(byte > 32 && byte < 127 ? static_cast<char>(byte) : '?');
     }
     return !reader.Overran();
 }
@@ -603,6 +620,12 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBool(message.quiet);
         break;
 
+    case WorldEventKind::Reached:
+        writer.WriteBits(message.player & 0xFu, 4);
+        writer.WriteBits(message.item & 0x3u, 2);
+        WritePosition(writer, message.position);
+        break;
+
     case WorldEventKind::DeviceHeld:
         writer.WriteBits(message.index & 0x1Fu, 5);
         writer.WriteBits(message.player & 0xFu, 4);
@@ -902,6 +925,12 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.index = static_cast<uint16_t>(reader.ReadBits(6));
         out.flag = reader.ReadBool();
         out.quiet = reader.ReadBool();
+        break;
+
+    case WorldEventKind::Reached:
+        out.player = static_cast<uint8_t>(reader.ReadBits(4));
+        out.item = static_cast<uint16_t>(reader.ReadBits(2));
+        out.position = ReadPosition(reader);
         break;
 
     case WorldEventKind::DeviceHeld:

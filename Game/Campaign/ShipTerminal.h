@@ -35,6 +35,7 @@ public:
         Stores,
         Refit,
         Suit, // parts for the crew's suits
+        Guns, // and fittings for their guns
         Yard,
         Modules,
         Paint,
@@ -67,6 +68,7 @@ public:
             Buy,
             Fit,
             BuySuit,
+            BuyGun, // value: one of ArmouryRules::GunThings
             TakeShip,  // value: a row of the yard
             Module,
             BuyModule, // value: a module bought (at an outpost)
@@ -136,6 +138,9 @@ public:
     static const std::array<glm::vec3, 24> kPaints;
     static constexpr int kPainted = 5; // the ship's hull, trim and accents, the shuttle's hull and trim
     static glm::vec3& PaintOf(CampaignState::Colors& colors, int part);
+    // Past the painted parts, the pattern they lie in
+    static constexpr int kPattern = 5;
+    static void PutPaint(CampaignState::Colors& colors, int press);
     // What a level of an upgrade comes to for the crew, in a few words (ArmouryRules::Level)
     static std::string Does(const std::string& upgrade, int level);
     // A ship the yard sells

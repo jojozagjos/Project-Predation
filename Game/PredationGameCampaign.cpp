@@ -213,9 +213,11 @@ bool PredationGame::OpenCampaign(const std::string& folder, std::string& error)
         return false;
     }
     m_campaign = std::move(loaded);
+    ForgetMoment();
     m_campaignFolder = folder;
     m_campaignOpen = true;
     m_workClothes = !m_campaign.suited;
+    FitGuns();
     m_universe.Reset(m_campaign.universeSeed, &m_universeData);
     m_campaignDirty = true;
     PRED_LOG_INFO(Gameplay, "Campaign '{}' opened from {} (seed {}, {} played)", m_campaign.name, folder, m_campaign.universeSeed,
@@ -228,6 +230,7 @@ bool PredationGame::BeginCampaign(const std::string& name, uint64_t seed, std::s
     const std::string title = name.empty() ? std::string("Campaign") : name;
     m_universe.Reset(seed, &m_universeData);
     m_campaign = CampaignState::Begin(title, seed, m_universe);
+    ForgetMoment();
     m_workClothes = false;
     if (m_universe.System(m_universe.Home()) == nullptr)
     {
@@ -237,6 +240,7 @@ bool PredationGame::BeginCampaign(const std::string& name, uint64_t seed, std::s
     m_campaignFolder = m_campaignStore->NewFolder(title);
     m_campaignOpen = true;
     m_campaignDirty = true;
+    FitGuns();
     // On disk at once
     m_campaignStore->Save(m_campaignFolder, m_campaign, false);
     m_campaignSlotsRead = false;
@@ -258,6 +262,8 @@ void PredationGame::CloseCampaign()
     m_workClothes = false;
     m_campaignFolder.clear();
     m_campaign = CampaignState{};
+    FitGuns();
+    ForgetMoment();
     m_mapOpen = false;
     m_mapFramed = false;
     m_mapJobsSeen.clear();
@@ -299,7 +305,9 @@ void PredationGame::SendCampaign(int player)
     {
         return;
     }
-    m_host.SendDocument(player, DocumentKind::Campaign, m_campaign.ToJson().dump());
+    nlohmann::json shared = m_campaign.ToJson();
+    shared.erase("moment");
+    m_host.SendDocument(player, DocumentKind::Campaign, shared.dump());
 }
 
 void PredationGame::SendSiteChoices(int player)
@@ -367,6 +375,21 @@ void PredationGame::ApplyDocument(DocumentKind kind, const std::string& text)
         ApplyCampaignDocument(text);
         return;
     }
+    if (kind == DocumentKind::Kit)
+    {
+        // What was on you when you left
+        if (const nlohmann::json kit = nlohmann::json::parse(text, nullptr, false); kit.is_object())
+        {
+            WearKit(kit);
+            if (kit.value("there", false))
+            {
+                m_lookYaw = kit.value("yaw", m_lookYaw);
+                m_lookPitch = kit.value("pitch", 0.0f);
+                m_player.State().yaw = m_lookYaw;
+            }
+        }
+        return;
+    }
     if (kind == DocumentKind::SiteChoices)
     {
         std::vector<std::string> parts(6);
@@ -418,6 +441,7 @@ void PredationGame::ApplyCampaignDocument(const std::string& text)
     }
     m_campaign = std::move(state);
     m_campaignOpen = true;
+    FitGuns();
     // Should the site have been made before it came, without it
     if (first && m_sessionMode == SessionMode::Client && m_map == MapChoice::Facility && m_facility.Built() &&
         SiteLookHere().biome != m_facility.GetLook().biome)
@@ -462,6 +486,7 @@ void PredationGame::UpdateCampaign(float dt)
     {
         ServeCampaignRequests();
     }
+    UpdateMoment(dt);
     if (!m_campaignOpen || m_screen != Screen::Playing)
     {
         return;
@@ -643,6 +668,25 @@ void PredationGame::RegisterCampaignCommands()
                                 }
                             });
 #if PRED_DEV_TOOLS
+    console.RegisterCommand("gun_fit", "As the host, a fitting on a kind of gun or off it, bought or not: gun_fit <sidearm|carbine|rifle> [suppressor]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const auto& things = m_armouryRules.GunThings();
+                                const std::string key = args.size() < 2 ? std::string() : (args.size() >= 3 ? args[2] : std::string("suppressor")) + ":" + args[1];
+                                const auto thing = std::find_if(things.begin(), things.end(), [&](const ArmouryRules::GunThing& each) { return each.key == key; });
+                                if (thing == things.end() || !IsAuthority() || !m_campaignOpen)
+                                {
+                                    m_app->GetConsole().PrintError("Usage, on the host: gun_fit <sidearm|carbine|rifle> [suppressor]");
+                                    return;
+                                }
+                                if (std::find(m_campaign.gunParts.begin(), m_campaign.gunParts.end(), key) == m_campaign.gunParts.end())
+                                {
+                                    m_campaign.gunParts.push_back(key);
+                                }
+                                Armoury::FitGunThing(m_campaign, m_armouryRules, static_cast<int>(thing - things.begin()));
+                                FitGuns();
+                                CampaignChanged();
+                            });
     console.RegisterCommand("credits", "Set the campaign's credits (the host): credits <amount>",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1329,6 +1373,25 @@ void PredationGame::RegisterCampaignCommands()
                                 }
                                 m_app->GetConsole().PrintError("No contract offered on the world the ship is at");
                             });
+    console.RegisterCommand("contracts_skip", "Count the first contracts as done and paid, the first three or as many as given (the host): contracts_skip [how many]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (!m_campaignOpen || m_sessionMode == SessionMode::Client || m_map != MapChoice::Ship)
+                                {
+                                    m_app->GetConsole().PrintError("Only for the host, aboard the ship in a campaign");
+                                    return;
+                                }
+                                const int all = static_cast<int>(m_contractRules.set.size());
+                                const int upTo = std::clamp(args.size() >= 2 ? std::atoi(args[1].c_str()) : m_contractRules.setAlone, 0, all);
+                                for (; m_campaign.setContractsDone < upTo; ++m_campaign.setContractsDone)
+                                {
+                                    m_campaign.credits += m_contractRules.set[static_cast<size_t>(m_campaign.setContractsDone)].reward;
+                                }
+                                std::erase_if(m_campaign.contracts, [upTo](const CampaignState::Contract& contract) { return contract.set >= 0 && contract.set < upTo && !contract.Closed(); });
+                                m_terminalDirty = true;
+                                CampaignChanged();
+                                m_app->GetConsole().Print(std::to_string(m_campaign.setContractsDone) + " of the first " + std::to_string(all) + " contracts done, " + std::to_string(m_campaign.credits) + " credits");
+                            });
     console.RegisterCommand("orbit_here", "Put the ship in orbit of the body it is landed on, without the cinematic (the host)",
                             [this](const std::vector<std::string>&)
                             {
@@ -1583,12 +1646,18 @@ void PredationGame::RegisterCampaignCommands()
                                 m_app->GetConsole().Print(text);
                                 PRED_LOG_INFO(Gameplay, "{}", text);
                             });
-    console.RegisterCommand("ship_paint", "As the host, paint part of the ship (0 hull, 1 trim, 2 accents) or the shuttle (3 hull, 4 trim) one of the yard's colours: ship_paint <part> <colour 0-23>",
+    console.RegisterCommand("ship_paint", "As the host, paint part of the ship (0 hull, 1 trim, 2 accents) or the shuttle (3 hull, 4 trim) one of the yard's colours, or lay them in a pattern (5): ship_paint <part> <colour 0-23>",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 3 || !IsAuthority() || !m_campaignOpen)
                                 {
                                     m_app->GetConsole().PrintError("Usage, on the host: ship_paint <part 0-4> <colour 0-23>");
+                                    return;
+                                }
+                                if (std::atoi(args[1].c_str()) == ShipTerminal::kPattern)
+                                {
+                                    ShipTerminal::PutPaint(m_campaign.colors, (ShipTerminal::kPattern << 24) | std::clamp(std::atoi(args[2].c_str()), 0, 255));
+                                    CampaignChanged();
                                     return;
                                 }
                                 const int part = std::clamp(std::atoi(args[1].c_str()), 0, ShipTerminal::kPainted - 1);

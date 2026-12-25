@@ -193,12 +193,13 @@ void AudioEngine::SetVoiceOcclusion(VoiceId id, float occlusion)
     }
 }
 
-void AudioEngine::SetVoiceRadio(VoiceId id, bool radio)
+void AudioEngine::SetVoiceRadio(VoiceId id, bool radio, float broken)
 {
     const Hold lock(*this);
     if (Voice* voice = FindVoice(id))
     {
         voice->radio = radio;
+        voice->radioBroken = std::isfinite(broken) ? std::clamp(broken, 0.0f, 1.0f) : 0.0f;
     }
 }
 
@@ -807,8 +808,17 @@ void AudioEngine::MixLocked(float* out, int frames)
                 voice.radioLow1 = band + (voice.radioLow1 - band) * radioLowKeep;
                 voice.radioLow2 = voice.radioLow1 + (voice.radioLow2 - voice.radioLow1) * radioLowKeep;
                 voice.radioNoise = voice.radioNoise * 1664525u + 1013904223u;
-                const float hiss = (static_cast<float>(voice.radioNoise >> 8) / 8388608.0f - 1.0f) * 0.006f;
-                radioValue = (std::tanh(voice.radioLow2 * 3.2f) * 0.42f + hiss * (voice.buffering ? 0.4f : 1.0f)) * radioGain * voice.radioMixed;
+                const float noise = static_cast<float>(voice.radioNoise >> 8) / 8388608.0f - 1.0f;
+                // Pieces of it lost, a twentieth to a sixth of a second each
+                if (--voice.radioHeldFor <= 0)
+                {
+                    const float draw = noise * 0.5f + 0.5f;
+                    voice.radioThrough = draw < voice.radioBroken ? 0.06f : 1.0f;
+                    voice.radioHeldFor = static_cast<int>((0.05f + 0.11f * std::fmod(draw * 7.0f, 1.0f)) * rate48);
+                }
+                voice.radioThroughMixed += (voice.radioThrough - voice.radioThroughMixed) * std::min(radioEase * 14.0f, 1.0f);
+                const float hiss = noise * (0.006f + 0.02f * voice.radioBroken);
+                radioValue = (std::tanh(voice.radioLow2 * 3.2f) * 0.42f * voice.radioThroughMixed + hiss * (voice.buffering ? 0.4f : 1.0f)) * radioGain * voice.radioMixed;
             }
             const float direct = 1.0f - voice.radioMixed;
 

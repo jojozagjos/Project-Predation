@@ -379,6 +379,10 @@ int Application::Run(Game& game, int argc, char** argv)
 
         stats.EndFrame();
         ++m_frameIndex;
+        if (m_between)
+        {
+            std::exchange(m_between, nullptr)();
+        }
 
         if (maxFrames > 0 && m_frameIndex >= static_cast<uint64_t>(maxFrames))
         {
@@ -627,6 +631,10 @@ void Application::RunExecQueue()
 void Application::ShowLoading(const std::string& what, float progress)
 {
     m_loadingWhat = what;
+    if (progress <= 0.0f)
+    {
+        m_loadingAt = m_loadingShown = 0.0f;
+    }
     m_loadingAt = std::max(progress, m_loadingAt);
     m_loadingSince = m_clock.ElapsedSeconds();
     if (progress < 1.0f)
@@ -676,8 +684,6 @@ void Application::DrawLoading()
     const auto step = static_cast<float>(std::min(now - m_loadingDrawn, 0.1));
     m_loadingShown = std::max(m_loadingShown, m_loadingShown + (goal - m_loadingShown) * std::min(step * 6.0f, 1.0f));
     m_loadingDrawn = now;
-    const std::string& what = m_loadingWhat;
-    const float progress = m_loadingShown;
     // A frame of its own, as the boot cards that follow it look
     m_renderer.SetSceneTarget(BGFX_INVALID_HANDLE);
     m_renderer.BeginFrame();
@@ -692,27 +698,32 @@ void Application::DrawLoading()
     if (ImGui::Begin("##PredationLoading", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav))
     {
-        const float w = width;
-        const float h = height;
-        const auto t = static_cast<float>(m_clock.ElapsedSeconds());
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        for (int i = 0; i < 3; ++i)
-        {
-            const float lit = 0.25f + 0.75f * std::max(0.0f, std::sin(t * 5.0f - static_cast<float>(i) * 0.9f));
-            draw->AddCircleFilled(ImVec2(w - 90.0f + static_cast<float>(i) * 16.0f, h - 60.0f), 3.0f, IM_COL32(236, 236, 236, static_cast<int>(lit * 255.0f)), 12);
-        }
-        std::string words = what;
-        std::transform(words.begin(), words.end(), words.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        const float fontSize = ImGui::GetFontSize() * 0.95f;
-        const float wordsWidth = ImGui::GetFont()->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, words.c_str()).x;
-        draw->AddText(ImGui::GetFont(), fontSize, ImVec2(w - 110.0f - wordsWidth, h - 68.0f), IM_COL32(236, 236, 236, 178), words.c_str());
-        draw->AddRectFilled(ImVec2(0.0f, h - 2.0f), ImVec2(w * std::clamp(progress, 0.0f, 1.0f), h), IM_COL32(236, 236, 236, 204));
+        PaintLoading(ImGui::GetWindowDrawList());
     }
     ImGui::End();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
     m_imgui.EndFrame();
     m_renderer.EndFrame();
+}
+
+void Application::PaintLoading(ImDrawList* draw)
+{
+    const float w = ImGui::GetIO().DisplaySize.x;
+    const float h = ImGui::GetIO().DisplaySize.y;
+    const auto t = static_cast<float>(m_clock.ElapsedSeconds());
+    draw->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(w, h), IM_COL32(0, 0, 0, 255));
+    for (int i = 0; i < 3; ++i)
+    {
+        const float lit = 0.25f + 0.75f * std::max(0.0f, std::sin(t * 5.0f - static_cast<float>(i) * 0.9f));
+        draw->AddCircleFilled(ImVec2(w - 90.0f + static_cast<float>(i) * 16.0f, h - 60.0f), 3.0f, IM_COL32(236, 236, 236, static_cast<int>(lit * 255.0f)), 12);
+    }
+    std::string words = m_loadingWhat;
+    std::transform(words.begin(), words.end(), words.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    const float fontSize = ImGui::GetFontSize() * 0.95f;
+    const float wordsWidth = ImGui::GetFont()->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, words.c_str()).x;
+    draw->AddText(ImGui::GetFont(), fontSize, ImVec2(w - 110.0f - wordsWidth, h - 68.0f), IM_COL32(236, 236, 236, 178), words.c_str());
+    draw->AddRectFilled(ImVec2(0.0f, h - 2.0f), ImVec2(w * std::clamp(m_loadingShown, 0.0f, 1.0f), h), IM_COL32(236, 236, 236, 204));
 }
 
 void Application::PumpEvents(Game& game)

@@ -7,6 +7,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/TextureLibrary.h"
+#include "Engine/Debug/ImGuiLayer.h"
 #include "Game/World/ScreenCanvas.h"
 
 #include <imgui.h>
@@ -30,6 +31,11 @@ constexpr int kWide = 512;
 constexpr int kHigh = 288;
 // How far from its screen someone can be and still be using it
 constexpr float kLockerReach = 3.5f;
+
+constexpr ImU32 kGold = IM_COL32(255, 176, 64, 255);
+constexpr ImU32 kInk = IM_COL32(226, 230, 236, 255);
+constexpr ImU32 kMuted = IM_COL32(128, 136, 148, 255);
+constexpr ImU32 kLine = IM_COL32(70, 78, 90, 200);
 
 const Rgb kAmber{255, 170, 60};
 const Rgb kAmberDim{120, 76, 24};
@@ -227,6 +233,7 @@ void PredationGame::OpenLoadout()
     m_loadoutScrolled = 0.0f;
     m_loadoutShown = -1;
     m_loadoutGlow.clear();
+    m_loadoutGuns = false;
     m_inventoryOpen = false;
     m_wantMouseCaptured = false;
     UpdateMouseCapture();
@@ -483,10 +490,6 @@ void PredationGame::DrawLoadoutPanel()
     }
     ImGui::SetWindowFontScale(s);
     ImDrawList* list = ImGui::GetWindowDrawList();
-    const ImU32 kGold = IM_COL32(255, 176, 64, 255);
-    const ImU32 kInk = IM_COL32(226, 230, 236, 255);
-    const ImU32 kMuted = IM_COL32(128, 136, 148, 255);
-    const ImU32 kLine = IM_COL32(70, 78, 90, 200);
     ImFont* font = ImGui::GetFont();
     const float base = ImGui::GetFontSize();
     const ImVec2 mouse = io.MousePos;
@@ -514,7 +517,70 @@ void PredationGame::DrawLoadoutPanel()
     }
     list->AddRectFilled({at.x + 1.0f * s, at.y + 1.0f * s}, {end.x - 1.0f * s, at.y + kHead}, IM_COL32(30, 22, 10, 200));
     list->AddLine({at.x, at.y + kHead}, {end.x, at.y + kHead}, IM_COL32(255, 176, 64, 120), 1.0f);
-    list->AddText(font, base * 1.7f, {at.x + kPad, at.y + 14.0f * s}, kGold, "LOADOUT");
+    // Its tabs: the second once the crew has something for a gun aboard
+    std::vector<ItemId> guns;
+    for (const int index : cards)
+    {
+        const ItemId id = m_loadoutChoice[static_cast<size_t>(index)].item;
+        const WeaponDefinition* weapon = m_campaignOpen ? WeaponOf(id) : nullptr;
+        if (weapon != nullptr && std::any_of(m_campaign.gunParts.begin(), m_campaign.gunParts.end(), [&](const std::string& part) { return part.ends_with(":" + weapon->key); }))
+        {
+            guns.push_back(id);
+        }
+    }
+    m_loadoutGuns = m_loadoutGuns && !guns.empty();
+    float tabX = at.x + kPad;
+    for (const bool gunsTab : {false, true})
+    {
+        if (gunsTab && guns.empty())
+        {
+            break;
+        }
+        const char* name = gunsTab ? "ATTACHMENTS" : "LOADOUT";
+        const float tabWide = font->CalcTextSizeA(base * 1.7f, FLT_MAX, 0.0f, name).x;
+        const bool on = m_loadoutGuns == gunsTab;
+        const bool over = inside({tabX - 10.0f * s, at.y}, {tabX + tabWide + 10.0f * s, at.y + kHead});
+        list->AddText(font, base * 1.7f, {tabX, at.y + 14.0f * s}, on ? kGold : over ? kInk : kMuted, name);
+        if (on && !guns.empty())
+        {
+            list->AddRectFilled({tabX, at.y + kHead - 3.0f * s}, {tabX + tabWide, at.y + kHead}, kGold);
+        }
+        if (over && clicked && !on)
+        {
+            m_loadoutGuns = gunsTab;
+            m_loadoutScrolling = false;
+            PlayUiTick("UI/click", 0.5f, 1.0f);
+        }
+        tabX += tabWide + 34.0f * s;
+    }
+    const auto bigButton = [&](ImVec2 min, float width, const char* label, bool primary) -> bool
+    {
+        width *= s;
+        const ImVec2 max{min.x + width, min.y + 36.0f * s};
+        const bool on = inside(min, max);
+        list->AddRectFilled(min, max, primary ? (on ? IM_COL32(255, 196, 96, 255) : kGold) : (on ? IM_COL32(60, 68, 80, 240) : IM_COL32(40, 46, 56, 240)), 3.0f);
+        if (!primary)
+        {
+            list->AddRect(min, max, kLine, 3.0f);
+        }
+        const ImVec2 size = font->CalcTextSizeA(base * 1.1f, FLT_MAX, 0.0f, label);
+        list->AddText(font, base * 1.1f, {min.x + (width - size.x) * 0.5f, min.y + (36.0f * s - size.y) * 0.5f}, primary ? IM_COL32(20, 14, 4, 255) : kInk, label);
+        return on && clicked;
+    };
+    const float buttonsY = end.y - 54.0f * s;
+    if (m_loadoutGuns)
+    {
+        DrawAttachments(list, {at.x + kPad, at.y + kHead + 20.0f * s}, {end.x - kPad, buttonsY - 20.0f * s}, s, guns);
+        const bool done = bigButton({end.x - kPad - 180.0f * s, buttonsY}, 180.0f, "DONE", true);
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        if (done)
+        {
+            m_loadoutGuns = false;
+            PlayNamed("UI/click", m_renderEye, 0.6f, 1.0f, false);
+        }
+        return;
+    }
 
     // The cards, scrolled when there are more than fit
     const ImVec2 grid{at.x + kPad, at.y + kHead + 20.0f * s};
@@ -692,6 +758,13 @@ void PredationGame::DrawLoadoutPanel()
                 const int rounds = std::max(stock[Armoury::AmmoKey(item->key)], 0);
                 row("ROUNDS ABOARD", std::to_string(rounds), rounds > 0 ? kInk : IM_COL32(230, 100, 80, 255));
             }
+            for (const WeaponFitting& fitting : m_weaponData.Fittings())
+            {
+                if (fitting.key == weapon->fitting)
+                {
+                    row("ATTACHMENT", Upper(fitting.name), kGold);
+                }
+            }
         }
         char weight[32];
         std::snprintf(weight, sizeof(weight), "%.1f KG", item->mass);
@@ -765,21 +838,6 @@ void PredationGame::DrawLoadoutPanel()
     }
 
     // The buttons
-    const auto bigButton = [&](ImVec2 min, float width, const char* label, bool primary) -> bool
-    {
-        width *= s;
-        const ImVec2 max{min.x + width, min.y + 36.0f * s};
-        const bool on = inside(min, max);
-        list->AddRectFilled(min, max, primary ? (on ? IM_COL32(255, 196, 96, 255) : kGold) : (on ? IM_COL32(60, 68, 80, 240) : IM_COL32(40, 46, 56, 240)), 3.0f);
-        if (!primary)
-        {
-            list->AddRect(min, max, kLine, 3.0f);
-        }
-        const ImVec2 size = font->CalcTextSizeA(base * 1.1f, FLT_MAX, 0.0f, label);
-        list->AddText(font, base * 1.1f, {min.x + (width - size.x) * 0.5f, min.y + (36.0f * s - size.y) * 0.5f}, primary ? IM_COL32(20, 14, 4, 255) : kInk, label);
-        return on && clicked;
-    };
-    const float buttonsY = end.y - 54.0f * s;
     const bool take = bigButton({end.x - kPad - 180.0f * s, buttonsY}, 180.0f, "TAKE KIT", true);
     const bool cancel = bigButton({end.x - kPad - 180.0f * s - 12.0f * s - 120.0f * s, buttonsY}, 120.0f, "CANCEL", false);
     const bool clear = bigButton({grid.x, buttonsY}, 120.0f, "CLEAR", false);
@@ -827,6 +885,151 @@ void PredationGame::DrawLoadoutPanel()
     {
         CloseLoadout();
     }
+}
+
+void PredationGame::DrawAttachments(ImDrawList* list, glm::vec2 min, glm::vec2 max, float s, const std::vector<ItemId>& guns)
+{
+    ImFont* font = ImGui::GetFont();
+    const float base = ImGui::GetFontSize();
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    const auto inside = [&](ImVec2 from, ImVec2 to) { return io.MousePos.x >= from.x && io.MousePos.x < to.x && io.MousePos.y >= from.y && io.MousePos.y < to.y; };
+    const auto fitted = [&](const std::string& text, float size, float wide) { return size * std::min(1.0f, wide / std::max(font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x, 1.0f)); };
+    const float gap = 16.0f * s;
+
+    if (std::find(guns.begin(), guns.end(), m_gunShown) == guns.end())
+    {
+        m_gunShown = guns.front();
+    }
+
+    // The guns aboard
+    const float cardWide = 230.0f * s;
+    const float cardHigh = 78.0f * s;
+    float y = min.y;
+    for (const ItemId id : guns)
+    {
+        const ItemDefinition* item = m_items.Get(id);
+        const WeaponDefinition* weapon = WeaponOf(id);
+        const ImVec2 from{min.x, y};
+        const ImVec2 to{min.x + cardWide, y + cardHigh};
+        const bool over = inside(from, to);
+        const bool on = id == m_gunShown;
+        if (over && clicked && !on)
+        {
+            m_gunShown = id;
+            PlayUiTick("UI/click", 0.5f, 1.0f);
+        }
+        list->AddRectFilled(from, to, on ? IM_COL32(48, 37, 19, 240) : over ? IM_COL32(36, 42, 52, 240) : IM_COL32(23, 27, 34, 240), 3.0f);
+        list->AddRect(from, to, on ? kGold : over ? IM_COL32(130, 140, 156, 220) : kLine, 3.0f, 0, on ? 2.0f : 1.0f);
+        list->AddRectFilledMultiColor({from.x + 7.0f * s, from.y + 7.0f * s}, {from.x + 71.0f * s, to.y - 7.0f * s}, IM_COL32(124, 132, 144, 120), IM_COL32(124, 132, 144, 120),
+                                      IM_COL32(52, 58, 68, 120), IM_COL32(52, 58, 68, 120));
+        DrawItemIconAt(list, id, glm::vec2(from.x + 7.0f * s, from.y + 7.0f * s), 64.0f * s, 1.0f);
+        std::string has = "NONE";
+        for (const WeaponFitting& fitting : m_weaponData.Fittings())
+        {
+            has = fitting.key == weapon->fitting ? Upper(fitting.name) : has;
+        }
+        const float textX = from.x + 82.0f * s;
+        list->AddText(font, fitted(item->name, base * 1.1f, to.x - textX - 8.0f * s), {textX, from.y + 20.0f * s}, kInk, item->name.c_str());
+        list->AddText({textX, from.y + 42.0f * s}, weapon->fitting.empty() ? kMuted : kGold, has.c_str());
+        y += cardHigh + 10.0f * s;
+    }
+
+    const ItemDefinition* item = m_items.Get(m_gunShown);
+    const WeaponDefinition* weapon = WeaponOf(m_gunShown);
+    const std::vector<ArmouryRules::GunThing>& things = m_armouryRules.GunThings();
+    // What of the crew's goes on it
+    std::vector<int> owned;
+    int on = -1;
+    for (int i = 0; i < static_cast<int>(things.size()); ++i)
+    {
+        const std::string& key = things[static_cast<size_t>(i)].key;
+        if (key.ends_with(":" + weapon->key) && std::find(m_campaign.gunParts.begin(), m_campaign.gunParts.end(), key) != m_campaign.gunParts.end())
+        {
+            owned.push_back(i);
+            on = key == weapon->fitting + ":" + weapon->key ? i : on;
+        }
+    }
+
+    // What there is to put on it, along the foot; the one pointed at is shown on the gun
+    const float detailWide = 264.0f * s;
+    const ImVec2 stage{min.x + cardWide + gap, min.y};
+    const ImVec2 stageEnd{max.x - detailWide - gap, max.y - 92.0f * s};
+    int shown = on;
+    float tileX = stage.x;
+    const float tileY = stageEnd.y + 36.0f * s;
+    list->AddText({stage.x, stageEnd.y + 14.0f * s}, kMuted, "ATTACHMENTS");
+    for (int slot = -1; slot < static_cast<int>(owned.size()); ++slot)
+    {
+        const int thing = slot < 0 ? -1 : owned[static_cast<size_t>(slot)];
+        const std::string name = thing < 0 ? std::string("NONE") : Upper(things[static_cast<size_t>(thing)].name);
+        const float tileWide = std::max(ImGui::CalcTextSize(name.c_str()).x + 32.0f * s, 110.0f * s);
+        const ImVec2 from{tileX, tileY};
+        const ImVec2 to{tileX + tileWide, tileY + 46.0f * s};
+        const bool over = inside(from, to);
+        const bool picked = thing == on;
+        list->AddRectFilled(from, to, picked ? kGold : over ? IM_COL32(60, 68, 80, 240) : IM_COL32(40, 46, 56, 240), 3.0f);
+        list->AddRect(from, to, over ? kInk : kLine, 3.0f);
+        list->AddText({from.x + (tileWide - ImGui::CalcTextSize(name.c_str()).x) * 0.5f, from.y + (46.0f * s - base) * 0.5f}, picked ? IM_COL32(20, 14, 4, 255) : kInk, name.c_str());
+        shown = over ? thing : shown;
+        if (over && clicked && !picked)
+        {
+            // Asked for again, what is on comes off
+            AskCampaign(CampaignAction::FitGun, thing < 0 ? on : thing);
+            PlayNamed(thing < 0 ? "Weapons/mag_out" : "Weapons/mag_in", m_renderEye, 0.5f, 1.0f, false);
+        }
+        tileX += tileWide + 10.0f * s;
+    }
+
+    // The gun itself, turning, or turned by hand
+    list->AddRectFilled(stage, stageEnd, IM_COL32(9, 13, 16, 255), 3.0f);
+    const std::string picture = shown < 0 ? item->key : things[static_cast<size_t>(shown)].key;
+    if (m_gunPictured && m_gunPicture == picture)
+    {
+        // Wider than the frame it is drawn in, whose top and bottom are empty
+        const float size = std::min(stageEnd.x - stage.x, (stageEnd.y - stage.y) * 1.3f);
+        const ImVec2 middle{(stage.x + stageEnd.x) * 0.5f, (stage.y + stageEnd.y) * 0.5f};
+        list->PushClipRect(stage, stageEnd, true);
+        list->AddImage(static_cast<ImTextureID>(ImGuiLayer::TextureId(m_itemIcons.TurningTexture())), {middle.x - size * 0.5f, middle.y - size * 0.5f},
+                       {middle.x + size * 0.5f, middle.y + size * 0.5f});
+        list->PopClipRect();
+    }
+    m_gunPicture = picture;
+    list->AddRect(stage, stageEnd, kLine, 3.0f);
+    m_gunDragged = ImGui::IsMouseDown(ImGuiMouseButton_Left) && (m_gunDragged || (clicked && inside(stage, stageEnd)));
+    m_gunTurn += m_gunDragged ? io.MouseDelta.x * 0.011f : std::min(io.DeltaTime, 0.05f) * 0.35f;
+
+    // What it is, and what the attachment does to it
+    const ImVec2 detail{max.x - detailWide, min.y};
+    list->AddRectFilled(detail, {max.x, max.y}, IM_COL32(14, 17, 22, 220), 3.0f);
+    list->AddRect(detail, {max.x, max.y}, kLine, 3.0f);
+    const float left = detail.x + 16.0f * s;
+    const float right = max.x - 16.0f * s;
+    y = detail.y + 16.0f * s;
+    list->AddText(font, fitted(item->name, base * 1.45f, right - left), {left, y}, kInk, item->name.c_str());
+    y += base * 1.45f + 14.0f * s;
+    const auto row = [&](const std::string& name, const std::string& value, ImU32 colour)
+    {
+        list->AddText({left, y}, kMuted, name.c_str());
+        list->AddText({right - ImGui::CalcTextSize(value.c_str()).x, y}, colour, value.c_str());
+        list->AddLine({left, y + base + 4.0f * s}, {right, y + base + 4.0f * s}, IM_COL32(60, 66, 76, 140));
+        y += base + 9.0f * s;
+    };
+    row("ATTACHMENT", shown < 0 ? std::string("NONE") : Upper(things[static_cast<size_t>(shown)].name), shown < 0 ? kMuted : kGold);
+    if (shown >= 0)
+    {
+        for (const ArmouryRules::GunThing::Effect& effect : things[static_cast<size_t>(shown)].effects)
+        {
+            const size_t last = effect.text.rfind(' ');
+            row(Upper(effect.text.substr(0, last)), effect.text.substr(last + 1), effect.good ? IM_COL32(110, 214, 130, 255) : IM_COL32(230, 100, 80, 255));
+        }
+    }
+}
+
+void PredationGame::RenderAttachmentGun()
+{
+    m_gunPictured = m_loadoutOpen && m_loadoutGuns && !m_gunPicture.empty() &&
+                    m_itemIcons.Turning(m_gunPicture, Renderer::kViewMapPhoto, m_gunTurn, m_app->GetSceneRenderer(), m_app->GetMeshes());
 }
 
 void PredationGame::RegisterLoadoutCommands()

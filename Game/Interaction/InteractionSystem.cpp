@@ -14,6 +14,25 @@
 
 namespace pred
 {
+WorkGrip GripFor(InteractionKind kind)
+{
+    switch (kind)
+    {
+    case InteractionKind::Door:
+    case InteractionKind::Launch:
+    case InteractionKind::Loadout:
+    case InteractionKind::SuitLocker:
+        return WorkGrip::Fist;
+    case InteractionKind::Pickup:
+    case InteractionKind::AmmoCrate:
+    case InteractionKind::Breaker:
+    case InteractionKind::Deposit:
+        return WorkGrip::Pinch;
+    default:
+        return WorkGrip::Point;
+    }
+}
+
 const char* InteractionKindName(InteractionKind kind)
 {
     switch (kind)
@@ -130,6 +149,37 @@ glm::vec3 InteractionSystem::FocusPoint(const Scene& scene, const Interactable& 
         return glm::vec3(0.0f);
     }
     return transform->position + transform->rotation * interactable.focusOffset;
+}
+
+glm::vec3 InteractionSystem::TouchPoint(const Scene& scene, const Interactable& interactable, const glm::vec3& eye, const glm::vec3& direction) const
+{
+    const glm::vec3 middle = FocusPoint(scene, interactable);
+    const Transform* transform = scene.GetTransform(interactable.entity);
+    if (transform == nullptr || interactable.boxMin.x > interactable.boxMax.x)
+    {
+        return middle;
+    }
+    const glm::quat into = glm::inverse(transform->rotation);
+    const glm::vec3 from = into * (eye - transform->position);
+    const glm::vec3 centre = (interactable.boxMin + interactable.boxMax) * 0.5f;
+    for (const glm::vec3& way : {into * direction, glm::normalize(centre - from)})
+    {
+        float near = 0.0f;
+        float far = 100.0f;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const float slope = std::abs(way[axis]) > 1.0e-6f ? way[axis] : 1.0e-6f;
+            const float a = (interactable.boxMin[axis] - from[axis]) / slope;
+            const float b = (interactable.boxMax[axis] - from[axis]) / slope;
+            near = std::max(near, std::min(a, b));
+            far = std::min(far, std::max(a, b));
+        }
+        if (near <= far && near > 0.0f)
+        {
+            return eye + transform->rotation * (way * near);
+        }
+    }
+    return middle;
 }
 
 bool InteractionSystem::InSight(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& point, const Interactable& interactable) const

@@ -991,4 +991,17 @@ TEST_CASE("A voice over the radio is heard however far off, thinner than it was 
     }
     CHECK(loudest > 0.05f);
     CHECK(apart < 1e-5f);
+
+    // All of it lost on the way: next to nothing but hiss
+    mixer.SetVoiceRadio(voice, true, 1.0f);
+    mixer.PushStream(stream, said.data(), said.size());
+    mixer.Mix(out.data(), kSettled);
+    std::fill(out.begin(), out.end(), 0.0f);
+    mixer.Mix(out.data(), kSettled);
+    float lost = 0.0f;
+    for (const float sample : out)
+    {
+        lost = std::max(lost, std::abs(sample));
+    }
+    CHECK(lost < loudest * 0.5f);
 }

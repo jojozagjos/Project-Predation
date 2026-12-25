@@ -252,6 +252,12 @@ struct PlayerConfig
     // Fall damage
     float fallDamageMinSpeed = 9.5f;    // below this, landing is free
     float fallDamageLethalSpeed = 24.0f; // at or above this, landing kills
+    // How much of a life landing at a speed costs, by how far that is to fall
+    float FallSeverity(float speed) const
+    {
+        const float least = fallDamageMinSpeed * fallDamageMinSpeed;
+        return fallDamageEnabled ? std::clamp((speed * speed - least) / std::max(fallDamageLethalSpeed * fallDamageLethalSpeed - least, 0.01f), 0.0f, 1.0f) : 0.0f;
+    }
     bool fallDamageEnabled = true;
 
     bool LoadFromFile(const std::filesystem::path& file);

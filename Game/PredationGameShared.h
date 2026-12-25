@@ -150,6 +150,7 @@ extern std::string g_stunOverride;
 extern CVar<std::string> cv_lastAddress;
 extern CVar<int> cv_lastPort;
 extern CVar<std::string> cv_playerName;
+extern CVar<std::string> cv_playerKey;
 extern CVar<std::string> cv_suit;
 extern CVar<bool> cv_visor;
 extern CVar<bool> cv_friendlyFire;

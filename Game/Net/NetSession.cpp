@@ -117,6 +117,7 @@ struct NetHost::Client
     PeerId peer = kInvalidPeer;
     uint8_t playerId = 0;
     std::string name;
+    std::string key;
     bool welcomed = false;
     // Inputs the host has been sent but not yet run, oldest first
     std::vector<InputCommand> pending;
@@ -298,6 +299,7 @@ void NetHost::HandleJoin(PeerId peer, BitReader& reader)
     client->peer = peer;
     client->playerId = playerId;
     client->name = join.name.empty() ? "operator" : join.name;
+    client->key = join.key;
     if (!client->controller.Init(*m_physics, m_playerConfig, m_spawnFor ? m_spawnFor(playerId) : m_spawn))
     {
         PRED_LOG_ERROR(Network, "Could not create a body for peer {}", peer);
@@ -513,6 +515,17 @@ void NetHost::HandlePacket(const NetPacket& packet)
             return;
         }
         m_loadouts.push_back({client->playerId, std::move(message)});
+        break;
+    }
+
+    case MessageType::Document:
+    {
+        const Client* client = FindClient(packet.peer);
+        DocumentPart part;
+        if (client != nullptr && client->welcomed && ReadDocumentPart(reader, part) && part.kind == DocumentKind::Kit && part.parts == 1)
+        {
+            m_kits.push_back({client->playerId, std::string(part.bytes.begin(), part.bytes.end())});
+        }
         break;
     }
 
@@ -1126,6 +1139,18 @@ void NetHost::SetStruggle(uint8_t playerId, float struggle)
     }
 }
 
+std::string NetHost::KeyOf(uint8_t player) const
+{
+    for (const auto& client : m_clients)
+    {
+        if (client->playerId == player)
+        {
+            return client->key;
+        }
+    }
+    return {};
+}
+
 void NetHost::RemoveClient(PeerId peer)
 {
     const auto found = std::find_if(m_clients.begin(), m_clients.end(),
@@ -1139,7 +1164,13 @@ void NetHost::RemoveClient(PeerId peer)
     // What the host handed them goes back to the world, at their feet
     Departure departure;
     departure.player = (*found)->playerId;
-    departure.position = (*found)->controller.State().position;
+    const PlayerState& state = (*found)->controller.State();
+    departure.position = state.position;
+    departure.yaw = state.yaw;
+    departure.pitch = state.pitch;
+    departure.health = state.health;
+    departure.alive = state.alive;
+    departure.name = (*found)->name;
     for (const auto& [item, count] : (*found)->carried)
     {
         if (count > 0)
@@ -1351,7 +1382,7 @@ NetClient::~NetClient()
 }
 
 bool NetClient::Connect(std::unique_ptr<Transport> transport, const std::string& address, uint16_t port,
-                        const std::string& name, const Config& config)
+                        const std::string& name, const Config& config, const std::string& key)
 {
     if (transport == nullptr || !transport->Connect(address, port))
     {
@@ -1361,6 +1392,7 @@ bool NetClient::Connect(std::unique_ptr<Transport> transport, const std::string&
     m_transport = std::move(transport);
     m_config = config;
     m_name = name;
+    m_key = key;
     m_welcomed = false;
     m_rejection = JoinRejection::None;
     m_sequence = 0;
@@ -1390,6 +1422,7 @@ void NetClient::SendJoin()
     WriteMessageHeader(writer, MessageType::Join);
     JoinMessage join;
     join.name = m_name;
+    join.key = m_key;
     WriteJoin(writer, join);
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
 }
@@ -1681,6 +1714,21 @@ void NetClient::SendLoadout(const LoadoutMessage& kit)
     WriteMessageHeader(writer, MessageType::Loadout);
     WriteLoadout(writer, kit);
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
+}
+
+void NetClient::SendKit(const std::string& text)
+{
+    if (m_transport == nullptr || !m_welcomed || text.empty() || text.size() > DocumentPart::kMaxBytes)
+    {
+        return;
+    }
+    for (const DocumentPart& part : SplitDocument(DocumentKind::Kit, 0, text))
+    {
+        BitWriter writer;
+        WriteMessageHeader(writer, MessageType::Document);
+        WriteDocumentPart(writer, part);
+        SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
+    }
 }
 
 void NetClient::SendCommand(const std::string& line)

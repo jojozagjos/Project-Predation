@@ -535,7 +535,38 @@ WeaponVisual BuildWeaponVisual(const WeaponDefinition& definition, TextureLibrar
         const ModelAsset marker = MissingModel(definition);
         return FromModel(marker, definition, nullptr, textures);
     }
-    return FromModel(*model, definition, model, textures);
+    WeaponVisual visual = FromModel(*model, definition, model, textures);
+    if (!definition.fittingModel.empty())
+    {
+        // On the end of the barrel, which is then that much longer
+        float along = 0.0f;
+        for (WeaponVisual::Part& part : FittingParts(definition.fittingModel, textures))
+        {
+            along = std::max(along, part.high.z);
+            part.rest = glm::translate(glm::mat4(1.0f), visual.muzzle) * part.rest;
+            visual.parts.push_back(std::move(part));
+        }
+        visual.muzzle.z += along;
+    }
+    return visual;
+}
+
+std::vector<WeaponVisual::Part> FittingParts(const std::string& model, TextureLibrary* textures)
+{
+    static std::unordered_map<std::string, std::shared_ptr<const ModelAsset>> read;
+    std::shared_ptr<const ModelAsset>& asset = read[model];
+    if (asset == nullptr)
+    {
+        auto loaded = std::make_shared<ModelAsset>();
+        const std::filesystem::path file = ModelPath(model);
+        if (file.empty() || !loaded->LoadFromFile(file))
+        {
+            PRED_LOG_ERROR(Gameplay, "The fitting '{}' has no model to load", model);
+            return {};
+        }
+        asset = std::move(loaded);
+    }
+    return FromModel(*asset, WeaponDefinition{}, nullptr, textures).parts;
 }
 
 ModelAsset StarterWeaponModel(const WeaponDefinition& definition)

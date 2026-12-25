@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <fstream>
 
 namespace pred
@@ -224,7 +225,59 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
         return false;
     }
 
+    m_fittings.clear();
+    for (const auto& node : json.value("fittings", nlohmann::json::array()))
+    {
+        WeaponFitting fitting;
+        ReadField(node, "key", fitting.key);
+        ReadField(node, "name", fitting.name);
+        ReadField(node, "model", fitting.model);
+        ReadField(node, "fits", fitting.fits);
+        ReadField(node, "cost", fitting.cost);
+        ReadField(node, "noise", fitting.noise);
+        ReadField(node, "damage", fitting.damage);
+        ReadField(node, "kick", fitting.kick);
+        ReadField(node, "aim_seconds", fitting.aimSeconds);
+        ReadField(node, "spread_hip", fitting.spreadHip);
+        ReadField(node, "unseen", fitting.unseen);
+        ReadField(node, "hides_flash", fitting.hidesFlash);
+        std::erase_if(fitting.fits, [&](const std::string& weapon) { return IdOf(weapon) == kInvalidWeapon; });
+        if (!fitting.key.empty() && !fitting.fits.empty())
+        {
+            m_fittings.push_back(std::move(fitting));
+        }
+    }
+
     PRED_LOG_INFO(Gameplay, "Loaded {} weapons from {}", m_weapons.size() - 1, file.string());
+    return true;
+}
+
+bool WeaponDatabase::Fit(const std::string& weapon, const std::string& fitting)
+{
+    WeaponDefinition* definition = Mutable(IdOf(weapon));
+    if (definition == nullptr || definition->fitting == fitting)
+    {
+        return false;
+    }
+    const auto on = std::find_if(m_fittings.begin(), m_fittings.end(), [&](const WeaponFitting& each)
+                                 { return each.key == fitting && std::find(each.fits.begin(), each.fits.end(), weapon) != each.fits.end(); });
+    if (on == m_fittings.end() && definition->fitting.empty())
+    {
+        return false;
+    }
+    const Plain& plain = m_plain.try_emplace(definition->id, Plain{definition->damage, definition->recoilPitch, definition->recoilYaw, definition->aimSeconds, definition->spreadHip})
+                             .first->second;
+    const WeaponFitting with = on != m_fittings.end() ? *on : WeaponFitting{};
+    definition->fitting = with.key;
+    definition->fittingModel = with.model;
+    definition->noise = with.noise;
+    definition->hidesFlash = with.hidesFlash;
+    definition->unseen = with.unseen;
+    definition->damage = plain.damage * with.damage;
+    definition->recoilPitch = plain.recoilPitch * with.kick;
+    definition->recoilYaw = plain.recoilYaw * with.kick;
+    definition->aimSeconds = plain.aimSeconds * with.aimSeconds;
+    definition->spreadHip = plain.spreadHip * with.spreadHip;
     return true;
 }
 

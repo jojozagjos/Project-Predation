@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <type_traits>
 
 namespace pred
 {
@@ -827,6 +828,124 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     PlaceExtra(plan, site, seed);
     Trim(plan, seed, budget);
     return plan;
+}
+
+namespace
+{
+// Every field of a mission that is saved, by its name
+template <typename State, typename Field>
+void EachField(State& state, Field&& field)
+{
+    field("stage", state.stage);
+    field("powered", state.powered);
+    field("progress", state.progress);
+    field("recovered", state.recovered);
+    field("aboard", state.aboard);
+    field("readings", state.readings);
+    field("markers", state.markers);
+    field("rack", state.rack);
+    field("plant", state.plant);
+    field("primed", state.primed);
+    field("valves", state.valves);
+    field("seen", state.seen);
+    field("beacon", state.beacon);
+    field("bearing", state.bearing);
+    field("tilt", state.tilt);
+    field("cored", state.cored);
+    field("cased", state.cased);
+    field("drillAt", state.drillAt);
+    field("depth", state.depth);
+    field("heat", state.heat);
+    field("motor", state.motor);
+    field("bound", state.bound);
+    field("boardOpen", state.boardOpen);
+    field("boardMain", state.boardMain);
+    field("boardOn", state.boardOn);
+    field("found", state.found);
+    field("typed", state.typed);
+    field("typedCount", state.typedCount);
+    field("unlocked", state.unlocked);
+    field("supplied", state.supplied);
+    field("boxScrews", state.boxScrews);
+    field("boxIsolator", state.boxIsolator);
+    field("boxFuses", state.boxFuses);
+    field("boxSpared", state.boxSpared);
+    field("fed", state.fed);
+    field("cabinetOpen", state.cabinetOpen);
+    field("feedMain", state.feedMain);
+    field("feedStandby", state.feedStandby);
+    field("changeover", state.changeover);
+    field("changeoverBack", state.changeoverBack);
+    field("extra", state.extra);
+}
+
+template <typename Value>
+void ReadField(const nlohmann::json& json, const char* name, Value& value)
+{
+    const auto found = json.find(name);
+    if (found == json.end())
+    {
+        return;
+    }
+    if constexpr (std::is_same_v<Value, bool>)
+    {
+        value = found->is_boolean() ? found->get<bool>() : value;
+    }
+    else if constexpr (std::is_enum_v<Value>)
+    {
+        value = found->is_number_integer() ? static_cast<Value>(found->get<int>()) : value;
+    }
+    else
+    {
+        value = found->is_number() ? found->get<Value>() : value;
+    }
+}
+} // namespace
+
+nlohmann::json MissionState::ToJson() const
+{
+    nlohmann::json out = nlohmann::json::object();
+    EachField(*this, [&out](const char* name, const auto& value)
+              {
+                  using Value = std::decay_t<decltype(value)>;
+                  if constexpr (std::is_enum_v<Value>)
+                  {
+                      out[name] = static_cast<int>(value);
+                  }
+                  else
+                  {
+                      out[name] = value;
+                  }
+              });
+    out["survey"] = nlohmann::json::array();
+    for (const Marker& marker : survey)
+    {
+        out["survey"].push_back({{"setup", marker.setup}, {"legs", marker.legs}, {"ground", marker.ground}, {"read", marker.read}});
+    }
+    return out;
+}
+
+void MissionState::Read(const nlohmann::json& json)
+{
+    if (!json.is_object())
+    {
+        return;
+    }
+    EachField(*this, [&json](const char* name, auto& value) { ReadField(json, name, value); });
+    stage = std::clamp(stage, Stage::None, Stage::Over);
+    if (const auto kept = json.find("survey"); kept != json.end() && kept->is_array())
+    {
+        for (size_t m = 0; m < survey.size() && m < kept->size(); ++m)
+        {
+            if ((*kept)[m].is_object())
+            {
+                ReadField((*kept)[m], "setup", survey[m].setup);
+                ReadField((*kept)[m], "legs", survey[m].legs);
+                ReadField((*kept)[m], "ground", survey[m].ground);
+                ReadField((*kept)[m], "read", survey[m].read);
+            }
+        }
+    }
 }
 
 namespace MissionRules

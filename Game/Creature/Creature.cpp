@@ -2050,6 +2050,14 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         m_position = StepOnFloor(step, crawl);
     }
 
+    // Its head up against something: a step back from it
+    if (!intent.move && m_reach == Reaching::No && m_action.kind == RigAction::None && glm::length(m_rig.Shoved()) > 0.04f)
+    {
+        const glm::vec3 back = m_rig.Shoved();
+        const float far = glm::length(back);
+        m_position = StepOnFloor(back / far * std::min(far * 3.0f, 1.0f) * dt, crawl);
+    }
+
     // Room for each other
     constexpr float kPersonalSpace = 1.8f;
     glm::vec3 push{0.0f};

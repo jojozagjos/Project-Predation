@@ -113,6 +113,7 @@ struct ShipHullLook
     glm::vec3 primary{0.26f, 0.27f, 0.285f};
     glm::vec3 secondary{0.09f, 0.095f, 0.1f};
     glm::vec3 accent{0.92f, 0.52f, 0.14f};
+    int pattern = 0; // HullPattern::kNames
     int drive = 0;
     int sensors = 0; // a mast; then a dish
     std::vector<std::string> modules; // in each slot, its key

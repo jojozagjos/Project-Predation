@@ -191,12 +191,26 @@ public:
     void SetCarried(uint8_t player, uint16_t item, int count);
     // Players who have just been let in
     std::vector<uint8_t> TakeJoined() { return std::exchange(m_joined, {}); }
+    // Which player that is, the same each time they come back (JoinMessage::key); empty if they never said
+    std::string KeyOf(uint8_t player) const;
+    // What clients last said they have on them, with who
+    struct KitTold
+    {
+        uint8_t player = 0;
+        std::string text;
+    };
+    std::vector<KitTold> TakeKits() { return std::exchange(m_kits, {}); }
 
     // Somebody who has gone, and what they were carrying when they went
     struct Departure
     {
         uint8_t player = 0;
         glm::vec3 position{0.0f};
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        float health = 100.0f;
+        bool alive = true;
+        std::string name;
         std::vector<std::pair<uint16_t, int>> carried;
     };
     std::vector<Departure> TakeDeparted() { return std::exchange(m_departed, {}); }
@@ -299,6 +313,7 @@ private:
     uint32_t m_tick = 0;
     std::vector<uint8_t> m_joined;
     std::vector<Departure> m_departed;
+    std::vector<KitTold> m_kits;
     Config m_config;
     PhysicsWorld* m_physics = nullptr;
     PlayerConfig m_playerConfig;
@@ -349,8 +364,10 @@ public:
     NetClient& operator=(const NetClient&) = delete;
 
     bool Connect(std::unique_ptr<Transport> transport, const std::string& address, uint16_t port,
-                 const std::string& name, const Config& config);
+                 const std::string& name, const Config& config, const std::string& key = {});
     void Disconnect();
+    // What is on them, slot by slot, for the host to keep
+    void SendKit(const std::string& text);
 
     bool Connecting() const { return m_transport != nullptr && !m_welcomed; }
     bool Connected() const { return m_welcomed; }
@@ -489,6 +506,7 @@ private:
     ReconciliationResult m_lastReconciliation;
     glm::vec3 m_visualError{0.0f};
     std::string m_name;
+    std::string m_key;
     float m_clock = 0.0f;
     float m_joinTimer = 0.0f;
     uint32_t m_sequence = 0;

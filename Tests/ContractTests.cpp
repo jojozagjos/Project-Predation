@@ -649,6 +649,19 @@ TEST_CASE("At the yard ships are bought and kept, and a module bought goes in an
     const glm::vec3 colour = ShipTerminal::PaintedColour(red.value);
     CHECK(colour.r > colour.g * 3.0f);
     CHECK(colour.r > colour.b * 3.0f);
+    // The pattern they lie in, kept with the colours
+    workshop.Draw(canvas, campaign, {ShipTerminal::Page::Paint, 0, 0}, words);
+    ShipTerminal::Press laid;
+    for (int x = 430; x < 1000 && ShipTerminal::PaintedPart(laid.value) != ShipTerminal::kPattern; x += 10)
+    {
+        laid = workshop.Hit(x + 120, 535);
+    }
+    REQUIRE(laid.kind == ShipTerminal::Press::Kind::Paint);
+    REQUIRE(ShipTerminal::PaintedPart(laid.value) == ShipTerminal::kPattern);
+    ShipTerminal::PutPaint(campaign.colors, laid.value);
+    CHECK(campaign.colors.pattern > 0);
+    REQUIRE(CampaignState::FromJson(campaign.ToJson(), loaded));
+    CHECK(loaded.colors.pattern == campaign.colors.pattern);
     // A yard sells the same range every visit, the always ones among it
     CHECK(armoury.YardRange("1:0:0") == armoury.YardRange("1:0:0"));
     for (const int m : {drive, static_cast<int>(armoury.FindModule("cargo") - armoury.Modules().data())})

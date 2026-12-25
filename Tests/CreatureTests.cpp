@@ -637,6 +637,72 @@ uint32_t CunningSeed()
 
 } // namespace
 
+TEST_CASE("A round past it is known for what it is: whose, and roughly where from", "[creature][hearing]")
+{
+    const uint32_t seed = GENERATE(1u, 5u, 7u, 23u, 42u, 99u);
+    INFO("seed " << seed << ": " << Hunter(seed).Describe());
+    CreatureHarness harness(seed);
+    glm::vec3 at;
+    glm::vec3 player;
+    REQUIRE(OpenView(harness, 8.0f, at, player));
+    harness.creature->SetShownState(at, glm::pi<float>(), 0.0f, 0.0f, true);
+    const std::vector<SensedPlayer> players{Somebody(1, player)};
+    harness.Run(0.3f, players);
+    REQUIRE(harness.TrackOf(1)->exposure == 0.0f);
+    REQUIRE_FALSE(harness.creature->Brain().Sees(1));
+
+    const glm::vec3 muzzle = player + glm::vec3(0.0f, 1.5f, 0.0f);
+    harness.creature->Brain().OnShotPast(1, muzzle, harness.time);
+    const CreatureBrain::Track* track = harness.TrackOf(1);
+    REQUIRE(track != nullptr);
+    CHECK(track->confidence >= 0.7f);
+    CHECK(glm::distance(glm::vec2(track->lastKnown.x, track->lastKnown.z), glm::vec2(muzzle.x, muzzle.z)) < 3.0f);
+    // Not carrying on as if nothing had happened
+    harness.Run(0.5f, players);
+    INFO("its mind:" << MindOf(*harness.creature));
+    CHECK(harness.creature->Brain().Current() != Behavior::Roam);
+    CHECK(harness.creature->Brain().Current() != Behavior::Feed);
+}
+
+TEST_CASE("A suppressed shot across the site goes unheard, and a near one is only roughly placed", "[creature][hearing]")
+{
+    const uint32_t seed = GENERATE(1u, 5u, 23u, 99u);
+    INFO("seed " << seed << ": " << Hunter(seed).Describe());
+    const auto quiet = [](const glm::vec3& at)
+    {
+        Noise shot;
+        shot.kind = NoiseKind::Gunshot;
+        shot.reach = NoiseReach::kGunshot * 0.15f;
+        shot.position = at;
+        shot.muffled = true;
+        return shot;
+    };
+    CreatureHarness far(seed);
+    const glm::vec3 start = far.creature->Position();
+    far.Run(0.5f, {}, {quiet(start + glm::vec3(60.0f, 0.5f, 0.0f))});
+    CHECK(far.creature->Brain().Interest().resolved);
+
+    CreatureHarness near(seed);
+    near.Run(0.3f, {}, {quiet(start + glm::vec3(4.0f, 0.5f, 0.0f))});
+    CHECK_FALSE(near.creature->Brain().Interest().resolved);
+}
+
+TEST_CASE("Only the first shot at something that has not found you is one it never saw coming", "[creature][hearing]")
+{
+    CreatureHarness unknowing(5);
+    unknowing.Run(0.5f, {});
+    CHECK(unknowing.creature->Brain().Unaware(1));
+    unknowing.creature->TakeDamage(1.0f, 1, unknowing.creature->Position() + glm::vec3(12.0f, 1.0f, 0.0f), unknowing.time);
+    CHECK_FALSE(unknowing.creature->Brain().Unaware(1));
+
+    CreatureHarness watching(5);
+    glm::vec3 at;
+    glm::vec3 player;
+    REQUIRE(OpenView(watching, 6.0f, at, player));
+    watching.Run(2.0f, {Somebody(1, player)});
+    CHECK_FALSE(watching.creature->Brain().Unaware(1));
+}
+
 TEST_CASE("Dead is dead: its mind stops, and a strike it was winding up never lands", "[creature][death]")
 {
     CreatureHarness harness(5);

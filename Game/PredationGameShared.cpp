@@ -187,6 +187,7 @@ CVar<std::string> cv_lastAddress{"net.last_address", "127.0.0.1", "Address the j
 CVar<int> cv_lastPort{"net.last_port", kDefaultPort, "Port the join box opens with", CVarFlags::Archive};
 CVar<std::string> cv_playerName{"net.name", "operator", "What other players see you called",
                                 CVarFlags::Archive};
+CVar<std::string> cv_playerKey{"net.player_key", "", "Which player you are, for a campaign to know you by when you come back (made up once, at random)", CVarFlags::Archive};
 // How this player's suit is made up (SuitChoice::Bits), as they left it at the suit locker
 CVar<std::string> cv_suit{"player.suit_made", "", "How your suit is made up in each campaign (empty: as issued): set at the suit locker", CVarFlags::Archive};
 CVar<bool> cv_visor{"hud.visor", true, "See out through the helmet: its rim at the edge of the view", CVarFlags::Archive};

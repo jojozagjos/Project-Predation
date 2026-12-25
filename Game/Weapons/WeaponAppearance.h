@@ -79,6 +79,9 @@ void ApplyWeaponSockets(WeaponVisual& visual, const ModelAsset& model,
 
 WeaponVisual BuildWeaponVisual(const WeaponDefinition& definition, TextureLibrary* textures = nullptr);
 
+// A fitting by itself
+std::vector<WeaponVisual::Part> FittingParts(const std::string& model, TextureLibrary* textures = nullptr);
+
 // The same, from a model already in memory
 WeaponVisual BuildWeaponVisualFrom(const ModelAsset& model, const WeaponDefinition& definition,
                                    TextureLibrary* textures = nullptr);

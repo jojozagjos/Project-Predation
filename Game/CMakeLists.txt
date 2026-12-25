@@ -36,6 +36,7 @@ set(PRED_GAME_SOURCES
     PredationGameGround.cpp
     PredationGamePower.cpp
     PredationGameImpacts.cpp
+    PredationGameMoment.cpp
     PredationGameSiteKept.cpp
     PredationGamePlant.cpp
     PredationGameKinds.cpp
@@ -246,6 +247,7 @@ set(PRED_GAME_SOURCES
     World/CaveWorks.cpp
     World/ThinIce.cpp
     World/SiteRoad.cpp
+    World/HullPattern.cpp
     World/ShipMap.cpp
     World/WayIn.h
     World/WayIn.cpp

@@ -215,6 +215,8 @@ bool PredationGame::DoCampaignAction(uint8_t player, CampaignAction action, int 
     case CampaignAction::BuyGood:
     case CampaignAction::FitUpgrade:
     case CampaignAction::BuySuit:
+    case CampaignAction::BuyGun:
+    case CampaignAction::FitGun:
     case CampaignAction::StudySample:
     case CampaignAction::MakeSupply:
     case CampaignAction::TakeShip:
@@ -824,6 +826,7 @@ void PredationGame::UpdateTravel(float dt)
     look.primary = m_campaign.colors.primary;
     look.secondary = m_campaign.colors.secondary;
     look.accent = m_campaign.colors.accent;
+    look.pattern = m_campaign.colors.pattern;
     look.drive = std::min(m_campaign.Upgrade("travel"), m_armouryRules.Hull(m_campaign.ship, "travel"));
     look.sensors = std::min(m_campaign.Upgrade("sensors"), m_armouryRules.Hull(m_campaign.ship, "sensors"));
     look.modules = m_campaign.modules;

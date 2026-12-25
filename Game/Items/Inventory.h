@@ -33,6 +33,8 @@ public:
     // Returns how many were actually stored, filling existing stacks before opening a new slot
     int Add(const ItemDatabase& database, ItemId item, int count = 1, int rounds = -1,
             int reserve = -1, int side = -1);
+    // Into that slot as it is; false if there is no such slot or something is in it
+    bool Put(int index, const Slot& what);
     // Writes the state of what is in a slot back into it
     void SetSlotAmmo(int index, int rounds, int reserve, int side = -1);
     bool CanAdd(const ItemDatabase& database, ItemId item, int count = 1) const;

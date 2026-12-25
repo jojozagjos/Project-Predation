@@ -24,7 +24,6 @@ constexpr float kInSand = 0.034f;
 constexpr float kInDust = 0.026f;
 constexpr float kInDirt = 0.011f;
 constexpr float kInMud = 0.045f;
-constexpr float kInGrass = 0.016f;
 constexpr float kInGravel = 0.007f;
 // How long a mark lasts in still air, seconds
 constexpr double kFillsIn = 1500.0;
@@ -83,12 +82,6 @@ PredationGame::Soft PredationGame::SoftAt(const glm::vec3& at) const
     {
         soft.depth = glm::mix(kInDirt, kInMud, wet);
         soft.moves = glm::mix(0.4f, 0.75f, wet);
-    }
-    else if (under == "grass")
-    {
-        // An outpost's is kept, short and firm
-        soft.depth = ground == &m_outpostGround ? 0.0f : glm::mix(kInGrass, kInMud * 0.6f, wet);
-        soft.moves = glm::mix(0.15f, 0.5f, wet);
     }
     else if (under == "gravel")
     {

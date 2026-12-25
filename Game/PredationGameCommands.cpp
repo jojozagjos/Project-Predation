@@ -1856,7 +1856,7 @@ void PredationGame::RegisterNetCommands()
             auto transport = CreateUdpTransport();
             transport->SetConditions(m_simulatedConditions);
             NetClient::Config config;
-            if (!m_client.Connect(std::move(transport), address, port, PlayerName(), config))
+            if (!m_client.Connect(std::move(transport), address, port, PlayerName(), config, MyKey()))
             {
                 m_app->GetConsole().PrintError("Could not reach " + address);
                 return;

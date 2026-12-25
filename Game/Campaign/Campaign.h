@@ -30,6 +30,7 @@ struct CampaignState
         glm::vec3 primary{0.26f, 0.27f, 0.285f};
         glm::vec3 secondary{0.09f, 0.095f, 0.1f};
         glm::vec3 accent{0.92f, 0.52f, 0.14f};
+        int pattern = 0; // how they lie on the ship (HullPattern::kNames)
         // The shuttle's own
         glm::vec3 shuttleHull{0.26f, 0.27f, 0.285f};
         glm::vec3 shuttleTrim{0.09f, 0.095f, 0.1f};
@@ -155,6 +156,9 @@ struct CampaignState
     std::map<std::string, int> ownedModules;
     // The suit parts, patterns and visors they have bought
     std::vector<std::string> suitParts;
+    // Fittings bought for the guns ("suppressor:sidearm"), and which gun has which on
+    std::vector<std::string> gunParts;
+    std::map<std::string, std::string> gunsFitted;
     // A job they went down to, however it went
     struct Job
     {
@@ -218,6 +222,8 @@ struct CampaignState
     std::map<std::string, int> studied;
     // What the creatures have learnt of the crew, over the whole campaign (TacticLearner::ToJson)
     nlohmann::json learned = nlohmann::json::object();
+    // The moment it was saved at: who was where with what, and the site as far as the work there had got (PredationGameMoment)
+    nlohmann::json moment = nlohmann::json::object();
     nlohmann::json extra = nlohmann::json::object();
 
     // A body's and a region's key

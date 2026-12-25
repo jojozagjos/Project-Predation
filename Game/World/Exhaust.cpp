@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <string>
 
 namespace pred::Exhaust
@@ -105,10 +106,25 @@ void Plume(const Jet& jet, const Look& look, float burn, double seconds, std::ve
         sprite.alpha = alpha;
         sprites.push_back(sprite);
     };
-    // The flame itself, one inside another
-    blot(jet.at + jet.out * (reach * 0.36f), r * 2.6f, reach * 1.05f, look.edge, 0.3f * hard);
-    blot(jet.at + jet.out * (reach * 0.24f), r * 1.7f, reach * 0.7f, glm::mix(look.edge, look.core, 0.5f), 0.45f * hard);
-    blot(jet.at + jet.out * (reach * 0.13f), r * 1.05f, reach * 0.42f, look.core, 0.8f * hard);
+    // The flame itself, one inside another, none of it back through the plate it comes out of
+    blot(jet.at + jet.out * (reach * 0.52f), r * 2.6f, reach * 1.05f, look.edge, 0.3f * hard);
+    blot(jet.at + jet.out * (reach * 0.35f), r * 1.7f, reach * 0.7f, glm::mix(look.edge, look.core, 0.5f), 0.45f * hard);
+    blot(jet.at + jet.out * (reach * 0.21f), r * 1.05f, reach * 0.42f, look.core, 0.8f * hard);
+    // The throat alight, seen up the bell
+    for (const auto& [out, wide, strength] : {std::tuple{0.06f, 1.9f, 0.75f}, std::tuple{0.45f, 1.7f, 0.4f}})
+    {
+        Sprite throat;
+        throat.at = jet.at + jet.out * (r * out + 0.25f); // clear of the plate, or it fades into it
+        throat.look = Sprite::Look::Soft;
+        throat.glow = 1.0f;
+        throat.size = r * wide;
+        throat.length = r * wide;
+        throat.along = up;
+        throat.across = side;
+        throat.colour = glm::mix(look.core, look.edge, out);
+        throat.alpha = strength * hard * flicker;
+        sprites.push_back(throat);
+    }
     // In air the flame is squeezed and swells again, brighter where it is narrow
     for (int k = 0; k < 4 && look.air > 0.2f; ++k)
     {
@@ -130,7 +146,7 @@ void Plume(const Jet& jet, const Look& look, float burn, double seconds, std::ve
         const float age = glm::fract(run);
         const float turn = std::floor(run) * 2.4f + n * 2.399963f;
         const float off = r * (0.25f + 0.55f * Hash(turn)) * (0.6f + 1.1f * age);
-        const glm::vec3 at = jet.at + jet.out * (reach * (0.05f + 1.25f * age)) + (side * std::cos(turn) + up * std::sin(turn)) * off;
+        const glm::vec3 at = jet.at + jet.out * (reach * 1.25f * age + r * (0.8f + 0.9f * age)) + (side * std::cos(turn) + up * std::sin(turn)) * off;
         blot(at, r * (0.45f + 0.75f * age), r * (1.6f + 1.8f * age), glm::mix(look.core, look.edge, glm::smoothstep(0.0f, 0.45f, age)),
              0.26f * hard * (1.0f - age) * (1.0f - age) * glm::smoothstep(0.0f, 0.06f, age));
     }

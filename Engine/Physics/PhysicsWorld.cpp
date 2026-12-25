@@ -1002,43 +1002,55 @@ RayHit PhysicsWorld::RayCastStatic(const glm::vec3& origin, const glm::vec3& dir
 
 std::vector<glm::vec3> PhysicsWorld::StaticTriangles() const
 {
-    std::vector<glm::vec3> triangles;
+    return StaticTrianglesLater()();
+}
+
+std::function<std::vector<glm::vec3>()> PhysicsWorld::StaticTrianglesLater() const
+{
+    // Each shape is kept by what holds it, and none is ever changed
+    std::vector<JPH::TransformedShape> shapes;
     const Impl& impl = *m_impl;
     if (!impl.initialized)
     {
-        return triangles;
+        return [] { return std::vector<glm::vec3>(); };
     }
 
     const JPH::BodyInterface& bodies = impl.system->GetBodyInterface();
-    // Everything, however far away
-    const JPH::AABox everywhere(JPH::Vec3::sReplicate(-1.0e5f), JPH::Vec3::sReplicate(1.0e5f));
-    constexpr int kBatch = 256; // comfortably over Jolt's minimum request of 32
-    std::vector<JPH::Float3> corners(static_cast<size_t>(kBatch) * 3);
-
+    shapes.reserve(impl.records.size());
     for (const auto& [rawId, record] : impl.records)
     {
-        if (record.motion != BodyMotion::Static)
+        if (record.motion == BodyMotion::Static)
         {
-            continue;
-        }
-        const JPH::TransformedShape shape = bodies.GetTransformedShape(JPH::BodyID(rawId));
-        JPH::TransformedShape::GetTrianglesContext context;
-        shape.GetTrianglesStart(context, everywhere, JPH::RVec3::sZero());
-        for (;;)
-        {
-            const int found = shape.GetTrianglesNext(context, kBatch, corners.data());
-            if (found <= 0)
-            {
-                break;
-            }
-            for (int i = 0; i < found * 3; ++i)
-            {
-                const JPH::Float3& corner = corners[static_cast<size_t>(i)];
-                triangles.emplace_back(corner.x, corner.y, corner.z);
-            }
+            shapes.push_back(bodies.GetTransformedShape(JPH::BodyID(rawId)));
         }
     }
-    return triangles;
+    return [shapes = std::move(shapes)]
+    {
+        // Everything, however far away
+        const JPH::AABox everywhere(JPH::Vec3::sReplicate(-1.0e5f), JPH::Vec3::sReplicate(1.0e5f));
+        constexpr int kBatch = 256; // comfortably over Jolt's minimum request of 32
+        std::vector<JPH::Float3> corners(static_cast<size_t>(kBatch) * 3);
+        std::vector<glm::vec3> triangles;
+        for (const JPH::TransformedShape& shape : shapes)
+        {
+            JPH::TransformedShape::GetTrianglesContext context;
+            shape.GetTrianglesStart(context, everywhere, JPH::RVec3::sZero());
+            for (;;)
+            {
+                const int found = shape.GetTrianglesNext(context, kBatch, corners.data());
+                if (found <= 0)
+                {
+                    break;
+                }
+                for (int i = 0; i < found * 3; ++i)
+                {
+                    const JPH::Float3& corner = corners[static_cast<size_t>(i)];
+                    triangles.emplace_back(corner.x, corner.y, corner.z);
+                }
+            }
+        }
+        return triangles;
+    };
 }
 
 std::vector<PhysicsWorld::StaticOverlap> PhysicsWorld::FindStaticOverlaps(float minPenetration) const

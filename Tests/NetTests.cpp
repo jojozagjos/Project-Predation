@@ -283,6 +283,7 @@ TEST_CASE("A join and a welcome round-trip", "[net][protocol]")
     WriteMessageHeader(writer, MessageType::Join);
     JoinMessage join;
     join.name = "operator-two";
+    join.key = "0a1b2c3d4e5f6071";
     WriteJoin(writer, join);
     const std::vector<uint8_t>& bytes = writer.Finish();
 
@@ -295,6 +296,7 @@ TEST_CASE("A join and a welcome round-trip", "[net][protocol]")
     REQUIRE(ReadJoin(reader, received));
     CHECK(received.protocolVersion == kProtocolVersion);
     CHECK(received.name == "operator-two");
+    CHECK(received.key == "0a1b2c3d4e5f6071");
 
     BitWriter reply;
     WriteMessageHeader(reply, MessageType::Welcome);

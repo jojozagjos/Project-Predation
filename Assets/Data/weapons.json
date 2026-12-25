@@ -158,5 +158,11 @@
       "color": [ 0.15, 0.16, 0.15 ],
       "muzzle_forward": 0.45
     }
+  ],
+
+  "_fittings": "What goes on a gun: bought at an outpost's workshop for one kind of gun, then on or off at the ship's armoury for all the crew's. Each number is what is left of it: noise 0.35 is heard from about a third as far.",
+  "fittings": [
+    {"key": "suppressor", "name": "Suppressor", "model": "suppressor", "fits": ["sidearm", "carbine", "rifle"], "cost": 500,
+     "noise": 0.15, "unseen": 2.0, "kick": 0.75, "aim_seconds": 1.1, "hides_flash": true}
   ]
 }

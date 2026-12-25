@@ -476,7 +476,7 @@ void PredationGame::RenderPlanetShot()
             found->second->SetShot(kPhotoSize, m_shotPixels);
         }
     }
-    if (m_shotWanted.empty() || m_shotWantedFor <= 0 || m_mapOpen)
+    if (m_shotWanted.empty() || m_shotWantedFor <= 0 || m_mapOpen || (m_loadoutOpen && m_loadoutGuns))
     {
         return;
     }
