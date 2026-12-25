@@ -281,6 +281,7 @@ public:
     std::vector<CorpsePart> LeaveCorpse(Scene& scene, glm::vec3& middle) const;
     bool IsCollapsed() const { return m_ragdoll.Active(); }
     const Ragdoll& GetRagdoll() const { return m_ragdoll; }
+    Ragdoll& GetRagdoll() { return m_ragdoll; }
     void SetWater(const WaterQuery* water) { m_ragdoll.SetWater(water); }
 
     void DebugDraw(class DebugDraw& draw) const;
@@ -600,7 +601,7 @@ private:
     // How far each palm has been brought onto the part it has hold of
     std::array<float, 2> m_palmOnto{};
     void BuildGunShapes();
-    const GunShape* GunPartAt(const glm::vec3& at, float within) const;
+    const GunShape* GunPartAt(const glm::vec3& at, float within, const SolidShape* had) const;
     void FitToGun(int side, const glm::mat4& hand, float dt);
     // How far each hand is off the weapon, a clip having it elsewhere
     std::array<float, 2> m_handAway{};
@@ -803,6 +804,7 @@ private:
     // Set when the body has just been put somewhere
     bool m_placeLimbs = true;
     Ragdoll m_ragdoll;
+    Pose m_poseBefore; // a frame ago
     std::vector<Entity> m_heldItemParts;
     // What each moves as, about where, and whether it is what lights up
     struct HeldPiece

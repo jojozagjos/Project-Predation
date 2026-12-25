@@ -2216,6 +2216,73 @@ void PredationGame::SendCreatureState()
     m_host.SendCreatureState(state);
 }
 
+LimpBody* PredationGame::LimpFor(LimpKind kind, uint8_t id)
+{
+    LimpBody* body = nullptr;
+    if (kind == LimpKind::Giant)
+    {
+        body = m_giant ? &m_giant->Limp() : nullptr;
+    }
+    else if (kind == LimpKind::Creature)
+    {
+        const auto found = std::find_if(m_creatures.begin(), m_creatures.end(), [&](const std::unique_ptr<Creature>& creature) { return creature->NetId() == id; });
+        body = found != m_creatures.end() ? &(*found)->Limp() : nullptr;
+    }
+    else if (id == LocalPlayerId())
+    {
+        body = &m_body.GetRagdoll().Body();
+    }
+    else if (RemoteAvatar* avatar = AvatarFor(id))
+    {
+        body = &avatar->body.GetRagdoll().Body();
+    }
+    return body != nullptr && body->Active() ? body : nullptr;
+}
+
+void PredationGame::SendLimps(float seconds)
+{
+    m_limpStill += seconds;
+    const bool still = m_limpStill > 1.0f;
+    m_limpStill = still ? 0.0f : m_limpStill;
+    m_limpTurn = !m_limpTurn;
+    if (!still && !m_limpTurn)
+    {
+        return;
+    }
+    const auto send = [&](LimpKind kind, uint8_t id)
+    {
+        const LimpBody* body = LimpFor(kind, id);
+        if (body == nullptr || (!still && body->Settled(m_app->GetPhysics())))
+        {
+            return;
+        }
+        LimpPose pose = body->Pose(m_app->GetPhysics());
+        m_limpSequence = static_cast<uint16_t>(m_limpSequence == 0xFFFF ? 1 : m_limpSequence + 1);
+        m_host.SendLimp({kind, id, m_limpSequence, pose.at, std::move(pose.off), std::move(pose.turn)});
+    };
+    send(LimpKind::Giant, 0);
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        send(LimpKind::Creature, creature->NetId());
+    }
+    send(LimpKind::Player, LocalPlayerId());
+    for (const RemotePlayerView& remote : RemotePlayers())
+    {
+        send(LimpKind::Player, remote.id);
+    }
+}
+
+void PredationGame::ApplyLimps()
+{
+    for (LimpMessage& limp : m_client.TakeLimps())
+    {
+        if (LimpBody* body = LimpFor(limp.kind, limp.id))
+        {
+            body->Follow({limp.at, std::move(limp.off), std::move(limp.turn)});
+        }
+    }
+}
+
 void PredationGame::ApplyCreatureState(const CreatureStateMessage& state)
 {
     ApplyGiantState(state.giant);
@@ -3419,7 +3486,7 @@ void PredationGame::RegisterCreatureCommands()
     console.RegisterCommand(
         "spawn_creature",
         "Make a creature, several of a kind, a giant or a leviathan, its words in any order: spawn_creature [seed] [ahead [metres [turn degrees]]] "
-        "[tiny|small|usual|big] [four|six|two|crawler|person] [plain|arms|swollen|longneck] [predator|territorial|timid|curious] [pack <how many>] [asleep|hungry|tired] "
+        "[tiny|small|usual|big] [four|six|two|crawler|person] [plain|arms|swollen] [predator|territorial|timid|curious] [pack <how many>] [asleep|hungry|tired] "
         "[a colour family: ember, blood, ochre, abyss, bone, moss, toxic, violet, ice, sand, iridescent, flesh, amber, jungle, slate, obsidian]; "
         "giant [heavy|starved|ribbed|swollen|upright|long] [light]; leviathan [serpent|eel|armoured|barbed|paddled|dragon|starved|gulper|ribbon|broad]",
         [this](const std::vector<std::string>& args)
@@ -3474,9 +3541,9 @@ void PredationGame::RegisterCreatureCommands()
                     temperament = word == "predator" ? Temperament::Predator : word == "territorial" ? Temperament::Territorial
                                   : word == "timid"  ? Temperament::Timid    : Temperament::Curious;
                 }
-                else if (word == "arms" || word == "longneck" || word == "plain" || (word == "swollen" && giant == 0))
+                else if (word == "arms" || word == "plain" || (word == "swollen" && giant == 0))
                 {
-                    wrong = word == "arms" ? Deformity::ManyArms : word == "longneck" ? Deformity::LongNeck : word == "plain" ? Deformity::None : Deformity::Swollen;
+                    wrong = word == "arms" ? Deformity::ManyArms : word == "plain" ? Deformity::None : Deformity::Swollen;
                     shape = word;
                 }
                 else if (word == "person")
@@ -3670,7 +3737,7 @@ void PredationGame::RegisterCreatureCommands()
                 m_inspectedCreature = static_cast<int>(m_creatures.size()) - made;
             }
         },
-        "spawn_creature [seed] [ahead [metres [turn]]] [size] [legs|person] [plain|arms|swollen|longneck] [temperament] [colour] [pack N] [asleep|hungry|tired] | giant [shape] [light] | leviathan [shape]");
+        "spawn_creature [seed] [ahead [metres [turn]]] [size] [legs|person] [plain|arms|swollen] [temperament] [colour] [pack N] [asleep|hungry|tired] | giant [shape] [light] | leviathan [shape]");
     console.RegisterCommand(
         "hide", "Get into a locker, or out of the one you are in, as pressing interact at it does: hide [index]",
         [this](const std::vector<std::string>& args)
@@ -3912,6 +3979,26 @@ void PredationGame::RegisterCreatureCommands()
             }
         },
         "giant_mind");
+    console.RegisterCommand(
+        "giant_watch", "Put the free camera beside the giant at this site, looking at it: giant_watch <metres off> <metres up> [degrees round it] [height looked at]",
+        [this](const std::vector<std::string>& args)
+        {
+            if (!m_giant || args.size() < 3)
+            {
+                m_app->GetConsole().PrintError("Usage: giant_watch <metres off> <metres up> [degrees round it] [height looked at] (and a giant: spawn_creature giant)");
+                return;
+            }
+            const auto number = [&](size_t k, float otherwise) { return args.size() > k ? std::strtof(args[k].c_str(), nullptr) : otherwise; };
+            const float round = glm::radians(number(3, 0.0f));
+            const glm::vec3 at = m_giant->Position();
+            m_camera.position = at + glm::vec3(std::sin(round) * number(1, 60.0f), number(2, 10.0f), std::cos(round) * number(1, 60.0f));
+            m_cameraMode = CameraMode::Fly;
+            m_editor.Camera().position = m_camera.position;
+            const glm::vec3 to = at + glm::vec3(0.0f, number(4, 8.0f), 0.0f) - m_camera.position;
+            m_lookYaw = std::atan2(to.x, -to.z);
+            m_lookPitch = std::atan2(to.y, std::max(glm::length(glm::vec2(to.x, to.z)), 1e-4f));
+        },
+        "giant_watch <metres off> <metres up> [degrees] [height]");
     console.RegisterCommand("ai_learned", "Everything the creatures have learnt about you: what works, what you do, whose voices they have",
                             [this](const std::vector<std::string>&) { PrintLearned(); });
     console.RegisterCommand("ai_hear", "Have the creatures hear a recording as if you had said it: ai_hear <sound under Assets/Audio, such as Creature/call/call_1>",

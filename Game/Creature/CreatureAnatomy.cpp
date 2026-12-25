@@ -136,8 +136,6 @@ const char* DeformityName(Deformity deformity)
         return "rows of arms";
     case Deformity::Swollen:
         return "swollen";
-    case Deformity::LongNeck:
-        return "long-necked";
     default:
         return "whole";
     }
@@ -802,7 +800,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         if (luck < 0.42f)
         {
             const float of = kind < 0.3f ? 0.3f + kind / 0.3f * 0.7f : kind;
-            a.deformity = of < 0.58f && !manyLegged ? Deformity::ManyArms : of < 0.76f && !shelled ? Deformity::Swollen : Deformity::LongNeck;
+            a.deformity = of < 0.58f && !manyLegged ? Deformity::ManyArms : of < 0.76f && !shelled ? Deformity::Swollen : Deformity::None;
         }
         switch (a.deformity)
         {
@@ -835,11 +833,6 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
             a.pattern = SkinPattern::Veined;
             a.growths = 0.0f;
             break;
-        case Deformity::LongNeck:
-            a.neckLength = (a.person ? wrong.Range(0.36f, 0.52f) : crawler ? wrong.Range(0.42f, 0.66f) : a.plan == BodyPlan::Biped ? wrong.Range(0.6f, 0.9f) : wrong.Range(0.65f, 1.0f)) * s;
-            a.neckThickness *= 0.78f;
-            a.crest = 0.0f;
-            break;
         default:
             break;
         }
@@ -862,8 +855,7 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
 
     // Neck forward and a little down
     pose.neckBase = pose.shoulders + glm::vec3(0.0f, depth * 0.1f, -0.05f);
-    const glm::vec3 neckDirection = glm::normalize(deformity == Deformity::LongNeck && !person ? glm::vec3(0.0f, 0.62f, -1.0f)
-                                                   : person                    ? glm::vec3(0.0f, 0.85f, -0.7f)
+    const glm::vec3 neckDirection = glm::normalize(person                      ? glm::vec3(0.0f, 0.85f, -0.7f)
                                                    : plan == BodyPlan::Biped     ? glm::vec3(0.0f, 0.35f, -1.0f)
                                                    : plan == BodyPlan::Crawler ? glm::vec3(0.0f, 0.08f, -1.0f)
                                                                                : glm::vec3(0.0f, -0.15f, -1.0f));

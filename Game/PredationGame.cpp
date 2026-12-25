@@ -1678,11 +1678,8 @@ const SoundVariants& PredationGame::Sounds(const std::string& name) const
 
 void PredationGame::ShowReach(uint8_t player, const glm::vec3& at, WorkGrip grip)
 {
-    if (player == LocalPlayerId())
-    {
-        m_body.ReachTo(at, at - m_player.View().eyePosition, grip);
-    }
-    else if (RemoteAvatar* avatar = AvatarFor(player); avatar != nullptr && avatar->built)
+    // This machine's own hands are UpdateDevice's
+    if (RemoteAvatar* avatar = AvatarFor(player); avatar != nullptr && avatar->built)
     {
         avatar->body.ReachTo(at, at - avatar->view.eyePosition, grip, 0.3f);
     }
@@ -1690,11 +1687,7 @@ void PredationGame::ShowReach(uint8_t player, const glm::vec3& at, WorkGrip grip
 
 void PredationGame::ShareReach(uint8_t player, const glm::vec3& at, WorkGrip grip)
 {
-    // Working a device up close, this machine's own hands are UpdateDevice's
-    if (player != LocalPlayerId() || !DeviceOpen())
-    {
-        ShowReach(player, at, grip);
-    }
+    ShowReach(player, at, grip);
     if (m_sessionMode == SessionMode::Host)
     {
         WorldEventMessage event;
@@ -1727,12 +1720,6 @@ void PredationGame::TryInteract()
     if (!focus.valid)
     {
         return;
-    }
-    if (const Interactable* used = m_interactions.Find(focus.entity);
-        used != nullptr && focus.kind != InteractionKind::Device && focus.kind != InteractionKind::Seat && focus.kind != InteractionKind::HidingSpot)
-    {
-        const glm::vec3 at = m_interactions.TouchPoint(m_scene, *used, m_renderEye, m_renderForward);
-        m_sessionMode == SessionMode::Client ? ShowReach(LocalPlayerId(), at, GripFor(focus.kind)) : ShareReach(LocalPlayerId(), at, GripFor(focus.kind));
     }
     // A mission device
     if (focus.kind == InteractionKind::Device)
@@ -3125,14 +3112,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
             Environment& surface = m_scene.GetEnvironment();
             surface.wetness = falling ? m_surfaceWet : 0.0f;
             surface.snowCover = falling ? m_surfaceSnow : 0.0f;
-            if (const Transform* glass = m_facility.Shuttle().Built() ? m_scene.GetTransform(m_facility.Shuttle().Part("seat_riser")) : nullptr)
-            {
-                const glm::vec3 gone = glass->position - std::exchange(m_shuttleGlassAt, glass->position);
-                const float speed = deltaSeconds > 0.0f && glm::length(gone) < 60.0f ? glm::dot(gone, glass->rotation * glm::vec3(0.0f, 0.0f, -1.0f)) / deltaSeconds : 0.0f;
-                m_glassAir.x = glm::mix(m_glassAir.x, glm::smoothstep(4.0f, 45.0f, speed), std::min(deltaSeconds * 3.0f, 1.0f));
-                m_glassAir.y = std::fmod(m_glassAir.y + m_glassAir.x * deltaSeconds * 1.4f, 1000.0f);
-            }
-            surface.glassAir = m_glassAir;
             // Or the sand or the ash that has blown in
             m_coverSnowy = kind == Weather::Kind::Snow || look.biome == "frozen";
             surface.cover = m_coverSnowy ? glm::vec4(0.78f, 0.8f, 0.84f, 1.0f) : kind == Weather::Kind::Ash ? glm::vec4(0.17f, 0.165f, 0.16f, 0.0f) : glm::vec4(look.ground, 0.0f);
@@ -3369,16 +3348,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 shaken.leanRoll += glm::radians(2.5f * std::sin(t * 1.3f) * steady + 9.0f * m_struggleKick * m_struggleSide) * shake;
                 shaken.eyePosition.y += 0.02f * std::sin(t * 3.9f) * carried * shake;
             }
-            // Hurt by a fall: knocked over to a side, then limping a while
-            if (const float since = static_cast<float>(m_time - m_fallHurtAt); m_fallHurt > 0.0f && since < 6.0f)
+            // Hurt by a fall: knocked over to a side
+            if (const float since = static_cast<float>(m_time - m_fallHurtAt); m_fallHurt > 0.0f && since < 1.2f)
             {
-                const float knocked = m_fallHurt * std::exp(-3.2f * since) * std::cos(since * 7.0f);
+                const float knocked = m_fallHurt * std::exp(-4.0f * since) * (1.0f - glm::smoothstep(0.6f, 1.2f, since));
                 shaken.leanRoll += glm::radians(9.0f * knocked) * shake;
                 shaken.pitch -= glm::radians(7.0f * m_fallHurt * std::exp(-4.5f * since)) * shake;
-                const float limp = m_fallHurt * (1.0f - glm::smoothstep(2.0f, 6.0f, since)) * glm::smoothstep(0.3f, 0.8f, since) * std::clamp(m_player.State().HorizontalSpeed() / 2.0f, 0.0f, 1.0f);
-                const float step = std::max(std::sin(m_player.State().stridePhase * glm::two_pi<float>()), 0.0f);
-                shaken.eyePosition.y -= 0.05f * limp * step * shake;
-                shaken.leanRoll += glm::radians(2.2f * limp * step) * shake;
             }
             else
             {

@@ -2,6 +2,7 @@
 #include "Game/OverlayLayer.h"
 #include "Game/PredationGameShared.h"
 
+#include "Engine/Core/SystemInfo.h"
 #include "Engine/Render/DepthConvention.h"
 #include "Game/Creature/CreatureTuning.h"
 
@@ -24,6 +25,7 @@
 #include "Engine/Platform/Window.h"
 #include "Engine/Audio/SoundDesign.h"
 
+#include <bgfx/bgfx.h>
 #include <SDL3/SDL_events.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -1537,6 +1539,16 @@ void PredationGame::RegisterCommands()
         },
         "lobby_use <web address> [stun host:port]");
 
+    console.RegisterCommand("held", "Log all that is held now, to see that nothing builds up over a long session",
+                            [this](const std::vector<std::string>&)
+                            {
+                                const bgfx::Stats* card = bgfx::getStats();
+                                constexpr double kMb = 1024.0 * 1024.0;
+                                PRED_LOG_INFO(Engine, "Held: {:.0f} MB, {} entities, {} meshes, {} bodies, buffers {} and {}, {} textures ({:.0f} MB), {} targets",
+                                              static_cast<double>(SystemInfo::QueryProcessMemory().workingSetBytes) / kMb, m_scene.EntityCount(), m_app->GetMeshes().Count(),
+                                              m_app->GetPhysics().GetStats().bodyCount, card->numVertexBuffers, card->numIndexBuffers, card->numTextures,
+                                              static_cast<double>(card->textureMemoryUsed) / kMb, card->numFrameBuffers);
+                            });
     console.RegisterCommand("scene_stats", "Print scene and mesh statistics",
                             [this](const std::vector<std::string>&)
                             {
@@ -1938,6 +1950,22 @@ void PredationGame::RegisterNetCommands()
                 {
                     all += " m" + std::to_string(m) + "=" + std::to_string(m_mission.survey[static_cast<size_t>(m)].setup) + "/" +
                            std::to_string(m_mission.survey[static_cast<size_t>(m)].read);
+                }
+            }
+            for (const LimpKind kind : {LimpKind::Player, LimpKind::Creature, LimpKind::Giant})
+            {
+                for (int id = 0; id < (kind == LimpKind::Giant ? 1 : 16); ++id)
+                {
+                    const LimpBody* body = LimpFor(kind, static_cast<uint8_t>(id));
+                    if (body == nullptr)
+                    {
+                        continue;
+                    }
+                    const LimpPose pose = body->Pose(m_app->GetPhysics());
+                    char limp[160];
+                    const glm::vec3 last = pose.Valid() ? pose.at + pose.off.back() : pose.at;
+                    std::snprintf(limp, sizeof(limp), "; limp %d-%d %.2f %.2f %.2f end %.2f %.2f %.2f", static_cast<int>(kind), id, pose.at.x, pose.at.y, pose.at.z, last.x, last.y, last.z);
+                    all += limp;
                 }
             }
             {

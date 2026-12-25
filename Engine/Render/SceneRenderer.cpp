@@ -162,7 +162,6 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uSteepParams = bgfx::createUniform("u_steepParams", bgfx::UniformType::Vec4);
     m_uWearParams = bgfx::createUniform("u_wearParams", bgfx::UniformType::Vec4);
     m_uWind = bgfx::createUniform("u_wind", bgfx::UniformType::Vec4);
-    m_uGlassAir = bgfx::createUniform("u_glassAir", bgfx::UniformType::Vec4);
     m_uSurfaceWeather = bgfx::createUniform("u_surfaceWeather", bgfx::UniformType::Vec4);
     m_uShelter = bgfx::createUniform("u_shelter", bgfx::UniformType::Vec4);
     m_uMarks = bgfx::createUniform("u_marks", bgfx::UniformType::Vec4, 3);
@@ -292,7 +291,7 @@ void SceneRenderer::Shutdown()
         m_uSpotShadowMtx,  m_uSpotShadowAxis,  m_uSpotShadowParams, m_sSpotShadow,
         m_uShadowTexelWorld, m_uSunNearShadowMtx, m_uSunNearShadowAxis, m_uSunNearShadowParams,
         m_sSunNearShadow, m_sNormalMap, m_sBlendColor, m_uSurfaceParams,
-        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uGlassAir, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
+        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
         m_uSunFarShadowParams, m_uSunFarShadowTexel, m_sSunFarShadow};
     for (const bgfx::UniformHandle handle : uniforms)
     {
@@ -319,7 +318,7 @@ void SceneRenderer::Shutdown()
     m_uSunNearShadowMtx = m_uSunNearShadowAxis = m_uSunNearShadowParams = m_sSunNearShadow = BGFX_INVALID_HANDLE;
     m_uSunFarShadowMtx = m_uSunFarShadowAxis = m_uSunFarShadowParams = m_uSunFarShadowTexel = m_sSunFarShadow = BGFX_INVALID_HANDLE;
     m_sNormalMap = m_sBlendColor = m_uSurfaceParams = BGFX_INVALID_HANDLE;
-    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uGlassAir = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uGroundParams = BGFX_INVALID_HANDLE;
+    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uGroundParams = BGFX_INVALID_HANDLE;
 
     if (bgfx::isValid(m_reflectionTarget))
     {
@@ -390,8 +389,6 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     bgfx::setUniform(m_uCameraPosition, cameraPos);
     const float wind[4] = {environment.wind.x, environment.wind.y, environment.windClock, 0.0f};
     bgfx::setUniform(m_uWind, wind);
-    const float glassAir[4] = {environment.glassAir.x, environment.glassAir.y, 0.0f, 0.0f};
-    bgfx::setUniform(m_uGlassAir, glassAir);
     m_windNow = glm::make_vec4(wind);
     m_cameraNow = glm::make_vec4(cameraPos);
     const float surfaceWeather[4] = {std::clamp(environment.wetness, 0.0f, 1.0f), std::clamp(environment.snowCover, 0.0f, 1.0f),
@@ -494,7 +491,7 @@ bool SceneRenderer::DepthFirst(const Material& material, bool small) const
 
 void SceneRenderer::PlaceFrom(bgfx::ViewId view, const glm::mat4& model)
 {
-    const bool world = view == Renderer::kViewDepth || view == Renderer::kViewMain || view == Renderer::kViewTranslucent;
+    const bool world = view == Renderer::kViewDepth || view == Renderer::kViewMain || view == Renderer::kViewTranslucent || view == Renderer::kViewDecals;
     const glm::vec4 from(world ? m_eye : glm::vec3(0.0f), 0.0f);
     glm::mat4 placed = model;
     placed[3] -= from;

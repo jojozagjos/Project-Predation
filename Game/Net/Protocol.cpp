@@ -193,6 +193,7 @@ const char* MessageTypeName(MessageType type)
     case MessageType::Ready: return "Ready";
     case MessageType::Voice: return "Voice";
     case MessageType::Creatures: return "Creatures";
+    case MessageType::Limp: return "Limp";
     case MessageType::Count: break;
     }
     return "Unknown";
@@ -1698,6 +1699,58 @@ void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message)
         writer.WriteBits(giant.signal, 3);
         writer.WriteQuantised(std::clamp(giant.signalFor, 0.0f, 8.0f), 0.0f, 8.0f, 8);
     }
+}
+
+void WriteLimp(BitWriter& writer, const LimpMessage& message)
+{
+    const size_t count = std::min({message.off.size(), message.turn.size(), kMaxLimpPieces});
+    float reach = 0.5f;
+    for (size_t k = 0; k < count; ++k)
+    {
+        const glm::vec3 far = glm::abs(message.off[k]);
+        reach = std::max({reach, far.x, far.y, far.z});
+    }
+    writer.WriteBits(static_cast<uint32_t>(message.kind), 2);
+    writer.WriteByte(message.id);
+    writer.WriteBits(message.sequence, 16);
+    writer.WriteVec3(message.at);
+    writer.WriteFloat(reach);
+    writer.WriteBits(static_cast<uint32_t>(count), 6);
+    for (size_t k = 0; k < count; ++k)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            writer.WriteQuantised(message.off[k][axis], -reach, reach, 14);
+        }
+        writer.WriteQuaternion(message.turn[k]);
+    }
+}
+
+bool ReadLimp(BitReader& reader, LimpMessage& out)
+{
+    const uint32_t kind = reader.ReadBits(2);
+    out.id = reader.ReadByte();
+    out.sequence = static_cast<uint16_t>(reader.ReadBits(16));
+    out.at = reader.ReadVec3();
+    const float reach = reader.ReadFloat();
+    const uint32_t count = reader.ReadBits(6);
+    const auto sound = [](const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+    if (reader.Overran() || kind >= static_cast<uint32_t>(LimpKind::Count) || !sound(out.at) || !std::isfinite(reach) || reach <= 0.0f || reach > 1000.0f)
+    {
+        return false;
+    }
+    out.kind = static_cast<LimpKind>(kind);
+    out.off.resize(count);
+    out.turn.resize(count);
+    for (uint32_t k = 0; k < count; ++k)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            out.off[k][axis] = reader.ReadQuantised(-reach, reach, 14);
+        }
+        out.turn[k] = reader.ReadQuaternion();
+    }
+    return !reader.Overran();
 }
 
 bool ReadCreatureState(BitReader& reader, CreatureStateMessage& out)

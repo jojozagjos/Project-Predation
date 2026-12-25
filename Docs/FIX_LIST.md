@@ -1811,3 +1811,26 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1752 | (Your note) Less of a hitch leaving an outpost | The landing pad is cleared away the frame after the rest of the outpost, rather than all of it at once. |
 | 1753 | Creatures could not walk on the test map after a site | Things kept far under the ground until they are needed were counted as ground to walk on, anywhere but on a site. Most of the test map was left out for it. |
 | 1754 | A command to test shots on creatures | creature_shoot puts a round from the gun in your hands into the nearest creature and logs what it did. A suppressed shot was checked with it: 47 off a creature that had not found the shooter, 23 once it had. |
+| 1755 | (Your note) Hands only where the camera is set | No hand reaches out for doors, switches, terminals or pickups any more. Only at the mission devices that bring the camera up close does an arm show. |
+| 1756 | (Your note) The arm at a close-up device | It comes up only to work a control, and goes away again. It fits what it does (a press, a grip, a turn) rather than pointing at everything. |
+| 1757 | (Your note) Plain models at the outposts | The hydrant, the litter bin, the bollard, the street cabinet, the cycle hoop and the posts at the hangar doors are proper models now, and stand in the test map. |
+| 1758 | (Your note) Reloads: hands spinning round | Every reload of the five guns measured. The hand on the carbine, the shotgun and the flamethrower turned as much as 160 degrees in a quarter of a second: more time and nearer poses, never over 130 now, and a test keeps it so. The empty sidearm lets its slide go by the catch, with the hand back on the grip, rather than reaching over the top of it. |
+| 1759 | (Your note) Reloads: hands through the gun | The hand on the carbine's charging handle hooks it from the front with the fingers up, and knocks it down with the side of the fist, clear of the gun. |
+| 1760 | (Your note) Camera after a hard fall | One dip at the landing. No tilt or sway in the walking after it. |
+| 1761 | (Your note) No really long necks | That kind of neck is gone from the creatures. |
+| 1762 | (Your note) The drill after the core is up | With the core up the motor cannot be started again, so the core no longer goes and comes back. A test covers it. |
+| 1763 | (Your note) Fingers twitching on a held thing | They are set again only when the thing has really moved in the hand, and ease over to it. |
+| 1764 | (Your note) A giant's death | It goes over forwards, backwards or to a side, the legs on that side giving first. It carries on the way it was going, hits the ground hard, and lies on it whole and still. Its tentacles and lamp hang limp rather than jerking about. It kills whoever it comes down on. |
+| 1765 | (Your note) Dead giants are solid | Their bodies can be walked into, stood on and shot. |
+| 1766 | (Your note) Bodies the same for everybody | How each dead player, creature and giant lies is sent by the host as it falls. Tried with two games: the same place to a few centimetres. A dead giant's tentacles are still each game's own. Network version 89. |
+| 1767 | (Your note) Better ragdolls | Players and creatures fall with the speed they had, the joints bend only as far as they should, and they lie flat and stop. |
+| 1768 | (Your note) Blood on the ground | The marks were being drawn with the wrong settings and did not show. They do again. |
+| 1769 | (Your note) Rain on the shuttle's windshield | The old rain is back. The drops come and go rather than sitting there. |
+| 1770 | (Your note) Eyes at death | They fade over some seconds instead of going out at once, longer for giants and leviathans. |
+| 1771 | (Your note) A giant's lamp limb not joined on | Its root sits deeper and leaves the skin square, so no open edge shows. |
+| 1772 | Commands to look at these | giant_watch puts the free camera round the giant. mp_state also lists each body lying about, to compare two games. |
+| 1773 | (Your note) The sleeve badge hung off the arm, creased | The arm badge, chest badge and name tape are new smooth patches laid on what they are sewn to, moving with it. The chest pair has its own version for the tier 2 vest, where they used to be buried. Made in suit.psuit |
+| 1774 | (Your note) Jagged pieces under the helmet | The helmet cup's lower edge had blades sticking out past its ring; it now ends in the ring. The neck seal and harness lie on the cloth. Both helmets with a cup. Made in suit.psuit |
+| 1775 | (Your note) Shoulder caps and armour sank into the suit | Caps, rib plates, arm plates, side padding and knee pads follow the cloth under them. The small caps are not worn under the large ones. Padding, plates and vest sides are layered so none comes through another. Made in suit.psuit |
+| 1776 | (Your note) Forearm guards, metal rings and air tanks were lumpy | Each made again in the same place and size: smooth guards, round wrist and boot rings, round tanks. Trouser legs tucked inside the boots. Made in suit.psuit |
+| 1777 | Forearm guards crumpled as the wrist turned | Armour and seals on a forearm turn as one piece instead of twisting along their length like the sleeve |

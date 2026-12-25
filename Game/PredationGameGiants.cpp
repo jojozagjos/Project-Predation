@@ -635,6 +635,27 @@ void PredationGame::UpdateGiant(float dt)
             state.velocity += way * std::min(deep * 10.0f, 7.0f);
         }
     }
+    // Dead, it comes down on whoever is under it
+    if (IsAuthority() && m_giant->Dead())
+    {
+        const auto under = [&](uint8_t id, const PlayerState& state)
+        {
+            const glm::vec3 middle = state.position + glm::vec3(0.0f, 1.1f, 0.0f);
+            if (state.alive && m_giant->FallingOn(middle, 0.9f))
+            {
+                const glm::vec3 off = middle - m_giant->Limp().Centre();
+                ApplyPlayerDamage(id, 1000.0f, kNoKiller, glm::normalize(glm::vec3(off.x, 0.01f, off.z)), "giant");
+            }
+        };
+        under(LocalPlayerId(), m_player.State());
+        for (const RemotePlayerView& remote : RemotePlayers())
+        {
+            if (const RemoteAvatar* avatar = AvatarFor(remote.id))
+            {
+                under(remote.id, avatar->state);
+            }
+        }
+    }
     // Its feet coming down
     for (const glm::vec3& foot : m_giant->TakeFootfalls())
     {

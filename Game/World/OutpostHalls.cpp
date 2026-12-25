@@ -155,8 +155,7 @@ void SlidDoors(Works& w, float wide, float doorWide, float high)
     // Guards at its corners
     for (const float side : {-1.0f, 1.0f})
     {
-        w.Round(Finish::Warning, {side * (leaf + 0.05f), 0.0f, -0.75f}, 0.26f, 1.1f);
-        w.Round(Finish::DarkSteel, {side * (leaf + 0.05f), 0.75f, -0.75f}, 0.275f, 0.14f, false);
+        w.Prop("guard_post", {side * (leaf + 0.05f), 0.0f, -0.75f});
     }
 }
 

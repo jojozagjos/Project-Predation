@@ -133,6 +133,7 @@ public:
     const std::vector<uint32_t>& SkinTriangles() const { return m_skin->mesh.indices; }
     Entity SkinEntity() const { return m_skinEntity; }
     bool Ragdolled() const { return m_ragdoll.Active(); }
+    LimpBody& Limp() { return m_ragdoll.Body(); }
     // Where a bone is in the world right now, drawn or lying
     glm::mat4 BoneWorld(int bone) const;
     // A place somewhere on its body, `pick` 0 to 1
@@ -499,11 +500,18 @@ private:
     MeshHandle m_skinMesh;
     MeshHandle m_glintMesh;
     glm::vec3 m_glow{0.0f};
+    float m_lit = 1.0f; // how much of that is left in its eyes, down
     std::vector<MeshVertex> m_skinned;
     // What of its body glows (CreatureSkin::glow), bent with it, lit from inside
     std::vector<glm::mat4> m_pose;
     // Getting up out of a heap
     std::vector<glm::mat4> m_fallen;
+    // Its bones as last drawn alive and the time before, and how long there was between them
+    std::vector<glm::mat4> m_worldNow;
+    std::vector<glm::mat4> m_worldBefore;
+    float m_worldSeconds = 0.0f;
+    // What there is of it on each bone, in the bone's frame
+    std::vector<std::vector<glm::vec3>> m_solids;
     float m_getUp = 0.0f;
     // The push the last hit gave it, for which way it falls
     int m_lastHitBone = -1;

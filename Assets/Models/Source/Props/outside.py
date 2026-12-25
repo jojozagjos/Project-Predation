@@ -343,4 +343,126 @@ def site_sign():
         p.box("Enamel", (-0.63, y - 0.004, -0.0306), (0.63, y + 0.004, -0.0295), 0, tint=(0.95, 0.95, 0.9))
     return [p]
 
-export([power_cart, bowser, loads, ground, site_sign, sea_ladder_head], "outside")
+def ring_of(p, kind, at, r, count, size, high, axis="y", first=0.5):
+    """Bolts round a flange."""
+    for k in range(count):
+        a = 2 * math.pi * (k + first) / count
+        u, v = r * math.cos(a), r * math.sin(a)
+        where = {"y": (at[0] + u, at[1], at[2] + v), "x": (at[0], at[1] + u, at[2] + v), "z": (at[0] + u, at[1] + v, at[2])}[axis]
+        p.bolt(kind, where, axis, size, high)
+
+def street():
+    """What stands along an outpost's pavements, their fronts towards -z."""
+    # A hydrant: cast barrel between two bolted flanges, a hose outlet each side and the big one in front
+    h = Prop("street_hydrant", 51)
+    red = (1.0, 0.1, 0.09)
+    h.lathe("DarkSteel", [(0.0, 0.0), (0.2, 0.0), (0.2, 0.022), (0.193, 0.03), (0.0, 0.03)], seg=24)
+    ring_of(h, "Steel", (0, 0.036, 0), 0.167, 8, 0.014, 0.014)
+    h.lathe("Paint", [(0.0, 0.03), (0.145, 0.03), (0.13, 0.05), (0.112, 0.085), (0.105, 0.13), (0.105, 0.3), (0.112, 0.33), (0.128, 0.36), (0.13, 0.46), (0.118, 0.5), (0.112, 0.53),
+                      (0.16, 0.54), (0.163, 0.547), (0.163, 0.566), (0.158, 0.572), (0.0, 0.572)], seg=28, tint=red)
+    for k in range(6):
+        a = 2 * math.pi * (k + 0.5) / 6
+        with h.at((0, 0, 0), yaw=math.degrees(a)):
+            h.prism("Paint", [(0.085, 0.045), (0.138, 0.045), (0.112, 0.13), (0.085, 0.13)], "z", -0.009, 0.009, 0.003, tint=red)
+    h.lathe("Paint", [(0.0, 0.574), (0.158, 0.574), (0.163, 0.58), (0.163, 0.598), (0.157, 0.605), (0.128, 0.61), (0.124, 0.64), (0.108, 0.69), (0.08, 0.725), (0.05, 0.742), (0.046, 0.76), (0.0, 0.76)],
+            seg=28, tint=red)
+    ring_of(h, "Steel", (0, 0.609, 0), 0.146, 8, 0.012, 0.012)
+    ring_of(h, "Steel", (0, 0.533, 0), 0.146, 8, 0.012, 0.012)
+    h.cyl("Steel", (0, 0.782, 0), 0.026, 0.046, "y", 5, bevel=0.003)
+    for s in (-1, 1):
+        h.lathe("Paint", [(0.0, 0.09), (0.066, 0.09), (0.06, 0.125), (0.055, 0.155), (0.0, 0.155)] if s > 0 else [(0.0, -0.155), (0.055, -0.155), (0.06, -0.125), (0.066, -0.09), (0.0, -0.09)],
+                (0, 0.41, 0), "x", 20, tint=red)
+        h.cyl("Steel", (s * 0.176, 0.41, 0), 0.057, 0.045, "x", 20, bevel=0.006)
+        for k in range(8):
+            a = 2 * math.pi * k / 8
+            h.box("Steel", (s * 0.176 - 0.017, 0.41 + 0.057 * math.sin(a) - 0.006, 0.057 * math.cos(a) - 0.006), (s * 0.176 + 0.017, 0.41 + 0.057 * math.sin(a) + 0.006, 0.057 * math.cos(a) + 0.006), 0.002)
+        h.cyl("Steel", (s * 0.208, 0.41, 0), 0.02, 0.026, "x", 5, bevel=0.003)
+        h.tube("DarkSteel", [(s * 0.198, 0.36, -0.02), (s * 0.185, 0.27, -0.03), (s * 0.15, 0.25, -0.03), (s * 0.112, 0.31, -0.03)], 0.005, 6, bend=0.04)
+    h.lathe("Paint", [(0.0, -0.17), (0.075, -0.17), (0.082, -0.14), (0.09, -0.09), (0.0, -0.09)], (0, 0.4, 0), "z", 22, tint=red)
+    h.cyl("Steel", (0, 0.4, -0.196), 0.08, 0.05, "z", 24, bevel=0.007)
+    for k in range(10):
+        a = 2 * math.pi * k / 10
+        h.box("Steel", (0.08 * math.cos(a) - 0.007, 0.4 + 0.08 * math.sin(a) - 0.007, -0.214), (0.08 * math.cos(a) + 0.007, 0.4 + 0.08 * math.sin(a) + 0.007, -0.177), 0.002)
+    h.cyl("Steel", (0, 0.4, -0.234), 0.024, 0.03, "z", 5, bevel=0.003)
+
+    # A litter bin: a slatted steel case on short feet, its hood open front and back
+    b = Prop("street_bin", 52)
+    w, high = 0.26, 0.86
+    for x in (-1, 1):
+        for z in (-1, 1):
+            b.box("DarkSteel", (x * 0.235 - 0.022, 0.0, z * 0.235 - 0.022), (x * 0.235 + 0.022, 1.16, z * 0.235 + 0.022), 0.005)
+            b.box("DarkSteel", (x * 0.235 - 0.04, 0.0, z * 0.235 - 0.04), (x * 0.235 + 0.04, 0.012, z * 0.235 + 0.04), 0.003)
+    b.box("DarkSteel", (-0.225, 0.07, -0.225), (0.225, 0.09, 0.225), 0.004)
+    b.box("DarkPlastic", (-0.2, 0.09, -0.2), (0.2, high - 0.03, 0.2), 0.02, 2)
+    green = (0.3, 0.4, 0.37)
+    for side in range(4):
+        with b.at((0, 0, 0), yaw=90 * side):
+            for k in range(6):
+                x = -0.175 + 0.07 * k
+                b.box("Enamel", (x - 0.027, 0.11, -0.248), (x + 0.027, high - 0.05, -0.228), 0.004, tint=green)
+            for y in (0.09, high - 0.05):
+                b.box("DarkSteel", (-0.213, y, -0.252), (0.213, y + 0.036, -0.222), 0.004)
+    for side in range(4):
+        with b.at((0, 0, 0), yaw=90 * side):
+            b.box("DarkSteel", (-0.24, high - 0.014, -0.25), (0.24, high + 0.012, -0.17), 0.005)
+    for s in (-1, 1):
+        b.box("Enamel", (s * 0.236 - 0.007, high + 0.012, -0.213), (s * 0.236 + 0.007, 1.13, 0.213), 0.003, tint=green)
+    b.prism("Enamel", [(-0.29, 1.13), (0.29, 1.13), (0.29, 1.15), (0.17, 1.21), (-0.17, 1.21), (-0.29, 1.15)], "x", -0.285, 0.285, 0.007, 2, tint=green)
+    b.box("Steel", (-0.13, 1.21, -0.07), (0.13, 1.218, 0.07), 0.003)
+    for k in range(5):
+        b.box("DarkPlastic", (-0.09 + 0.045 * k - 0.006, 1.2175, -0.045), (-0.09 + 0.045 * k + 0.006, 1.2195, 0.045), 0)
+    b.cyl("Steel", (0.17, high - 0.1, -0.25), 0.017, 0.012, "z", 16, bevel=0.003)
+    for y in (0.25, 0.65):
+        b.cyl("Steel", (-0.262, y, -0.225), 0.01, 0.07, "y", 10, bevel=0.002)
+
+    # A bollard: cast foot, tapered post, a band let into it
+    q = Prop("street_bollard", 53)
+    q.lathe("DarkSteel", [(0.0, 0.0), (0.15, 0.0), (0.15, 0.014), (0.143, 0.022), (0.105, 0.03), (0.088, 0.06), (0.082, 0.1), (0.076, 0.68), (0.082, 0.69), (0.082, 0.7), (0.0, 0.7)], seg=24)
+    ring_of(q, "Steel", (0, 0.028, 0), 0.124, 4, 0.013, 0.014)
+    q.cyl("Paint", (0, 0.745, 0), 0.074, 0.09, "y", 24, tint=YELLOW)
+    q.lathe("DarkSteel", [(0.0, 0.79), (0.082, 0.79), (0.084, 0.797), (0.084, 0.81), (0.078, 0.83), (0.06, 0.86), (0.032, 0.878), (0.0, 0.882)], seg=24)
+
+    # What feeds the street's lamps: two doors, louvred, under a rain lip
+    f = Prop("street_box", 54)
+    grey = (0.62, 0.66, 0.68)
+    f.box("Rubble", (-0.52, -0.05, -0.23), (0.52, 0.1, 0.23), 0.015, 2, tint=(1.3, 1.3, 1.3))
+    f.box("DarkSteel", (-0.47, 0.1, -0.18), (0.47, 0.15, 0.18), 0.004)
+    f.box("Enamel", (-0.48, 0.15, -0.18), (0.48, 1.22, 0.19), 0.008, 2, tint=grey)
+    for s in (-1, 1):
+        x0, x1 = (0.006, 0.462) if s > 0 else (-0.462, -0.006)
+        f.box("Enamel", (x0, 0.17, -0.198), (x1, 1.2, -0.178), 0.006, 2, tint=grey)
+        for y0 in (0.23, 1.0):
+            for k in range(5):
+                with f.at(((x0 + x1) / 2, y0 + 0.03 * k, -0.2), pitch=-32):
+                    f.box("Enamel", (-0.13, -0.011, -0.002), (0.13, 0.011, 0.002), 0.001, tint=grey)
+        for y in (0.3, 0.69, 1.08):
+            f.cyl("Steel", (s * 0.471, y, -0.19), 0.01, 0.08, "y", 10, bevel=0.002)
+    f.box("DarkSteel", (0.03, 0.62, -0.206), (0.075, 0.8, -0.196), 0.004)
+    f.handle("Steel", (0.0525, 0.65, -0.206), (0.0525, 0.77, -0.206), (0, 0, -0.035), 0.007)
+    f.cyl("Steel", (0.0525, 0.635, -0.207), 0.008, 0.008, "z", 10)
+    f.prism("Enamel", [(-0.25, 1.22), (0.21, 1.22), (0.21, 1.245), (-0.02, 1.285), (-0.25, 1.245)], "x", -0.53, 0.53, 0.006, 2, tint=grey)
+    f.box("Paint", (-0.31, 0.62, -0.2), (-0.16, 0.77, -0.197), 0.001, tint=YELLOW)
+    f.prism("DarkPlastic", [(-0.23, 0.755), (-0.262, 0.69), (-0.238, 0.69), (-0.246, 0.638), (-0.206, 0.706), (-0.23, 0.706), (-0.212, 0.755)], "z", -0.202, -0.1995, 0)
+    f.tube("DarkSteel", [(0.38, -0.05, 0.215), (0.38, 0.5, 0.215), (0.38, 0.5, 0.16)], 0.022, 12, bend=0.06)
+    f.box("Steel", (0.34, 0.3, 0.188), (0.42, 0.325, 0.241), 0.003)
+
+    # A hoop to tie a load to
+    t = Prop("street_hoop", 55)
+    t.tube("Steel", [(0, 0.01, -0.32), (0, 0.8, -0.32), (0, 0.8, 0.32), (0, 0.01, 0.32)], 0.025, 14, bend=0.17)
+    t.tube("Steel", [(0, 0.42, -0.31), (0, 0.42, 0.31)], 0.014, 10)
+    for z in (-0.32, 0.32):
+        t.cyl("DarkSteel", (0, 0.006, z), 0.075, 0.012, "y", 20, bevel=0.003)
+        t.lathe("Steel", [(0.025, 0.012), (0.036, 0.012), (0.027, 0.034), (0.025, 0.034)], (0, 0, z), seg=16)
+        ring_of(t, "Steel", (0, 0.017, z), 0.054, 4, 0.01, 0.01)
+    # A guard post at a big door's jamb: a pipe filled and set in the floor, painted, banded, and knocked about its foot
+    g = Prop("guard_post", 56)
+    g.lathe("DarkSteel", [(0.0, 0.0), (0.21, 0.0), (0.21, 0.016), (0.203, 0.022), (0.0, 0.022)], seg=26)
+    ring_of(g, "Steel", (0, 0.03, 0), 0.172, 6, 0.017, 0.018)
+    g.lathe("DarkSteel", [(0.0, 0.022), (0.148, 0.022), (0.136, 0.034), (0.132, 0.04), (0.0, 0.04)], seg=26)
+    g.cyl("Paint", (0, 0.505, 0), 0.13, 0.93, "y", 26, tint=YELLOW)
+    for y in (0.62, 0.8):
+        g.cyl("DarkPlastic", (0, y, 0), 0.1312, 0.085, "y", 26)
+    g.lathe("Paint", [(0.0, 0.97), (0.13, 0.97), (0.127, 0.995), (0.112, 1.03), (0.08, 1.058), (0.04, 1.071), (0.0, 1.074)], seg=26, tint=YELLOW)
+    return [h, b, q, f, t, g]
+
+export([power_cart, bowser, loads, ground, site_sign, sea_ladder_head, street], "outside")

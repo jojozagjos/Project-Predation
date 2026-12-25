@@ -30,7 +30,9 @@ enum class PhysicsLayer : uint8_t
     // A body gone limp
     Ragdoll = 3,
     // Where a creature can be hit
-    Hitbox = 4
+    Hitbox = 4,
+    // A body gone limp, too big to be walked through
+    Carcass = 5
 };
 
 struct BodyHandle
@@ -96,11 +98,27 @@ public:
     // The tight solid round some points, in the body's own space; not valid if they are too few or flat
     BodyHandle CreateHull(const std::vector<glm::vec3>& points, const Transform& transform, BodyMotion motion,
                           float density = 1000.0f, PhysicsLayer layer = PhysicsLayer::Moving);
+    // Several as one body
+    BodyHandle CreateHulls(const std::vector<std::vector<glm::vec3>>& hulls, const Transform& transform, BodyMotion motion, float density, PhysicsLayer layer);
 
-    uint32_t AddSwingTwistJoint(BodyHandle parent, BodyHandle child, const glm::vec3& pivot,
-                                const glm::vec3& twistAxis, const glm::vec3& planeAxis, float normalHalfCone,
-                                float planeHalfCone, float twistMin, float twistMax);
+    // A joint between two bodies, in the world as they are: how the child may lie about the way the parent has for it
+    struct SwingTwist
+    {
+        glm::vec3 pivot{0.0f};
+        glm::vec3 along{0.0f, 1.0f, 0.0f};  // down the child
+        glm::vec3 front{0.0f, 0.0f, 1.0f};  // square to it
+        glm::vec3 restAlong{0.0f, 1.0f, 0.0f}; // and those in the middle of all it may do
+        glm::vec3 restFront{0.0f, 0.0f, 1.0f};
+        float aside = 0.5f; // how far off that, in radians, square to `front` and in the plane of it
+        float bend = 0.5f;
+        float twist = 0.3f;
+        float friction = 0.0f; // newton metres
+    };
+    uint32_t AddSwingTwistJoint(BodyHandle parent, BodyHandle child, const SwingTwist& joint);
+    void SetJointFriction(uint32_t joint, float torque);
     void RemoveJoint(uint32_t joint);
+    // The pieces of one body meet one another, but for those joined and those in one another already
+    void CollideTogether(const std::vector<BodyHandle>& pieces, const std::vector<std::pair<int, int>>& joined);
     // Triangle mesh, static only
     BodyHandle CreateMeshBody(const MeshData& mesh, const Transform& transform);
     // Or in two halves
@@ -135,6 +153,8 @@ public:
     glm::vec3 GetLinearVelocity(BodyHandle body) const;
     // Its mass in kilograms, nothing for one that does not move
     float MassOf(BodyHandle body) const;
+    void SetMass(BodyHandle body, float mass);
+    void SetDamping(BodyHandle body, float linear, float angular);
     void SetLinearVelocity(BodyHandle body, const glm::vec3& velocity);
     void SetAngularVelocity(BodyHandle body, const glm::vec3& velocity);
     glm::vec3 GetAngularVelocity(BodyHandle body) const;

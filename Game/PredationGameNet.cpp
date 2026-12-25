@@ -128,9 +128,9 @@ void PredationGame::ServeClientRequests()
                            glm::distance(focus, from), from.x, from.y, from.z, target->range);
             continue;
         }
-        if (kind != InteractionKind::Seat && kind != InteractionKind::Device && kind != InteractionKind::HidingSpot)
+        if (m_missionProps.DeviceOf(target->entity) != MissionProps::Device::None)
         {
-            ShareReach(request.player, focus, GripFor(kind));
+            ShareReach(request.player, focus, m_missionProps.GripOf(target->entity));
         }
         PerformInteraction(kind, index, request.player);
     }
@@ -681,6 +681,10 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         else
         {
             PlayerSound(event.player, "Player/death", 1.0f);
+            if (RemoteAvatar* avatar = AvatarFor(event.player))
+            {
+                avatar->deathPush = event.direction;
+            }
         }
         break;
 
@@ -1006,6 +1010,7 @@ void PredationGame::SendDynamicBodies()
     m_host.SendWorldState(state);
     // The creatures go at the same rate, for the same reason
     SendCreatureState();
+    SendLimps(kInterval);
 }
 
 void PredationGame::ApplyDynamicBodies(const WorldStateMessage& state)
@@ -1434,6 +1439,7 @@ bool PredationGame::StepSession(const PlayerInput& input, float dt)
             m_appliedCreatureStates = m_client.CreatureStatesReceived();
             ApplyCreatureState(m_client.LatestCreatureState());
         }
+        ApplyLimps();
         return true;
     }
 
@@ -1624,7 +1630,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         // Somebody else going down collapses the same way
         if (!remote.alive && !avatar->collapsed)
         {
-            avatar->body.Collapse(remote.velocity * 0.5f + glm::vec3(0.0f, 1.0f, 0.0f));
+            avatar->body.Collapse(avatar->deathPush);
             avatar->collapsed = true;
             m_fellInSite[remote.id] = m_siteEpoch;
         }

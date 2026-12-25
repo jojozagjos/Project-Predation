@@ -623,7 +623,6 @@ TEST_CASE("Every new part of a body's outline turns up, and each makes a sound s
         {"a belly", [](const CreatureAnatomy& a) { return a.belly > 0.0f; }},
         {"rows of arms", [](const CreatureAnatomy& a) { return a.deformity == Deformity::ManyArms; }},
         {"a swollen body", [](const CreatureAnatomy& a) { return a.deformity == Deformity::Swollen; }},
-        {"a long neck", [](const CreatureAnatomy& a) { return a.deformity == Deformity::LongNeck; }},
     };
     for (const Wanted& want : wanted)
     {

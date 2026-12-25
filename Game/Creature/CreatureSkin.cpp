@@ -874,7 +874,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     const float hw = a.headWidth;
     const float hd = a.headDepth;
     const glm::vec3 headBack = pose.head + glm::vec3(0.0f, -hd * (a.person ? 0.2f : 0.12f), hl * (a.person ? 0.22f : 0.28f));
-    const glm::vec3 neckMid = (pose.neckBase + headBack) * 0.5f + glm::vec3(0.0f, a.neckLength * (a.deformity == Deformity::LongNeck ? 0.15f : 0.05f), 0.0f);
+    const glm::vec3 neckMid = (pose.neckBase + headBack) * 0.5f + glm::vec3(0.0f, a.neckLength * 0.05f, 0.0f);
     const float neckRoot = std::max(a.neckThickness * 0.55f, hw * 0.32f);
     const float neckTop = std::max(a.neckThickness * 0.42f, hw * 0.27f);
     const int neckLow = addBone(BoneKind::Neck, skin.chest, pose.neckBase, neckMid, up, neckRoot);
@@ -1277,38 +1277,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             const glm::vec3 nape = headBack + glm::vec3(side * neckTop * 0.35f, neckTop * 0.8f, 0.0f);
             const glm::vec3 withers = onTorso(0.84f, side * 0.5f, 0.9f);
             const glm::vec3 upOut = glm::normalize(glm::vec3(side * 0.4f, 1.0f, 0.0f));
-            if (a.deformity == Deformity::LongNeck)
-            {
-                // Along the curve of it
-                constexpr float kTurns[] = {2.8f, 2.4f, 2.0f, 1.6f, 1.25f};
-                glm::vec3 from = jaw;
-                glm::vec3 fromNape = nape;
-                for (int k = 0; k <= 5; ++k)
-                {
-                    const float share = static_cast<float>(k + 1) / 6.0f;
-                    const glm::vec3 to = k == 5 ? breast : neck->On(kTurns[k], side * glm::radians(glm::mix(95.0f, 155.0f, share)), 0.9f);
-                    const glm::vec3 toNape = k == 5 ? withers : neck->On(kTurns[k], side * glm::radians(24.0f), 0.86f);
-                    const int bone = k < 3 ? neckHigh : neckLow;
-                    cone(from, to, neckTop * 0.24f, neckTop * 0.24f, bone, neckTop * 0.24f);
-                    cone(fromNape, toNape, neckTop * 0.3f, neckTop * 0.3f, bone, neckTop * 0.4f);
-                    from = to;
-                    fromNape = toNape;
-                }
-                continue;
-            }
             muscle(jaw, breast, out, neckTop * 0.34f, neckTop * 0.3f, neckHigh, neckLow, neckTop * 0.24f, 0.55f);
             muscle(nape, withers, upOut, neckRoot * 0.46f, neckRoot * 0.34f, neckHigh, neckLow, neckTop * 0.4f, 0.6f);
-        }
-        if (a.deformity == Deformity::LongNeck)
-        {
-            // The bones of it standing up all along the nape
-            const int knobs = std::max(6, static_cast<int>(a.neckLength / (vertebra * 3.0f)));
-            for (int k = 0; k < knobs; ++k)
-            {
-                const float along = 1.05f + 1.75f * (static_cast<float>(k) + 0.5f) / static_cast<float>(knobs);
-                const glm::vec3 at = neck->On(along, 0.0f, 0.95f);
-                blob(at, glm::vec3(vertebra * 0.7f, vertebra * 1.1f, vertebra * 1.1f), noTurn, along < 2.0f ? neckLow : neckHigh, vertebra * 1.4f);
-            }
         }
         // Its windpipe
         const float pipe = neckTop * 0.24f;

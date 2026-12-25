@@ -159,7 +159,7 @@ RACKED = (SHELL_X, SHELL_Y, RACK[-1])
 UP = (-90, 0, 0)          # a shell standing in the rack
 
 # Off the rack, down and round to the port underneath, pushed home with the thumb
-grab = HOLD.pinch((SHELL_X, SHELL_Y - 0.010, RACK[-1]), (-1, 0, 0), (0, 0.9, 0.5))
+grab = HOLD.pinch((SHELL_X, SHELL_Y - 0.010, RACK[-1]), (-1, 0.2, 0), (0, 0.6, 0.8))
 pull = HOLD.pinch((SHELL_X + 0.030, SHELL_Y - 0.030, RACK[-1] - 0.01), (-1, 0.2, 0), (0, 0.7, 0.7))
 under = HOLD.pinch((0.004, -0.004, -0.122), (-0.2, 1, 0), (-0.25, 0, 0.95))
 inside = HOLD.pinch((0, 0.034, -0.106), (-0.1, 1, 0), (-0.25, 0, 0.95), 0.066)
@@ -211,14 +211,14 @@ CLIPS = [
          root=[key(0), key(0.08), key(0.24, (0.004, 0.010, -0.018), (-5, 1, 5)), key(0.32, (0.004, 0.010, -0.018), (-5, 1, 5)), key(0.46, (0, -0.004, 0.010), (1.5, 0, -2)), key(0.62), key(0.88)]),
     feed('reload', grab, RACKED, UP),
     feed('reload_pouch', pouch, (0.16, -0.30, -0.24), (0, 0, 0)),
-    clip('reload_empty', 1.60,
-         root=[key(0), key(0.28, (0.01, 0.03, -0.04), (-4, 8, 34)), key(0.46, (0.01, 0.03, -0.04), (-4, 8, 34)), key(0.78, (-0.03, 0.035, -0.04), (-10, -14, -38)), key(1.06, (-0.03, 0.030, -0.04), (-10, -14, -36)),
-               key(1.28, (0, 0.012, -0.02), (-5, 0, -4)), key(1.40, (0, -0.006, 0.014), (2, 0, 2)), key(1.60)],
-         pump=[key(0, BACK), key(1.28, BACK), key(1.38), key(1.60)], bolt=[key(0, BACK), key(1.28, BACK), key(1.38), key(1.60)],
-         hand_left=[key(0, *back), key(0.32, *grab), key(0.38, *grab), key(0.48, *pull), key(0.70, *lob), key(0.86, *drop), key(0.96, *press), key(1.02, *press), key(1.22, *back), key(1.28, *back), key(1.38), key(1.60)],
-         shell=[in_hand(0, grab, RACKED, UP, 0), in_hand(0.32, grab, RACKED, UP), in_hand(0.38, grab, RACKED, UP), in_hand(0.48, pull, (SHELL_X + 0.030, SHELL_Y - 0.020, RACK[-1] - 0.01), (-70, 0, 0)),
-                in_hand(0.70, lob, (0.004, 0.150, -0.080)), in_hand(0.86, drop, (PORT[0] - 0.006, PORT[1] + 0.012, PORT[2])), in_hand(0.96, press, PORT), key(0.961, (PORT[0], PORT[1] - TUBE, PORT[2] - 0.120)),
-                key(1.28, (PORT[0], PORT[1] - TUBE, PORT[2] - 0.120)), key(1.38, (0, PORT[1] - TUBE, -0.040 - 0.120)), key(1.381, visible=1), key(1.60)]),
+    clip('reload_empty', 1.84,
+         root=[key(0), key(0.40, (0.01, 0.03, -0.04), (-4, 8, 34)), key(0.58, (0.01, 0.03, -0.04), (-4, 8, 34)), key(0.90, (-0.03, 0.035, -0.04), (-10, -14, -38)), key(1.18, (-0.03, 0.030, -0.04), (-10, -14, -36)),
+               key(1.52, (0, 0.012, -0.02), (-5, 0, -4)), key(1.64, (0, -0.006, 0.014), (2, 0, 2)), key(1.84)],
+         pump=[key(0, BACK), key(1.52, BACK), key(1.62), key(1.84)], bolt=[key(0, BACK), key(1.52, BACK), key(1.62), key(1.84)],
+         hand_left=[key(0, *back), key(0.44, *grab), key(0.50, *grab), key(0.60, *pull), key(0.82, *lob), key(0.98, *drop), key(1.08, *press), key(1.12, *press), key(1.48, *back), key(1.52, *back), key(1.62), key(1.84)],
+         shell=[in_hand(0, grab, RACKED, UP, 0), in_hand(0.44, grab, RACKED, UP), in_hand(0.50, grab, RACKED, UP), in_hand(0.60, pull, (SHELL_X + 0.030, SHELL_Y - 0.020, RACK[-1] - 0.01), (-70, 0, 0)),
+                in_hand(0.82, lob, (0.004, 0.150, -0.080)), in_hand(0.98, drop, (PORT[0] - 0.006, PORT[1] + 0.012, PORT[2])), in_hand(1.08, press, PORT), key(1.081, (PORT[0], PORT[1] - TUBE, PORT[2] - 0.120)),
+                key(1.52, (PORT[0], PORT[1] - TUBE, PORT[2] - 0.120)), key(1.62, (0, PORT[1] - TUBE, -0.040 - 0.120)), key(1.621, visible=1), key(1.84)]),
     clip('fire', 0.14, trigger=[key(0), key(0.02, (0, 0, -0.005)), key(0.09, (0, 0, -0.004)), key(0.14)]),
     clip('empty', 0.10, pump=[key(0, BACK), key(0.10, BACK)], bolt=[key(0, BACK), key(0.10, BACK)], hand_left=[key(0, BACK), key(0.10, BACK)]),
     clip('equip', 0.70, root=[key(0, (0.03, -0.26, -0.10), (-52, 0, 40)), key(0.30, (0.01, 0.015, -0.02), (-14, 4, 14)), key(0.44, (0, 0.010, -0.012), (-5, 0, 4)), key(0.56, (0, -0.005, 0.008), (1.5, 0, -1)), key(0.70)],

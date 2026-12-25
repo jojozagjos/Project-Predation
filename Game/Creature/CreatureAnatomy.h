@@ -55,7 +55,6 @@ enum class Deformity : uint8_t
     None,
     ManyArms, // rows of thin arms down the body
     Swollen,
-    LongNeck,
     Count
 };
 

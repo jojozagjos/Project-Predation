@@ -221,12 +221,12 @@ def hand_moves(t):
 
 
 CLIPS = [
-    clip('reload', 2.70, root=[key(0)] + body_moves(0.36) + [key(2.40), key(2.70)], hand_left=[key(0), key(0.10)] + hand_moves(0.36) + [key(2.34), key(2.70)], magazine=old_can(0.36, 2.70), magazine_new=new_can(0.36, 2.70)),
+    clip('reload', 2.70, root=[key(0)] + body_moves(0.46) + [key(2.46), key(2.70)], hand_left=[key(0)] + hand_moves(0.46) + [key(2.54), key(2.70)], magazine=old_can(0.46, 2.70), magazine_new=new_can(0.46, 2.70)),
     clip('reload_empty', 3.50,
-         root=[key(0)] + body_moves(0.36) + [key(2.44, (0.004, 0.022, -0.020), (-5, 4, 12)), key(2.56, (0.004, 0.022, -0.028), (-7, 4, 12)), key(2.72, (0.004, 0.018, -0.018), (-3, 4, 9)), key(3.20), key(3.50)],
-         charger=[key(0), key(2.46), key(2.56, rot=(-48, 0, 0), ease='linear'), key(2.64, rot=(-48, 0, 0)), key(2.76), key(3.50)],
-         hand_left=[key(0), key(0.10)] + hand_moves(0.36) + [key(2.36, *reach), key(2.46, *reach), key(2.56, *struck), key(2.66, *struck), key(3.12), key(3.50)],
-         magazine=old_can(0.36, 3.50), magazine_new=new_can(0.36, 3.50)),
+         root=[key(0)] + body_moves(0.46) + [key(2.54, (0.004, 0.022, -0.020), (-5, 4, 12)), key(2.66, (0.004, 0.022, -0.028), (-7, 4, 12)), key(2.82, (0.004, 0.018, -0.018), (-3, 4, 9)), key(3.20), key(3.50)],
+         charger=[key(0), key(2.56), key(2.66, rot=(-48, 0, 0), ease='linear'), key(2.74, rot=(-48, 0, 0)), key(2.86), key(3.50)],
+         hand_left=[key(0)] + hand_moves(0.46) + [key(2.46, *reach), key(2.56, *reach), key(2.66, *struck), key(2.76, *struck), key(3.18), key(3.50)],
+         magazine=old_can(0.46, 3.50), magazine_new=new_can(0.46, 3.50)),
     clip('fire', 0.10, trigger=[key(0, (0, 0, -0.004)), key(0.10, (0, 0, -0.004))]),
     clip('equip', 0.80, root=[key(0, (0.03, -0.28, -0.10), (-50, 0, 40)), key(0.36, (0.01, 0.020, -0.02), (-12, 4, 14)), key(0.52, (0, 0.010, -0.010), (-4, 0, 4)), key(0.66, (0, -0.006, 0.006), (1.2, 0, -1)), key(0.80)],
          hand_left=[key(0, (0.06, -0.16, -0.18), (0, 0, 10)), key(0.28, (0.02, -0.05, -0.05)), key(0.46), key(0.80)]),

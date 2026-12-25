@@ -906,3 +906,105 @@ TEST_CASE("A giant's body worked out ahead is the one it would have had", "[gian
         }
     }
 }
+
+TEST_CASE("Killed, a strider comes down and lies on the ground, whole, solid, and still", "[giant][ragdoll]")
+{
+    for (const uint32_t seed : {5u, 77u, 4242u})
+    {
+        PhysicsWorld physics;
+        PhysicsWorld::Settings settings;
+        settings.workerThreads = 1;
+        REQUIRE(physics.Init(settings));
+        physics.CreateBox({400.0f, 1.0f, 400.0f}, Transform{{0.0f, -1.0f, 0.0f}}, BodyMotion::Static);
+        Scene scene;
+        MeshLibrary meshes;
+        meshes.SetHeadless(true);
+        GiantWorld world;
+        world.ground = [](float, float) { return 0.0f; };
+        world.reach = 400.0f;
+        Giant giant(scene, meshes, physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+        INFO("seed " << seed << ": " << giant.Describe());
+        const float dt = 1.0f / 60.0f;
+        float time = 0.0f;
+        const auto run = [&](int frames)
+        {
+            for (int k = 0; k < frames; ++k, time += dt)
+            {
+                giant.Think(world, {}, time, dt);
+                giant.Animate(world, time, dt);
+                physics.Step(dt);
+            }
+        };
+        run(30);
+        const float standing = giant.Head().y;
+        giant.TakeDamage(giant.MaxHealth() * 3.0f, -1, time);
+        REQUIRE(giant.Dead());
+        run(60 * 14);
+        REQUIRE(giant.Limp().Active());
+        const LimpPose lying = giant.Limp().Pose(physics);
+        run(60);
+        const LimpPose after = giant.Limp().Pose(physics);
+        float moved = glm::distance(lying.at, after.at);
+        float lowest = 1.0e9f;
+        float highest = -1.0e9f;
+        for (size_t k = 0; k < after.off.size(); ++k)
+        {
+            moved = std::max(moved, glm::distance(lying.at + lying.off[k], after.at + after.off[k]));
+            lowest = std::min(lowest, after.at.y + after.off[k].y);
+            highest = std::max(highest, after.at.y + after.off[k].y);
+        }
+        INFO("its head from " << standing << " to " << giant.Head().y << "; its pieces between " << lowest << " and " << highest << "; moved " << moved << " in a second");
+        CHECK(giant.Head().y < standing * 0.6f);
+        CHECK(lowest > -giant.Size() * 0.008f);
+        CHECK(highest < giant.Size());
+        CHECK(moved < 0.4f);
+        CHECK(giant.TakeSlams().size() == 1);
+        // In the way of anybody walking into it
+        const RayHit hit = physics.RayCast(after.at + glm::vec3(0.0f, giant.Size(), 0.0f), {0.0f, -1.0f, 0.0f}, giant.Size() * 2.0f);
+        REQUIRE(hit);
+        CHECK(giant.Owns(hit.body));
+    }
+}
+
+TEST_CASE("Giants go over when they die, some forward, some back, some to a side, not straight down", "[giant][ragdoll]")
+{
+    int ways[4] = {};
+    int over = 0;
+    for (const uint32_t seed : {5u, 77u, 4242u, 12u, 31u, 900u, 1501u, 64u})
+    {
+        GiantLab lab(false);
+        lab.physics.CreateBox({400.0f, 1.0f, 400.0f}, Transform{{0.0f, -1.0f, 0.0f}}, BodyMotion::Static);
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+        const float dt = 1.0f / 60.0f;
+        float time = 0.0f;
+        const auto run = [&](int frames)
+        {
+            for (int k = 0; k < frames; ++k, time += dt)
+            {
+                giant.Think(lab.world, {}, time, dt);
+                giant.Animate(lab.world, time, dt);
+                lab.physics.Step(dt);
+            }
+        };
+        run(5);
+        giant.TakeDamage(giant.MaxHealth() * 3.0f, -1, time);
+        run(1);
+        REQUIRE(giant.Limp().Active());
+        const glm::vec3 stood = giant.Limp().Centre();
+        float landed = 0.0f;
+        for (int k = 0; k < 60 * 8 && landed == 0.0f; ++k)
+        {
+            run(1);
+            landed = giant.TakeSlams().empty() ? 0.0f : time;
+        }
+        run(60);
+        const glm::vec3 gone = giant.Limp().Centre() - stood;
+        const float far = glm::length(glm::vec2(gone.x, gone.z));
+        UNSCOPED_INFO("seed " << seed << ", " << giant.Size() << " m tall: " << gone.x << " " << gone.y << " " << gone.z << ", down after " << landed);
+        CHECK(landed > 0.0f);
+        over += far > giant.Size() * 0.2f ? 1 : 0;
+        ++ways[std::abs(gone.x) > std::abs(gone.z) ? (gone.x > 0.0f ? 0 : 1) : (gone.z > 0.0f ? 2 : 3)];
+    }
+    CHECK(over >= 6);
+    CHECK(std::count_if(std::begin(ways), std::end(ways), [](int n) { return n > 0; }) >= 3);
+}

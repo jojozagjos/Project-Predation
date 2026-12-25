@@ -811,6 +811,7 @@ void Creature::BuildVisual(MeshLibrary& meshes)
         Hitbox hitbox;
         hitbox.bone = static_cast<int>(b);
         hitbox.body = m_physics.CreateHull(solid, Transform{}, BodyMotion::Kinematic, 1000.0f, PhysicsLayer::Hitbox);
+        m_solids.push_back(std::move(solid));
         if (hitbox.body.IsValid())
         {
             m_hitboxes.push_back(hitbox);
@@ -1289,7 +1290,7 @@ void Creature::TakeDamage(float amount, int byPlayer, const glm::vec3& from, flo
         {
             glm::vec3 push = BoneWorld(bone)[3];
             push = glm::length(push - from) > 1e-3f ? glm::normalize(push - from) : Forward();
-            m_ragdoll.Push(m_physics, hit, push * 8.0f);
+            m_ragdoll.Body().Push(m_physics, hit, push * 14.0f);
         }
         return;
     }
@@ -2290,13 +2291,21 @@ void Creature::GoLimp()
         return;
     }
     const size_t count = m_skin->bones.size();
-    std::vector<glm::mat4> world(count);
+    CreatureRagdoll::Fall fall;
+    fall.world.resize(count);
     for (size_t b = 0; b < count; ++b)
     {
-        world[b] = m_rig.Root() * (b < m_pose.size() ? m_pose[b] : m_skin->bones[b].rest);
+        fall.world[b] = m_rig.Root() * (b < m_pose.size() ? m_pose[b] : m_skin->bones[b].rest);
     }
     // Falling the way it was going, and the way the last round pushed it
-    m_ragdoll.Start(m_physics, *m_skin, world, m_velocity * 0.8f, m_lastHitBone, m_lastHitPush);
+    fall.before = m_worldBefore;
+    fall.seconds = m_worldSeconds;
+    fall.velocity = m_velocity;
+    fall.pushedBone = m_lastHitBone;
+    fall.push = m_lastHitPush;
+    m_ragdoll.Start(m_physics, *m_skin, m_solids, fall);
+    m_worldNow.clear();
+    m_worldBefore.clear();
     m_fallen.clear();
     m_getUp = 0.0f;
     PlaceHitboxes(m_pose, true);
@@ -2306,7 +2315,7 @@ void Creature::GoLimp()
 void Creature::GetUp()
 {
     // Out of the heap
-    m_ragdoll.Update(m_physics);
+    m_ragdoll.Update(m_physics, 0.0f);
     m_fallen = m_ragdoll.World();
     const glm::vec3 centre = m_skin ? glm::vec3(m_fallen[static_cast<size_t>(m_skin->pelvis)][3]) : m_position;
     if (!m_hasReceived)
@@ -2480,8 +2489,8 @@ void Creature::UpdateVisual(float dt)
             if (glm::length(toward) > 0.4f)
             {
                 toward = glm::normalize(toward);
-                m_ragdoll.Pull(m_physics, m_skin->chest, toward * 1.1f + glm::vec3(0.0f, 0.35f, 0.0f));
-                m_ragdoll.Pull(m_physics, m_skin->head, toward * 0.9f + glm::vec3(0.0f, 0.2f, 0.0f));
+                m_ragdoll.Body().Pull(m_physics, m_skin->chest, toward * 1.1f + glm::vec3(0.0f, 0.35f, 0.0f));
+                m_ragdoll.Body().Pull(m_physics, m_skin->head, toward * 0.9f + glm::vec3(0.0f, 0.2f, 0.0f));
             }
         }
     }
@@ -2490,9 +2499,9 @@ void Creature::UpdateVisual(float dt)
         // In water, it floats
         if (m_water && dt > 0.0f)
         {
-            m_ragdoll.Float(m_physics, m_water, m_caps.armour > 0.15f, dt);
+            m_ragdoll.Body().Float(m_physics, [this](const glm::vec3& at, float& surface, glm::vec3&) { return m_water(at, surface); }, m_caps.armour > 0.15f, dt);
         }
-        m_ragdoll.Update(m_physics);
+        m_ragdoll.Update(m_physics, dt);
         const std::vector<glm::mat4>& world = m_ragdoll.World();
         const glm::mat4 rootInverse = glm::inverse(m_rig.Root());
         // Drawn from where it lies (its pelvis)
@@ -2682,8 +2691,18 @@ void Creature::UpdateVisual(float dt)
         LookAbout(head, lying, dt);
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_glintEntity))
         {
-            renderer->material.emissive = lying ? glm::vec3(0.0f) : m_glow * ((1.0f - m_getUp) * (1.0f + 0.07f * std::sin(m_shownTime * 2.1f) + 0.7f * m_startle));
+            // Going out of them slowly as it lies there
+            m_lit = lying ? std::max(m_lit - dt / 4.5f, 0.0f) : 1.0f - m_getUp;
+            renderer->material.emissive = m_glow * (m_lit * (1.0f + 0.07f * std::sin(m_shownTime * 2.1f) + 0.7f * m_startle));
         }
+    }
+    if (!m_ragdoll.Active() && dt > 0.0f)
+    {
+        std::swap(m_worldBefore, m_worldNow);
+        m_worldNow.resize(m_pose.size());
+        const glm::mat4 root = m_rig.Root();
+        std::transform(m_pose.begin(), m_pose.end(), m_worldNow.begin(), [&](const glm::mat4& bone) { return root * bone; });
+        m_worldSeconds = dt;
     }
     PlaceHitboxes(m_pose, m_ragdoll.Active());
     SyncBody(0.0f);

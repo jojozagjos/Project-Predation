@@ -47,8 +47,6 @@ enum class InteractionKind : uint8_t
 };
 
 const char* InteractionKindName(InteractionKind kind);
-// How a hand takes hold of one
-WorkGrip GripFor(InteractionKind kind);
 
 // Something in the world the player can look at and use
 struct Interactable

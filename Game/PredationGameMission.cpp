@@ -1275,15 +1275,7 @@ void PredationGame::UpdateDevice(float dt)
         y = local.y / (std::max(-local.z, 0.05f) * halfVertical);
     }
     const glm::vec3 direction = glm::normalize(turn * glm::vec3(x * halfHorizontal, y * halfVertical, -1.0f));
-    // A hand to it: over what is pointed at, onto it as it is worked, a screen touched only then
-    const glm::vec3 ahead = glm::normalize(target - eye);
-    m_deviceSide = x < -0.12f ? 0 : x > 0.12f ? 1 : m_deviceSide;
     const bool worked = input.WasActionPressed("fire") || std::exchange(m_deviceTryPress, false);
-    if ((terminal || stand) && worked)
-    {
-        const float away = glm::distance(target, eye) / std::max(glm::dot(direction, ahead), 0.2f);
-        m_body.ReachWith(m_deviceSide, eye + direction * away, ahead, WorkGrip::Point, 0.1f);
-    }
     // The ship's terminal
     if (terminal)
     {
@@ -1329,30 +1321,36 @@ void PredationGame::UpdateDevice(float dt)
     }
     m_missionProps.Hover(m_scene, under);
     const Interactable* hovered = on ? m_interactions.Find(under) : nullptr;
-    m_devicePress = hovered != nullptr && worked ? 1.0f : std::max(m_devicePress - dt / 0.3f, 0.0f);
-    if (hovered != nullptr && (m_devicePress <= 0.0f || worked))
+    // A hand to what is worked, and away again
+    const glm::vec3 ahead = glm::normalize(target - eye);
+    if (hovered != nullptr && worked)
     {
-        // Across to it, unless it is only now coming up
-        const glm::vec3 to = m_interactions.TouchPoint(m_scene, *hovered, eye, direction);
-        m_deviceHandAt = m_body.Reaching(m_deviceSide) < 0.3f ? to : glm::mix(m_deviceHandAt, to, 1.0f - std::exp(-(worked ? 60.0f : 16.0f) * dt));
-        // A handle, a wheel or a cap is taken hold of
-        const bool held = m_device == MissionProps::Device::Pump || m_device == MissionProps::Device::Valves || m_device == MissionProps::Device::Filler;
-        m_deviceGrip = held ? WorkGrip::Fist : GripFor(kind);
+        m_deviceSide = x < -0.12f ? 0 : x > 0.12f ? 1 : m_deviceSide;
+        m_deviceWorked = under;
+        m_deviceGrip = m_missionProps.GripOf(under);
+        m_devicePress = 1.0f;
     }
-    m_deviceIn = glm::mix(m_deviceIn, m_devicePress > 0.3f ? 1.0f : 0.0f, 1.0f - std::exp(-22.0f * dt));
-    if (hovered != nullptr || m_devicePress > 0.0f)
+    if (const Interactable* taken = m_devicePress > 0.0f ? m_interactions.Find(m_deviceWorked) : nullptr)
     {
-        // A switch thrown or a lever pulled takes the hand down with it
-        const float drawn = m_deviceGrip == WorkGrip::Point ? 0.0f : 0.05f * glm::smoothstep(0.75f, 0.35f, m_devicePress) * (m_devicePress > 0.0f ? 1.0f : 0.0f);
-        const float off = 1.0f - m_deviceIn;
-        m_body.ReachWith(m_deviceSide, m_deviceHandAt - ahead * (0.06f * off) - glm::vec3(0.0f, 0.035f * off + drawn, 0.0f), ahead, m_deviceGrip);
+        m_devicePress = std::max(m_devicePress - dt / 0.45f, 0.0f);
+        // On it, and moving with it: a button pushed in, a switch thrown, a lever where it goes
+        const float done = 1.0f - m_devicePress;
+        const float onto = glm::smoothstep(0.0f, 0.4f, done);
+        const float thrown = glm::smoothstep(0.4f, 0.75f, done);
+        glm::vec3 at = m_interactions.FocusPoint(m_scene, *taken) - ahead * (0.05f * (1.0f - onto));
+        at -= m_deviceGrip == WorkGrip::Pinch ? glm::vec3(0.0f, 0.03f * thrown, 0.0f) : m_deviceGrip == WorkGrip::Point ? ahead * (0.03f * thrown) : glm::vec3(0.0f);
+        m_body.ReachWith(m_deviceSide, at, ahead, m_deviceGrip);
     }
-        m_testerReading = on && Carries(LocalPlayerId(), m_items.IdOf("circuit_tester")) ? TesterReading(kind, payload) : std::string();
+    else
+    {
+        m_devicePress = 0.0f;
+    }
+    m_testerReading = on && Carries(LocalPlayerId(), m_items.IdOf("circuit_tester")) ? TesterReading(kind, payload) : std::string();
     if (on && worked)
     {
         if (hovered != nullptr && m_sessionMode == SessionMode::Host)
         {
-            ShareReach(LocalPlayerId(), m_deviceHandAt, m_deviceGrip);
+            ShareReach(LocalPlayerId(), m_interactions.FocusPoint(m_scene, *hovered), m_deviceGrip);
         }
         WorkControl(kind, payload);
     }

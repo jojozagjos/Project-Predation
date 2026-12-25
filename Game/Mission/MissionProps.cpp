@@ -1523,6 +1523,27 @@ std::vector<glm::vec3> MissionProps::ControlPoints(Device device, const Scene& s
     return points;
 }
 
+WorkGrip MissionProps::GripOf(Entity entity) const
+{
+    const auto among = [&](std::initializer_list<Entity> these) { return std::find(these.begin(), these.end(), entity) != these.end(); };
+    // Levers, wheels, doors and covers
+    if (among({m_board.door.entity, m_board.mainBase, m_transmitter.lid.entity, m_fuseBox.isolator.entity, m_cabinet.door.entity, m_cabinet.main.entity,
+               m_cabinet.standby.entity, m_cabinet.changeover.entity, m_rack.cover.entity, m_rack.sled, m_donor.hatch.entity, m_plant.mouth, m_plant.cap.entity,
+               m_plant.lever.entity, m_drill.feedLever}))
+    {
+        return WorkGrip::Fist;
+    }
+    switch (DeviceOf(entity))
+    {
+    case Device::Valves: return WorkGrip::Fist;
+    // Buttons
+    case Device::Console:
+    case Device::Keypad: return WorkGrip::Point;
+    // Switches, knobs, fuses, screws and plugs
+    default: return WorkGrip::Pinch;
+    }
+}
+
 MissionProps::Device MissionProps::DeviceOf(Entity entity) const
 {
     if (!entity.IsValid())
@@ -2679,7 +2700,7 @@ void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, c
     Offer(interactions, m_drill.carriage, working && !coreUp && !taken, "Use", "core drill");
     Offer(interactions, m_drill.core, coreUp, "Take", "rock core");
     Offer(interactions, m_drill.handle, working && !state.motor && !coreUp, "Pack up drill", "");
-    interactions.SetEnabled(m_drill.switchBase, working && !state.bound);
+    interactions.SetEnabled(m_drill.switchBase, working && !state.bound && (state.motor || (!coreUp && !taken)));
     interactions.SetEnabled(m_drill.feedLever, working && state.motor && state.depth < MissionSpec::kCoreDepth);
     interactions.SetEnabled(m_drill.latch, coreUp);
 }

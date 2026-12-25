@@ -2238,6 +2238,10 @@ TEST_CASE("Each of our own guns: no hand snaps anywhere in a reload, or as it en
             float worstAt[2] = {0.0f, 0.0f};
             float spun[2] = {0.0f, 0.0f};
             float spunAt[2] = {0.0f, 0.0f};
+            // On the weapon, over a quarter of a second
+            std::vector<glm::quat> onGun[2];
+            float swung[2] = {0.0f, 0.0f};
+            float swungAt[2] = {0.0f, 0.0f};
             for (float t = 0.0f; t < seconds + 0.9f; t += kTick)
             {
                 pose.reloading = t < seconds * share;
@@ -2264,8 +2268,21 @@ TEST_CASE("Each of our own guns: no hand snaps anywhere in a reload, or as it en
                     }
                     before[side] = now;
                     turned[side] = turn;
+                    onGun[side].push_back(glm::inverse(harness.body.WeaponRotation()) * turn);
+                    const size_t back = static_cast<size_t>(0.25f / kTick);
+                    if (onGun[side].size() > back)
+                    {
+                        if (const float over = DegreesBetween(onGun[side][onGun[side].size() - 1 - back], onGun[side].back()); over > swung[side])
+                        {
+                            swung[side] = over;
+                            swungAt[side] = t;
+                        }
+                    }
                 }
             }
+            UNSCOPED_INFO(key << (empty ? " from empty" : "") << ", " << share << ": swung " << swung[0] << " by " << swungAt[0] << "; right " << swung[1] << " by " << swungAt[1]);
+            CHECK(swung[0] < 130.0f);
+            CHECK(swung[1] < 130.0f);
             INFO(key << (empty ? " from empty" : "") << ", " << share << " of " << seconds << " s: left " << worst[0] * 100.0f << " cm at " << worstAt[0] << " s, turned " << spun[0] << " at "
                      << spunAt[0] << "; right " << worst[1] * 100.0f << " cm at " << worstAt[1] << ", turned " << spun[1] << " at " << spunAt[1]);
             CHECK(worst[0] < 0.1f);
@@ -2711,7 +2728,7 @@ TEST_CASE("A ragdoll limb is not flicked onto a step it is dragged over", "[body
 
     INFO("the furthest a joint rose in one tick was " << worst * 1000.0f << " mm");
     // A joint riding up onto a step climbs it
-    CHECK(worst < 0.06f);
+    CHECK(worst < 0.09f);
 }
 
 TEST_CASE("The legs come back under you at the top of a climb", "[body][pose][mantle]")

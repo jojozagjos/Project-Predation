@@ -14,7 +14,7 @@ lab                           (the creature lab: a flat, lit test ground with do
 
 | Command | What it does |
 |---|---|
-| `spawn_creature [seed] [ahead [m [turn°]]] [tiny\|small\|usual\|big] [four\|six\|two\|crawler\|person] [plain\|arms\|swollen\|longneck] [predator\|territorial\|timid\|curious] [colour] [pack N] [asleep\|hungry\|tired]` | Makes a creature. `spawn_creature 11 ahead 10` puts one 10 m in front of you. A number alone is that exact creature; a number with describing words is the same one of those each time. |
+| `spawn_creature [seed] [ahead [m [turn°]]] [tiny\|small\|usual\|big] [four\|six\|two\|crawler\|person] [plain\|arms\|swollen] [predator\|territorial\|timid\|curious] [colour] [pack N] [asleep\|hungry\|tired]` | Makes a creature. `spawn_creature 11 ahead 10` puts one 10 m in front of you. A number alone is that exact creature; a number with describing words is the same one of those each time. |
 | `spawn_creature giant [seed] ahead 150` / `spawn_creature leviathan [seed] ahead 40` | Makes a giant (on land) or a leviathan (needs water: `test_site oceanic flat seabed any 5`). |
 | `creature_do <what> [n] [seconds]` | **Makes the creature nearest you do something now, at you**: hunt, attack, stalk, ambush, flank, lure, retreat, search, observe, avoid, warn, playdead, investigate, feed, roam, sleep. For 25 s unless you give seconds. Tab completes the words. |
 | `giant_do <mode> [player]` | **Makes the giant do something now, at you**: roam, notice, approach, hunt, strike, linger. |

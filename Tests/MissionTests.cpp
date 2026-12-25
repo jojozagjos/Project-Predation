@@ -2377,6 +2377,7 @@ TEST_CASE("Samples: the core drill set up on each outcrop, fed down with pauses 
         CHECK(WorkSamples(state, plan, kDrillCore, false) == Worked::Nothing); // Its motor running
         CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Switched);
         CHECK(CoreUp(state));
+        CHECK(WorkSamples(state, plan, kDrillMotor, false) == Worked::Nothing); // Not on again over it
         CHECK(WorkSamples(state, plan, kDrillPack, false) == Worked::Nothing); // A core left in it
         CHECK(WorkSamples(state, plan, kDrillCore, false) == Worked::Opened);
         CHECK_FALSE(CoreUp(state));

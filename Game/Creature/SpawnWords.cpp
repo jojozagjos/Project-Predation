@@ -52,7 +52,7 @@ std::vector<Console::CommandInfo> SpawnWords(const std::vector<std::string>& typ
         // Only one of these fits what is there already
         const bool ordinary = std::any_of(typed.begin() + (typed.empty() ? 0 : 1), typed.end(), [](const std::string& word)
                                           {
-                                              static const char* const kOrdinary[] = {"tiny", "small", "usual", "big", "four", "six", "two", "crawler", "person", "plain", "arms", "swollen", "longneck",
+                                              static const char* const kOrdinary[] = {"tiny", "small", "usual", "big", "four", "six", "two", "crawler", "person", "plain", "arms", "swollen",
                                                                                       "predator", "territorial", "timid", "curious", "asleep", "hungry", "tired", "pack"};
                                               return std::any_of(std::begin(kOrdinary), std::end(kOrdinary), [&](const char* each) { return word == each; });
                                           });
@@ -62,7 +62,7 @@ std::vector<Console::CommandInfo> SpawnWords(const std::vector<std::string>& typ
         }
         one({"tiny", "small", "usual", "big"}, "size");
         one({"four", "six", "two", "crawler", "person"}, "body");
-        one({"plain", "arms", "swollen", "longneck"}, "deformity");
+        one({"plain", "arms", "swollen"}, "deformity");
         one({"predator", "territorial", "timid", "curious"}, "temperament");
         one({"asleep", "hungry", "tired"}, "to begin with");
         one({"pack"}, "several of a kind");

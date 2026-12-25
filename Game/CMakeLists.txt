@@ -161,6 +161,8 @@ set(PRED_GAME_SOURCES
     Creature/CreatureSkin.h
     Creature/CreatureRig.h
     Creature/CreatureRig.cpp
+    World/LimpBody.h
+    World/LimpBody.cpp
     Creature/CreatureRagdoll.h
     Creature/CreatureRagdoll.cpp
     Creature/Giant.h
@@ -168,7 +170,6 @@ set(PRED_GAME_SOURCES
     Creature/SpawnWords.cpp
     Creature/GiantShape.cpp
     Creature/GiantStrands.cpp
-    Creature/GiantRagdoll.cpp
     Creature/Creature.h
     Creature/Creature.cpp
     Weapons/BulletHole.h

@@ -5,7 +5,7 @@
 #include "Engine/Scene/Entity.h"
 #include "Game/Creature/CreatureAnatomy.h"
 #include "Game/Creature/CreatureSkin.h"
-#include "Game/Creature/GiantRagdoll.h"
+#include "Game/World/LimpBody.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
@@ -178,6 +178,9 @@ public:
     std::vector<glm::vec3> TakeFootfalls();
     // Where a strider's blow came down since last asked
     std::vector<glm::vec3> TakeSlams();
+    // Dead, whether some of it is coming down on a place
+    bool FallingOn(const glm::vec3& at, float radius) const { return m_limp.ComingDownOn(m_physics, at, radius, 3.0f); }
+    LimpBody& Limp() { return m_limp; }
     bool TakeCall();
     // A window its strand has gone in through, and which way
     bool TakeWindowSmash(glm::vec3& at, glm::vec3& way);
@@ -478,6 +481,7 @@ private:
         float stretch = 1.0f; // drawn out this far past that
         float thick = 0.3f;
         float phase = 0.0f; // its own sway, out of step with the others
+        float still = 0.0f; // dead, how long it has lain without moving
         int skin = -1;
         bool lamp = false; // a limb with a searchlight on it, always after the rest
         size_t which = 0;  // of those
@@ -506,6 +510,8 @@ private:
     static constexpr float kFeelDeep = 6.5f; // no further in than this
     static constexpr float kHeldUp = 1.0f;   // where it has hold of somebody, up from their feet
     void MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin);
+    // Dead, one hung from where it grows and dropped where it falls
+    void DropStrand(Strand& strand, const GiantWorld& world, const glm::vec3& rootWas, float dt) const;
     // Its own body, neck, head and legs, as its searchlights keep clear of them
     struct Bulk
     {
@@ -590,10 +596,15 @@ private:
     float m_stoop = 0.0f;
     float m_peek = 0.0f;
     float m_peekWanted = 0.0f;
-    float m_fallSpeed = 0.0f;
     bool m_landed = false;
-    // Dead, a ragdoll (GiantRagdoll)
-    GiantRagdoll m_ragdoll;
+    // Dead, it goes limp: from its bones as last drawn alive, and the time before
+    LimpBody m_limp;
+    std::vector<glm::mat4> m_livingNow;
+    std::vector<glm::mat4> m_livingBefore;
+    float m_livingSeconds = 0.0f;
+    void KeepLiving(float dt);
+    // What of its skin follows each piece, in the world, by the piece each bone goes with
+    std::vector<std::vector<glm::vec3>> FleshOf(const std::vector<int>& pieceOf, size_t pieces) const;
     float m_legThick = 1.0f;
     // Its skin, and its colours with it where it is bare
     void PickHide(bool bare);
@@ -622,7 +633,15 @@ private:
     // The hull once more, in a thigh's own frame
     int HipBone(size_t leg) const { return static_cast<int>(3 + (3 + kToes) * m_legs.size() + leg); }
     glm::mat4 RestThigh(const Leg& leg, float height) const;
-    void PoseDeadWalker();
+    void PoseDeadWalker(const GiantWorld& world, float dt);
+    float m_fallFastest = 0.0f;
+    float m_hullWas = 0.0f;
+    // Level, the way it goes over when it dies
+    glm::vec3 FallsToward() const;
+    void FindJawTip();
+    // How far its jaw hangs open with none of it in the ground, `turn` radians to each of that
+    float GapeClear(const GiantWorld& world, const glm::mat4& skull, float gape, float turn) const;
+    float m_life = 1.0f; // what is left of the light in it, dead
     void PoseDeadSwimmer(const GiantWorld& world, float dt, std::vector<glm::mat4>& frames);
     // The frightening part
     float m_dark = 0.0f;
@@ -633,6 +652,7 @@ private:
     float m_throwSince = -1.0f;
     float m_gapeHeld = -1.0f; // HoldGape
     int m_jawBone = -1;
+    glm::vec3 m_jawTip{0.0f};
     glm::vec3 m_lingerSpot{0.0f};
     // A leviathan's spine
     glm::vec3 m_skullBack{0.0f}; // back along its skull, a swimmer's

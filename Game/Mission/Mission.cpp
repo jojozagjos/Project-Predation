@@ -1410,8 +1410,8 @@ Worked WorkSamples(MissionState& state, const MissionPlan& plan, int control, bo
     switch (control)
     {
     case kDrillMotor:
-        // Bound, it will not start until the bit has cooled and come free
-        if (state.bound)
+        // Bound, it will not start until the bit has cooled and come free; nor again once the core is cut
+        if (state.bound || (!state.motor && (state.depth >= MissionSpec::kCoreDepth || ((state.cored >> site) & 1u) != 0u)))
         {
             return Worked::Nothing;
         }

@@ -15,7 +15,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 88;
+inline constexpr uint16_t kProtocolVersion = 89;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -70,6 +70,8 @@ enum class MessageType : uint8_t
     Travel,
     // Both directions, reliable
     MapView,
+    // Host to client, unreliable, at the world-state rate while it moves
+    Limp,
     Count
 };
 
@@ -441,6 +443,27 @@ struct CreatureStateMessage
     GiantSnapshot giant;
 };
 
+// How something lying limp lies, a piece at a time
+enum class LimpKind : uint8_t
+{
+    Player = 0,
+    Creature,
+    Giant,
+    Count
+};
+
+inline constexpr size_t kMaxLimpPieces = 63;
+
+struct LimpMessage
+{
+    LimpKind kind = LimpKind::Player;
+    uint8_t id = 0;
+    uint16_t sequence = 0;
+    glm::vec3 at{0.0f};             // its first piece
+    std::vector<glm::vec3> off;     // each from there
+    std::vector<glm::quat> turn;
+};
+
 const char* MessageTypeName(MessageType type);
 
 enum class JoinRejection : uint8_t
@@ -601,6 +624,7 @@ void WriteDrop(BitWriter& writer, const DropMessage& message);
 void WritePeerList(BitWriter& writer, const PeerListMessage& message);
 void WriteVoice(BitWriter& writer, const VoiceMessage& message);
 void WriteCreatureState(BitWriter& writer, const CreatureStateMessage& message);
+void WriteLimp(BitWriter& writer, const LimpMessage& message);
 
 // Reading
 
@@ -618,5 +642,6 @@ bool ReadDrop(BitReader& reader, DropMessage& out);
 bool ReadPeerList(BitReader& reader, PeerListMessage& out);
 bool ReadVoice(BitReader& reader, VoiceMessage& out);
 bool ReadCreatureState(BitReader& reader, CreatureStateMessage& out);
+bool ReadLimp(BitReader& reader, LimpMessage& out);
 
 } // namespace pred

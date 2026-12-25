@@ -250,6 +250,13 @@ private:
     // A point on the walkable surface that no player can see and none is near
     bool FindUnseenPoint(uint32_t seed, glm::vec3& out) const;
     void SendCreatureState();
+    // How everything lying limp lies, from the host, and on a client
+    void SendLimps(float seconds);
+    void ApplyLimps();
+    LimpBody* LimpFor(LimpKind kind, uint8_t id);
+    uint16_t m_limpSequence = 0;
+    float m_limpStill = 0.0f; // since the still ones were last sent
+    bool m_limpTurn = false;  // the moving ones every other time
     void ApplyCreatureState(const CreatureStateMessage& state);
     void BuildNavigation();
     // Whether the players are at the mission site
@@ -2480,6 +2487,7 @@ private:
         PlayerView view;
         bool built = false;
         bool collapsed = false;
+        glm::vec3 deathPush{0.0f};
         uint8_t heldItem = 0xFF;
         // Firing is an event
         float weaponKick = 0.0f;
@@ -2681,8 +2689,7 @@ private:
     // The hand working it: which, and how far into a press it is (1 to 0)
     int m_deviceSide = 1;
     float m_devicePress = 0.0f;
-    float m_deviceIn = 0.0f; // onto it, eased
-    glm::vec3 m_deviceHandAt{0.0f};
+    Entity m_deviceWorked;
     WorkGrip m_deviceGrip = WorkGrip::Point;
     // mission_hand
     int m_deviceTry = -1;
@@ -3347,8 +3354,6 @@ private:
     static constexpr float kTalkReach = 9.0f; // metres, talking quietly
 
     float m_lastStridePhase = 0.0f;
-    glm::vec3 m_shuttleGlassAt{0.0f}; // where the site shuttle was last frame
-    glm::vec2 m_glassAir{0.0f};       // the air over her glass (Environment::glassAir)
     // Landing: when last, and when a fall last hurt and how badly
     double m_landedAt = -1.0;
     double m_fallHurtAt = -100.0;

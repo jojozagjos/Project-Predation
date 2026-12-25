@@ -526,6 +526,7 @@ void PlayerBody::BuildForSimulation(const PlayerConfig& playerConfig)
 
 void PlayerBody::Destroy(Scene& scene)
 {
+    m_ragdoll.Stop();
     // The hands go with the body
     DestroyWeapon(scene);
     ClearHeldItem(scene);
@@ -1373,8 +1374,22 @@ void PlayerBody::BuildGunShapes()
     }
 }
 
-// The part of it nearest a place
-const PlayerBody::GunShape* PlayerBody::GunPartAt(const glm::vec3& at, float within) const
+namespace
+{
+// How far a hand has shifted on what it holds, at its fingertips
+float ShiftedOn(const glm::mat4& now, const glm::mat4& was)
+{
+    float moved = glm::length(now[3] - was[3]);
+    for (int k = 0; k < 3; ++k)
+    {
+        moved = std::max(moved, 0.12f * glm::length(now[k] - was[k]));
+    }
+    return moved;
+}
+} // namespace
+
+// The part of it nearest a place, the one it had hold of kept unless another is well nearer
+const PlayerBody::GunShape* PlayerBody::GunPartAt(const glm::vec3& at, float within, const SolidShape* had) const
 {
     const GunShape* found = nullptr;
     for (const GunShape& part : m_gunParts)
@@ -1385,7 +1400,7 @@ const PlayerBody::GunShape* PlayerBody::GunPartAt(const glm::vec3& at, float wit
             continue;
         }
         const glm::vec3 in = glm::vec3(glm::inverse(place.Matrix()) * glm::vec4(at, 1.0f)) - part.shape.Middle();
-        const float away = glm::length(glm::max(glm::abs(in) - part.shape.Half(), glm::vec3(0.0f)));
+        const float away = glm::length(glm::max(glm::abs(in) - part.shape.Half(), glm::vec3(0.0f))) - (&part.shape == had ? 0.02f : 0.0f);
         if (away < within)
         {
             within = away;
@@ -1405,7 +1420,7 @@ void PlayerBody::FitToGun(int side, const glm::mat4& hand, float dt)
     {
         // The nearest part to where finger and thumb meet
         const glm::mat4& frame = m_suitFrames[static_cast<size_t>(m_rig.hand[side])];
-        on = GunPartAt(glm::vec3(frame[3]) + glm::normalize(glm::vec3(frame[1])) * 0.09f + m_palmFace[one] * 0.03f, 0.05f);
+        on = GunPartAt(glm::vec3(frame[3]) + glm::normalize(glm::vec3(frame[1])) * 0.09f + m_palmFace[one] * 0.03f, 0.05f, fit.on);
     }
     const std::array<float, 5> rest{m_gripThumb[one], m_gripIndex[one], m_grip[one], m_grip[one], m_grip[one]};
     FingerClose wanted;
@@ -1422,12 +1437,7 @@ void PlayerBody::FitToGun(int side, const glm::mat4& hand, float dt)
             frame = m_weaponPartTransforms[part].Matrix() * (on == &m_gunAt[one] ? glm::inverse(m_weaponVisual.parts[part].rest) : glm::mat4(1.0f));
         }
         const glm::mat4 from = glm::inverse(frame) * hand;
-        float moved = &on->shape != fit.on ? 1.0f : 0.0f;
-        for (int k = 0; k < 4; ++k)
-        {
-            moved = std::max(moved, glm::length(from[k] - fit.from[k]));
-        }
-        if (moved > 0.002f)
+        if (&on->shape != fit.on || ShiftedOn(from, fit.from) > 0.004f)
         {
             fit.on = &on->shape;
             fit.from = from;
@@ -2439,7 +2449,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             // Its palm against what it has hold of
             {
                 float onto = 0.0f;
-                const GunShape* part = m_handAway[static_cast<size_t>(side)] > 0.5f ? GunPartAt(contact, 0.045f) : nullptr;
+                const GunShape* part = m_handAway[static_cast<size_t>(side)] > 0.5f ? GunPartAt(contact, 0.045f, m_fingerFit[static_cast<size_t>(side)].on) : nullptr;
                 if (part != nullptr)
                 {
                     const glm::mat4 into = glm::inverse(m_weaponPartTransforms[static_cast<size_t>(part->part)].Matrix());
@@ -3971,6 +3981,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
         PushToScene(scene);
         return;
     }
+    m_poseBefore = m_pose;
 
     {
         const glm::vec3 from = view.renderPosition + glm::vec3(0.0f, 0.6f, 0.0f);
@@ -4426,7 +4437,7 @@ void PlayerBody::Collapse(const glm::vec3& impulse)
     {
         return;
     }
-    m_ragdoll.Start(m_skeleton, m_pose, impulse);
+    m_ragdoll.Start(m_skeleton, m_pose, m_poseBefore, m_frameSeconds, m_carriedVelocity, impulse);
 }
 
 std::vector<PlayerBody::CorpsePart> PlayerBody::LeaveCorpse(Scene& scene, glm::vec3& middle) const
@@ -4591,10 +4602,26 @@ void PlayerBody::ShareTwist(SuitPiece& piece, const SuitAsset& suit)
             continue;
         }
         std::vector<SkinWeights> now = was;
+        // Armour and seals turn as one, not along their length
+        const bool stiff = piece.asset->upgrade == "plating" || piece.asset->upgrade == "seals";
+        glm::vec3 middle(0.0f);
+        float counted = 0.0f;
+        for (size_t v = 0; stiff && v < now.size() && v < piece.coloured.vertices.size(); ++v)
+        {
+            for (size_t k = 0; k < 4; ++k)
+            {
+                if (now[v].bone[k] == from && now[v].weight[k] > 0.5f)
+                {
+                    middle += piece.coloured.vertices[v].position;
+                    counted += 1.0f;
+                }
+            }
+        }
+        middle /= std::max(counted, 1.0f);
         for (size_t v = 0; v < now.size() && v < piece.coloured.vertices.size(); ++v)
         {
             // Between two of the turns along it, the first of them the forearm's own
-            const float along4 = share(piece.coloured.vertices[v].position) * static_cast<float>(kForearmTwists);
+            const float along4 = share(stiff && counted > 0.0f ? middle : piece.coloured.vertices[v].position) * static_cast<float>(kForearmTwists);
             const size_t under = std::min(static_cast<size_t>(along4), kForearmTwists - 1);
             const float part = along4 - static_cast<float>(under);
             const uint8_t low = under == 0 ? from : static_cast<uint8_t>(first + under - 1);
@@ -5134,22 +5161,27 @@ void PlayerBody::PushSuit(Scene& scene)
         const glm::mat4 from = glm::inverse(m_heldItemTransform.Matrix()) * m_suitSkinning[static_cast<size_t>(knuckle->parent)];
         const std::array<float, 5> rest{m_gripThumb[hand], m_gripIndex[hand], m_grip[hand], m_grip[hand], m_grip[hand]};
         // Worked out again only once the hand has shifted on it
-        float moved = 0.0f;
-        for (int k = 0; k < 4; ++k)
-        {
-            moved = std::max(moved, glm::length(from[k] - fit.from[k]));
-        }
+        float moved = ShiftedOn(from, fit.from);
         for (size_t k = 0; k < rest.size(); ++k)
         {
             moved = std::max(moved, std::abs(rest[k] - fit.rest[k]) * 0.1f);
         }
-        if (moved > 0.002f)
+        const bool taken = fit.weight < 0.05f;
+        if (moved > 0.006f || taken)
         {
             fit.from = from;
             fit.rest = rest;
             // The left hand working it closes no more than its task has it
             const bool working = side == kLeft && !HoldingWithBoth();
-            fit.close = FitFingers(*suit, side, from, m_heldShape, rest, working ? std::max(rest[2], rest[0]) : 1.0f);
+            fit.touch = FitFingers(*suit, side, from, m_heldShape, rest, working ? std::max(rest[2], rest[0]) : 1.0f);
+        }
+        const float ease = taken ? 1.0f : std::min(m_frameSeconds * 12.0f, 1.0f);
+        for (size_t digit = 0; digit < 5; ++digit)
+        {
+            for (size_t link = 0; link < 3; ++link)
+            {
+                fit.close[digit][link] += (fit.touch[digit][link] - fit.close[digit][link]) * ease;
+            }
         }
     }
     for (const SuitJoint& joint : suit->joints)

@@ -1616,6 +1616,39 @@ TEST_CASE("A giant's pose is sent whole: how far it bends down, standing still, 
     CHECK(plain.giant.pullOut < 0.07f);
 }
 
+TEST_CASE("How a limp body lies is sent whole, and nonsense in its place is refused", "[net][protocol][ragdoll]")
+{
+    LimpMessage sent;
+    sent.kind = LimpKind::Giant;
+    sent.id = 3;
+    sent.sequence = 41;
+    sent.at = {120.0f, 8.0f, -340.0f};
+    for (int k = 0; k < 22; ++k)
+    {
+        const float a = static_cast<float>(k);
+        sent.off.push_back({std::sin(a) * 30.0f, a * 0.3f, std::cos(a) * 41.0f});
+        sent.turn.push_back(glm::angleAxis(a * 0.4f, glm::normalize(glm::vec3(1.0f, a, 2.0f))));
+    }
+    BitWriter writer;
+    WriteLimp(writer, sent);
+    const std::vector<uint8_t> bytes = writer.Finish();
+    CHECK(bytes.size() < 400);
+    BitReader reader(bytes.data(), bytes.size());
+    LimpMessage got;
+    REQUIRE(ReadLimp(reader, got));
+    CHECK(got.kind == LimpKind::Giant);
+    CHECK(got.id == 3);
+    CHECK(got.sequence == 41);
+    REQUIRE(got.off.size() == sent.off.size());
+    for (size_t k = 0; k < got.off.size(); ++k)
+    {
+        CHECK(glm::distance(got.off[k], sent.off[k]) < 0.02f);
+        CHECK(std::abs(glm::dot(got.turn[k], sent.turn[k])) > 0.9995f);
+    }
+    BitReader cut(bytes.data(), bytes.size() / 2);
+    CHECK_FALSE(ReadLimp(cut, got));
+}
+
 TEST_CASE("A voice below carries further than one along the ground", "[net][voice]")
 {
     const glm::vec3 ears{3.0f, 10.0f, -4.0f};

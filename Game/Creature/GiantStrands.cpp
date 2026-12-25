@@ -18,6 +18,7 @@ namespace pred
 namespace
 {
 constexpr float kTau = glm::two_pi<float>();
+constexpr float kSeated = 1.6f;       // how deep its root is in the skin, in its own thicknesses
 constexpr float kMostStretch = 1.35f; // how far one draws out past its resting length
 constexpr size_t kCoil = 5;          // the links wound round what it holds
 
@@ -338,6 +339,87 @@ glm::vec3 Giant::OffSkin(const glm::vec3& at, const glm::vec3& origin, float apa
     return at + push;
 }
 
+void Giant::DropStrand(Strand& strand, const GiantWorld& world, const glm::vec3& rootWas, float dt) const
+{
+    const size_t links = strand.points.size() - 1;
+    const glm::vec3 root = strand.points[0];
+    const bool rooted = glm::distance(root, rootWas) < 0.002f;
+    if (dt < 1.0e-5f || (rooted && strand.still > 1.5f))
+    {
+        return;
+    }
+    strand.stretch += (1.0f - strand.stretch) * std::min(dt * 2.0f, 1.0f);
+    const float step = strand.length * strand.stretch;
+    const float least = step * 1.62f; // from one link to the next but one, as far as it bends
+    const int steps = std::clamp(static_cast<int>(std::ceil(dt * 120.0f)), 1, 6);
+    const float h = dt / static_cast<float>(steps);
+    const auto thin = [&](size_t i) { return strand.thick * (1.0f - 0.75f * static_cast<float>(i) / static_cast<float>(links + 1)) + 0.05f; };
+    std::vector<glm::vec3> was(links + 1);
+    float quickest = 0.0f;
+    for (int n = 1; n <= steps; ++n)
+    {
+        was = strand.points;
+        was[0] = glm::mix(rootWas, root, static_cast<float>(n - 1) / static_cast<float>(steps));
+        strand.points[0] = glm::mix(rootWas, root, static_cast<float>(n) / static_cast<float>(steps));
+        for (size_t i = 1; i <= links; ++i)
+        {
+            glm::vec3& speed = strand.speed[i];
+            const float quick = glm::length(speed);
+            speed *= quick > 24.0f ? 24.0f / quick : 1.0f;
+            speed = speed * std::exp(-0.7f * h) + glm::vec3(0.0f, -9.81f * h, 0.0f);
+            strand.points[i] += speed * h;
+        }
+        for (int pass = 0; pass < 10; ++pass)
+        {
+            const auto apart = [&](size_t a, size_t b, float wanted)
+            {
+                const glm::vec3 d = strand.points[b] - strand.points[a];
+                const float length = glm::length(d);
+                if (length < 1.0e-4f)
+                {
+                    return;
+                }
+                const glm::vec3 off = d * ((length - wanted) / length);
+                if (a == 0)
+                {
+                    strand.points[b] -= off;
+                    return;
+                }
+                strand.points[a] += off * 0.5f;
+                strand.points[b] -= off * 0.5f;
+            };
+            for (size_t i = 0; i < links; ++i)
+            {
+                apart(i, i + 1, step);
+            }
+            for (size_t i = 0; i + 2 <= links; ++i)
+            {
+                if (glm::distance(strand.points[i], strand.points[i + 2]) < least)
+                {
+                    apart(i, i + 2, least);
+                }
+            }
+        }
+        for (size_t i = 1; i <= links; ++i)
+        {
+            glm::vec3& at = strand.points[i];
+            const glm::vec3 clear = i > 2 ? m_limp.Off(at, thin(i)) : at;
+            const float floor = world.ground ? world.ground(clear.x, clear.z) + thin(i) : -1.0e9f;
+            const bool lying = clear.y <= floor + 0.02f || glm::distance(clear, at) > 1.0e-3f;
+            at = {clear.x, std::max(clear.y, floor), clear.z};
+            glm::vec3 speed = (at - was[i]) / h;
+            // It lies where it falls
+            if (lying)
+            {
+                speed = {speed.x * 0.72f, std::min(speed.y, 0.0f), speed.z * 0.72f};
+            }
+            strand.speed[i] = speed;
+            quickest = std::max(quickest, glm::length(speed));
+        }
+    }
+    strand.still = rooted && quickest < 0.25f ? strand.still + dt : 0.0f;
+}
+
 void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm::vec3& body, const glm::quat& bodyTurn, const glm::vec3& origin)
 {
     if (m_strands.empty())
@@ -419,6 +501,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         std::vector<glm::vec3> before = strand.points;
         strand.points[0] = body + bodyTurn * strand.root;
         glm::vec3 outward{0.0f, -1.0f, 0.0f};
+        glm::vec3 square = outward; // to the skin it grows from
         if (!m_skinned.empty())
         {
             if (strand.skin < 0 || strand.skin >= static_cast<int>(m_skinned.size()))
@@ -440,7 +523,8 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 const MeshVertex& at = m_skinned[static_cast<size_t>(strand.skin)];
                 const float n = glm::length(at.normal);
                 outward = n > 1e-3f ? glm::normalize(glm::mix(at.normal / n, strand.lamp ? bodyTurn * glm::vec3(0.0f, 0.95f, -0.3f) : glm::vec3(0.0f, -1.0f, 0.0f), strand.lamp ? 0.5f : 0.2f)) : outward;
-                strand.points[0] = at.position + origin - outward * (strand.thick * 0.9f);
+                square = n > 1e-3f ? at.normal / n : outward;
+                strand.points[0] = at.position + origin - square * (strand.thick * kSeated);
             }
         }
         const glm::vec3 root = strand.points[0];
@@ -480,17 +564,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         };
         if (dead)
         {
-            // Limp, twitching out its last
-            const float alive = 1.0f - glm::smoothstep(1.0f, 5.0f, m_deadSince >= 0.0f ? time - m_deadSince : 0.0f);
-            for (size_t i = 1; i <= links; ++i)
-            {
-                const float u = static_cast<float>(i) / static_cast<float>(links);
-                glm::vec3& speed = strand.speed[i];
-                speed = speed * std::exp(-1.1f * dt) + glm::vec3(0.0f, -9.8f, 0.0f) * dt +
-                        glm::vec3(std::sin(time * 7.0f + strand.phase + u * 9.0f), 0.0f, std::cos(time * 6.0f + strand.phase * 2.0f + u * 7.0f)) * (9.0f * alive * u * dt);
-                strand.points[i] = before[i] + speed * dt;
-            }
-            strand.stretch += (1.0f - strand.stretch) * std::min(dt * 2.0f, 1.0f);
+            DropStrand(strand, world, before[0], dt);
         }
         else
         {
@@ -705,7 +779,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
         }
         // Not bunched up together
-        for (size_t other = 0; other < many && s != holder; ++other)
+        for (size_t other = 0; other < many && s != holder && !dead; ++other)
         {
             const Strand& them = m_strands[other];
             const float apartAtLeast = (strand.thick + them.thick) * 2.5f;
@@ -721,8 +795,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         }
         // As long as it is, link by link
         const float step = strand.length * strand.stretch;
-        const float firm = dead ? 1.0f : 0.5f;
-        for (int pass = 0; pass < (dead ? 4 : 2); ++pass)
+        for (int pass = 0; pass < 2 && !dead; ++pass)
         {
             for (size_t i = 1; i <= links; ++i)
             {
@@ -730,12 +803,12 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 const float length = glm::length(apart);
                 if (length > 1e-4f)
                 {
-                    strand.points[i] = strand.points[i - 1] + apart * (glm::mix(length, step, firm) / length);
+                    strand.points[i] = strand.points[i - 1] + apart * (glm::mix(length, step, 0.5f) / length);
                 }
             }
         }
         bool met = false;
-        for (size_t i = 1; i <= links; ++i)
+        for (size_t i = 1; i <= links && (!dead || strand.still < 1.5f); ++i)
         {
             const glm::vec3 was = strand.points[i];
             float far = 0.0f;
@@ -755,7 +828,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             const glm::vec3 pushed = strand.points[i] - was;
             const float much = glm::length(pushed);
             met = met || much > 0.02f;
-            if (much > 1.0e-3f && !dead)
+            if (much > 1.0e-3f)
             {
                 const float into = glm::dot(strand.speed[i], pushed / much);
                 strand.speed[i] -= pushed / much * std::min(into, 0.0f);
@@ -765,7 +838,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         {
             strand.shown = strand.points;
         }
-        const float settle = 1.0f - std::exp(-dt * (s == holder && (m_mode == Mode::Strike || m_mode == Mode::Hold) ? 30.0f : 14.0f));
+        const float settle = 1.0f - std::exp(-dt * (s == holder && (m_mode == Mode::Strike || m_mode == Mode::Hold) ? 30.0f : dead ? 40.0f : 14.0f));
         for (size_t i = 0; i <= links; ++i)
         {
             const float held = 1.0f - static_cast<float>(i) / static_cast<float>(links);
@@ -775,16 +848,6 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         for (size_t i = 4; i <= links && strand.lamp && !dead; ++i)
         {
             strand.shown[i] = OffSkin(strand.shown[i], origin, thinAt(i) * 1.6f, 3);
-        }
-        if (dt > 1.0e-5f && dead)
-        {
-            for (size_t i = 1; i <= links; ++i)
-            {
-                strand.speed[i] = (strand.points[i] - before[i]) / dt;
-                // Not slid along the ground for ever
-                const bool lying = strand.points[i].y < floorAt(strand.points[i]) + strand.thick + 0.12f;
-                strand.speed[i] = lying ? glm::vec3(strand.speed[i].x * 0.8f, std::min(strand.speed[i].y, 0.0f), strand.speed[i].z * 0.8f) : strand.speed[i];
-            }
         }
         // A curve through its links, each frame turned on from the last (carried along it)
         const int last = static_cast<int>(links);
@@ -974,6 +1037,16 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             }
         }
         strand.line = line;
+        // Out of its skin square to it, all round its root buried, before it bends away
+        float gone2 = 0.0f;
+        glm::vec3 last3 = line[0];
+        const float straight = strand.thick * (kSeated + 3.2f);
+        for (size_t k = 1; k < line.size() && gone2 < straight; ++k)
+        {
+            gone2 += glm::distance(line[k], last3);
+            last3 = line[k];
+            line[k] = glm::mix(line[0] + square * gone2, line[k], glm::smoothstep(strand.thick * kSeated * 0.7f, straight, gone2));
+        }
         const float apartAtRest = strand.length / static_cast<float>(kStrandFine);
         for (int k = 0; k <= fine; ++k)
         {
@@ -1012,7 +1085,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             const glm::vec3 faces = Towards(hung, lamp.way, 2.0f);
             lamp.way = faces;
             glm::vec3 above = glm::vec3(0.0f, 1.0f, 0.0f) - faces * faces.y;
-            above = glm::length(above) > 0.05f ? glm::normalize(above) : Unit(side - faces * glm::dot(side, faces), glm::vec3(0.0f, 0.0f, 1.0f));
+            above = glm::length(above) > 0.05f && !dead ? glm::normalize(above) : Unit(side - faces * glm::dot(side, faces), glm::vec3(0.0f, 0.0f, 1.0f));
             glm::vec3 middle = tip + (hung + faces) * (size * 2.05f);
             // Never into anything
             if (world.slide)
@@ -1074,7 +1147,7 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             if (MeshRenderer* renderer = lamp.entity.IsValid() ? m_scene.GetMeshRenderer(lamp.entity) : nullptr)
             {
                 // Never quite out while it lives
-                renderer->material.emissive = m_beamColour * (dead ? 0.0f : 0.015f + 5.0f * lamp.on * lamp.flicker);
+                renderer->material.emissive = m_beamColour * (m_life * (0.015f + 5.0f * lamp.on * lamp.flicker));
             }
         }
         for (uint32_t k = m_strandFirst[s]; k < m_strandFirst[s + 1]; ++k)

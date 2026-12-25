@@ -97,8 +97,6 @@ struct Environment
     float mistTop = -1.0e9f;
     float mistAmount = 0.0f;
     glm::vec2 wind{0.0f};
-    // The air past the shuttle in flight: how hard (0 to 1), and how far it has driven the rain over her glass
-    glm::vec2 glassAir{0.0f};
     // How far the eye is out in the open air
     float eyeOutdoors = 1.0f;
     // How far the eye is in something thicker than air

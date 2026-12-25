@@ -125,10 +125,6 @@ def spare(t, hand, d, x=0.0, visible=1):
 
 BACK = (0, 0, -0.034)
 pouch, near, lined, home = on_foot(0.300, 0.110), on_foot(0.150, 0.030), on_foot(0.106), on_foot(0.0)
-over = HOLD.at((0.004, 0.1050, -0.0660), (-0.1, -1, 0), (-0.95, 0, 0.3))
-held = HOLD.at((0.004, 0.0700, -0.0700), (-0.1, -1, 0), (-0.95, 0, 0.3))
-racked = HOLD.at((0.004, 0.0700, -0.1060), (-0.1, -1, 0), (-0.95, 0, 0.3))
-away = HOLD.at((0.020, 0.0900, -0.1450), (-0.1, -1, 0), (-0.95, 0, 0.3))
 
 CANT = ((-0.010, 0.050, -0.030), (-20, 14, 24))
 WIND = ((-0.020, 0.070, -0.040), (-34, 6, -20))
@@ -154,11 +150,12 @@ def feed(t):
 
 CLIPS = [
     clip('reload', 1.50, root=[key(0)] + change(0.20) + [key(1.32), key(1.50)], hand_left=feed(0.20) + [key(1.28), key(1.50)], magazine=drop(0.20, 1.50), magazine_new=fresh(0.20, 1.50)),
-    clip('reload_empty', 2.10,
-         root=[key(0)] + change(0.20) + [key(1.34, (-0.015, 0.040, -0.030), (-10, 8, -12)), key(1.46, (-0.015, 0.040, -0.052), (-12, 8, -12)), key(1.54, (-0.015, 0.034, -0.014), (-3, 8, -10)), key(1.86), key(2.10)],
-         hand_left=feed(0.20) + [key(1.25, *over), key(1.34, *held), key(1.38, *held), key(1.47, *racked), key(1.56, *away), key(1.86), key(2.10)],
-         slide=[key(0, BACK), key(1.38, BACK), key(1.47, (0, 0, -0.038)), key(1.48, (0, 0, -0.038), ease='linear'), key(1.52), key(2.10)],
-         magazine=drop(0.20, 2.10), magazine_new=fresh(0.20, 2.10)),
+    # The hand back round the grip, then the slide let go by its catch
+    clip('reload_empty', 1.80,
+         root=[key(0)] + change(0.20) + [key(1.28, (-0.012, 0.034, -0.026), (-10, 9, 4)), key(1.36, (-0.012, 0.036, -0.030), (-12, 9, 4)), key(1.42, (-0.008, 0.024, -0.004), (-2, 5, 1)), key(1.62), key(1.80)],
+         hand_left=feed(0.20) + [key(1.28), key(1.80)],
+         slide=[key(0, BACK), key(1.36, BACK, ease='linear'), key(1.40), key(1.80)],
+         magazine=drop(0.20, 1.80), magazine_new=fresh(0.20, 1.80)),
     clip('fire', 0.14, slide=[key(0), key(0.03, BACK, ease='linear'), key(0.05, BACK), key(0.10), key(0.14)], trigger=[key(0), key(0.02, (0, 0, -0.004)), key(0.10, (0, 0, -0.003)), key(0.14)],
          hammer=[key(0), key(0.02, (0, 0, 0), (-32, 0, 0)), key(0.10, (0, 0, 0), (-32, 0, 0)), key(0.14)]),
     clip('empty', 0.10, slide=[key(0, BACK), key(0.10, BACK)]),

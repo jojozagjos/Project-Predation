@@ -170,18 +170,22 @@ def spare(t, hand, x=0.0, y=0.0, z=0.0, turn=(0, 0, 0), visible=1):
 
 
 LOCKED = (0, 0.0060, -0.0810)
-pouch = on_mag(0.09, -0.260, -0.200, (-1, 0.4, 0), (0, -0.2, 1))
+pouch = on_mag(0.09, -0.260, -0.200, (-0.75, 0.65, 0), (-0.4, -0.1, 0.9))
 carry = on_mag(0.040, -0.150, -0.020)
 lined = on_mag(0.0, -0.078, -0.012)
 pushed = on_mag(0.0, -0.006, -0.001)
 under = HOLD.at((0.010, -0.215, 0.044), (0, 1, 0.1), (-0.7, 0, 0.8))
 slap = HOLD.at((0.004, -0.172, 0.046), (0, 1, 0.1), (-0.7, 0, 0.8))
-hook = HOLD.at((0.0480, 0.0770, 0.1120), (-0.3, 0, -1), (-1, 0.5, 0.2))
-hooked = HOLD.at((0.0480, 0.0770, 0.0310), (-0.3, 0, -1), (-1, 0.5, 0.2))
-notched = HOLD.at((0.0480, 0.0830, 0.0310), (-0.3, 0, -1), (-1, 0.5, 0.2))
-above = HOLD.at((0.0500, 0.1500, 0.0100), (0, -1, 0.1), (-0.6, 0, 0.8))
-struck = HOLD.at((0.0440, 0.0850, 0.0240), (0, -1, 0.1), (-0.6, 0, 0.8))
-past = HOLD.at((0.0560, 0.0300, 0.0500), (0, -1, 0.1), (-0.5, -0.3, 0.8))
+# Its fingers up in front of the handle, the hand clear of the gun's side
+HOOK = ((-0.25, 0, -1), (-0.15, 1, 0))
+hook = HOLD.pinch((0.0500, 0.0790, 0.1160), *HOOK)
+hooked = HOLD.pinch((0.0500, 0.0790, 0.0350), *HOOK)
+notched = HOLD.pinch((0.0500, 0.0850, 0.0350), *HOOK)
+# Knocked down with the edge of the fist, thumb up
+EDGE = ((-1, 0.1, 0.1), (0, 0.15, 1))
+above = HOLD.at((0.0740, 0.1450, -0.0250), *EDGE)
+struck = HOLD.at((0.0640, 0.1060, -0.0300), *EDGE)
+past = HOLD.at((0.0900, 0.0500, -0.0200), *EDGE)
 
 
 def flick(t, long):
@@ -206,7 +210,7 @@ def change(t):
 
 CLIPS = [
     clip('reload', 2.20, root=[key(0)] + change(0.26) + [key(1.95), key(2.20)],
-         hand_left=[key(0), key(0.12), key(0.42, *pouch), key(0.50, *pouch), key(0.78, *carry), key(0.98, *lined), key(1.04, *lined), key(1.16, *pushed), key(1.20, *pushed), key(1.42, *under), key(1.49, *slap), key(1.54, *slap), key(1.64, *under), key(1.90), key(2.20)],
+         hand_left=[key(0), key(0.04), key(0.44, *pouch), key(0.50, *pouch), key(0.78, *carry), key(0.98, *lined), key(1.04, *lined), key(1.16, *pushed), key(1.20, *pushed), key(1.42, *under), key(1.49, *slap), key(1.54, *slap), key(1.64, *under), key(1.90), key(2.20)],
          magazine=flick(0.26, 2.20), magazine_new=fresh(0.26, 2.20)),
     clip('reload_empty', 3.00,
          root=[key(0), key(0.22, (0.010, 0.030, -0.030), (-6, 6, 16)), key(0.44, (0.010, 0.030, -0.046), (-9, 6, 16)), key(0.54, (0.010, 0.030, -0.040), (-7, 6, 14))] + change(0.86) + [key(2.38, (0.006, 0.030, -0.030), (-6, 6, 14)),
@@ -214,7 +218,7 @@ CLIPS = [
          charger=[key(0), key(0.26), key(0.42, (0, 0, LOCKED[2])), key(0.48, LOCKED), key(2.43, LOCKED), key(2.45, (0, 0, LOCKED[2]), ease='linear'), key(2.49), key(3.00)],
          bolt=[key(0, (0, 0, -0.045)), key(0.26, (0, 0, -0.045)), key(0.42, (0, 0, -0.062)), key(2.45, (0, 0, -0.062), ease='linear'), key(2.49), key(3.00)],
          hand_left=[key(0), key(0.20, *hook), key(0.26, *hook), key(0.42, *hooked), key(0.48, *notched), key(0.54, *notched), key(1.02, *pouch), key(1.10, *pouch), key(1.38, *carry), key(1.58, *lined), key(1.64, *lined), key(1.76, *pushed), key(1.80, *pushed),
-                    key(1.98, *under), key(2.04, *slap), key(2.08, *slap), key(2.35, *above), key(2.37, *above), key(2.43, *struck), key(2.50, *past), key(2.60, *past), key(2.84), key(3.00)],
+                    key(1.98, *under), key(2.04, *slap), key(2.08, *slap), key(2.35, *above), key(2.37, *above), key(2.43, *struck), key(2.50, *past), key(2.54, *past), key(2.88), key(3.00)],
          magazine=flick(0.86, 3.00), magazine_new=fresh(0.86, 3.00)),
     clip('fire', 0.085, bolt=[key(0), key(0.025, (0, 0, -0.045), ease='linear'), key(0.075), key(0.085)], trigger=[key(0, (0, 0, -0.004)), key(0.085, (0, 0, -0.004))]),
     clip('empty', 0.10, bolt=[key(0, (0, 0, -0.045)), key(0.10, (0, 0, -0.045))]),

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace pred
 {
@@ -25,9 +26,9 @@ glm::mat4 SegmentFrame(const glm::vec3& a, const glm::vec3& b, const glm::vec3& 
     }
     const glm::vec3 up = delta / length;
     glm::vec3 right = glm::cross(reference, up);
-    if (glm::dot(right, right) < 1e-6f)
+    if (glm::dot(right, right) < 1e-4f)
     {
-        right = glm::cross(glm::vec3(1.0f, 0.0f, 0.0f), up);
+        right = glm::cross(std::abs(up.x) < 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f), up);
     }
     right = glm::normalize(right);
     const glm::vec3 forward = glm::cross(up, right);
@@ -40,368 +41,242 @@ glm::mat4 SegmentFrame(const glm::vec3& a, const glm::vec3& b, const glm::vec3& 
     return frame;
 }
 
-// How fast a joint climbs onto a floor that has come up under it, in metres a second
-constexpr float kFloorRise = 1.6f;
-
-} // namespace
-
-void Ragdoll::AddConstraint(int a, int b)
-{
-    if (a < 0 || b < 0 || a >= static_cast<int>(m_positions.size()) ||
-        b >= static_cast<int>(m_positions.size()) || a == b)
-    {
-        return;
-    }
-    Constraint constraint;
-    constraint.a = a;
-    constraint.b = b;
-    constraint.length = glm::distance(m_positions[static_cast<size_t>(a)],
-                                      m_positions[static_cast<size_t>(b)]);
-    m_constraints.push_back(constraint);
-}
-
-void Ragdoll::AddSpacer(int a, int b, float fraction)
-{
-    // A constraint that only pushes
-    if (a < 0 || b < 0 || a >= static_cast<int>(m_positions.size()) ||
-        b >= static_cast<int>(m_positions.size()) || a == b)
-    {
-        return;
-    }
-    Constraint constraint;
-    constraint.a = a;
-    constraint.b = b;
-    constraint.length = glm::distance(m_positions[static_cast<size_t>(a)],
-                                      m_positions[static_cast<size_t>(b)]) *
-                        fraction;
-    constraint.pushOnly = true;
-    m_constraints.push_back(constraint);
-}
-
-void Ragdoll::Start(const Skeleton& skeleton, const Pose& pose, const glm::vec3& impulse)
+// Every bone of a pose as a segment, each pointing at its first child
+std::vector<glm::mat4> Segments(const Skeleton& skeleton, const Pose& pose, std::vector<float>* lengths = nullptr)
 {
     const int bones = skeleton.BoneCount();
-    m_positions.resize(static_cast<size_t>(bones));
-    m_previous.resize(static_cast<size_t>(bones));
-    m_groundHeight.assign(static_cast<size_t>(bones), -1000.0f);
-    m_groundTarget.assign(static_cast<size_t>(bones), -1000.0f);
-    m_groundSampledAt.assign(static_cast<size_t>(bones), glm::vec3(1e6f));
-    m_constraints.clear();
-    m_boneFront.assign(static_cast<size_t>(bones), glm::vec3(0.0f, 0.0f, -1.0f));
-
-    for (int i = 0; i < bones; ++i)
+    std::vector<glm::mat4> out(static_cast<size_t>(bones));
+    if (lengths != nullptr)
     {
-        m_positions[static_cast<size_t>(i)] = pose.GlobalPosition(static_cast<BoneIndex>(i));
-        m_previous[static_cast<size_t>(i)] = m_positions[static_cast<size_t>(i)];
-        const glm::mat3 frame(pose.Global(static_cast<BoneIndex>(i)));
-        m_boneFront[static_cast<size_t>(i)] = -frame[2];
+        lengths->assign(static_cast<size_t>(bones), 0.0f);
     }
-
-    // Along the bones
-    for (int i = 0; i < bones; ++i)
-    {
-        const BoneIndex parent = skeleton.GetBone(static_cast<BoneIndex>(i)).parent;
-        if (parent != kInvalidBone)
-        {
-            AddConstraint(static_cast<int>(parent), i);
-        }
-    }
-
-    // Across the torso
-    const auto boneNamed = [&](const char* name)
-    {
-        for (int i = 0; i < bones; ++i)
-        {
-            if (skeleton.GetBone(static_cast<BoneIndex>(i)).name == name)
-            {
-                return i;
-            }
-        }
-        return -1;
-    };
-
-    const int pelvis = boneNamed("pelvis");
-    const int chest = boneNamed("chest");
-    const int neck = boneNamed("neck");
-    const int shoulderLeft = boneNamed("shoulder_left");
-    const int shoulderRight = boneNamed("shoulder_right");
-    const int hipLeft = boneNamed("upper_leg_left");
-    const int hipRight = boneNamed("upper_leg_right");
-
-    AddConstraint(shoulderLeft, shoulderRight);
-    AddConstraint(hipLeft, hipRight);
-    AddConstraint(shoulderLeft, hipRight);
-    AddConstraint(shoulderRight, hipLeft);
-    AddConstraint(pelvis, chest);
-    AddConstraint(pelvis, neck);
-    AddConstraint(shoulderLeft, pelvis);
-    AddConstraint(shoulderRight, pelvis);
-
-    // The joints are given room
-    const int ankleLeft = boneNamed("foot_left");
-    const int ankleRight = boneNamed("foot_right");
-    const int handLeft = boneNamed("hand_left");
-    const int handRight = boneNamed("hand_right");
-    const int head = boneNamed("head");
-
-    // 0.71 of full extension is a joint bent to a right angle
-    AddSpacer(hipLeft, ankleLeft, 0.71f);
-    AddSpacer(hipRight, ankleRight, 0.71f);
-    AddSpacer(shoulderLeft, handLeft, 0.71f);
-    AddSpacer(shoulderRight, handRight, 0.71f);
-    // The hips themselves only fold so far
-    AddSpacer(chest, ankleLeft, 0.66f);
-    AddSpacer(chest, ankleRight, 0.66f);
-    AddSpacer(pelvis, handLeft, 0.45f);
-    AddSpacer(pelvis, handRight, 0.45f);
-    AddSpacer(pelvis, chest, 0.92f);
-    AddSpacer(pelvis, neck, 0.90f);
-    AddSpacer(chest, head, 0.85f);
-    AddSpacer(hipLeft, shoulderLeft, 0.88f);
-    AddSpacer(hipRight, shoulderRight, 0.88f);
-    AddSpacer(ankleLeft, ankleRight, 0.55f);
-    AddSpacer(hipLeft, hipRight, 0.95f);
-
-    // The blow lands on the chest and the rest follows through the constraints
-    if (chest >= 0)
-    {
-        m_previous[static_cast<size_t>(chest)] -= impulse * (1.0f / 60.0f);
-    }
-
-    m_age = 0.0f;
-    m_stillFor = 0.0f;
-    m_active = true;
-    m_settled = false;
-}
-
-namespace
-{
-constexpr float kRestAfter = 5.0f; // seconds after it fell
-}
-
-void Ragdoll::Step(PhysicsWorld& physics, float dt)
-{
-    if (!m_active || m_settled || dt <= 0.0f)
-    {
-        return;
-    }
-    m_age += dt;
-
-    // Verlet: the velocity is wherever the point was last step
-    float fastest = 0.0f;
-    bool afloat = false;
-    for (size_t i = 0; i < m_positions.size(); ++i)
-    {
-        glm::vec3 velocity = (m_positions[i] - m_previous[i]) * m_settings.damping;
-        float pull = m_settings.gravity;
-        if (m_water != nullptr && m_water->depth && m_water->depth(m_positions[i]) > 0.0f)
-        {
-            // Held up by the air in the suit, slowed and carried by the water
-            const float under = glm::clamp((m_water->SurfaceAt(m_positions[i]) + 0.12f - m_positions[i].y) / 0.3f, 0.0f, 1.0f);
-            constexpr float kLift = 4.0f;
-            pull = glm::mix(m_settings.gravity, kLift, under);
-            const glm::vec3 carried = m_water->current ? m_water->current(m_positions[i], 0.3f) * dt : glm::vec3(0.0f);
-            velocity += (carried - velocity) * std::min(2.4f * under * dt, 1.0f);
-            afloat = afloat || under > 0.0f && (m_water->rise || m_water->current);
-        }
-        fastest = std::max(fastest, glm::length(velocity) / dt);
-        m_previous[i] = m_positions[i];
-        m_positions[i] += velocity + glm::vec3(0.0f, pull, 0.0f) * dt * dt;
-
-        // Into the scenery
-        const glm::vec3 moved = m_positions[i] - m_previous[i];
-        const float travel = glm::length(moved);
-        const float clearance = i < m_jointRadius.size() ? m_jointRadius[i] : m_settings.radius;
-        if (travel > 0.01f)
-        {
-            const RayHit blocked = physics.RayCast(m_previous[i], moved / travel, travel + clearance);
-            if (blocked && glm::dot(blocked.normal, moved) < 0.0f)
-            {
-                m_positions[i] = blocked.position + blocked.normal * clearance;
-                // Whatever speed it had into the surface is gone
-                const glm::vec3 along = moved - blocked.normal * glm::dot(moved, blocked.normal);
-                m_previous[i] = m_positions[i] - along * (1.0f - m_settings.friction);
-            }
-        }
-    }
-
-    const std::vector<glm::vec3> swept = m_positions;
-    for (int pass = 0; pass < m_settings.iterations; ++pass)
-    {
-        for (const Constraint& constraint : m_constraints)
-        {
-            glm::vec3& a = m_positions[static_cast<size_t>(constraint.a)];
-            glm::vec3& b = m_positions[static_cast<size_t>(constraint.b)];
-            const glm::vec3 delta = b - a;
-            const float distance = glm::length(delta);
-            if (distance < 1e-5f)
-            {
-                continue;
-            }
-            // A push-only constraint does nothing while the two are far enough apart
-            if (constraint.pushOnly && distance >= constraint.length)
-            {
-                continue;
-            }
-            const glm::vec3 correction = delta * ((distance - constraint.length) / distance) * 0.5f;
-            a += correction;
-            b -= correction;
-        }
-    }
-    // Not pushed back into a wall by them
-    for (size_t i = 0; i < m_positions.size(); ++i)
-    {
-        const glm::vec3 pulled = m_positions[i] - swept[i];
-        const float distance = glm::length(pulled);
-        if (distance < 0.005f)
-        {
-            continue;
-        }
-        const float clearance = i < m_jointRadius.size() ? m_jointRadius[i] : m_settings.radius;
-        const RayHit wall = physics.RayCast(swept[i], pulled / distance, distance + clearance);
-        if (wall && std::abs(wall.normal.y) < 0.7f && glm::dot(wall.normal, pulled) < 0.0f)
-        {
-            // Back out across the floor only, never up
-            const glm::vec3 across = glm::normalize(glm::vec3(wall.normal.x, 0.0f, wall.normal.z));
-            const float inside = glm::dot(wall.position + wall.normal * clearance - m_positions[i], across);
-            if (inside > 0.0f)
-            {
-                m_positions[i] += across * inside;
-            }
-        }
-    }
-
-    // The floor
-    for (size_t i = 0; i < m_positions.size(); ++i)
-    {
-        const glm::vec3 flat{m_positions[i].x, 0.0f, m_positions[i].z};
-        if (glm::distance(flat, m_groundSampledAt[i]) > 0.15f || m_groundHeight[i] < -900.0f)
-        {
-            // From just under whatever is over it
-            glm::vec3 from = m_positions[i] + glm::vec3(0.0f, 1.0f, 0.0f);
-            const RayHit over = physics.RayCast(m_positions[i], glm::vec3(0.0f, 1.0f, 0.0f), 1.0f);
-            // A hit at no distance is a joint already inside something
-            if (over && over.distance > 0.02f)
-            {
-                from = over.position - glm::vec3(0.0f, 0.02f, 0.0f);
-            }
-            RayHit hit =
-                physics.RayCast(from, glm::vec3(0.0f, -1.0f, 0.0f), from.y - m_positions[i].y + 2.0f);
-            // Never a floor well above the joint
-            if (hit && hit.position.y > m_positions[i].y + 0.35f)
-            {
-                hit = physics.RayCast(m_positions[i] + glm::vec3(0.0f, 0.05f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 3.0f);
-            }
-            m_groundTarget[i] = hit ? hit.position.y : -1000.0f;
-            m_groundSampledAt[i] = flat;
-            if (m_groundHeight[i] < -900.0f)
-            {
-                m_groundHeight[i] = m_groundTarget[i];
-            }
-        }
-
-        // Down at once, up over a moment
-        m_groundHeight[i] = m_groundTarget[i] < m_groundHeight[i]
-                                ? m_groundTarget[i]
-                                : std::min(m_groundHeight[i] + kFloorRise * dt, m_groundTarget[i]);
-
-        const float clearance =
-            i < m_jointRadius.size() ? m_jointRadius[i] : m_settings.radius;
-
-        const float floor = m_groundHeight[i] + clearance;
-        if (m_positions[i].y >= floor)
-        {
-            continue;
-        }
-        m_positions[i].y = floor;
-
-        const glm::vec3 velocity = m_positions[i] - m_previous[i];
-        m_previous[i].x = m_positions[i].x - velocity.x * (1.0f - m_settings.friction);
-        m_previous[i].z = m_positions[i].z - velocity.z * (1.0f - m_settings.friction);
-        m_previous[i].y = m_positions[i].y + velocity.y * m_settings.bounce;
-    }
-
-    // On moving water it goes on moving
-    if (afloat)
-    {
-        m_stillFor = 0.0f;
-        return;
-    }
-    // At rest after a few seconds whatever
-    if (m_age > kRestAfter)
-    {
-        m_settled = true;
-        return;
-    }
-    if (fastest < m_settings.settleSpeed)
-    {
-        m_stillFor += dt;
-        if (m_stillFor >= m_settings.settleSeconds)
-        {
-            // Stopped moving
-            m_settled = true;
-        }
-    }
-    else
-    {
-        m_stillFor = 0.0f;
-    }
-}
-
-void Ragdoll::ApplyTo(const Skeleton& skeleton, Pose& pose)
-{
-    if (m_positions.empty())
-    {
-        return;
-    }
-
-    const int bones = skeleton.BoneCount();
     for (int i = 0; i < bones; ++i)
     {
         const auto index = static_cast<BoneIndex>(i);
-        const glm::vec3 position = m_positions[static_cast<size_t>(i)];
-
-        // A bone points at its first child
-        int child = -1;
+        const glm::vec3 at = pose.GlobalPosition(index);
+        const BoneIndex parent = skeleton.GetBone(index).parent;
+        glm::vec3 towards = parent != kInvalidBone ? at * 2.0f - pose.GlobalPosition(parent) : at + glm::vec3(0.0f, 0.1f, 0.0f);
         for (int j = i + 1; j < bones; ++j)
         {
             if (skeleton.GetBone(static_cast<BoneIndex>(j)).parent == index)
             {
-                child = j;
+                towards = pose.GlobalPosition(static_cast<BoneIndex>(j));
+                if (lengths != nullptr)
+                {
+                    (*lengths)[static_cast<size_t>(i)] = glm::distance(at, towards);
+                }
                 break;
             }
         }
+        out[static_cast<size_t>(i)] = SegmentFrame(at, towards, -glm::vec3(pose.Global(index)[2]));
+    }
+    return out;
+}
 
-        glm::vec3 towards = position + glm::vec3(0.0f, 0.1f, 0.0f);
-        if (child >= 0)
-        {
-            towards = m_positions[static_cast<size_t>(child)];
-        }
-        else if (skeleton.GetBone(index).parent != kInvalidBone)
-        {
-            const glm::vec3 parent =
-                m_positions[static_cast<size_t>(skeleton.GetBone(index).parent)];
-            towards = position + (position - parent);
-        }
+// What each part of a body weighs, how far its joint goes aside, bends and twists, and how much of a blow it takes
+struct Part
+{
+    std::string_view name;
+    float mass;
+    float aside;
+    float bend;
+    float twist;
+    float struck;
+    float thick; // against the joint's own thickness, across
+};
+constexpr Part kBody[] = {
+    {"pelvis", 13.0f, 0.0f, 0.0f, 0.0f, 0.35f, 1.3f}, {"spine", 11.0f, 0.25f, 0.45f, 0.25f, 0.6f, 1.3f}, {"chest", 18.0f, 0.25f, 0.4f, 0.25f, 0.85f, 1.35f},
+    {"neck", 4.0f, 0.35f, 0.4f, 0.35f, 0.8f, 1.0f},   {"head", 5.5f, 0.35f, 0.45f, 0.45f, 0.8f, 1.0f},   {"upper_arm", 3.2f, 1.2f, 1.4f, 0.7f, 0.6f, 1.0f},
+    {"lower_arm", 2.2f, 0.12f, 1.2f, 0.5f, 0.4f, 1.0f}, {"hand", 1.0f, 0.5f, 0.8f, 0.3f, 0.3f, 1.0f},     {"upper_leg", 9.5f, 0.6f, 1.05f, 0.4f, 0.15f, 1.0f},
+    {"lower_leg", 5.0f, 0.1f, 1.15f, 0.15f, 0.05f, 1.0f}, {"foot", 1.8f, 0.3f, 0.6f, 0.2f, 0.0f, 1.0f},
+};
 
-        glm::vec3& front = m_boneFront[static_cast<size_t>(i)];
-        const glm::vec3 delta = towards - position;
-        const float length = glm::length(delta);
-        if (length > 1e-5f)
+const Part* PartFor(std::string_view bone)
+{
+    for (const Part& part : kBody)
+    {
+        if (bone.starts_with(part.name))
         {
-            const glm::vec3 along = delta / length;
-            glm::vec3 carried = front - along * glm::dot(front, along);
-            if (glm::dot(carried, carried) < 1e-6f)
+            return &part;
+        }
+    }
+    return nullptr;
+}
+
+constexpr float kClear = 0.018f; // the physics lets it lie this far into the floor
+} // namespace
+
+void Ragdoll::Start(const Skeleton& skeleton, const Pose& pose, const Pose& before, float seconds, const glm::vec3& velocity, const glm::vec3& impulse)
+{
+    Stop();
+    const int bones = skeleton.BoneCount();
+    std::vector<float> lengths;
+    m_frames = Segments(skeleton, pose, &lengths);
+    const bool moving = before.Size() == pose.Size() && seconds > 1.0e-4f;
+    const std::vector<glm::mat4> was = moving ? Segments(skeleton, before) : m_frames;
+    Pose stood;
+    stood.ResetToBind(skeleton);
+    stood.ComputeGlobals(skeleton);
+    const std::vector<glm::mat4> rest = Segments(skeleton, stood);
+
+    m_carriedBy.assign(static_cast<size_t>(bones), -1);
+    std::vector<int> pieceOf(static_cast<size_t>(bones), -1);
+    std::vector<float> hung;
+    for (int i = 0; i < bones; ++i)
+    {
+        const size_t b = static_cast<size_t>(i);
+        const Bone& bone = skeleton.GetBone(static_cast<BoneIndex>(i));
+        const Part* part = PartFor(bone.name);
+        int parent = bone.parent;
+        while (parent >= 0 && pieceOf[static_cast<size_t>(parent)] < 0)
+        {
+            parent = skeleton.GetBone(static_cast<BoneIndex>(parent)).parent;
+        }
+        if (part == nullptr || (i > 0 && parent < 0))
+        {
+            m_carriedBy[b] = std::max(parent, 0);
+            continue;
+        }
+        const float radius = (b < m_jointRadius.size() ? m_jointRadius[b] : 0.06f) + kClear;
+        const bool foot = part->name == "foot";
+        const float length = lengths[b] > 0.02f ? lengths[b] : part->name == "head" ? 0.12f : foot ? 0.16f : 0.09f;
+        LimpBody::Piece piece;
+        piece.bone = i;
+        piece.frame = m_frames[b];
+        piece.start = glm::vec3(piece.frame[3]);
+        piece.end = glm::vec3(piece.frame * glm::vec4(0.0f, length, 0.0f, 1.0f));
+        piece.radius = radius;
+        piece.mass = part->mass;
+        piece.grip = 0.7f;
+        // A barrel round the bone, rounded off at its ends
+        std::vector<glm::vec3>& solid = piece.solids.emplace_back();
+        const glm::vec3 front = foot ? glm::normalize(glm::vec3(pose.Global(static_cast<BoneIndex>(i))[2])) * -0.13f : glm::vec3(0.0f);
+        for (const auto& [along, out] : {std::pair{-0.45f, 0.75f}, std::pair{0.0f, 1.0f}, std::pair{1.0f, 1.0f}, std::pair{1.45f, 0.75f}})
+        {
+            const float y = foot ? (along < 0.5f ? 0.0f : radius * 0.3f) : along <= 0.0f ? along * radius : length + (along - 1.0f) * radius;
+            for (int k = 0; k < 10; ++k)
             {
-                // Only when the bone has turned to point exactly where it was facing
-                const glm::vec3 fallback = std::abs(along.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f)
-                                                                    : glm::vec3(1.0f, 0.0f, 0.0f);
-                carried = fallback - along * glm::dot(fallback, along);
+                const float a = glm::two_pi<float>() * static_cast<float>(k) / 10.0f;
+                const glm::vec3 at{std::cos(a) * radius * out * part->thick, y, std::sin(a) * radius * out};
+                solid.push_back(glm::vec3(piece.frame * glm::vec4(at, 1.0f)) + (along > 0.5f ? front : glm::vec3(0.0f)));
             }
-            front = glm::normalize(carried);
         }
+        piece.GoOn(was[b], moving ? seconds : 0.0f, velocity, 5.0f, 9.0f);
+        piece.velocity += impulse * part->struck;
+        if (parent >= 0)
+        {
+            const size_t p = static_cast<size_t>(parent);
+            piece.parent = pieceOf[p];
+            // As it hangs off the one above, standing
+            const glm::mat3 above(m_frames[p]);
+            const glm::mat3 aboveRest(rest[p]);
+            const glm::mat3 to = above * glm::transpose(aboveRest); // the way things were, standing, to the way they are now
+            piece.joint.pivot = piece.start;
+            piece.joint.along = glm::vec3(piece.frame[1]);
+            piece.joint.front = glm::vec3(piece.frame[2]);
+            glm::vec3 restAlong(rest[b][1]);
+            glm::vec3 restFront(rest[b][2]);
+            const glm::vec3 across{1.0f, 0.0f, 0.0f};
+            if (part->name == "upper_leg" || part->name == "upper_arm")
+            {
+                // Forward further than back
+                const glm::quat middle = glm::angleAxis(part->name == "upper_leg" ? 0.75f : 0.6f, across);
+                restAlong = middle * restAlong;
+                restFront = middle * restFront;
+            }
+            piece.joint.restAlong = to * restAlong;
+            piece.joint.restFront = to * restFront;
+            if (part->name == "lower_leg" || part->name == "lower_arm")
+            {
+                piece.Fold(glm::vec3(above[1]), glm::normalize(to * (part->name == "lower_leg" ? -across : across)), 1.2f);
+            }
+            piece.joint.aside = part->aside;
+            piece.joint.bend = part->bend;
+            piece.joint.twist = part->twist;
+        }
+        pieceOf[b] = static_cast<int>(m_pieces.size());
+        m_pieces.push_back(std::move(piece));
+        hung.push_back(part->mass);
+    }
+    for (size_t p = m_pieces.size(); p-- > 1;)
+    {
+        hung[static_cast<size_t>(std::max(m_pieces[p].parent, 0))] += hung[p];
+    }
+    for (size_t p = 0; p < m_pieces.size(); ++p)
+    {
+        LimpBody::Piece& piece = m_pieces[p];
+        const float turning = hung[p] * 9.81f * glm::distance(piece.start, piece.end);
+        const Part* part = PartFor(skeleton.GetBone(static_cast<BoneIndex>(piece.bone)).name);
+        const bool leg = part != nullptr && part->name.ends_with("_leg");
+        piece.joint.friction = 0.07f * turning;
+        piece.brace = leg ? 110.0f : 0.35f * turning;
+    }
+    m_active = true;
+    m_settled = false;
+    ReadPoints();
+}
 
-        pose.SetGlobal(skeleton, index, SegmentFrame(position, towards, front));
+void Ragdoll::Stop()
+{
+    if (m_physics != nullptr)
+    {
+        m_body.Stop(*m_physics);
+    }
+    m_pieces.clear();
+    m_active = false;
+    m_settled = false;
+}
+
+void Ragdoll::Step(PhysicsWorld& physics, float dt)
+{
+    if (!m_active || dt <= 0.0f)
+    {
+        return;
+    }
+    if (!m_pieces.empty())
+    {
+        m_physics = &physics;
+        m_body.Start(physics, m_pieces, false, 0.4f);
+        for (size_t b = 0; b < m_carriedBy.size(); ++b)
+        {
+            if (m_carriedBy[b] >= 0)
+            {
+                m_body.Carry(static_cast<int>(b), m_carriedBy[b], m_frames[b], m_frames[static_cast<size_t>(m_carriedBy[b])]);
+            }
+        }
+        m_pieces.clear();
+    }
+    if (m_water != nullptr && m_water->depth)
+    {
+        m_body.Float(
+            physics,
+            [&](const glm::vec3& at, float& surface, glm::vec3& current)
+            {
+                const float deep = m_water->depth(at);
+                surface = m_water->SurfaceAt(at);
+                current = deep > 0.0f && m_water->current ? m_water->current(at, 0.4f) : glm::vec3(0.0f);
+                return deep;
+            },
+            false, dt);
+    }
+    m_body.Update(physics, dt);
+    m_body.TakeKnocks();
+    m_body.Read(m_frames);
+    m_settled = m_body.Settled(physics);
+    ReadPoints();
+}
+
+void Ragdoll::ReadPoints()
+{
+    m_points.resize(m_frames.size());
+    std::transform(m_frames.begin(), m_frames.end(), m_points.begin(), [](const glm::mat4& frame) { return glm::vec3(frame[3]); });
+}
+
+void Ragdoll::ApplyTo(const Skeleton& skeleton, Pose& pose) const
+{
+    for (size_t b = 0; b < m_frames.size(); ++b)
+    {
+        pose.SetGlobal(skeleton, static_cast<BoneIndex>(b), m_frames[b]);
     }
 }
 

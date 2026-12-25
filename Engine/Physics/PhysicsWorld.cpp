@@ -18,6 +18,9 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/CollisionDispatch.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -51,6 +54,7 @@ constexpr JPH::ObjectLayer kNonMoving = PhysicsLayers::kNonMoving;
 constexpr JPH::ObjectLayer kMoving = PhysicsLayers::kMoving;
 constexpr JPH::ObjectLayer kDebris = PhysicsLayers::kDebris;
 constexpr JPH::ObjectLayer kRagdoll = PhysicsLayers::kRagdoll;
+constexpr JPH::ObjectLayer kCarcass = PhysicsLayers::kCarcass;
 constexpr JPH::ObjectLayer kHitbox = PhysicsLayers::kHitbox;
 constexpr JPH::ObjectLayer kCount = PhysicsLayers::kCount;
 } // namespace Layers
@@ -73,6 +77,7 @@ public:
         m_objectToBroadPhase[Layers::kDebris] = BroadPhaseLayers::kMoving;
         m_objectToBroadPhase[Layers::kRagdoll] = BroadPhaseLayers::kMoving;
         m_objectToBroadPhase[Layers::kHitbox] = BroadPhaseLayers::kMoving;
+        m_objectToBroadPhase[Layers::kCarcass] = BroadPhaseLayers::kMoving;
     }
 
     JPH::uint GetNumBroadPhaseLayers() const override { return BroadPhaseLayers::kCount; }
@@ -127,11 +132,16 @@ public:
         {
             return false;
         }
-        // A body gone limp lands on the level and on loose things
+        // One too big to be walked through stops everything
+        if (layer1 == Layers::kCarcass || layer2 == Layers::kCarcass)
+        {
+            return true;
+        }
+        // A body gone limp lands on the level, on loose things and on another
         if (layer1 == Layers::kRagdoll || layer2 == Layers::kRagdoll)
         {
             const JPH::ObjectLayer other = layer1 == Layers::kRagdoll ? layer2 : layer1;
-            return other == Layers::kNonMoving || other == Layers::kDebris;
+            return other != Layers::kMoving;
         }
         // Characters walk through anything lying on the floor
         if ((layer1 == Layers::kDebris && layer2 == Layers::kMoving) ||
@@ -202,6 +212,8 @@ JPH::ObjectLayer ToJoltLayer(BodyMotion motion, PhysicsLayer layer = PhysicsLaye
         return Layers::kRagdoll;
     case PhysicsLayer::Hitbox:
         return Layers::kHitbox;
+    case PhysicsLayer::Carcass:
+        return Layers::kCarcass;
     default:
         return Layers::kMoving;
     }
@@ -305,6 +317,7 @@ struct PhysicsWorld::Impl
     };
     std::unordered_map<uint32_t, JointRecord> joints;
     uint32_t nextJoint = 1;
+    uint32_t nextLimpGroup = 1;
     void RemoveJointsOf(uint32_t body);
     Stats stats;
 
@@ -416,12 +429,15 @@ BodyHandle PhysicsWorld::Impl::AddBody(const JPH::ShapeRefC& shape, const Transf
         creation.mMotionQuality = JPH::EMotionQuality::LinearCast;
     }
     // A limp body
-    if (layer == PhysicsLayer::Ragdoll && motion == BodyMotion::Dynamic)
+    if ((layer == PhysicsLayer::Ragdoll || layer == PhysicsLayer::Carcass) && motion == BodyMotion::Dynamic)
     {
         creation.mMotionQuality = JPH::EMotionQuality::LinearCast;
         creation.mLinearDamping = 0.25f;
         creation.mAngularDamping = 0.6f;
         creation.mFriction = 0.9f;
+        // Its joints hold
+        creation.mNumVelocityStepsOverride = 16;
+        creation.mNumPositionStepsOverride = 5;
     }
 
     const JPH::BodyID id = Bodies().CreateAndAddBody(
@@ -526,18 +542,19 @@ BodyHandle PhysicsWorld::CreateCapsule(float halfHeight, float radius, const Tra
     return impl.AddBody(result.Get(), transform, motion, layer, record);
 }
 
-BodyHandle PhysicsWorld::CreateHull(const std::vector<glm::vec3>& points, const Transform& transform, BodyMotion motion, float density, PhysicsLayer layer)
+namespace
 {
-    Impl& impl = *m_impl;
-    if (!impl.initialized || points.size() < 8)
+// The solid round a cloud of points
+JPH::ShapeRefC HullOf(const std::vector<glm::vec3>& points, float density, AABB& bounds)
+{
+    if (points.size() < 8)
     {
-        return BodyHandle{};
+        return nullptr;
     }
     // The furthest of them each way is all it needs
     constexpr int kWays = 72;
     JPH::Array<JPH::Vec3> corners;
     std::vector<size_t> taken;
-    AABB bounds;
     for (int k = 0; k < kWays; ++k)
     {
         const float up = 1.0f - 2.0f * (static_cast<float>(k) + 0.5f) / static_cast<float>(kWays);
@@ -566,16 +583,57 @@ BodyHandle PhysicsWorld::CreateHull(const std::vector<glm::vec3>& points, const 
     shapeSettings.SetEmbedded();
     shapeSettings.SetDensity(density);
     const JPH::ShapeSettings::ShapeResult result = shapeSettings.Create();
-    if (result.HasError())
+    return result.HasError() ? nullptr : result.Get();
+}
+} // namespace
+
+BodyHandle PhysicsWorld::CreateHull(const std::vector<glm::vec3>& points, const Transform& transform, BodyMotion motion, float density, PhysicsLayer layer)
+{
+    return CreateHulls({points}, transform, motion, density, layer);
+}
+
+BodyHandle PhysicsWorld::CreateHulls(const std::vector<std::vector<glm::vec3>>& hulls, const Transform& transform, BodyMotion motion, float density, PhysicsLayer layer)
+{
+    Impl& impl = *m_impl;
+    if (!impl.initialized)
     {
         return BodyHandle{};
+    }
+    AABB bounds;
+    std::vector<JPH::ShapeRefC> shapes;
+    for (const std::vector<glm::vec3>& points : hulls)
+    {
+        if (JPH::ShapeRefC shape = HullOf(points, density, bounds); shape != nullptr)
+        {
+            shapes.push_back(shape);
+        }
+    }
+    if (shapes.empty())
+    {
+        return BodyHandle{};
+    }
+    JPH::ShapeRefC whole = shapes.front();
+    if (shapes.size() > 1)
+    {
+        JPH::StaticCompoundShapeSettings settings;
+        settings.SetEmbedded();
+        for (const JPH::ShapeRefC& shape : shapes)
+        {
+            settings.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), shape);
+        }
+        const JPH::ShapeSettings::ShapeResult result = settings.Create();
+        if (result.HasError())
+        {
+            return BodyHandle{};
+        }
+        whole = result.Get();
     }
     Impl::BodyRecord record;
     record.kind = Impl::ShapeKind::Hull;
     record.motion = motion;
     record.meshBounds = bounds;
     record.halfExtents = bounds.HalfExtents();
-    return impl.AddBody(result.Get(), transform, motion, layer, record);
+    return impl.AddBody(whole, transform, motion, layer, record);
 }
 
 BodyHandle PhysicsWorld::CreateMeshBody(const MeshData& mesh, const Transform& transform)
@@ -694,9 +752,7 @@ void PhysicsWorld::Impl::RemoveJointsOf(uint32_t body)
     }
 }
 
-uint32_t PhysicsWorld::AddSwingTwistJoint(BodyHandle parent, BodyHandle child, const glm::vec3& pivot,
-                                          const glm::vec3& twistAxis, const glm::vec3& planeAxis,
-                                          float normalHalfCone, float planeHalfCone, float twistMin, float twistMax)
+uint32_t PhysicsWorld::AddSwingTwistJoint(BodyHandle parent, BodyHandle child, const SwingTwist& joint)
 {
     Impl& impl = *m_impl;
     if (!impl.initialized || !parent.IsValid() || !child.IsValid())
@@ -705,20 +761,24 @@ uint32_t PhysicsWorld::AddSwingTwistJoint(BodyHandle parent, BodyHandle child, c
     }
     JPH::SwingTwistConstraintSettings settings;
     settings.mSpace = JPH::EConstraintSpace::WorldSpace;
-    settings.mPosition1 = settings.mPosition2 = ToJoltR(pivot);
-    const glm::vec3 twist = glm::normalize(twistAxis);
+    settings.mPosition1 = settings.mPosition2 = ToJoltR(joint.pivot);
     // The plane axis has to be exactly square to the twist axis
-    glm::vec3 plane = planeAxis - twist * glm::dot(planeAxis, twist);
-    plane = glm::length(plane) > 1e-4f ? glm::normalize(plane)
-                                       : glm::normalize(glm::cross(twist, std::abs(twist.y) < 0.9f
-                                                                              ? glm::vec3(0.0f, 1.0f, 0.0f)
-                                                                              : glm::vec3(1.0f, 0.0f, 0.0f)));
-    settings.mTwistAxis1 = settings.mTwistAxis2 = ToJolt(twist);
-    settings.mPlaneAxis1 = settings.mPlaneAxis2 = ToJolt(plane);
-    settings.mNormalHalfConeAngle = normalHalfCone;
-    settings.mPlaneHalfConeAngle = planeHalfCone;
-    settings.mTwistMinAngle = twistMin;
-    settings.mTwistMaxAngle = twistMax;
+    const auto axes = [](const glm::vec3& along, const glm::vec3& front, JPH::Vec3& twistAxis, JPH::Vec3& planeAxis)
+    {
+        const glm::vec3 twist = glm::normalize(along);
+        glm::vec3 plane = front - twist * glm::dot(front, twist);
+        plane = glm::length(plane) > 1e-4f ? glm::normalize(plane)
+                                           : glm::normalize(glm::cross(twist, std::abs(twist.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
+        twistAxis = ToJolt(twist);
+        planeAxis = ToJolt(plane);
+    };
+    axes(joint.restAlong, joint.restFront, settings.mTwistAxis1, settings.mPlaneAxis1);
+    axes(joint.along, joint.front, settings.mTwistAxis2, settings.mPlaneAxis2);
+    settings.mNormalHalfConeAngle = joint.aside;
+    settings.mPlaneHalfConeAngle = joint.bend;
+    settings.mTwistMinAngle = -joint.twist;
+    settings.mTwistMaxAngle = joint.twist;
+    settings.mMaxFrictionTorque = joint.friction;
     JPH::TwoBodyConstraint* constraint =
         impl.Bodies().CreateConstraint(&settings, JPH::BodyID(parent.id), JPH::BodyID(child.id));
     if (constraint == nullptr)
@@ -729,6 +789,71 @@ uint32_t PhysicsWorld::AddSwingTwistJoint(BodyHandle parent, BodyHandle child, c
     const uint32_t id = impl.nextJoint++;
     impl.joints[id] = Impl::JointRecord{constraint, parent.id, child.id};
     return id;
+}
+
+void PhysicsWorld::SetJointFriction(uint32_t joint, float torque)
+{
+    if (const auto found = m_impl->joints.find(joint); found != m_impl->joints.end())
+    {
+        static_cast<JPH::SwingTwistConstraint*>(found->second.constraint.GetPtr())->SetMaxFrictionTorque(torque);
+    }
+}
+
+void PhysicsWorld::CollideTogether(const std::vector<BodyHandle>& pieces, const std::vector<std::pair<int, int>>& joined)
+{
+    Impl& impl = *m_impl;
+    if (!impl.initialized || pieces.empty())
+    {
+        return;
+    }
+    const auto many = static_cast<JPH::uint>(pieces.size());
+    JPH::Ref<JPH::GroupFilterTable> table = new JPH::GroupFilterTable(many);
+    for (const auto& [a, b] : joined)
+    {
+        if (a >= 0 && b >= 0 && a != b)
+        {
+            table->DisableCollision(static_cast<JPH::uint>(a), static_cast<JPH::uint>(b));
+        }
+    }
+    const JPH::BodyLockInterfaceLocking& bodies = impl.system->GetBodyLockInterface();
+    std::vector<JPH::RefConst<JPH::Shape>> shapes(pieces.size());
+    std::vector<JPH::Mat44> at(pieces.size());
+    for (size_t k = 0; k < pieces.size(); ++k)
+    {
+        const JPH::BodyLockRead lock(bodies, JPH::BodyID(pieces[k].id));
+        if (lock.Succeeded())
+        {
+            shapes[k] = lock.GetBody().GetShape();
+            at[k] = lock.GetBody().GetCenterOfMassTransform().ToMat44();
+        }
+    }
+    JPH::CollideShapeSettings close;
+    close.mMaxSeparationDistance = 0.0f;
+    const JPH::Vec3 plain = JPH::Vec3::sReplicate(1.0f);
+    for (JPH::uint a = 0; a < many; ++a)
+    {
+        for (JPH::uint b = a + 1; b < many; ++b)
+        {
+            if (shapes[a] == nullptr || shapes[b] == nullptr || !table->IsCollisionEnabled(a, b))
+            {
+                continue;
+            }
+            JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> met;
+            JPH::CollisionDispatch::sCollideShapeVsShape(shapes[a], shapes[b], plain, plain, at[a], at[b], JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(), close, met);
+            if (met.HadHit())
+            {
+                table->DisableCollision(a, b);
+            }
+        }
+    }
+    const JPH::CollisionGroup::GroupID group = impl.nextLimpGroup++;
+    for (JPH::uint k = 0; k < many; ++k)
+    {
+        if (IsValid(pieces[k]))
+        {
+            impl.Bodies().SetCollisionGroup(JPH::BodyID(pieces[k].id), JPH::CollisionGroup(table, group, k));
+        }
+    }
 }
 
 void PhysicsWorld::RemoveJoint(uint32_t joint)
@@ -838,6 +963,33 @@ float PhysicsWorld::MassOf(BodyHandle body) const
     }
     const float inverse = lock.GetBody().GetMotionProperties()->GetInverseMass();
     return inverse > 0.0f ? 1.0f / inverse : 0.0f;
+}
+
+void PhysicsWorld::SetMass(BodyHandle body, float mass)
+{
+    if (!IsValid(body) || mass <= 0.0f)
+    {
+        return;
+    }
+    const JPH::BodyLockWrite lock(m_impl->system->GetBodyLockInterface(), JPH::BodyID(body.id));
+    if (lock.Succeeded() && lock.GetBody().IsDynamic())
+    {
+        lock.GetBody().GetMotionProperties()->ScaleToMass(mass);
+    }
+}
+
+void PhysicsWorld::SetDamping(BodyHandle body, float linear, float angular)
+{
+    if (!IsValid(body))
+    {
+        return;
+    }
+    const JPH::BodyLockWrite lock(m_impl->system->GetBodyLockInterface(), JPH::BodyID(body.id));
+    if (lock.Succeeded() && !lock.GetBody().IsStatic())
+    {
+        lock.GetBody().GetMotionProperties()->SetLinearDamping(linear);
+        lock.GetBody().GetMotionProperties()->SetAngularDamping(angular);
+    }
 }
 
 void PhysicsWorld::SetLinearVelocity(BodyHandle body, const glm::vec3& velocity)

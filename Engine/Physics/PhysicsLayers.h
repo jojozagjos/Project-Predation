@@ -13,7 +13,9 @@ inline constexpr uint16_t kDebris = 2;
 inline constexpr uint16_t kRagdoll = 3;
 // Where a creature can be hit, moved with its limbs
 inline constexpr uint16_t kHitbox = 4;
-inline constexpr uint16_t kCount = 5;
+// The pieces of one too big to be walked through
+inline constexpr uint16_t kCarcass = 5;
+inline constexpr uint16_t kCount = 6;
 
 // Broad-phase layers, one per object layer
 inline constexpr uint8_t kBroadPhaseNonMoving = 0;

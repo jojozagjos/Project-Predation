@@ -238,6 +238,7 @@ public:
     void SendTo(uint8_t playerId, const WorldEventMessage& event);
     void SendWorldState(const WorldStateMessage& state);
     void SendCreatureState(const CreatureStateMessage& state);
+    void SendLimp(const LimpMessage& limp);
 
     // What a client is holding and doing with it
     void SetPlayerHeld(uint8_t playerId, uint8_t heldItem, float aim, bool reloading, float progress,
@@ -412,6 +413,8 @@ public:
     // The newest creature state, and a count of how many have arrived
     const CreatureStateMessage& LatestCreatureState() const { return m_creatureState; }
     uint32_t CreatureStatesReceived() const { return m_creatureStatesReceived; }
+    // How what lies limp lies, since last asked, the newest of each last
+    std::vector<LimpMessage> TakeLimps() { return std::exchange(m_limps, {}); }
 
     void SendInteract(uint8_t kind, uint16_t index, uint16_t item = 0);
     // Sent once, after this machine has built its world
@@ -496,6 +499,8 @@ private:
     std::vector<VoiceHeard> m_voiceIn;
     WorldStateMessage m_worldState;
     CreatureStateMessage m_creatureState;
+    std::vector<LimpMessage> m_limps;
+    std::array<std::array<uint16_t, 256>, static_cast<size_t>(LimpKind::Count)> m_limpSequence{};
     uint32_t m_creatureStatesReceived = 0;
     PredictionBuffer m_history;
     bool m_heldByHost = false;

@@ -74,6 +74,8 @@ public:
     Entity HintNote() const { return m_hintNote; }
     const std::string& HintText() const { return m_hintText; }
     Device DeviceOf(Entity entity) const;
+    // How a hand takes hold of a device's control
+    WorkGrip GripOf(Entity entity) const;
     // Where each of a device's controls is, in the world
     std::vector<glm::vec3> ControlPoints(Device device, const Scene& scene, const InteractionSystem& interactions) const;
     std::vector<std::pair<Entity, glm::vec3>> Controls(Device device, const Scene& scene, const InteractionSystem& interactions, bool workableOnly) const;

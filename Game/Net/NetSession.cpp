@@ -965,6 +965,25 @@ void NetHost::SendCreatureState(const CreatureStateMessage& state)
     }
 }
 
+void NetHost::SendLimp(const LimpMessage& limp)
+{
+    if (m_transport == nullptr || limp.turn.empty())
+    {
+        return;
+    }
+    BitWriter writer;
+    WriteMessageHeader(writer, MessageType::Limp);
+    WriteLimp(writer, limp);
+    const std::vector<uint8_t>& bytes = writer.Finish();
+    for (const auto& client : m_clients)
+    {
+        if (client->welcomed)
+        {
+            m_transport->Send(client->peer, Channel::Unreliable, bytes.data(), bytes.size());
+        }
+    }
+}
+
 void NetHost::SendWorldState(const WorldStateMessage& state)
 {
     if (m_transport == nullptr || state.count == 0)
@@ -1409,6 +1428,8 @@ bool NetClient::Connect(std::unique_ptr<Transport> transport, const std::string&
     m_joinTimer = 0.0f;
     // The last session's creatures are not this one's
     m_creatureState = CreatureStateMessage{};
+    m_limps.clear();
+    m_limpSequence = {};
     m_creatureStatesReceived = 0;
 
     // The join is not sent here
@@ -1614,6 +1635,22 @@ void NetClient::HandlePacket(const NetPacket& packet)
         {
             m_creatureState = state;
             ++m_creatureStatesReceived;
+        }
+        break;
+    }
+
+    case MessageType::Limp:
+    {
+        LimpMessage limp;
+        if (!ReadLimp(reader, limp))
+        {
+            break;
+        }
+        uint16_t& newest = m_limpSequence[static_cast<size_t>(limp.kind)][limp.id];
+        if (newest == 0 || static_cast<int16_t>(static_cast<uint16_t>(limp.sequence - newest)) > 0)
+        {
+            newest = limp.sequence;
+            m_limps.push_back(std::move(limp));
         }
         break;
     }

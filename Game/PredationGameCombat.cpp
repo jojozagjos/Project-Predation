@@ -241,6 +241,10 @@ void PredationGame::KillPlayer(uint8_t player, const glm::vec3& direction)
     else if (m_sessionMode == SessionMode::Host)
     {
         m_remoteRespawnTimers[player] = RespawnSecondsForDeath();
+        if (RemoteAvatar* avatar = AvatarFor(player))
+        {
+            avatar->deathPush = DeathPush(direction);
+        }
     }
     if (m_sessionMode != SessionMode::Client)
     {

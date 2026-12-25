@@ -53,8 +53,6 @@ public:
 
     // Where something is looked at to be offered
     glm::vec3 FocusPoint(const Scene& scene, const Interactable& interactable) const;
-    // Where on it a hand goes: what is pointed at, the front of it when that is past its edge
-    glm::vec3 TouchPoint(const Scene& scene, const Interactable& interactable, const glm::vec3& eye, const glm::vec3& direction) const;
     // Whether nothing stands between the eye and it
     bool InSight(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& point, const Interactable& interactable) const;
 

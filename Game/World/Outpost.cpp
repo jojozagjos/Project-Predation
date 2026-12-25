@@ -2768,44 +2768,30 @@ private:
                   }
                   else if (which == Few::Bin)
                   {
-                      w.Round(Finish::DarkSteel, {0.0f, 0.0f, 0.0f}, 0.46f, 0.84f);
-                      w.Round(Finish::Trim, {0.0f, 0.84f, 0.0f}, 0.52f, 0.05f, false);
-                      w.Round(Finish::Rubber, {0.0f, 0.89f, 0.0f}, 0.26f, 0.006f, false);
+                      w.Prop("street_bin", {0.0f, 0.0f, 0.0f});
                   }
                   else if (which == Few::Bollards)
                   {
                       for (const float u : {-1.2f, 0.0f, 1.2f})
                       {
-                          w.Round(Finish::DarkSteel, {u, 0.0f, 0.0f}, 0.16f, 0.86f);
-                          w.Round(Finish::Warning, {u, 0.62f, 0.0f}, 0.168f, 0.12f, false);
-                          w.Ball(Finish::DarkSteel, {u, 0.86f, 0.0f}, 0.16f);
+                          w.Prop("street_bollard", {u, 0.0f, 0.0f});
                       }
                   }
                   else if (which == Few::Hydrant)
                   {
-                      w.Round(Finish::DarkSteel, {0.0f, 0.0f, 0.0f}, 0.34f, 0.04f);
-                      w.Round(Finish::Red, {0.0f, 0.04f, 0.0f}, 0.2f, 0.62f);
-                      w.Round(Finish::Red, {0.0f, 0.6f, 0.0f}, 0.25f, 0.05f, false);
-                      w.Ball(Finish::Red, {0.0f, 0.66f, 0.0f}, 0.21f);
-                      w.Rod(Finish::Steel, {-0.19f, 0.44f, 0.0f}, {0.19f, 0.44f, 0.0f}, 0.1f);
-                      w.Rod(Finish::Steel, {0.0f, 0.4f, 0.0f}, {0.0f, 0.4f, -0.2f}, 0.13f);
+                      w.Prop("street_hydrant", {0.0f, 0.0f, 0.0f});
                   }
                   else if (which == Few::Box)
                   {
                       // What feeds the street's lamps
-                      w.Box(Finish::Concrete, {-0.5f, 0.0f, -0.22f}, {0.5f, 0.1f, 0.22f});
-                      w.Box(Finish::PanelDark, {-0.45f, 0.1f, -0.18f}, {0.45f, 1.2f, 0.18f});
-                      w.Box(Finish::Trim, {-0.49f, 1.2f, -0.22f}, {0.49f, 1.25f, 0.22f}, false);
-                      w.Box(Finish::Rubber, {-0.004f, 0.16f, -0.184f}, {0.004f, 1.14f, -0.18f}, false);
-                      w.Rod(Finish::Steel, {0.06f, 0.66f, -0.2f}, {0.06f, 0.8f, -0.2f}, 0.02f);
-                      w.Box(Finish::Warning, {-0.3f, 0.82f, -0.192f}, {-0.16f, 0.96f, -0.17f}, false);
+                      w.Prop("street_box", {0.0f, 0.0f, 0.0f});
                   }
                   else
                   {
                       // Hoops to tie a load to
                       for (const float u : {-0.9f, 0.0f, 0.9f})
                       {
-                          w.Pipe(Finish::Steel, {{u, 0.0f, -0.32f}, {u, 0.8f, -0.32f}, {u, 0.8f, 0.32f}, {u, 0.0f, 0.32f}}, 0.024f, 0.16f);
+                          w.Prop("street_hoop", {u, 0.0f, 0.0f});
                       }
                   }
               });

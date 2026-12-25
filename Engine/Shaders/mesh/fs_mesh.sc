@@ -86,71 +86,51 @@ float SurfacePatches(vec2 p)
 }
 
 // Beads of water in squares: xy where in one, z how much of one is here
-vec3 GlassBeads(vec2 cell, float pixel, float many, float least, float most)
+vec3 GlassBeads(vec2 cell, float pixel, float many, float least, float most, float time)
 {
-	vec2 id = floor(cell);
+	vec2 id = mod(floor(cell), 512.0);
+	// Each lands, grows and is gone again, another somewhere else after it
+	float own = SurfaceHash(id + vec2(17.0, 5.0));
+	float turn = time * mix(0.09, 0.2, own) + own * 61.0;
+	float age = fract(turn);
 	// Without a sine, which goes to pieces on a site's large coordinates
-	vec4 h = fract(mod(id, 512.0).xyxy * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+	vec4 h = fract((id + mod(floor(turn), 97.0) * vec2(3.0, 7.0)).xyxy * vec4(0.1031, 0.1030, 0.0973, 0.1099));
 	h += dot(h, h.wzxy + vec4_splat(33.33));
 	h = fract((h.xxyz + h.yzzw) * h.zywx);
-	float size = mix(least, most, h.z * h.z);
+	float size = mix(least, most, h.z * h.z) * smoothstep(0.0, 0.05, age) * mix(0.75, 1.0, age) * (1.0 - smoothstep(0.9, 1.0, age));
 	// Kept inside its square, a large one hanging lower and longer
 	vec2 d = fract(cell) - 0.5 - (h.xy - 0.5) * (1.0 - 2.6 * size);
 	float hang = h.z * h.z * 0.45;
 	d.y *= d.y > 0.0 ? 1.0 - hang * 0.8 : 1.0 - hang * 0.2;
 	d.x *= 1.0 + hang * 0.3 + 0.25 * (h.x - 0.5);
 	float soft = clamp(pixel, size * 0.12, 0.3);
-	return vec3(d / size, (1.0 - smoothstep(size - soft, size + soft, length(d))) * step(1.0 - many, h.w));
-}
-
-uniform vec4 u_glassAir; // the air past what flies: x = how hard, 0 to 1, y = how far it has carried drops over the glass, metres
-
-// Drops running down a pane, each line its own pace, `gone` turns of it by
-vec3 GlassRuns(vec2 at, float lanes, vec2 gone, float share, float pixel, float r, float tail)
-{
-	float lane = floor(at.x * lanes);
-	float hl = fract(sin(lane * 91.7) * 43758.5453);
-	if (hl < 1.0 - share)
-	{
-		return vec3_splat(0.0);
-	}
-	float pace = (hl - 1.0 + share) / share;
-	float along = fract(hl * 5.0 - at.y * 0.8 - (gone.x + gone.y * pace));
-	float x = (fract(at.x * lanes) - 0.5) / lanes - 0.011 * sin(at.y * 11.0 + hl * 40.0) * step(lanes, 10.0);
-	// Its foot, and the wet line it leaves thinning up behind it
-	float up = (1.0 - along) / 0.8;
-	float wide = r * mix(1.0, 0.25, smoothstep(0.0, 0.03, up)) * (1.0 - smoothstep(tail * 0.2, tail, up));
-	float run = (1.0 - smoothstep(wide - pixel * 0.5, wide + pixel * 0.5, abs(x))) * step(0.0005, wide);
-	float foot = 1.0 - smoothstep(r - pixel * 0.5, r + pixel * 0.5, length(vec2(x, up - r)));
-	vec3 water = vec3(clamp(x / r, -1.0, 1.0), 0.0, 1.0) * run * 0.35;
-	return mix(water, vec3(vec2(x, up - r) / r, 1.0), foot);
+	return vec3(d / max(size, 0.004), (1.0 - smoothstep(size - soft, size + soft, length(d))) * step(1.0 - many, h.w) * step(0.004, size));
 }
 
 // Rain on a pane, in metres across it and up it: xy where in a drop, z how much of one is here
-vec3 GlassRain(vec2 at, float rain, float time, vec2 blown)
+vec3 GlassRain(vec2 at, float rain, float time)
 {
 	float pixel = max(length(fwidth(at)), 1.0e-5);
 	// Beads standing on it, more of them the wetter it is
-	float air = u_glassAir.x * step(0.5, length(blown));
-	vec3 water = GlassBeads(at * 27.0 + vec2(3.7, 1.9), pixel * 27.0, rain * 0.5 * (1.0 - 0.7 * air), 0.08, 0.2);
+	vec3 water = GlassBeads(at * 27.0 + vec2(3.7, 1.9), pixel * 27.0, rain * 0.5, 0.08, 0.2, time);
 	water.z *= 0.8;
-	vec3 large = GlassBeads(at * 11.0, pixel * 11.0, rain * 0.6 * (1.0 - air), 0.07, 0.22);
+	vec3 large = GlassBeads(at * 11.0, pixel * 11.0, rain * 0.6, 0.07, 0.22, time);
 	water = large.z > water.z ? large : water;
-	float heavy = smoothstep(0.3, 0.6, rain);
-	if (heavy > 0.0 && air < 1.0)
+	// Runs down it, each line its own pace and only ever down
+	float lane = floor(at.x * 9.0);
+	float hl = fract(sin(lane * 91.7) * 43758.5453);
+	if (hl > 0.6 && rain > 0.3)
 	{
-		vec3 runs = GlassRuns(at, 9.0, vec2(0.08, 0.2) * time, 0.4, pixel, 0.0045, 0.26);
-		water = mix(water, vec3(runs.xy, 1.0), runs.z * heavy * (1.0 - air));
-	}
-	// Flying, the air drives them back over it in short thin streaks
-	if (air > 0.0)
-	{
-		vec2 aside = vec2(-blown.y, blown.x);
-		vec2 along = vec2(dot(at, aside), -dot(at, blown));
-		vec3 runs = GlassRuns(along, 17.0, vec2(0.35, 0.5) * u_glassAir.y, 0.4 + 0.4 * rain, pixel, 0.0055, 0.24);
-		vec3 fine = GlassRuns(along + vec2(3.13, 0.37), 41.0, vec2(0.5, 0.8) * u_glassAir.y, 0.3 + 0.5 * rain, pixel, 0.0032, 0.14);
-		runs = runs.z > fine.z ? runs : fine;
-		water = mix(water, vec3(runs.x * aside - runs.y * blown, 1.0), min(runs.z * 1.6, 1.0) * air * smoothstep(0.05, 0.3, rain));
+		float along = fract(hl * 5.0 - at.y * 0.8 - time * (0.08 + 0.2 * hl));
+		float x = (fract(at.x * 9.0) - 0.5 - 0.1 * sin(at.y * 11.0 + hl * 40.0)) / 9.0;
+		float r = 0.0045;
+		// Its foot, and the wet line it leaves thinning up behind it
+		float up = (1.0 - along) / 0.8;
+		float wide = r * mix(1.0, 0.25, smoothstep(0.0, 0.03, up)) * (1.0 - smoothstep(0.05, 0.26, up));
+		float run = (1.0 - smoothstep(wide - pixel * 0.5, wide + pixel * 0.5, abs(x))) * step(0.0005, wide) * smoothstep(0.3, 0.6, rain);
+		float foot = 1.0 - smoothstep(r - pixel * 0.5, r + pixel * 0.5, length(vec2(x, up - r)));
+		water = mix(water, vec3(clamp(x / r, -1.0, 1.0), 0.0, 1.0), run * 0.35);
+		water = mix(water, vec3(vec2(x, up - r) / r, 1.0), foot * smoothstep(0.3, 0.6, rain));
 	}
 	// Too far off to tell one bead from the next
 	water.z *= 1.0 - smoothstep(0.006, 0.03, pixel);
@@ -1282,9 +1262,7 @@ void main()
 			vec3 face = normalize(riding ? v_localNormal : v_normal);
 			vec3 spot = riding ? v_localPos : v_worldPos;
 			vec3 side = abs(face.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), face));
-			vec3 up = cross(face, side);
-			vec2 blown = riding ? vec2(side.z, up.z) : vec2_splat(0.0);
-			glassWater = GlassRain(vec2(dot(spot, side), dot(spot, up)), rain, u_groundParams.y, blown / max(length(blown), 1.0e-3));
+			glassWater = GlassRain(vec2(dot(spot, side), dot(spot, cross(face, side))), rain, u_groundParams.y);
 			glassAlpha = mix(glassAlpha, 0.85, glassWater.z);
 		}
 		// Frost, thickest where the pane's patches catch it

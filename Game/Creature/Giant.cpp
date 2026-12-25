@@ -69,6 +69,12 @@ float Flat(const glm::vec3& a, const glm::vec3& b)
     return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
 }
 
+glm::vec3 Unit(const glm::vec3& v, const glm::vec3& otherwise)
+{
+    const float length = glm::length(v);
+    return length > 1.0e-4f ? v / length : otherwise;
+}
+
 float Wrap(float angle)
 {
     return std::remainder(angle, kTau);
@@ -423,7 +429,7 @@ bool Giant::Ready(GiantKind kind, uint32_t seed)
 
 Giant::~Giant()
 {
-    m_ragdoll.Stop(m_physics);
+    m_limp.Stop(m_physics);
     for (Lamp& lamp : m_lamps)
     {
         m_scene.Destroy(lamp.entity);
@@ -1847,6 +1853,7 @@ void Giant::BuildWalker(MeshLibrary& meshes)
     {
         return;
     }
+    FindJawTip();
     MakeVisual(meshes, m_rest, m_glowRest.indices.empty() ? nullptr : &m_glowRest, &m_eyeRest, true, true);
     MakeStrands(meshes);
 
@@ -2466,7 +2473,11 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
     // Dead: a ragdoll, its pieces where the physics has them
     if (dead)
     {
-        PoseDeadWalker();
+        PoseDeadWalker(world, dt);
+    }
+    else
+    {
+        KeepLiving(dt);
     }
 
     for (size_t k = 0; k < m_legs.size(); ++k)
@@ -2503,6 +2514,12 @@ void Giant::AnimateWalker(const GiantWorld& world, float time, float dt)
     TurnEyes(time, dt);
     draw(m_eyeMesh, m_eyeEntity, m_eyeRest, m_eyeWeights, m_eyeSkinned);
 
+    if (dead)
+    {
+        // Off its hull where that lies
+        body = glm::vec3(m_skinning[0][3]);
+        bodyTurn = glm::quat_cast(glm::mat3(Unscaled(m_skinning[0])));
+    }
     MoveStrands(world, time, dt, body, bodyTurn, origin);
 
     // What rounds find
@@ -3170,6 +3187,8 @@ void Giant::BuildSwimmer(MeshLibrary& meshes)
     }
     MakeVisual(meshes, m_rest, m_glowRest.indices.empty() ? nullptr : &m_glowRest, &m_eyeRest, eyesGlow, true);
     m_skinning.assign(static_cast<size_t>(N + 1), glm::mat4(1.0f)); // Its spine's, and its jaw's
+    m_jawBone = N;
+    FindJawTip();
     // What rounds find
     for (int k = 0; k + 1 < N; ++k)
     {
@@ -3451,6 +3470,7 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
             wanted = m_gapeHeld;
         }
         m_gape += (wanted - m_gape) * std::min(dt * (wanted < m_gape ? 10.0f : 3.0f), 1.0f);
+        m_gape = dead ? GapeClear(world, m_skinning[0], m_gape, 0.62f) : m_gape;
         const glm::mat4 jaw = glm::translate(glm::mat4(1.0f), m_jawHinge) * glm::rotate(glm::mat4(1.0f), -m_gape * 0.62f, glm::vec3(1.0f, 0.0f, 0.0f)) *
                               glm::translate(glm::mat4(1.0f), -m_jawHinge);
         if (m_skinning.size() > static_cast<size_t>(N))
@@ -3503,6 +3523,10 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
         m_meshes.UpdateDynamic(m_eyeMesh, m_eyeSkinned, eyeBounds);
         place(m_eyeEntity);
     }
+    if (!dead)
+    {
+        KeepLiving(dt);
+    }
     // Its head and its jaws, just under and ahead of it
     const glm::mat4& headFrame = frames[0];
     m_head = glm::vec3(headFrame[3]) + glm::vec3(headFrame[1]) * (m_radius[0] * 0.2f);
@@ -3527,115 +3551,383 @@ void Giant::AnimateSwimmer(const GiantWorld& world, float time, float dt)
 
 // Dead: a ragdoll
 
-void Giant::PoseDeadWalker()
+void Giant::KeepLiving(float dt)
 {
-    if (!m_ragdoll.Active())
+    if (dt > 0.0f)
     {
-        std::vector<GiantRagdoll::Piece> pieces;
-        const glm::mat4& hull = m_skinning[0];
-        const glm::vec3 middle{hull[3]};
-        const glm::vec3 lengthwise = glm::normalize(glm::vec3(hull[m_upright ? 1 : 2]) + glm::vec3(0.0f, 0.0f, 1e-5f));
-        const float half = m_upright ? m_bodyRadii.y : m_bodyRadii.z;
-        GiantRagdoll::Piece body;
-        body.bone = 0;
-        body.radius = std::min(m_bodyRadii.x, m_upright ? m_bodyRadii.z : m_bodyRadii.y) * 0.9f;
-        body.start = middle - lengthwise * half;
-        body.end = middle + lengthwise * half;
-        body.density = 250.0f;
-        pieces.push_back(body);
-        for (size_t k = 0; k < m_legs.size(); ++k)
+        std::swap(m_livingBefore, m_livingNow);
+        m_livingNow = m_skinning;
+        m_livingSeconds = dt;
+    }
+}
+
+std::vector<std::vector<glm::vec3>> Giant::FleshOf(const std::vector<int>& pieceOf, size_t pieces) const
+{
+    std::vector<std::vector<glm::vec3>> flesh(pieces);
+    std::vector<MeshVertex> posed;
+    AABB bounds;
+    SkinMesh(m_rest, m_weights, m_skinning, posed, bounds);
+    for (size_t v = 0; v < posed.size() && v < m_weights.size(); ++v)
+    {
+        size_t most = 0;
+        for (size_t k = 1; k < 4; ++k)
         {
-            const glm::mat4& upper = m_skinning[2 + 2 * k];
-            const glm::mat4& lower = m_skinning[3 + 2 * k];
-            const glm::vec3 hip{upper[3]};
-            const glm::vec3 knee{lower[3]};
-            const glm::vec3 foot = knee + glm::normalize(glm::vec3(lower[1]) + glm::vec3(0.0f, 1e-5f, 0.0f)) * m_legs[k].lower;
-            GiantRagdoll::Piece thigh;
-            thigh.bone = static_cast<int>(2 + 2 * k);
-            thigh.start = hip;
-            thigh.end = knee;
-            thigh.radius = m_legThick;
-            thigh.density = 500.0f;
-            thigh.parent = 0;
-            thigh.cone = 1.3f;
-            thigh.twist = 0.5f;
-            pieces.push_back(thigh);
-            GiantRagdoll::Piece shin;
-            shin.bone = static_cast<int>(3 + 2 * k);
-            shin.start = knee;
-            shin.end = foot;
-            shin.radius = m_legThick * 0.8f;
-            shin.density = 500.0f;
-            shin.parent = static_cast<int>(pieces.size()) - 1;
-            shin.cone = 1.6f;
-            shin.twist = 0.3f;
-            pieces.push_back(shin);
+            most = m_weights[v].weight[k] > m_weights[v].weight[most] ? k : most;
         }
-        std::vector<std::pair<int, int>> carried{{1, 0}};
-        if (m_jawBone > 1 && m_jawBone < static_cast<int>(m_skinning.size()))
+        const size_t bone = m_weights[v].bone[most];
+        if (bone < pieceOf.size() && pieceOf[bone] >= 0)
         {
-            carried.emplace_back(m_jawBone, 1);
+            flesh[static_cast<size_t>(pieceOf[bone])].push_back(posed[v].position);
         }
-        for (size_t k = 0; k < m_legs.size(); ++k)
+    }
+    return flesh;
+}
+
+void Giant::FindJawTip()
+{
+    float most = 0.0f;
+    for (size_t v = 0; v < m_rest.vertices.size() && v < m_weights.size() && m_jawBone > 0; ++v)
+    {
+        const float far = glm::distance(m_rest.vertices[v].position, m_jawHinge);
+        if (m_weights[v].bone[0] == m_jawBone && m_weights[v].weight[0] > 0.9f && far > most)
         {
-            carried.emplace_back(FootBone(k), static_cast<int>(3 + 2 * k));
+            most = far;
+            m_jawTip = m_rest.vertices[v].position;
+        }
+    }
+}
+
+float Giant::GapeClear(const GiantWorld& world, const glm::mat4& skull, float gape, float turn) const
+{
+    const auto under = [&](float open)
+    {
+        const glm::vec3 local = m_jawHinge + glm::angleAxis(-open * turn, glm::vec3(1.0f, 0.0f, 0.0f)) * (m_jawTip - m_jawHinge);
+        const glm::vec3 tip = glm::vec3(skull * glm::vec4(local, 1.0f));
+        const glm::vec3 half = glm::vec3(skull * glm::vec4((local + m_jawHinge) * 0.5f, 1.0f));
+        return tip.y < world.ground(tip.x, tip.z) || half.y < world.ground(half.x, half.z);
+    };
+    while (world.ground && gape > 0.02f && under(gape))
+    {
+        gape -= 0.02f;
+    }
+    return std::max(gape, 0.0f);
+}
+
+glm::vec3 Giant::FallsToward() const
+{
+    const glm::vec3 going{m_velocity.x, 0.0f, m_velocity.z};
+    if (glm::length(going) > 1.5f)
+    {
+        return glm::normalize(going);
+    }
+    uint32_t roll = (m_seed ^ (m_seed >> 15)) * 0x2C1B3C6Du;
+    roll = (roll ^ (roll >> 12)) * 0x297A2D39u;
+    roll ^= roll >> 15;
+    constexpr float kWays[] = {0.0f, 1.0f, -1.0f, 2.0f};
+    const float turned = glm::half_pi<float>() * (kWays[roll % 4u] + (static_cast<float>((roll >> 2) % 100u) * 0.01f - 0.5f) * 0.6f);
+    const glm::vec3 ahead = -glm::vec3(m_skinning[0][2]);
+    return glm::angleAxis(turned, glm::vec3(0.0f, 1.0f, 0.0f)) * Unit(glm::vec3(ahead.x, 0.0f, ahead.z), glm::vec3(0.0f, 0.0f, -1.0f));
+}
+
+void Giant::PoseDeadWalker(const GiantWorld& world, float dt)
+{
+    const bool jawed = m_jawBone > 1 && m_jawBone < static_cast<int>(m_skinning.size());
+    if (!m_limp.Active())
+    {
+        // From just as it was drawn alive
+        if (m_livingNow.size() == m_skinning.size())
+        {
+            m_skinning = m_livingNow;
+        }
+        const size_t legs = m_legs.size();
+        const auto legPiece = [](size_t leg, int part) { return static_cast<int>(2 + 3 * leg) + part; };
+        const size_t count = 2 + 3 * legs + m_arms.size();
+        std::vector<int> pieceOf(m_skinning.size(), -1);
+        const auto give = [&](int bone, int piece)
+        {
+            if (bone >= 0 && static_cast<size_t>(bone) < pieceOf.size())
+            {
+                pieceOf[static_cast<size_t>(bone)] = piece;
+            }
+        };
+        give(0, 0);
+        give(1, 1);
+        for (size_t k = 0; k < legs; ++k)
+        {
+            give(static_cast<int>(2 + 2 * k), legPiece(k, 0));
+            give(static_cast<int>(3 + 2 * k), legPiece(k, 1));
+            give(FootBone(k), legPiece(k, 2));
             for (int toe = 0; toe < kToes; ++toe)
             {
-                carried.emplace_back(ToeBone(k, toe), static_cast<int>(3 + 2 * k));
+                give(ToeBone(k, toe), legPiece(k, 2));
             }
         }
         for (size_t k = 0; k < m_arms.size(); ++k)
         {
-            carried.emplace_back(ArmBone(k), 0);
+            give(ArmBone(k), static_cast<int>(2 + 3 * legs + k));
         }
-        m_ragdoll.Start(m_physics, pieces, m_skinning, m_velocity, carried);
-        m_fallSpeed = 0.0f;
+        if (jawed)
+        {
+            give(m_jawBone, 1);
+        }
+        std::vector<std::vector<glm::vec3>> flesh = FleshOf(pieceOf, count);
+
+        std::vector<LimpBody::Piece> pieces(count);
+        const float g = 9.81f;
+        const float hullMass = 4.2f * m_bodyRadii.x * m_bodyRadii.y * m_bodyRadii.z * 250.0f;
+        const glm::mat4& hull = m_skinning[0];
+        const auto piece = [&](int index, int bone, int parent, const glm::vec3& pivot, const glm::vec3& end, float mass) -> LimpBody::Piece&
+        {
+            LimpBody::Piece& made = pieces[static_cast<size_t>(index)];
+            made.bone = bone;
+            made.frame = m_skinning[static_cast<size_t>(bone)];
+            made.start = pivot;
+            made.end = end;
+            made.radius = m_legThick;
+            made.mass = mass;
+            made.parent = parent;
+            if (flesh[static_cast<size_t>(index)].size() >= 8)
+            {
+                made.solids = {std::move(flesh[static_cast<size_t>(index)])};
+            }
+            // About how it is held now
+            const glm::vec3 along = Unit(end - pivot, glm::vec3(0.0f, -1.0f, 0.0f));
+            const glm::vec3 up = std::abs(along.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(hull[2]);
+            made.joint.pivot = pivot;
+            made.joint.along = made.joint.restAlong = along;
+            made.joint.front = made.joint.restFront = Unit(up - along * glm::dot(up, along), glm::vec3(1.0f, 0.0f, 0.0f));
+            return made;
+        };
+        const glm::vec3 middle{hull[3]};
+        LimpBody::Piece& trunk = piece(0, 0, -1, middle, middle + glm::vec3(0.0f, 0.1f, 0.0f), hullMass);
+        trunk.radius = std::min({m_bodyRadii.x, m_bodyRadii.y, m_bodyRadii.z});
+        // Its hull in slices, as hollow as it is
+        trunk.solids.clear();
+        for (std::vector<glm::vec3>& slice : HitPieces(m_rest, m_weights, 0, 5))
+        {
+            for (glm::vec3& at : slice)
+            {
+                at = glm::vec3(hull * glm::vec4(at, 1.0f));
+            }
+            if (slice.size() >= 8)
+            {
+                trunk.solids.push_back(std::move(slice));
+            }
+        }
+        {
+            const glm::vec3 neck{m_skinning[1][3]};
+            LimpBody::Piece& head = piece(1, 1, 0, neck, neck - glm::vec3(m_skinning[1][2]) * (m_bodyHeight * 0.08f), hullMass * 0.12f);
+            head.joint.aside = head.joint.bend = 1.15f;
+            head.joint.twist = 0.5f;
+        }
+        float whole = hullMass * 1.12f;
+        const float legMass = glm::pi<float>() * m_legThick * m_legThick * 500.0f;
+        for (size_t k = 0; k < legs; ++k)
+        {
+            const glm::vec3 hip{m_skinning[2 + 2 * k][3]};
+            const glm::vec3 knee{m_skinning[3 + 2 * k][3]};
+            const glm::vec3 ankle{m_skinning[static_cast<size_t>(FootBone(k))][3]};
+            const float upper = std::max(legMass * m_legs[k].upper, hullMass * 0.09f);
+            const float lower = std::max(legMass * m_legs[k].lower * 0.7f, upper * 0.5f);
+            LimpBody::Piece& thigh = piece(legPiece(k, 0), static_cast<int>(2 + 2 * k), 0, hip, knee, upper);
+            thigh.joint.aside = 1.2f;
+            thigh.joint.bend = 1.9f;
+            thigh.joint.twist = 1.2f;
+            thigh.grip = 0.35f;
+            LimpBody::Piece& shin = piece(legPiece(k, 1), static_cast<int>(3 + 2 * k), legPiece(k, 0), knee, ankle, lower);
+            const glm::vec3 about = glm::cross(Unit(knee - hip, glm::vec3(0.0f, 1.0f, 0.0f)), shin.joint.along);
+            if (glm::length(about) > 0.03f)
+            {
+                shin.Fold(knee - hip, glm::normalize(about), 1.4f);
+            }
+            shin.joint.aside = 0.1f;
+            shin.joint.bend = 1.3f;
+            shin.joint.twist = 0.12f;
+            shin.grip = 0.25f;
+            LimpBody::Piece& foot = piece(legPiece(k, 2), FootBone(k), legPiece(k, 1), ankle, ankle - glm::vec3(0.0f, m_legThick, 0.0f), lower * 0.35f);
+            foot.joint.aside = foot.joint.bend = 1.0f;
+            foot.joint.twist = 0.3f;
+            foot.grip = 0.2f;
+            whole += upper + lower * 1.35f;
+        }
+        for (size_t k = 0; k < m_arms.size(); ++k)
+        {
+            const int index = static_cast<int>(2 + 3 * legs + k);
+            const glm::vec3 shoulder{hull * glm::vec4(m_arms[k].shoulder, 1.0f)};
+            glm::vec3 far = shoulder - glm::vec3(0.0f, m_bodyHeight * 0.1f, 0.0f);
+            float most = 0.0f;
+            for (const glm::vec3& at : flesh[static_cast<size_t>(index)])
+            {
+                if (const float d = glm::distance(at, shoulder); d > most)
+                {
+                    most = d;
+                    far = at;
+                }
+            }
+            LimpBody::Piece& arm = piece(index, ArmBone(k), 0, shoulder, far, hullMass * 0.05f);
+            arm.joint.aside = arm.joint.bend = 1.0f;
+            arm.joint.twist = 0.4f;
+        }
+        // Over the way it was going, or, standing, onto its face, its back or a side. The legs on
+        // that side give first, and it goes over them
+        const glm::vec3 over = FallsToward();
+        const glm::vec3 about = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), over);
+        std::vector<float> reach(legs, 0.0f);
+        glm::vec3 base{0.0f};
+        float widest = 0.1f;
+        for (size_t k = 0; k < legs; ++k)
+        {
+            base += pieces[static_cast<size_t>(legPiece(k, 2))].start / static_cast<float>(legs);
+        }
+        for (size_t k = 0; k < legs; ++k)
+        {
+            reach[k] = glm::dot(pieces[static_cast<size_t>(legPiece(k, 2))].start - base, over);
+            widest = std::max(widest, std::abs(reach[k]));
+        }
+        const float tips = 0.32f * std::sqrt(g / std::max(m_bodyHeight, 1.0f));
+        const bool moving = m_livingBefore.size() == m_skinning.size() && m_livingNow.size() == m_skinning.size();
+        for (size_t p = 0; p < count; ++p)
+        {
+            LimpBody::Piece& made = pieces[p];
+            const float length = glm::distance(made.start, made.end);
+            const bool leg = p >= 2 && p < 2 + 3 * legs;
+            const int part = leg ? static_cast<int>((p - 2) % 3) : -1;
+            made.joint.friction = 0.025f * made.mass * g * length;
+            made.brace = leg && part < 2 ? 0.5f * whole / static_cast<float>(std::max<size_t>(legs, 1)) * g * length : 0.4f * made.mass * g * length;
+            made.GoOn(moving ? m_livingBefore[static_cast<size_t>(made.bone)] : made.frame, moving ? m_livingSeconds : 0.0f, m_velocity, 14.0f, 3.0f);
+            if (leg)
+            {
+                made.holds = glm::mix(2.4f, 0.4f, glm::smoothstep(-0.5f, 0.6f, reach[(p - 2) / 3] / widest));
+            }
+            if (part != 2)
+            {
+                made.velocity += glm::cross(about * tips, made.Middle() - base);
+                made.spin += about * tips;
+            }
+        }
+        m_limp.Start(m_physics, pieces, true, 1.6f);
+        for (size_t k = 0; k < legs; ++k)
+        {
+            for (int toe = 0; toe < kToes; ++toe)
+            {
+                m_limp.Carry(ToeBone(k, toe), FootBone(k), m_skinning[static_cast<size_t>(ToeBone(k, toe))], m_skinning[static_cast<size_t>(FootBone(k))]);
+            }
+        }
         m_landed = false;
+        m_fallFastest = 0.0f;
+        m_hullWas = m_skinning[0][3].y;
     }
-    m_ragdoll.Update(m_physics, m_skinning);
-    const glm::vec3 centre = m_ragdoll.Centre(m_physics);
+    m_limp.Update(m_physics, dt);
+    m_limp.Read(m_skinning);
+    if (jawed)
+    {
+        m_gape = GapeClear(world, m_skinning[1], m_gape, 0.7f);
+        m_skinning[static_cast<size_t>(m_jawBone)] = m_skinning[1] * glm::translate(glm::mat4(1.0f), m_jawHinge) *
+                                                      glm::rotate(glm::mat4(1.0f), -m_gape * 0.7f, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -m_jawHinge);
+    }
+    const glm::vec3 centre{m_skinning[0][3]};
     m_position.x = centre.x;
     m_position.z = centre.z;
     m_head = glm::vec3(m_skinning[1] * glm::vec4(0.0f, 0.0f, -m_bodyHeight * 0.06f, 1.0f));
-    // Its hull hitting the ground
-    const float falling = m_ragdoll.Velocity(m_physics).y;
-    if (!m_landed && m_fallSpeed < -4.0f && falling > -1.0f)
+    // Its hull hitting the ground, at once or let down onto its legs, and the rest of it after
+    std::vector<LimpBody::Knock> knocks = m_limp.TakeKnocks();
+    const float falling = dt > 0.0f ? (centre.y - m_hullWas) / dt : 0.0f;
+    m_hullWas = centre.y;
+    m_fallFastest = std::min(m_fallFastest, falling);
+    if (!m_landed && m_fallFastest < -1.5f && falling > m_fallFastest * 0.25f && centre.y < m_position.y + m_bodyHeight * 0.4f)
     {
-        m_landed = true;
-        if (m_footfalls.size() < 16)
+        knocks.push_back({0, centre, std::max(-m_fallFastest, 3.1f)});
+    }
+    for (const LimpBody::Knock& knock : knocks)
+    {
+        if (knock.bone == 0 && !m_landed && knock.speed > 3.0f)
         {
-            m_footfalls.push_back(centre);
+            m_landed = true;
+            // Its legs, left standing, buckle over sideways, each the way it leans
+            for (size_t k = 0; k < m_legs.size(); ++k)
+            {
+                const glm::vec3 hip{m_skinning[2 + 2 * k][3]};
+                const glm::vec3 knee{m_skinning[3 + 2 * k][3]};
+                const glm::vec3 foot{m_skinning[static_cast<size_t>(FootBone(k))][3]};
+                const glm::vec3 aside = Unit(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), knee - hip), glm::vec3(1.0f, 0.0f, 0.0f));
+                const float leans = glm::dot(knee - (hip + foot) * 0.5f, aside);
+                const float side = std::abs(leans) > 0.2f ? glm::sign(leans) : k % 2 == 0 ? 1.0f : -1.0f;
+                const glm::vec3 push = aside * (side * 0.42f * std::sqrt(9.81f * std::max(knee.y - foot.y, 1.0f)));
+                m_limp.Pull(m_physics, static_cast<int>(2 + 2 * k), push * 0.6f);
+                m_limp.Pull(m_physics, static_cast<int>(3 + 2 * k), push * 0.6f);
+            }
+            m_slamsDown.push_back(knock.at - glm::vec3(0.0f, std::min(m_bodyRadii.y, m_bodyRadii.x), 0.0f));
+        }
+        else if (knock.speed > 4.0f && m_footfalls.size() < 16)
+        {
+            m_footfalls.push_back(knock.at - glm::vec3(0.0f, m_legThick, 0.0f));
         }
     }
-    m_fallSpeed = std::min(m_fallSpeed, falling);
 }
 
 void Giant::PoseDeadSwimmer(const GiantWorld& world, float dt, std::vector<glm::mat4>& frames)
 {
     const int N = m_spineBones;
     // A link of its spine a piece, each joined to the one before it
-    if (!m_ragdoll.Active() && static_cast<int>(m_spineAt.size()) == N && N >= 2)
+    if (!m_limp.Active() && static_cast<int>(m_spineAt.size()) == N && N >= 2)
     {
-        std::vector<GiantRagdoll::Piece> pieces;
+        // Nothing left of what was solid of it alive
+        for (BoneBox& box : m_boxes)
+        {
+            if (box.solid.IsValid())
+            {
+                m_physics.DestroyBody(box.solid);
+                box.solid = BodyHandle{};
+            }
+        }
+        std::vector<int> pieceOf(m_skinning.size(), 0);
+        for (int k = 0; k < N; ++k)
+        {
+            pieceOf[static_cast<size_t>(k)] = std::min(k, N - 2);
+        }
+        std::vector<std::vector<glm::vec3>> flesh = FleshOf(pieceOf, static_cast<size_t>(N - 1));
+        const bool moving = m_livingBefore.size() == m_skinning.size();
+        std::vector<LimpBody::Piece> pieces;
         for (int k = 0; k + 1 < N; ++k)
         {
-            GiantRagdoll::Piece link;
+            const size_t at = static_cast<size_t>(k);
+            LimpBody::Piece link;
             link.bone = k;
-            link.start = m_spineAt[static_cast<size_t>(k)];
-            link.end = m_spineAt[static_cast<size_t>(k + 1)];
-            link.radius = (k < static_cast<int>(m_radius.size()) ? m_radius[static_cast<size_t>(k)] : 1.0f) * 0.8f;
-            link.density = 400.0f;
+            link.frame = m_skinning[at];
+            link.start = m_spineAt[at];
+            link.end = m_spineAt[at + 1];
+            link.radius = (at < m_radius.size() ? m_radius[at] : 1.0f) * 0.8f;
+            if (flesh[at].size() >= 8)
+            {
+                link.solids = {std::move(flesh[at])};
+            }
+            const float length = glm::distance(link.start, link.end);
+            link.mass = glm::pi<float>() * link.radius * link.radius * std::max(length, 0.1f) * 400.0f;
+            link.mass = k > 0 ? std::max(link.mass, pieces.back().mass * 0.3f) : link.mass;
             link.parent = k - 1;
-            link.cone = 0.5f;
-            link.twist = 0.2f;
-            pieces.push_back(link);
+            const glm::vec3 along = Unit(link.end - link.start, glm::vec3(0.0f, 0.0f, 1.0f));
+            const glm::vec3 up = std::abs(along.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            link.joint.pivot = link.start;
+            link.joint.along = along;
+            link.joint.front = Unit(up - along * glm::dot(up, along), up);
+            link.joint.restAlong = k > 0 ? Unit(m_spineAt[at] - m_spineAt[at - 1], along) : along;
+            link.joint.restFront = Unit(link.joint.front - link.joint.restAlong * glm::dot(link.joint.front, link.joint.restAlong), up);
+            link.joint.aside = link.joint.bend = 0.5f;
+            link.joint.twist = 0.12f;
+            link.joint.friction = 0.12f * link.mass * 9.81f * length;
+            link.GoOn(moving ? m_livingBefore[at] : link.frame, moving ? m_livingSeconds : 0.0f, m_velocity, 10.0f, 2.0f);
+            pieces.push_back(std::move(link));
         }
-        m_ragdoll.Start(m_physics, pieces, m_skinning, m_velocity, {{N - 1, N - 2}});
+        m_limp.Start(m_physics, pieces, true);
+        m_limp.Carry(N - 1, N - 2, m_skinning[static_cast<size_t>(N - 1)], m_skinning[static_cast<size_t>(N - 2)]);
     }
-    if (m_ragdoll.Active())
+    if (m_limp.Active())
     {
-        m_ragdoll.Float(m_physics, world.water, m_form == Form::Armoured, dt);
-        m_ragdoll.Update(m_physics, m_skinning);
+        m_limp.Float(m_physics, world.water ? LimpBody::Water([&](const glm::vec3& at, float& surface, glm::vec3&) { return world.water(at, surface); }) : LimpBody::Water(),
+                     m_form == Form::Armoured, dt);
+        m_limp.Update(m_physics, dt);
+        m_limp.Read(m_skinning);
+        m_limp.TakeKnocks();
     }
     for (int k = 0; k < N; ++k)
     {
@@ -5411,12 +5703,13 @@ void Giant::TakeDamage(float amount, int byPlayer, float time, BodyHandle hit)
 
 bool Giant::Owns(BodyHandle body) const
 {
-    return std::any_of(m_boxes.begin(), m_boxes.end(), [&](const BoneBox& box) { return box.body == body || (box.solid.IsValid() && box.solid == body); });
+    return m_limp.BoneOf(body) >= 0 || std::any_of(m_boxes.begin(), m_boxes.end(), [&](const BoneBox& box) { return box.body == body || (box.solid.IsValid() && box.solid == body); });
 }
 
 int Giant::PartOf(BodyHandle body) const
 {
-    const auto found = std::find_if(m_boxes.begin(), m_boxes.end(), [&](const BoneBox& box) { return box.body == body || (box.solid.IsValid() && box.solid == body); });
+    const int limp = m_limp.BoneOf(body);
+    const auto found = std::find_if(m_boxes.begin(), m_boxes.end(), [&](const BoneBox& box) { return box.body == body || (box.solid.IsValid() && box.solid == body) || (limp >= 0 && box.bone == limp); });
     return body.IsValid() && found != m_boxes.end() ? static_cast<int>(found - m_boxes.begin()) : -1;
 }
 
@@ -5834,7 +6127,9 @@ void Giant::Animate(const GiantWorld& world, float time, float dt)
         const float darkWanted = stalking ? 1.0f : still ? 0.75f : 0.0f;
         m_dark += (darkWanted - m_dark) * std::min(dt * (darkWanted > m_dark ? 1.5f : 6.0f), 1.0f);
         const float flare = m_kind == GiantKind::Swimmer && m_mode == Mode::Strike ? 3.0f : 1.0f;
-        const float lit = (1.0f - m_dark) * flare * (m_mode == Mode::Dead ? 0.0f : 1.0f);
+        // Out of its eyes slowly, dead
+        m_life = m_mode == Mode::Dead ? std::max(m_life - dt / 7.0f, 0.0f) : 1.0f;
+        const float lit = (1.0f - m_dark) * flare * m_life * m_life;
         if (MeshRenderer* renderer = m_glowEntity.IsValid() ? m_scene.GetMeshRenderer(m_glowEntity) : nullptr)
         {
             renderer->material.emissive = (glm::length(m_look.glow) > 0.01f ? m_look.glow : m_look.eyeGlow) * 3.0f * lit;

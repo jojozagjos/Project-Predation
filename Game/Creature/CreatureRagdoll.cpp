@@ -25,224 +25,149 @@ glm::mat4 Unscaled(const glm::mat4& m)
     return out;
 }
 
-// How far each kind of joint may bend and twist, in radians
-struct Limits
-{
-    float normal;
-    float plane;
-    float twistMin;
-    float twistMax;
-};
-
-Limits LimitsFor(BoneKind kind)
+// How far each kind of joint goes from how it is at rest: aside, bent, twisted
+glm::vec3 LimitsFor(BoneKind kind)
 {
     switch (kind)
     {
     case BoneKind::Spine:
-    case BoneKind::Chest:
-        return {0.35f, 0.35f, -0.2f, 0.2f};
-    case BoneKind::Neck:
-        return {0.6f, 0.6f, -0.3f, 0.3f};
-    case BoneKind::Head:
-        return {0.7f, 0.7f, -0.45f, 0.45f};
-    case BoneKind::Upper:
-        return {1.1f, 1.1f, -0.4f, 0.4f};
-    case BoneKind::Lower:
-        return {0.15f, 1.5f, -0.1f, 0.1f};
-    case BoneKind::End:
-        return {0.6f, 0.7f, -0.3f, 0.3f};
-    case BoneKind::Tail:
-        return {0.5f, 0.5f, -0.2f, 0.2f};
-    default:
-        return {0.3f, 0.3f, -0.1f, 0.1f};
+    case BoneKind::Chest: return {0.3f, 0.45f, 0.2f};
+    case BoneKind::Neck: return {0.5f, 0.6f, 0.3f};
+    case BoneKind::Head: return {0.5f, 0.6f, 0.4f};
+    case BoneKind::Upper: return {0.8f, 1.1f, 0.35f};
+    case BoneKind::Lower: return {0.12f, 1.2f, 0.12f};
+    case BoneKind::End: return {0.35f, 0.65f, 0.2f};
+    case BoneKind::Tail: return {0.45f, 0.45f, 0.15f};
+    default: return {0.3f, 0.3f, 0.1f};
     }
 }
 
+constexpr float kFlesh = 480.0f; // kilograms a cubic metre
 } // namespace
 
-void CreatureRagdoll::Start(PhysicsWorld& physics, const CreatureSkin& skin, const std::vector<glm::mat4>& world,
-                            const glm::vec3& velocity, int pushedBone, const glm::vec3& push)
+void CreatureRagdoll::Start(PhysicsWorld& physics, const CreatureSkin& skin, const std::vector<std::vector<glm::vec3>>& solids, const Fall& fall)
 {
-    Stop(physics);
+    m_body.Stop(physics);
     const size_t count = skin.bones.size();
     m_world.resize(count);
-    m_partOf.assign(count, -1);
-    m_carrier.assign(count, -1);
-    m_onCarrier.assign(count, glm::mat4(1.0f));
     for (size_t b = 0; b < count; ++b)
     {
-        m_world[b] = Unscaled(world[b]);
+        m_world[b] = Unscaled(fall.world[b]);
     }
-
+    const bool moving = fall.before.size() == count && fall.seconds > 1.0e-4f;
+    std::vector<LimpBody::Piece> pieces;
+    std::vector<int> pieceOf(count, -1);
+    float whole = 0.0f;
     for (size_t b = 0; b < count; ++b)
     {
         const SkinBone& bone = skin.bones[b];
         // The jaw hangs off the skull
         if (bone.kind == BoneKind::Jaw)
         {
-            m_carrier[b] = bone.parent;
-            m_onCarrier[b] = glm::inverse(m_world[static_cast<size_t>(bone.parent)]) * m_world[b];
             continue;
         }
-        const float length = glm::distance(bone.head, bone.tail);
-        const float radius = std::clamp(bone.radius, 0.012f, std::max(length * 0.6f, 0.015f));
-        const float halfLength = length * 0.5f;
-        const float halfHeight = std::max(halfLength - radius * 0.5f, 0.004f);
         const glm::mat4& frame = m_world[b];
-        Transform transform;
-        transform.position = glm::vec3(frame * glm::vec4(0.0f, halfLength, 0.0f, 1.0f));
-        transform.rotation = glm::quat_cast(glm::mat3(frame));
-        // Lighter than water
-        const BodyHandle body = physics.CreateCapsule(halfHeight, radius, transform, BodyMotion::Dynamic, 450.0f,
-                                                      PhysicsLayer::Ragdoll);
-        if (!body.IsValid())
+        const float length = std::max(glm::distance(bone.head, bone.tail), 0.02f);
+        LimpBody::Piece piece;
+        piece.bone = static_cast<int>(b);
+        piece.frame = frame;
+        piece.start = glm::vec3(frame[3]);
+        piece.end = glm::vec3(frame * glm::vec4(0.0f, length, 0.0f, 1.0f));
+        piece.radius = bone.radius;
+        float room = glm::pi<float>() * bone.radius * bone.radius * length;
+        if (b < solids.size() && solids[b].size() >= 8)
         {
-            continue;
+            glm::vec3 low(1.0e9f);
+            glm::vec3 high(-1.0e9f);
+            piece.solids.resize(1);
+            for (const glm::vec3& at : solids[b])
+            {
+                piece.solids.front().push_back(glm::vec3(frame * glm::vec4(at, 1.0f)));
+                low = glm::min(low, at);
+                high = glm::max(high, at);
+            }
+            const glm::vec3 size = high - low;
+            room = size.x * size.y * size.z * 0.45f;
         }
-        physics.SetLinearVelocity(body, velocity);
-        m_partOf[b] = static_cast<int>(m_parts.size());
-        m_parts.push_back({static_cast<int>(b), body, halfLength});
-    }
-
-    // Joined to their parents where they meet
-    for (const Part& part : m_parts)
-    {
-        const SkinBone& bone = skin.bones[static_cast<size_t>(part.bone)];
+        piece.mass = std::max(room * kFlesh, 0.05f);
         int parent = bone.parent;
-        while (parent >= 0 && m_partOf[static_cast<size_t>(parent)] < 0)
+        while (parent >= 0 && pieceOf[static_cast<size_t>(parent)] < 0)
         {
             parent = skin.bones[static_cast<size_t>(parent)].parent;
         }
-        if (parent < 0)
+        // Every limb goes on as it was going
+        piece.GoOn(moving ? Unscaled(fall.before[b]) : frame, moving ? fall.seconds : 0.0f, fall.velocity, 5.0f, 7.0f);
+        if (parent >= 0)
         {
-            continue;
+            piece.parent = pieceOf[static_cast<size_t>(parent)];
+            // No part so light on another that the joint between them shakes
+            piece.mass = std::max(piece.mass, pieces[static_cast<size_t>(piece.parent)].mass * 0.12f);
+            const glm::mat4& above = m_world[static_cast<size_t>(parent)];
+            const glm::mat3 rest(skin.bones[static_cast<size_t>(parent)].restInverse * bone.rest); // as it hangs off the one above at rest
+            const glm::vec3 limits = LimitsFor(bone.kind);
+            const glm::vec3 hinge = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(rest[1]));
+            piece.joint.pivot = piece.start;
+            piece.joint.along = glm::vec3(frame[1]);
+            piece.joint.front = glm::vec3(frame[2]);
+            piece.joint.restAlong = glm::mat3(above) * rest[1];
+            piece.joint.restFront = glm::mat3(above) * rest[2];
+            if (bone.kind == BoneKind::Lower && glm::length(hinge) > 0.05f)
+            {
+                piece.Fold(glm::vec3(above[1]), glm::normalize(glm::mat3(above) * hinge), 1.25f);
+            }
+            piece.joint.aside = limits.x;
+            piece.joint.bend = limits.y;
+            piece.joint.twist = limits.z;
         }
-        const glm::mat4& frame = m_world[static_cast<size_t>(part.bone)];
-        const Limits limits = LimitsFor(bone.kind);
-        const uint32_t joint = physics.AddSwingTwistJoint(
-            m_parts[static_cast<size_t>(m_partOf[static_cast<size_t>(parent)])].body, part.body, glm::vec3(frame[3]),
-            glm::vec3(frame[1]), glm::vec3(frame[2]), limits.normal, limits.plane, limits.twistMin, limits.twistMax);
-        if (joint != 0)
+        whole += piece.mass;
+        pieceOf[b] = static_cast<int>(pieces.size());
+        pieces.push_back(piece);
+    }
+
+    // As stiff as dead flesh, its legs giving way under it
+    std::vector<float> hung(pieces.size(), 0.0f);
+    int legs = 0;
+    for (size_t p = pieces.size(); p-- > 0;)
+    {
+        hung[p] += pieces[p].mass;
+        if (pieces[p].parent >= 0)
         {
-            m_joints.push_back(joint);
+            hung[static_cast<size_t>(pieces[p].parent)] += hung[p];
         }
+        legs += skin.bones[static_cast<size_t>(pieces[p].bone)].kind == BoneKind::Lower ? 1 : 0;
     }
-
-    if (pushedBone >= 0 && static_cast<size_t>(pushedBone) < count && m_partOf[static_cast<size_t>(pushedBone)] >= 0)
+    for (size_t p = 0; p < pieces.size(); ++p)
     {
-        physics.AddImpulse(m_parts[static_cast<size_t>(m_partOf[static_cast<size_t>(pushedBone)])].body, push);
+        const BoneKind kind = skin.bones[static_cast<size_t>(pieces[p].bone)].kind;
+        const float length = glm::distance(pieces[p].start, pieces[p].end);
+        pieces[p].joint.friction = 0.1f * hung[p] * 9.81f * length;
+        const bool leg = kind == BoneKind::Upper || kind == BoneKind::Lower;
+        pieces[p].brace = leg ? 0.5f * whole / static_cast<float>(std::max(legs, 1)) * 9.81f * length : 0.3f * hung[p] * 9.81f * length;
     }
-}
-
-void CreatureRagdoll::Stop(PhysicsWorld& physics)
-{
-    for (const uint32_t joint : m_joints)
+    m_body.Start(physics, pieces, false, 0.45f);
+    for (size_t b = 0; b < count; ++b)
     {
-        physics.RemoveJoint(joint);
-    }
-    m_joints.clear();
-    for (const Part& part : m_parts)
-    {
-        physics.DestroyBody(part.body);
-    }
-    m_parts.clear();
-}
-
-void CreatureRagdoll::Update(const PhysicsWorld& physics)
-{
-    for (const Part& part : m_parts)
-    {
-        const Transform transform = physics.GetTransform(part.body);
-        m_world[static_cast<size_t>(part.bone)] = glm::translate(glm::mat4(1.0f), transform.position) *
-                                                  glm::mat4_cast(transform.rotation) *
-                                                  glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -part.halfLength, 0.0f));
-    }
-    for (size_t b = 0; b < m_carrier.size(); ++b)
-    {
-        if (m_carrier[b] >= 0)
+        const int parent = skin.bones[b].parent;
+        if (pieceOf[b] < 0 && parent >= 0)
         {
-            m_world[b] = m_world[static_cast<size_t>(m_carrier[b])] * m_onCarrier[b];
-        }
-    }
-}
-
-bool CreatureRagdoll::Settled(const PhysicsWorld& physics) const
-{
-    for (const Part& part : m_parts)
-    {
-        if (physics.IsActive(part.body))
-        {
-            return false;
+            m_body.Carry(static_cast<int>(b), parent, m_world[b], m_world[static_cast<size_t>(parent)]);
         }
     }
-    return true;
-}
-
-bool CreatureRagdoll::Owns(BodyHandle body) const
-{
-    return BoneOf(body) >= 0;
-}
-
-int CreatureRagdoll::BoneOf(BodyHandle body) const
-{
-    for (const Part& part : m_parts)
+    if (fall.pushedBone >= 0)
     {
-        if (part.body == body)
+        // The round's push, into what it struck and the rest of it after
+        const int struck = pieceOf[static_cast<size_t>(std::min<size_t>(static_cast<size_t>(fall.pushedBone), count - 1))];
+        if (struck >= 0)
         {
-            return part.bone;
+            m_body.Pull(physics, fall.pushedBone, fall.push / std::max(pieces[static_cast<size_t>(struck)].mass, whole * 0.08f));
         }
     }
-    return -1;
 }
 
-glm::vec3 CreatureRagdoll::Centre() const
+void CreatureRagdoll::Update(PhysicsWorld& physics, float dt)
 {
-    if (m_parts.empty())
-    {
-        return glm::vec3(0.0f);
-    }
-    return glm::vec3(m_world[static_cast<size_t>(m_parts.front().bone)][3]);
-}
-
-void CreatureRagdoll::Pull(PhysicsWorld& physics, int bone, const glm::vec3& velocity)
-{
-    if (bone < 0 || static_cast<size_t>(bone) >= m_partOf.size() || m_partOf[static_cast<size_t>(bone)] < 0)
-    {
-        return;
-    }
-    const BodyHandle body = m_parts[static_cast<size_t>(m_partOf[static_cast<size_t>(bone)])].body;
-    physics.SetLinearVelocity(body, physics.GetLinearVelocity(body) + velocity);
-}
-
-void CreatureRagdoll::Float(PhysicsWorld& physics, const std::function<float(const glm::vec3&, float&)>& water, bool sinks, float dt)
-{
-    if (!water)
-    {
-        return;
-    }
-    for (const Part& part : m_parts)
-    {
-        const glm::vec3 at = physics.GetTransform(part.body).position;
-        float surface = 0.0f;
-        if (water(at, surface) <= 0.0f || at.y > surface)
-        {
-            continue;
-        }
-        // How far under
-        const float under = std::clamp((surface - at.y) / 0.25f, 0.0f, 1.0f);
-        glm::vec3 velocity = physics.GetLinearVelocity(part.body);
-        velocity.y += (sinks ? 9.81f * 0.6f : 9.81f * 1.3f) * under * dt;
-        velocity *= std::max(1.0f - 1.6f * dt, 0.0f);
-        physics.SetLinearVelocity(part.body, velocity);
-    }
-}
-
-void CreatureRagdoll::Push(PhysicsWorld& physics, BodyHandle body, const glm::vec3& impulse)
-{
-    if (Owns(body))
-    {
-        physics.AddImpulse(body, impulse);
-    }
+    m_body.Update(physics, dt);
+    m_body.Read(m_world);
 }
 
 } // namespace pred
