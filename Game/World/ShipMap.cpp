@@ -1255,8 +1255,8 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
         MakeField(scene, meshes, look);
     }
     m_fieldAhead = m_fieldAhead && !shown;
-    // Taken off: nothing of it left to stand on
-    if (!shown && m_field.Built() && !m_fieldAhead)
+    // Taken off: hidden, and the frame after, gone
+    if (!shown && !m_fieldShown && m_field.Built() && !m_fieldAhead)
     {
         m_field.Clear(scene, m_physics);
         m_fieldDressing.Clear(scene, nullptr);
