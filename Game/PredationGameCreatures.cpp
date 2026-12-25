@@ -159,6 +159,11 @@ std::function<std::vector<glm::vec3>()> PredationGame::NavTriangles() const
         for (size_t i = 0; i + 2 < all.size(); i += 3)
         {
             const glm::vec3 middle = (all[i] + all[i + 1] + all[i + 2]) / 3.0f;
+            // What is not in use is kept far under the ground
+            if (!site && std::min({all[i].y, all[i + 1].y, all[i + 2].y}) <= -200.0f)
+            {
+                continue;
+            }
             // On the site, wholly within it, a margin round it
             const auto near = [&](const glm::vec3& corner)
             {
@@ -3801,6 +3806,36 @@ void PredationGame::RegisterCreatureCommands()
                                 m_app->GetConsole().Print(fmt::format("{} bites in it now, {:.1f} ms each", corpse.marks.size(),
                                                                       std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count() /
                                                                           static_cast<float>(std::max(count, 1))));
+                            });
+    console.RegisterCommand("creature_shoot", "As the host, a round from the gun in your hands into the nearest creature, wherever it is",
+                            [this](const std::vector<std::string>&)
+                            {
+                                const glm::vec3 eye = m_player.State().position + glm::vec3(0.0f, 1.6f, 0.0f);
+                                Creature* nearest = nullptr;
+                                for (const std::unique_ptr<Creature>& creature : m_creatures)
+                                {
+                                    if (creature->Alive() && (nearest == nullptr || glm::distance(creature->Position(), eye) < glm::distance(nearest->Position(), eye)))
+                                    {
+                                        nearest = creature.get();
+                                    }
+                                }
+                                const WeaponDefinition* gun = WeaponHeldBy(static_cast<uint8_t>(LocalPlayerId()));
+                                if (!IsAuthority() || nearest == nullptr || gun == nullptr)
+                                {
+                                    m_app->GetConsole().PrintError("Needs the host, a creature and a gun in hand");
+                                    return;
+                                }
+                                const float before = nearest->Health();
+                                const bool unaware = nearest->Brain().Unaware(LocalPlayerId());
+                                ShotResult result;
+                                result.hit = true;
+                                result.position = nearest->Eye();
+                                result.distance = glm::distance(eye, result.position);
+                                result.body = nearest->Body();
+                                result.damage = gun->damage;
+                                OnShotResolved(result, eye, LocalPlayerId());
+                                PRED_LOG_INFO(AI, "Shot with {}{}{}: {:.0f} of its health gone, {} it", gun->key, gun->fitting.empty() ? "" : " and ", gun->fitting,
+                                              before - nearest->Health(), unaware ? "unaware of" : "knew of");
                             });
     console.RegisterCommand("creature_clear", "Remove every creature",
                             [this](const std::vector<std::string>& args)

@@ -10,6 +10,7 @@
 #include "Game/World/Lettering.h"
 #include "Game/World/PropKit.h"
 
+#include "Engine/Debug/FrameStats.h"
 #include "Engine/Core/Loading.h"
 #include "Engine/Core/ParallelFor.h"
 #include "Engine/Core/Log.h"
@@ -5131,6 +5132,7 @@ void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& ey
     {
         return;
     }
+    PRED_PROFILE_SCOPE("Update: grass");
     constexpr float kReach = 128.0f;
     const glm::vec2 here{eye.x, eye.z};
     if (detail == m_coverDetail && glm::distance(here, m_coverSettledAt) < 1.0f)
