@@ -129,9 +129,15 @@ void PredationGame::DrawLoadoutFront()
         canvas.Fill(x + 1.0f, y + 1.0f, x + 5.0f, y + 29.0f, {static_cast<uint8_t>(tint.r * 255.0f), static_cast<uint8_t>(tint.g * 255.0f), static_cast<uint8_t>(tint.b * 255.0f)});
         const Rgb ink = have == 0 ? kFaint : briefed ? kAmber : kSoft;
         std::string name = Upper(item->name);
-        if (name.size() > 15)
+        // One too long has its first word cut short
+        const int room = have >= 0 ? 212 - canvas.TextWidth(("x" + std::to_string(have)).c_str(), 2) : 212;
+        if (const size_t first = name.find(' '); canvas.TextWidth(name.c_str(), 2) > room && first != std::string::npos && first > 4)
         {
-            name.resize(15);
+            name.replace(0, first, name.substr(0, 3) + ".");
+        }
+        while (!name.empty() && canvas.TextWidth(name.c_str(), 2) > room)
+        {
+            name.pop_back();
         }
         canvas.Text(static_cast<int>(x) + 12, static_cast<int>(y) + 5, name.c_str(), ink, 2);
         if (briefed)

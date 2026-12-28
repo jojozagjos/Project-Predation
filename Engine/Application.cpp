@@ -528,7 +528,8 @@ bool Application::InitSubsystems(const CommandLine& commandLine)
         AudioEngine::Settings audioSettings;
         audioSettings.sampleRate = std::clamp(cv_audioRate.Get(), 8000, 192000);
         m_audio.Init(audioSettings);
-        const auto volume = [this] { m_audio.SetMasterGain(m_commandLine.hidden ? 0.0f : cv_audioVolume.Get()); };
+        m_audio.SetOutputOff(m_commandLine.hidden);
+        const auto volume = [this] { m_audio.SetMasterGain(cv_audioVolume.Get()); };
         volume();
         cv_audioVolume.OnChange([volume](CVarBase&) { volume(); });
     }

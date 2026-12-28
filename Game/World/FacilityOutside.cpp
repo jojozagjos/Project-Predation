@@ -795,6 +795,10 @@ struct Builder
                             Hang(face, "wall_pipe", a, ground + 0.38f + each * static_cast<float>(k), {1.0f, each / kStorey, 1.0f});
                         }
                         Hang(face, "wall_pipe_shoe", a, ground);
+                        if (!look.snowed)
+                        {
+                            Hang(face, "wall_pipe_slab", a, ground);
+                        }
                         hung.emplace_back(a - 0.35f, a + 0.35f);
                         break;
                     }

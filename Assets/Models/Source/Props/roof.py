@@ -345,8 +345,9 @@ def downpipe():
     c = Prop("wall_pipe_shoe", 423)
     c.tube("DarkSteel", [(0, 0.4, -0.11), (0, 0.16, -0.11), (0, 0.07, -0.27)], 0.058, 16, bend=0.08)
     c.lathe("DarkSteel", [(0.05, 0.34), (0.069, 0.34), (0.071, 0.36), (0.071, 0.42), (0.05, 0.42)], (0, 0, -0.11), "y", 20)
-    c.box("Rubble", (-0.2, -0.05, -0.56), (0.2, 0.03, -0.01), 0.012, 2, tint=(1.3, 1.3, 1.3))
-    return [a, b, c]
+    d = Prop("wall_pipe_slab", 423)
+    d.box("Rubble", (-0.2, -0.05, -0.56), (0.2, 0.03, -0.01), 0.012, 2, tint=(1.3, 1.3, 1.3))
+    return [a, b, c, d]
 
 def hood():
     """Over a window 1 m wide (the game stretches it): folded sheet, falling away from the wall, on two gallows."""

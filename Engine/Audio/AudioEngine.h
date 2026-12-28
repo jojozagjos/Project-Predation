@@ -127,6 +127,8 @@ public:
     void SetMasterGain(float gain);
     // Silence without forgetting the volume
     void SetMuted(bool muted);
+    // Nothing to the speakers; everything is still mixed and can be captured
+    void SetOutputOff(bool off);
     // Turned down for a while, 0 to 1, under the volume
     void SetHush(float level);
     // The world held still
@@ -272,6 +274,7 @@ private:
     // The master limiter's gain, one when nothing is being held down
     float m_limiterGain = 1.0f;
     bool m_muted = false;
+    bool m_outputOff = false;
     VoiceId m_nextVoice = 1;
     Stats m_stats;
 };

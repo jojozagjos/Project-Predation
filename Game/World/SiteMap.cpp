@@ -2153,6 +2153,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 look.windowSize = cold ? 0.7f : 0.8f;
             }
         }
+        made.outside.snowed = m_look.biome == "frozen" || m_look.weather == "snow";
         const bool neglected = made.condition != FacilityLayout::Condition::Kept && made.condition != FacilityLayout::Condition::Hurried;
         made.frozen = neglected && cold && !m_look.airless;
         m_plan.buildings[b].frozen = made.frozen;

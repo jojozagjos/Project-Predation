@@ -439,6 +439,8 @@ struct FacilityLayout
         glm::vec3 walls{1.0f};
         glm::vec3 floors{1.0f};
         std::array<float, 4> drifted{};
+        // Snow lies round it
+        bool snowed = false;
     };
     Outside outside;
 

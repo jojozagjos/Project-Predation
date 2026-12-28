@@ -546,6 +546,12 @@ void AudioEngine::SetMuted(bool muted)
     m_muted = muted;
 }
 
+void AudioEngine::SetOutputOff(bool off)
+{
+    const Hold lock(*this);
+    m_outputOff = off;
+}
+
 float AudioEngine::MasterGain() const
 {
     const Hold lock(*this);
@@ -935,6 +941,10 @@ void AudioEngine::MixLocked(float* out, int frames)
     if (m_captured.size() < m_captureWanted)
     {
         m_captured.insert(m_captured.end(), out, out + static_cast<size_t>(frames) * 2);
+    }
+    if (m_outputOff)
+    {
+        std::fill(out, out + static_cast<size_t>(frames) * 2, 0.0f);
     }
 }
 
