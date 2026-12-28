@@ -225,7 +225,13 @@ PredationGame::SiteStats PredationGame::SiteStatsNow()
         hour = TwoFigures(minutes / 60) + ":" + TwoFigures(minutes % 60);
     }
     stats.localTime = "LOCAL " + hour;
-    const SiteConditions weather = PlaceConditions(m_facility.Plan().sky.fogEnd);
+    SiteConditions weather = PlaceConditions(m_facility.Plan().sky.fogEnd);
+    // Through what is falling there now
+    if (const SiteMap::Look& look = m_facility.GetLook(); weather.seen > 0 && look.weatherAmount > 0.0f)
+    {
+        const float through = Weather::SeenThrough(Weather::KindOf(look.weather), look.weatherAmount, static_cast<float>(weather.seen));
+        weather.seen = std::max(static_cast<int>(std::round(through / 10.0f)) * 10, 10);
+    }
     stats.temperature = "TEMPERATURE " + std::to_string(weather.temperature) + " C";
     stats.wind = weather.air ? "WIND " + std::to_string(weather.wind) + " M/S" : "NO ATMOSPHERE";
     stats.visibility = "VISIBILITY " + SeenText(weather);

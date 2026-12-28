@@ -64,6 +64,23 @@ Weather::Kind Weather::KindOf(const std::string& particles)
     return particles == "snow" ? Kind::Snow : particles == "rain" ? Kind::Rain : particles == "dust" ? Kind::Dust : particles == "ash" ? Kind::Ash : Kind::None;
 }
 
+float Weather::Thickens(Kind kind)
+{
+    return kind == Kind::Dust || kind == Kind::Snow ? 0.93f : kind == Kind::Ash ? 0.85f : kind == Kind::Rain ? 0.45f : 0.0f;
+}
+
+float Weather::SeenThrough(Kind kind, float amount, float clear, float gust)
+{
+    if (kind == Kind::None || amount <= 0.0f)
+    {
+        return clear;
+    }
+    const float closest = kind == Kind::Dust ? 45.0f : kind == Kind::Snow ? 70.0f : kind == Kind::Ash ? 90.0f : 1100.0f;
+    const float heavy = std::pow(std::min(amount, 1.0f) * Thickens(kind) / 0.93f, 0.8f) * glm::mix(0.9f, 1.1f, gust);
+    const float clearTo = std::max(clear, closest + 1.0f);
+    return std::max(std::exp(glm::mix(std::log(clearTo), std::log(closest), std::clamp(heavy, 0.0f, 1.0f))), 25.0f);
+}
+
 float Weather::GustAt(float seconds)
 {
     return 0.7f + 0.6f * std::sin(seconds * 0.31f) * std::sin(seconds * 0.77f + 1.3f) + 0.35f * std::max(std::sin(seconds * 0.13f), 0.0f);

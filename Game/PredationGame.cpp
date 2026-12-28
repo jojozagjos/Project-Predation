@@ -3930,14 +3930,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
             if (kind != Weather::Kind::None && look.weatherAmount > 0.0f && siteBody->air >= 0.015f)
             {
                 const float amount = std::clamp(look.weatherAmount, 0.0f, 1.0f);
-                const float thickens = kind == Weather::Kind::Dust ? 0.93f : kind == Weather::Kind::Snow ? 0.93f : kind == Weather::Kind::Ash ? 0.85f : 0.45f;
                 const float gust = std::clamp((Weather::GustAt(static_cast<float>(std::fmod(m_campaign.clock, 10000.0))) - 0.4f) / 1.2f, 0.0f, 1.0f);
-                const float closest = kind == Weather::Kind::Dust ? 45.0f : kind == Weather::Kind::Snow ? 70.0f : kind == Weather::Kind::Ash ? 90.0f : 1100.0f;
-                const float heavy = std::pow(amount * thickens / 0.93f, 0.8f) * glm::mix(0.9f, 1.1f, gust);
-                const float clearTo = std::max(environment.fogEnd, closest + 1.0f);
-                environment.fogEnd = std::max(std::exp(glm::mix(std::log(clearTo), std::log(closest), std::clamp(heavy, 0.0f, 1.0f))), 25.0f);
+                environment.fogEnd = Weather::SeenThrough(kind, amount, environment.fogEnd, gust);
                 environment.fogStart = std::min(environment.fogStart, environment.fogEnd * 0.08f);
-                const float thick = amount * thickens;
+                const float thick = amount * Weather::Thickens(kind);
                 environment.fogColor = glm::mix(environment.fogColor, WeatherColour(look), thick);
                 if (environment.fogHeight > 1.0f)
                 {

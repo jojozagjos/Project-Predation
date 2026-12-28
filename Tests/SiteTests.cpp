@@ -3445,3 +3445,21 @@ TEST_CASE("There is a roof only where a building has one, not in the notch of on
     }
     CHECK(notches > 0);
 }
+
+TEST_CASE("The more of any weather falls, the less far can be seen", "[site]")
+{
+    using pred::Weather;
+    for (const Weather::Kind kind : {Weather::Kind::Rain, Weather::Kind::Snow, Weather::Kind::Dust, Weather::Kind::Ash})
+    {
+        float before = Weather::SeenThrough(kind, 0.0f, 4500.0f);
+        CHECK(before == 4500.0f);
+        for (const float amount : {0.25f, 0.5f, 0.75f, 1.0f})
+        {
+            const float now = Weather::SeenThrough(kind, amount, 4500.0f);
+            CHECK(now < before);
+            CHECK(now >= 25.0f);
+            before = now;
+        }
+    }
+    CHECK(Weather::SeenThrough(Weather::Kind::None, 1.0f, 4500.0f) == 4500.0f);
+}

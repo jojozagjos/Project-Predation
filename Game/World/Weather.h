@@ -25,6 +25,10 @@ public:
     };
     // From a weather's particles
     static Kind KindOf(const std::string& particles);
+    // How much the heaviest of it hides, 0 to 1
+    static float Thickens(Kind kind);
+    // How far can be seen through so much of it, where it is `clear` metres without; gust 0 to 1
+    static float SeenThrough(Kind kind, float amount, float clear, float gust = 0.5f);
     // How hard the wind is blowing just now, as a share of its usual (about 0.4 to 1.6)
     static float GustAt(float seconds);
     // Something that comes and goes over quarters of an hour, smoothly
