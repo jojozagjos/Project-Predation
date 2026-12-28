@@ -152,7 +152,8 @@ public:
     static float WindAngle(uint32_t seed);
     glm::vec3 GroundTint(float x, float z) const
     {
-        return m_terrain.DrawnColour(x, z, m_look.ground, m_cliffColour, m_grassy ? &m_grownOver : nullptr);
+        // The land's colours are over its paint's
+        return m_terrain.DrawnColour(x, z, m_look.ground, m_cliffColour, m_grassy ? &m_grownOver : nullptr) * SiteTerrain::Paint(m_look.ground, m_cliffColour);
     }
     const WorldObjects::Placements& Placements() const { return m_placements; }
     // Where somebody put on the site with nothing to bring them stands

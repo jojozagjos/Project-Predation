@@ -373,7 +373,9 @@ def devices():
             # A flat loop of aerial out past its far edge
             for s in (-1, 1):
                 p.box("DarkPlastic", (s * 0.04 - 0.008, -0.006, -z - 0.008), (s * 0.04 + 0.008, 0.01, -z + 0.006), 0.003, 2)
-            p.tube("DarkPlastic", [(-0.04, 0.002, -z), (-0.04, 0.002, -z - 0.05), (0.04, 0.002, -z - 0.05), (0.04, 0.002, -z)], 0.0045, 10, bend=0.018)
+            # It slides out of the case, its ends still in there
+            with p.part("loop", (0, 0, 0)):
+                p.tube("DarkPlastic", [(-0.04, 0.002, -z + 0.012), (-0.04, 0.002, -z - 0.05), (0.04, 0.002, -z - 0.05), (0.04, 0.002, -z + 0.012)], 0.0045, 10, bend=0.018)
         if "ore" in name:
             # A ribbed drum of a pickup across its far edge, a lead back from it to the case
             p.cyl("DarkSteel", (0, -0.006, -z - 0.026), 0.021, 0.13, "x", 24, bevel=0.002)
@@ -384,20 +386,26 @@ def devices():
                 p.box("DarkPlastic", (s * 0.044 - 0.007, -0.016, -z - 0.022), (s * 0.044 + 0.007, 0.004, -z + 0.006), 0.003, 2)
             p.tube("DarkPlastic", [(0.075, -0.006, -z - 0.026), (0.087, -0.006, -z - 0.022), (0.087, -0.004, -z + 0.03), (x - 0.004, -0.004, -z + 0.034)], 0.0035, 8, bend=0.01)
         if "wide" in name:
-            # Two flat aerials hinged out from its sides
+            # Two flat aerials hinged at the top of its sides, to shut over the screen
+            hinge = y + 0.0105
             for s in (-1, 1):
                 for t in (-0.03, 0.022):
-                    p.cyl("DarkSteel", (s * (x + 0.004), 0.004, t), 0.0045, 0.018, "z", 10, bevel=0.001)
-                with p.at((s * (x + 0.006), 0.004, -0.004), roll=s * -16):
+                    p.cyl("DarkSteel", (s * (x + 0.005), hinge, t), 0.0045, 0.018, "z", 10, bevel=0.001)
+                    p.box("DarkPlastic", (s * (x + 0.002) - 0.004, 0.0, t - 0.007), (s * (x + 0.002) + 0.004, hinge, t + 0.007), 0.0015, 2)
+                with p.part("wing0" if s < 0 else "wing1", (s * (x + 0.005), hinge, -0.004)), p.at((s * (x + 0.006), hinge, -0.004), roll=s * -16):
                     p.box("DarkPlastic", (min(0, s * 0.062), -0.0035, -0.05), (max(0, s * 0.062), 0.0035, 0.042), 0.003, 2)
                     for k in range(4):
                         p.box("Plastic", (min(s * 0.012, s * 0.054), 0.003, -0.04 + k * 0.022), (max(s * 0.012, s * 0.054), 0.0052, -0.03 + k * 0.022), 0.001, tint=GREY)
             p.box("Plastic", (-x + 0.012, y - 0.001, -z + 0.001), (-x + 0.03, y + 0.0062, -z + 0.009), 0.002, 2, tint=RED)
         if "finder" in name:
-            p.cyl("DarkSteel", (w * 0.32, 0.015, -z - 0.008), 0.007, 0.02, "z", 14, bevel=0.002)
-            p.cyl("DarkPlastic", (w * 0.32, 0.015, -z - 0.11), 0.0032, 0.2, "z", 8)
-            for k, half in ((-0.06, 0.05), (-0.11, 0.04), (-0.16, 0.03)):
-                p.cyl("Steel", (w * 0.32, 0.015, -z + k), 0.0018, half * 2, "x", 6)
+            # An aerial hinged at its far edge, to fold back over the case
+            hinge = y + 0.014
+            p.box("DarkPlastic", (w * 0.32 - 0.009, 0.0, -z - 0.01), (w * 0.32 + 0.009, hinge - 0.002, -z + 0.004), 0.002, 2)
+            p.cyl("DarkSteel", (w * 0.32, hinge, -z - 0.004), 0.0065, 0.02, "x", 14, bevel=0.0015)
+            with p.part("boom", (w * 0.32, hinge, -z - 0.004)):
+                p.cyl("DarkPlastic", (w * 0.32, hinge, -z - 0.106), 0.0032, 0.2, "z", 8)
+                for k, half in ((-0.06, 0.05), (-0.11, 0.04), (-0.16, 0.03)):
+                    p.cyl("Steel", (w * 0.32, hinge, -z + k), 0.0018, half * 2, "x", 6)
         out.append(p)
     return out
 

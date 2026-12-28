@@ -2273,8 +2273,9 @@ private:
     ItemId m_heldItem = kInvalidItem;
     float m_itemDraw = 1.0f; // how far it has been taken out
     float m_itemStow = 1.0f; // and how much of putting it away is left
+    float m_useAsked = 0.0f; // seconds a use pressed while it was coming out is still wanted
     // The sounds of a motion between two moments of it
-    void PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at);
+    bool PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at);
 
     // Using what is in the hand (PredationGameItems.cpp)
     struct ItemUseState
@@ -2469,6 +2470,8 @@ private:
     int m_debugTriggerTicks = 0;
     // The camera going with the hands
     ViewMotion m_viewMotion;
+    // An item's click or catch, felt as it is heard
+    static constexpr glm::vec3 kCueNudge{-14.0f, 0.0f, 7.0f};
     glm::vec3 m_handWas{0.0f};
     float m_handSpeed = 0.0f;
     float m_aimWas = 0.0f;
@@ -2947,6 +2950,7 @@ private:
         glm::vec3 colour{0.0f};
         float up = 0.0f;
         float over = 0.0f;
+        float wet = 0.0f;
     };
     std::unordered_map<uint8_t, Soiled> m_soiled;
     void UpdateSoil(PlayerBody& body, uint8_t player, const PlayerState& state, float dt);

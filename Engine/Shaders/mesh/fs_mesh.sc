@@ -178,7 +178,7 @@ vec2 MarkAt(vec2 at, float close)
 // The lamps' shadows
 uniform vec4 u_lampShadowParams;
 // Living tissue (Material::organic)
-uniform vec4 u_organic;     // Not tissue, yzw = the colour of what it has picked up (Material::soil)
+uniform vec4 u_organic;     // Not tissue, x under nought is how wet it is (Material::drenched) and yzw = the colour of what it has picked up (Material::soil)
 uniform vec4 u_organicBeat; // and how far up that has come, the height it is from, and how much is all over
 SAMPLER2D(s_lampShadow, 6);
 
@@ -1265,6 +1265,44 @@ void main()
 		albedo = mix(albedo, u_organic.yzw, soil);
 		roughness = mix(roughness, 0.92, soil);
 		metallic *= 1.0 - soil;
+	}
+	// Wet through on the thing itself, beads of it standing there and running down
+	if (u_organic.x < -0.001 && !pane)
+	{
+		bool falling = u_organic.x < -1.0;
+		float soaked = falling ? -u_organic.x - 1.0 : -u_organic.x;
+		vec3 spot = u_surfaceParams.w > 1.5 ? vec3(v_localPos.x, v_localPos.z, -v_localPos.y) : u_surfaceParams.w > 0.5 ? v_localPos : v_worldPos;
+		vec3 face = u_surfaceParams.w > 1.5 ? vec3(v_localNormal.x, v_localNormal.z, -v_localNormal.y) : u_surfaceParams.w > 0.5 ? v_localNormal : v_normal;
+		vec3 n = abs(face);
+		vec2 across = n.y > max(n.x, n.z) * 1.4 ? spot.xz : (n.x > n.z ? spot.zy : spot.xy);
+		float patchy = SurfaceClouds(across * 5.0);
+		float wet = smoothstep(patchy * 0.6, patchy * 0.6 + 0.4, soaked);
+		albedo *= mix(1.0, mix(0.88, 0.62, roughness), wet);
+		roughness = mix(roughness, max(roughness * 0.5, 0.2), wet);
+		// Once out of the rain they stand where they are and go one by one
+		vec3 water = GlassRain(across * 5.0, soaked, falling ? u_groundParams.y : 0.0);
+		if (water.z > 0.001)
+		{
+			// The way across and the way up, in the world
+			vec3 stepX = dFdx(v_worldPos);
+			vec3 stepY = dFdy(v_worldPos);
+			vec2 acrossX = dFdx(across);
+			vec2 acrossY = dFdy(across);
+			vec3 besideY = cross(stepY, N);
+			vec3 besideX = cross(N, stepX);
+			vec3 T = besideY * acrossX.x + besideX * acrossY.x;
+			vec3 B = besideY * acrossX.y + besideX * acrossY.y;
+			float longest = max(dot(T, T), dot(B, B));
+			N = longest > 1.0e-20 ? normalize(N + (T * water.x + B * water.y) * (0.9 * water.z / sqrt(longest))) : N;
+			H = normalize(L + V);
+			NoL = max(dot(N, L), 0.0);
+			NoV = max(dot(N, V), 1e-4);
+			NoH = max(dot(N, H), 0.0);
+			VoH = max(dot(V, H), 0.0);
+			albedo *= 1.0 - 0.12 * water.z;
+			roughness = mix(roughness, 0.07, water.z);
+			metallic *= 1.0 - water.z;
+		}
 	}
 	// Glass out in the weather (not the panes indoors): beads and runs of rain on it, frost in the cold
 	float paneFrost = 0.0;

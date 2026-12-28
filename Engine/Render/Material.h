@@ -82,6 +82,8 @@ struct Material
     glm::vec4 soil{0.0f};
     float soilFrom = 0.0f;
     float soilOver = 0.0f;
+    // Water standing on it and soaked into it, 0 to 1; 1 more while it is still being rained on (not on tissue)
+    float drenched = 0.0f;
     // The outside of something large that stands over open ground: its underside takes the light that comes back up off it
     bool overGround = false;
     // Drawn this many metres nearer the eye than it is (lit where it is)

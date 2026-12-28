@@ -202,7 +202,7 @@ void PredationGame::RegisterSiteCommands()
                                 }
                                 m_app->GetConsole().PrintError("No such door.");
                             });
-    console.RegisterCommand("airlock", "Stand in the nearest airlock and open one of its doors: airlock [inner|outer|<degrees turned>]",
+    console.RegisterCommand("airlock", "Stand in the nearest airlock and open one of its doors, or in the room before it: airlock [inner|outer|room [metres]|<degrees turned>]",
                             [this](const std::vector<std::string>& args)
                             {
                                 const std::vector<WorldObjects::Chamber>& all = m_world.Chambers();
@@ -219,6 +219,13 @@ void PredationGame::RegisterSiteCommands()
                                     return;
                                 }
                                 const glm::vec3 through{-nearest->across.z, 0.0f, nearest->across.x};
+                                if (args.size() >= 2 && args[1] == "room")
+                                {
+                                    m_player.Teleport(nearest->middle - through * (args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 5.0f));
+                                    m_lookYaw = std::atan2(through.x, -through.z);
+                                    m_lookPitch = 0.45f;
+                                    return;
+                                }
                                 m_player.Teleport(nearest->middle - through * 1.5f + nearest->across * 0.5f);
                                 m_lookYaw = std::atan2(through.x, -through.z) + glm::radians(args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 0.0f);
                                 m_lookPitch = -0.12f;

@@ -959,10 +959,17 @@ void PredationGame::DrawWideScreen(ImageData& out, int high, const glm::vec3& he
     const auto shareOf = [](float metres) { return std::clamp(std::log(1.0f + metres) / std::log(401.0f), 0.1f, 1.0f); };
     fan.Draw(canvas, face, {{shareOf(10.0f), "10"}, {shareOf(60.0f), "60"}, {1.0f, "400"}});
     const float middle = kScreenWide * 0.5f;
-    // The nearest of them told across the top, four to the screen
-    constexpr size_t kTold = 4;
+    // The nearest of them told across the top, three to the screen
+    constexpr size_t kTold = 3;
     const size_t told = std::min(places.size(), kTold);
     const float each = static_cast<float>(kScreenWide - 24) / static_cast<float>(std::max<size_t>(told, 1));
+    std::array<std::string, kTold> numbers;
+    int large = 4;
+    for (size_t p = 0; p < told; ++p)
+    {
+        numbers[p] = std::string(1, static_cast<char>('A' + static_cast<int>(p))) + " " + std::to_string(std::lround(places[p].metres));
+        large = std::min(large, FitScale(canvas, numbers[p], 4, static_cast<int>(each) - 14));
+    }
     int behind[2] = {0, 0};
     for (size_t p = 0; p < places.size(); ++p)
     {
@@ -984,11 +991,9 @@ void PredationGame::DrawWideScreen(ImageData& out, int high, const glm::vec3& he
         {
             continue;
         }
-        char number[24];
-        std::snprintf(number, sizeof(number), "%s %d", letter, static_cast<int>(std::lround(place.metres)));
         const float centre = 12.0f + each * (static_cast<float>(p) + 0.5f);
-        const int from = static_cast<int>(centre) - canvas.TextWidth(number, 4) / 2;
-        canvas.Text(from, 56, number, ink, 4);
+        const int from = static_cast<int>(centre) - canvas.TextWidth(numbers[p].c_str(), large) / 2;
+        canvas.Text(from, 56 + (4 - large) * 4, numbers[p].c_str(), ink, large);
         // On another floor
         if (const float rise = place.at.y - here.y; std::abs(rise) > 2.4f)
         {
@@ -1309,11 +1314,13 @@ void PredationGame::UpdateDevices(float dt)
         glm::vec3 at;
         float yaw;
         const ItemDefinition* item;
+        float lit; // its screen, coming on as it is taken out
     };
+    const auto lit = [](float draw, float stow) { return glm::smoothstep(0.62f, 0.72f, draw) * glm::smoothstep(0.6f, 0.75f, stow); };
     std::vector<Holder> holders;
     if (const ItemDefinition* held = m_items.Get(m_heldItem); held != nullptr && !held->device.empty() && m_player.State().alive)
     {
-        holders.push_back({LocalPlayerId(), &m_body, m_player.State().position, m_lookYaw, held});
+        holders.push_back({LocalPlayerId(), &m_body, m_player.State().position, m_lookYaw, held, lit(m_itemDraw, m_itemStow)});
     }
     for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
     {
@@ -1330,7 +1337,7 @@ void PredationGame::UpdateDevices(float dt)
         {
             if (remote.id == avatar->id && remote.alive)
             {
-                holders.push_back({remote.id, &avatar->body, remote.position, remote.yaw, held});
+                holders.push_back({remote.id, &avatar->body, remote.position, remote.yaw, held, lit(avatar->itemDraw, avatar->itemStow)});
             }
         }
     }
@@ -1448,9 +1455,9 @@ void PredationGame::UpdateDevices(float dt)
         // On the device in the hand
         if (MeshRenderer* renderer = holder.body->HeldItemRenderer(m_scene))
         {
-            renderer->material.baseColor = glm::vec3(1.0f);
+            renderer->material.baseColor = glm::vec3(glm::mix(0.03f, 1.0f, holder.lit));
             renderer->material.baseColorTexture = glass;
-            renderer->material.emissive = glm::vec3(2.4f);
+            renderer->material.emissive = glm::vec3(2.4f * holder.lit);
             renderer->material.emissiveTextured = true;
         }
     }

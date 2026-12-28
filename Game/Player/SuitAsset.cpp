@@ -551,6 +551,9 @@ Material SuitMaterial(const SuitPartAsset& part, const SuitLook& look, TextureLi
     Material material = Material::Diffuse(glm::vec3(1.0f), 1.0f);
     // Not rained or snowed on
     material.weathering = 0.0f;
+    // Water on it goes with the suit
+    material.surfaceOnThing = true;
+    material.surfaceOnRest = true;
     if (!part.print.empty())
     {
         // Kept clear of the plate or the sleeve it lies on as they bend

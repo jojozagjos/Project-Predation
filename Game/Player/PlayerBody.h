@@ -301,6 +301,8 @@ public:
     void SetVisible(Scene& scene, bool visible);
     // What it has picked up off the ground (Material::soil), its visor kept clear
     void SetSoiled(Scene& scene, const glm::vec4& soil, float from, float over);
+    // How wet it is (Material::drenched)
+    void SetDrenched(Scene& scene, float drenched);
     // How much of what falls has settled on it (Material::weathering), its visor kept clear
     void SetSettled(Scene& scene, float settled);
     // Its tuning's `visible` changed
@@ -371,8 +373,8 @@ public:
     void ClearHeldItem(Scene& scene);
     // Where a carried item is, and how it is held
     void SetHeldItemHold(const ItemHold& hold) { m_itemHold = hold; }
-    // Where a use has the item right now, on top of where it is carried
-    void SetHeldItemPose(ItemPose pose) { m_itemPose = std::move(pose); }
+    // Where a move has the item right now, on top of where it is carried. One move runs into the next
+    void SetHeldItemPose(ItemPose pose);
     // A hand put out to something in the world and taken back: `into` the way it goes in, `hold` how long it stays there
     void ReachTo(const glm::vec3& at, const glm::vec3& into, WorkGrip grip, float hold = 0.16f);
     // The same with one hand, for as long as it is asked for every frame (0 left, 1 right)
@@ -522,6 +524,8 @@ private:
     void UpdateArms(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt);
     // A hand out to what is being used
     void UpdateReach(const PlayerView& view, float dt);
+    // The arms going over from what they had to what they have
+    void SeamArms(bool free, float dt);
     // Poses the right arm to carry a held item and puts the item in the hand
     bool HoldingWithBoth() const;
     void UpdateHeldItem(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,
@@ -843,7 +847,16 @@ private:
     // How the thing in the hand sits there, from its own definition
     ItemHold m_itemHold;
     bool m_itemFresh = false; // just taken in hand
-    ItemPose m_itemPose;
+    ItemPose m_itemPose; // as shown
+    ItemPose m_itemPoseTo;
+    ItemPose m_itemPoseFrom;
+    float m_itemSeam = 1.0f;
+    // Each arm's three bones against the one above, as last shown, and as they were when what is carried changed
+    std::array<std::array<glm::mat4, 3>, 2> m_armPosed{};
+    std::array<std::array<glm::mat4, 3>, 2> m_armFrom{};
+    float m_armSeam = 1.0f;
+    int m_carried = 0; // counts every item taken in hand
+    int m_carriedWas = -1;
     struct Reach
     {
         glm::vec3 at{0.0f};

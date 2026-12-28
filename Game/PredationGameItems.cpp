@@ -35,6 +35,8 @@ ItemPose RadioRaised(float raised)
     pose.offset = glm::vec3(-0.08f, 0.01f, -0.12f) * raised;
     pose.turn = glm::vec3(18.0f, -18.0f, 0.0f) * raised;
     pose.pieces.push_back({"key", glm::vec3(raised > 0.7f ? 0.003f : 0.0f, 0.0f, 0.0f), glm::vec3(0.0f), true});
+    static const char kTalking = 0;
+    pose.move = raised > 0.0f ? &kTalking : nullptr;
     return pose;
 }
 
@@ -182,6 +184,7 @@ void PredationGame::UpdateItemUse(float dt)
                         m_radioChannel = (m_radioChannel - 1 + m_radioStep + kRadioChannels) % kRadioChannels + 1;
                     }
                     PlayNamed(cue.sound, m_body.HeldItemOrigin(), 0.6f);
+                    m_viewMotion.Kick(kCueNudge);
                 }
             }
         }
@@ -236,34 +239,51 @@ void PredationGame::UpdateItemUse(float dt)
         m_itemDraw = held->draw.motion.empty() ? 1.0f : std::min(m_itemDraw + dt / held->draw.seconds, 1.0f);
         m_radioRaise = 0.0f;
         m_body.SetHeldItemPose(PoseOf(held->draw, false, m_itemDraw));
-        PlayCues(held->draw, before, m_itemDraw, m_body.HeldItemOrigin());
+        if (PlayCues(held->draw, before, m_itemDraw, m_body.HeldItemOrigin()))
+        {
+            m_viewMotion.Kick(kCueNudge);
+        }
     }
     else
     {
         m_body.SetHeldItemPose(m_flareBurn > 0.0f && held != nullptr ? PoseOf(held->use, false, 1.0f) : RadioRaised(raised));
     }
-    const bool settled = m_itemDraw >= 1.0f && m_itemStow >= 1.0f;
+    // Near enough out to go straight on into being used
+    const bool ready = m_itemDraw >= 0.85f && m_itemStow >= 1.0f;
     // The radio's knob goes either way
     const bool back = held != nullptr && held->use.kind == ItemUseKind::Tune && m_app->GetInput().WasActionPressed("aim");
-    m_radioStep = back ? -1 : 1;
     const bool pressed = (back || m_app->GetInput().WasActionPressed("fire")) && !m_paused && !m_inventoryOpen && !LockerOpen() &&
                          !ImGui::GetIO().WantCaptureMouse && !m_app->IsConsoleOpen() && !CinematicHoldsPlayers();
-    if (pressed && settled && alive && held != nullptr && held->use.kind != ItemUseKind::None && !m_weapon.HasWeapon() &&
+    if (pressed)
+    {
+        m_radioStep = back ? -1 : 1;
+        m_useAsked = 0.6f;
+    }
+    m_useAsked = m_itemStow < 1.0f ? 0.0f : std::max(m_useAsked - dt, 0.0f);
+    if ((pressed || m_useAsked > 0.0f) && ready && alive && held != nullptr && held->use.kind != ItemUseKind::None && !m_weapon.HasWeapon() &&
         m_hidingSpot < 0 && !m_body.ArmsAreClimbing())
     {
+        m_useAsked = 0.0f;
         StartItemUse(*held);
+        if (m_itemUse.active)
+        {
+            m_itemDraw = 1.0f;
+        }
     }
 }
 
-void PredationGame::PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at)
+bool PredationGame::PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at)
 {
+    bool any = false;
     for (const ItemUse::Cue& cue : motion.cues)
     {
         if (cue.at > before && cue.at <= now)
         {
             PlayNamed(cue.sound, at, 0.35f);
+            any = true;
         }
     }
+    return any;
 }
 
 void PredationGame::StartItemUse(const ItemDefinition& item)

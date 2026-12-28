@@ -1745,7 +1745,7 @@ void PredationGame::UpdateViewMotion(float dt)
     // A hand brought up short: a magazine home, a bolt at its end
     const float speed = doing.any ? glm::distance(doing.hand, m_handWas) / dt : 0.0f;
     m_handWas = doing.hand;
-    if (doing.any && m_handSpeed > 0.7f && speed < m_handSpeed * 0.35f)
+    if (doing.any && EquippedWeapon() != nullptr && m_handSpeed > 0.7f && speed < m_handSpeed * 0.35f)
     {
         const float hard = std::min(m_handSpeed, 2.5f);
         m_viewMotion.Kick({9.0f * hard, 0.0f, -7.0f * hard});
@@ -4284,7 +4284,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const Weather::Air& air = m_weather.AirNow();
             const bool cabin = m_screen == Screen::Playing && m_facility.Built() && m_facility.Shuttle().Aboard(m_renderEye);
             post.air = air.thickness * std::max(cv_weatherAir.Get(), 0.0f) * (cabin ? 1.0f : std::clamp(m_eyeOutdoors, 0.0f, 1.0f)) * (1.0f - m_viewUnder);
-            post.airFrom = cabin ? 3.0f : 0.0f;
+            post.airFrom = cabin ? 9.5f : 0.0f; // Past the cabin
             post.underwater = m_viewUnder;
             // Water on the visor
             {

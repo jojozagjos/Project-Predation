@@ -369,19 +369,26 @@ void PredationGame::UpdateSoil(PlayerBody& body, uint8_t player, const PlayerSta
         const bool snowy = m_coverSnowy && m_surfaceSnow > 0.3f || soft.moves < 0.2f;
         const glm::vec3 colour = snowy ? glm::vec3(0.82f, 0.86f, 0.9f) : ground->GroundTint(at.x, at.y) * glm::mix(1.0f, 0.6f, glm::smoothstep(0.3f, 0.9f, m_surfaceWet));
         const bool crawling = state.stance == PlayerStance::Prone;
-        const float more = gone * loose;
+        const float more = gone * loose * (snowy ? 1.6f : 1.0f);
         on.colour = on.up + on.over < 0.01f ? colour : glm::mix(on.colour, colour, std::min(more / 40.0f, 1.0f));
-        on.up += (0.9f - on.up) * std::min(more / (crawling ? 30.0f : 260.0f), 1.0f);
+        on.up += (0.9f - on.up) * std::min(more / (crawling ? 30.0f : 170.0f), 1.0f);
         on.over += std::max((crawling ? 0.6f : 0.16f) - on.over, 0.0f) * std::min(more / (crawling ? 45.0f : 900.0f), 1.0f);
     }
     // Rain and wading wash it off, and it drops off slowly indoors
-    const bool in = ground == nullptr || ground->Plan().Indoors(state.position);
+    const bool in = ground == nullptr || ground->Plan().Indoors(state.position) || (ground == &m_facility && m_facility.Shuttle().Aboard(state.position)) ||
+                    (ground == &m_outpostGround && UnderOutpostRoof(state.position, 0.0f));
     const bool rained = !in && Weather::KindOf(ground->GetLook().weather) == Weather::Kind::Rain;
     const float off = dt * ((rained ? m_stormNow / 90.0f : 0.0f) + (in ? 1.0f / 240.0f : 0.0f));
     on.up = std::max(on.up - off - (under > 0.2f ? dt / 8.0f : 0.0f), 0.0f);
     on.over = std::max(on.over - off - (under > 0.9f ? dt / 8.0f : 0.0f), 0.0f);
     const auto steps = [](float value) { return std::round(value * 256.0f) / 256.0f; };
     body.SetSoiled(m_scene, glm::vec4(on.colour, steps(on.up)), state.position.y, steps(on.over));
+    // Wet from the rain or the water, and a while drying
+    const bool raining = rained && m_stormNow > 0.05f;
+    on.wet += raining ? m_stormNow * dt / 14.0f : -dt / (in ? 80.0f : 60.0f);
+    on.wet = std::clamp(std::max(on.wet, under > 0.9f ? 1.0f : under > 0.3f ? 0.5f : 0.0f), 0.0f, 1.0f);
+    const float wet = under > 1.4f ? 0.0f : steps(on.wet);
+    body.SetDrenched(m_scene, wet > 0.0f && raining ? 1.0f + wet : wet);
 }
 
 void PredationGame::UpdateSettling(float dt)

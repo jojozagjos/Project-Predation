@@ -18,6 +18,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -329,7 +330,8 @@ TEST_CASE("Every item is taken out and put away in a way of its own", "[items]")
         }
         const ItemMotionKey& up = item.draw.motion.back();
         const ItemMotionKey& down = item.stow.motion.front();
-        CHECK(glm::length(up.offset) + glm::length(up.turn) == 0.0f);
+        // Whole turns are no turn
+        CHECK(glm::length(up.offset) + glm::length(glm::mod(up.turn, 360.0f)) == 0.0f);
         CHECK(glm::length(down.offset) + glm::length(down.turn) == 0.0f);
         CHECK(item.draw.motion.front().offset.y < -0.15f);
         CHECK(item.stow.motion.back().offset.y < -0.2f);
@@ -357,6 +359,55 @@ TEST_CASE("Every item is taken out and put away in a way of its own", "[items]")
             CHECK(apart(held[i]->stow, held[k]->stow) > 6.0f);
         }
     }
+}
+
+TEST_CASE("What moves on an item as it is taken out is in its model and ends where it belongs", "[items]")
+{
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(ItemsFile()));
+    int moving = 0;
+    for (const ItemDefinition& item : items.All())
+    {
+        for (const ItemUse* move : {&item.draw, &item.stow})
+        {
+            for (const ItemUse::Piece& piece : move->pieces)
+            {
+                INFO(item.key << " " << piece.name);
+                const std::vector<ItemPart> parts = ItemParts(item, nullptr, nullptr);
+                CHECK(std::any_of(parts.begin(), parts.end(), [&](const ItemPart& part) { return part.moves == piece.name; }));
+                REQUIRE(piece.motion.size() >= 2);
+                const ItemMotionKey& held = move == &item.draw ? piece.motion.back() : piece.motion.front();
+                CHECK(glm::length(held.offset) + glm::length(glm::mod(held.turn, 360.0f)) == 0.0f);
+                ++moving;
+            }
+        }
+    }
+    CHECK(moving >= 15);
+}
+
+TEST_CASE("One move of an item runs into the next without a jump", "[items]")
+{
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(ItemsFile()));
+    const ItemUse& draw = items.Find("wide_tracker")->draw;
+    const ItemPose half = PoseOf(draw, false, 0.4f);
+    const ItemPose rest;
+    REQUIRE_FALSE(half.pieces.empty());
+    // From just where it was, to just where it goes
+    const ItemPose first = BlendPoses(half, rest, 0.0f);
+    CHECK(glm::distance(first.offset, half.offset) < 1e-4f);
+    CHECK(first.left == Catch::Approx(half.left));
+    REQUIRE(first.pieces.size() == half.pieces.size());
+    const auto turn = [](const glm::vec3& degrees) { return glm::quat(glm::radians(degrees)); };
+    CHECK(std::abs(glm::dot(turn(first.pieces[0].turn), turn(half.pieces[0].turn))) > 0.999f);
+    const ItemPose last = BlendPoses(half, rest, 1.0f);
+    CHECK(glm::length(last.offset) < 1e-4f);
+    CHECK(std::abs(glm::dot(turn(last.pieces[0].turn), turn(glm::vec3(0.0f)))) > 0.999f);
+    // The next one of what was used up is not seen until the hand is down
+    ItemPose gone;
+    gone.shown = false;
+    CHECK_FALSE(BlendPoses(gone, rest, 0.5f).shown);
+    CHECK(BlendPoses(gone, rest, 1.0f).shown);
 }
 
 TEST_CASE("A pane of glass cracks into pieces that fill it exactly, and all of them come down", "[windows][glass]")

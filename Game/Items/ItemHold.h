@@ -60,5 +60,9 @@ struct ItemPose
     float left = 0.0f;
     glm::vec3 leftAt{0.0f};
     WorkGrip leftGrip = WorkGrip::Pinch;
+    // Which move it is a moment of, or none
+    const void* move = nullptr;
 };
+// Part of the way from one to another
+ItemPose BlendPoses(const ItemPose& from, const ItemPose& to, float share);
 } // namespace pred

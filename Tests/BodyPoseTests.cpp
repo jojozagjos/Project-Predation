@@ -2,8 +2,10 @@
 #include "Engine/Core/Paths.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Scene/Scene.h"
+#include "Game/Items/ItemDatabase.h"
 #include "Game/Player/PlayerBody.h"
 #include "Game/Player/PlayerController.h"
+#include "Game/Player/ViewMotion.h"
 #include "Game/Weapons/WeaponAppearance.h"
 #include "Engine/Assets/ModelAsset.h"
 #include "Engine/Render/Primitives.h"
@@ -1253,6 +1255,133 @@ TEST_CASE("Lying down does not put what is in the hands through the floor", "[bo
     const glm::vec3 hand = harness.Bone(harness.Rig().hand[1]);
     INFO("carrying hand y " << hand.y);
     CHECK(hand.y > 0.0f);
+}
+
+TEST_CASE("Whatever is taken out, put away or used, its hand never jumps", "[body][pose][items]")
+{
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(Paths::AssetsRoot() / "Data" / "items.json"));
+    for (const ItemDefinition& item : items.All())
+    {
+        if (item.draw.motion.empty())
+        {
+            continue;
+        }
+        BodyHarness harness;
+        harness.body.SetHeldItemForSimulation(true);
+        harness.body.SetHeldItemHold(item.Hold());
+        harness.Settle(20);
+        glm::vec3 was = harness.body.HeldItemOrigin();
+        glm::quat turned = harness.body.HeldItemPlace().rotation;
+        float far = 0.0f;
+        float round = 0.0f;
+        const auto play = [&](const ItemUse* move, float from, float to, int ticks)
+        {
+            for (int i = 0; i < ticks; ++i)
+            {
+                harness.body.SetHeldItemPose(move != nullptr ? PoseOf(*move, false, glm::mix(from, to, static_cast<float>(i) / static_cast<float>(ticks))) : ItemPose{});
+                harness.Tick();
+                far = std::max(far, glm::distance(harness.body.HeldItemOrigin(), was));
+                round = std::max(round, glm::degrees(2.0f * std::acos(std::min(std::abs(glm::dot(harness.body.HeldItemPlace().rotation, turned)), 1.0f))));
+                was = harness.body.HeldItemOrigin();
+                turned = harness.body.HeldItemPlace().rotation;
+            }
+        };
+        const auto ticks = [](const ItemUse& move, float share) { return std::max(static_cast<int>(move.seconds * share * 60.0f), 1); };
+        // Held, put away halfway, thought better of, taken out halfway, put away, taken out, used and held again
+        play(nullptr, 0.0f, 0.0f, 5);
+        play(&item.stow, 0.0f, 0.5f, ticks(item.stow, 0.5f));
+        play(nullptr, 0.0f, 0.0f, 15);
+        play(&item.stow, 0.0f, 1.0f, ticks(item.stow, 1.0f));
+        play(&item.draw, 0.0f, 0.5f, ticks(item.draw, 0.5f));
+        play(&item.stow, 0.0f, 1.0f, ticks(item.stow, 1.0f));
+        play(&item.draw, 0.0f, 0.85f, ticks(item.draw, 0.85f));
+        if (item.use.kind != ItemUseKind::None)
+        {
+            play(&item.use, 0.0f, 1.0f, ticks(item.use, 1.0f));
+        }
+        play(nullptr, 0.0f, 0.0f, 15);
+        INFO(item.key << ": " << far << " m and " << round << " degrees in a frame");
+        CHECK(far < 0.09f);
+        CHECK(round < 45.0f);
+    }
+}
+
+TEST_CASE("The view goes with the hands, not after them, and only a little", "[body][camera]")
+{
+    ViewMotion motion;
+    const auto wanted = [](float t) { return 2.0f * std::sin(t * 6.0f); };
+    float behind = 0.0f;
+    for (int i = 0; i < 240; ++i)
+    {
+        const float t = static_cast<float>(i) * kTick;
+        motion.turnTo = glm::vec3(wanted(t), 0.0f, 0.0f);
+        motion.Update(kTick);
+        if (i > 20)
+        {
+            behind = std::max(behind, std::abs(motion.Turn().x - wanted(t)));
+        }
+    }
+    // A tenth of a second late would be over a degree out
+    CHECK(behind < 0.5f);
+    // Pushed as hard as anything pushes it, still under a degree on the screen
+    motion.Clear();
+    float most = 0.0f;
+    for (int i = 0; i < 60; ++i)
+    {
+        motion.turnTo = glm::vec3(20.0f, -20.0f, 20.0f);
+        if (i == 5)
+        {
+            motion.Kick({-30.0f, 0.0f, 30.0f});
+        }
+        motion.Update(kTick);
+        const glm::mat4 turned = motion.On(glm::mat4(1.0f), 1.0f);
+        most = std::max(most, glm::degrees(std::acos(std::clamp(turned[2][2], -1.0f, 1.0f))));
+    }
+    INFO(most << " degrees");
+    CHECK(most < 1.3f);
+}
+
+TEST_CASE("The arms go over from something in the hand to nothing, and back, without a jump", "[body][pose][items]")
+{
+    BodyHarness harness;
+    harness.Settle(60);
+    std::array<glm::vec3, 2> was{harness.Bone(harness.Rig().hand[0]), harness.Bone(harness.Rig().hand[1])};
+    float most = 0.0f;
+    for (int i = 0; i < 120; ++i)
+    {
+        harness.body.SetHeldItemForSimulation(i >= 10 && i < 60);
+        harness.Tick();
+        for (int side = 0; side < 2; ++side)
+        {
+            const glm::vec3 now = harness.Bone(harness.Rig().hand[side]);
+            most = std::max(most, glm::distance(now, was[static_cast<size_t>(side)]));
+            was[static_cast<size_t>(side)] = now;
+        }
+    }
+    INFO("a hand went " << most << " m in a frame");
+    CHECK(most < 0.12f);
+}
+
+TEST_CASE("What is taken in hand stays in it while the arm comes up", "[body][pose][items]")
+{
+    BodyHarness harness;
+    harness.Settle(60);
+    std::vector<glm::vec3> places;
+    for (int i = 0; i < 90; ++i)
+    {
+        harness.body.SetHeldItemForSimulation(true);
+        harness.Tick();
+        const glm::mat4 hand = harness.body.GetPose().Global(harness.Rig().hand[1]);
+        places.push_back(glm::vec3(glm::inverse(hand) * glm::vec4(harness.body.HeldItemOrigin(), 1.0f)));
+    }
+    float most = 0.0f;
+    for (const glm::vec3& place : places)
+    {
+        most = std::max(most, glm::distance(place, places.back()));
+    }
+    INFO("it was " << most << " m from its place in the hand");
+    CHECK(most < 0.03f);
 }
 
 TEST_CASE("A crouch walk shuffles instead of flinging its legs", "[body][pose]")

@@ -258,6 +258,8 @@ glm::mat4 FootFrame(const glm::vec3& at, const glm::vec3& toes, const glm::vec3&
 constexpr float kSupportReturnSeconds = 0.22f;
 // From one weapon clip into the next
 constexpr float kSeamSeconds = 0.2f;
+// An arm all the way up from hanging, or down
+constexpr float kArmSeamSeconds = 0.3f;
 // The wrist keeps turning a little after the hand is back
 constexpr float kSupportTurnSeconds = 0.5f;
 // How far the support shoulder comes forward so the hand can stay where it holds the weapon
@@ -613,6 +615,25 @@ void PlayerBody::SetSoiled(Scene& scene, const glm::vec4& soil, float from, floa
             renderer->material.soil = soil;
             renderer->material.soilFrom = from;
             renderer->material.soilOver = over;
+        }
+    };
+    for (const Part& part : m_parts)
+    {
+        lay(part.entity);
+    }
+    for (const SuitPiece& piece : m_suit)
+    {
+        lay(piece.entity);
+    }
+}
+
+void PlayerBody::SetDrenched(Scene& scene, float drenched)
+{
+    const auto lay = [&](Entity entity)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(entity); renderer != nullptr && renderer->material.glass <= 0.0f)
+        {
+            renderer->material.drenched = drenched;
         }
     };
     for (const Part& part : m_parts)
@@ -2657,6 +2678,65 @@ void PlayerBody::UpdateClimbFades(const PlayerState& state, float dt)
     m_ladderFade = onLadder ? std::min(m_ladderFade + fadeStep * 3.0f, 1.0f) : std::max(m_ladderFade - fadeStep, 0.0f);
 }
 
+void PlayerBody::SeamArms(bool free, float dt)
+{
+    // A weapon comes up with its own hands on it
+    const int carrying = m_hasWeapon ? -2 : m_hasHeldItem ? 1 + m_carried : 0;
+    if (carrying != m_carriedWas && m_carriedWas != -1 && !m_hasWeapon)
+    {
+        m_armFrom = m_armPosed;
+        m_armSeam = 0.0f;
+    }
+    m_carriedWas = carrying;
+    m_armSeam = free ? std::min(m_armSeam + dt / kArmSeamSeconds, 1.0f) : 1.0f;
+    const float share = glm::smoothstep(0.0f, 1.0f, m_armSeam);
+    const auto bonesOf = [this](int side) { return std::array<BoneIndex, 3>{m_rig.upperArm[side], m_rig.lowerArm[side], m_rig.hand[side]}; };
+    // Both read before either is moved: moving one poses every bone after it again
+    std::array<glm::mat4, 2> shoulders{};
+    const glm::mat4 holdingHand = m_pose.Global(m_rig.hand[kRight]);
+    for (int side = 0; side < 2; ++side)
+    {
+        const std::array<BoneIndex, 3> bones = bonesOf(side);
+        glm::mat4 above = m_pose.Global(m_skeleton.GetBone(bones[0]).parent);
+        shoulders[static_cast<size_t>(side)] = above;
+        for (size_t i = 0; i < bones.size(); ++i)
+        {
+            m_armPosed[static_cast<size_t>(side)][i] = glm::inverse(above) * m_pose.Global(bones[i]);
+            above = m_pose.Global(bones[i]);
+        }
+    }
+    if (m_armSeam >= 1.0f)
+    {
+        return;
+    }
+    for (int side = 0; side < 2; ++side)
+    {
+        const std::array<BoneIndex, 3> bones = bonesOf(side);
+        glm::mat4 above = shoulders[static_cast<size_t>(side)];
+        m_pose.SetGlobal(m_skeleton, m_skeleton.GetBone(bones[0]).parent, above);
+        for (size_t i = 0; i < bones.size(); ++i)
+        {
+            const glm::mat4& from = m_armFrom[static_cast<size_t>(side)][i];
+            glm::mat4& shown = m_armPosed[static_cast<size_t>(side)][i];
+            const glm::quat turn = glm::slerp(glm::normalize(glm::quat_cast(glm::mat3(from))), glm::normalize(glm::quat_cast(glm::mat3(shown))), share);
+            shown = glm::translate(glm::mat4(1.0f), glm::mix(glm::vec3(from[3]), glm::vec3(shown[3]), share)) * glm::mat4_cast(turn);
+            above = above * shown;
+            m_pose.SetGlobal(m_skeleton, bones[i], above);
+        }
+    }
+    // What is held stays in the hand as it is shown; what takes both comes up between them
+    if (m_hasHeldItem && !m_hasWeapon && m_itemHold.support)
+    {
+        m_heldItemTransform.position.y -= 0.45f * (1.0f - share);
+    }
+    else if (m_hasHeldItem && !m_hasWeapon)
+    {
+        const glm::mat4 moved = m_pose.Global(m_rig.hand[kRight]) * glm::inverse(holdingHand);
+        m_heldItemTransform.position = glm::vec3(moved * glm::vec4(m_heldItemTransform.position, 1.0f));
+        m_heldItemTransform.rotation = glm::normalize(glm::quat_cast(glm::mat3(moved)) * m_heldItemTransform.rotation);
+    }
+}
+
 void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,
                             float dt)
 {
@@ -2727,6 +2807,7 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
         m_crawlHandRelease = m_pose.GlobalPosition(m_rig.hand[kLeft]) - m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
     }
 
+    SeamArms(m_flatness < 0.02f && !state.swimming && m_mantleFade <= 0.001f && m_ladderFade <= 0.001f, dt);
     UpdateReach(view, dt);
 
     // Last, and blended over whatever the arms were already doing
@@ -2766,6 +2847,23 @@ void PlayerBody::SetHeldItem(Scene& scene, MeshLibrary& meshes, const std::strin
     m_fingerFit = {};
     m_hasHeldItem = true;
     m_itemFresh = true;
+    ++m_carried;
+    m_itemPose = m_itemPoseTo = {};
+    m_itemSeam = 1.0f;
+}
+
+void PlayerBody::SetHeldItemPose(ItemPose pose)
+{
+    if (m_itemFresh)
+    {
+        m_itemPose = pose;
+    }
+    else if (pose.move != m_itemPoseTo.move)
+    {
+        m_itemPoseFrom = m_itemPose;
+        m_itemSeam = 0.0f;
+    }
+    m_itemPoseTo = std::move(pose);
 }
 
 MeshRenderer* PlayerBody::HeldItemRenderer(Scene& scene)
@@ -4005,7 +4103,8 @@ void PlayerBody::PushToScene(Scene& scene)
     {
         const auto& [moves, pivot, glows] = m_heldItemPieces[i];
         Transform at = m_heldItemTransform;
-        bool shown = m_itemPose.shown;
+        // Not until the hand has got to it
+        bool shown = m_itemPose.shown && m_armSeam >= 0.5f;
         for (const ItemPose::Piece& piece : m_itemPose.pieces)
         {
             if (!moves.empty() && piece.name == moves)
@@ -4115,6 +4214,8 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     }
     m_carriedVelocity = state.velocity;
     m_frameSeconds = dt;
+    m_itemSeam = std::min(m_itemSeam + dt / kSeamSeconds, 1.0f);
+    m_itemPose = m_itemSeam < 1.0f ? BlendPoses(m_itemPoseFrom, m_itemPoseTo, glm::smoothstep(0.0f, 1.0f, m_itemSeam)) : m_itemPoseTo;
     UpdateGrip(dt, state.swimming);
     // A dead body is not posed, it falls
     if (m_ragdoll.Active())
@@ -4825,12 +4926,12 @@ void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& s
                     to.insert(to.end(), piece.coloured.indices.begin() + static_cast<std::ptrdiff_t>(i), piece.coloured.indices.begin() + static_cast<std::ptrdiff_t>(i + 3));
                 }
                 piece.coloured.indices = std::move(rest);
-                top.mesh = meshes.CreateDynamic(top.coloured, "suit_" + part.name + "_top_" + std::to_string(self));
+                top.mesh = meshes.CreateSkinned(top.coloured, "suit_" + part.name + "_top_" + std::to_string(self));
                 top.entity = scene.CreateMeshEntity("suit_" + part.name + "_top", Transform{}, top.mesh, material);
                 top.hiddenInFirstPerson = true;
                 m_suit.push_back(std::move(top));
             }
-            piece.mesh = meshes.CreateDynamic(piece.coloured, "suit_" + part.name + "_" + std::to_string(self));
+            piece.mesh = meshes.CreateSkinned(piece.coloured, "suit_" + part.name + "_" + std::to_string(self));
         }
         ShareTwist(piece, suit);
         piece.entity = scene.CreateMeshEntity("suit_" + part.name, Transform{}, piece.mesh, material);

@@ -3,6 +3,7 @@
 
 #include "Engine/Core/Log.h"
 
+#include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -185,26 +186,95 @@ ItemMotionKey SampleMotion(const std::vector<ItemMotionKey>& keys, float t)
     {
         if (t <= keys[i].t)
         {
-            const ItemMotionKey& a = keys[i - 1];
-            const ItemMotionKey& b = keys[i];
-            const float span = std::max(b.t - a.t, 1e-4f);
-            float u = (t - a.t) / span;
-            u = u * u * (3.0f - 2.0f * u);
+            const float span = std::max(keys[i].t - keys[i - 1].t, 1e-4f);
+            const float u = (t - keys[i - 1].t) / span;
+            const float u2 = u * u;
+            const float u3 = u2 * u;
+            // Straight on through a key on its way, at rest where it turns back, and never past one
+            const auto along = [&](const auto& value)
+            {
+                const auto slope = [&](size_t k)
+                {
+                    if (k == 0 || k + 1 >= keys.size())
+                    {
+                        return 0.0f;
+                    }
+                    const float h0 = std::max(keys[k].t - keys[k - 1].t, 1e-4f);
+                    const float h1 = std::max(keys[k + 1].t - keys[k].t, 1e-4f);
+                    const float d0 = (value(keys[k]) - value(keys[k - 1])) / h0;
+                    const float d1 = (value(keys[k + 1]) - value(keys[k])) / h1;
+                    if (d0 * d1 <= 0.0f)
+                    {
+                        return 0.0f;
+                    }
+                    const float w0 = 2.0f * h1 + h0;
+                    const float w1 = h1 + 2.0f * h0;
+                    return (w0 + w1) / (w0 / d0 + w1 / d1);
+                };
+                return value(keys[i - 1]) * (2.0f * u3 - 3.0f * u2 + 1.0f) + slope(i - 1) * span * (u3 - 2.0f * u2 + u) +
+                       value(keys[i]) * (3.0f * u2 - 2.0f * u3) + slope(i) * span * (u3 - u2);
+            };
             ItemMotionKey out;
             out.t = t;
-            out.offset = a.offset + (b.offset - a.offset) * u;
-            out.turn = a.turn + (b.turn - a.turn) * u;
-            out.shown = a.shown + (b.shown - a.shown) * u;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                out.offset[axis] = along([axis](const ItemMotionKey& key) { return key.offset[axis]; });
+                out.turn[axis] = along([axis](const ItemMotionKey& key) { return key.turn[axis]; });
+            }
+            out.shown = along([](const ItemMotionKey& key) { return key.shown; });
             return out;
         }
     }
     return keys.back();
 }
 
+ItemPose BlendPoses(const ItemPose& from, const ItemPose& to, float share)
+{
+    const auto turned = [share](const glm::vec3& a, const glm::vec3& b)
+    {
+        return glm::degrees(glm::eulerAngles(glm::slerp(glm::quat(glm::radians(a)), glm::quat(glm::radians(b)), share)));
+    };
+    ItemPose out;
+    out.move = to.move;
+    out.offset = glm::mix(from.offset, to.offset, share);
+    out.turn = turned(from.turn, to.turn);
+    // Another one in place of what has gone comes into sight with the hand down
+    out.shown = to.shown && (from.shown || share > 0.9f);
+    out.left = glm::mix(from.left, to.left, share);
+    out.leftAt = from.left <= 0.001f ? to.leftAt : to.left <= 0.001f ? from.leftAt : glm::mix(from.leftAt, to.leftAt, share);
+    out.leftGrip = from.left * (1.0f - share) > to.left * share ? from.leftGrip : to.leftGrip;
+    const auto named = [](const ItemPose& pose, const std::string& name)
+    {
+        for (const ItemPose::Piece& piece : pose.pieces)
+        {
+            if (piece.name == name)
+            {
+                return piece;
+            }
+        }
+        return ItemPose::Piece{name};
+    };
+    for (const ItemPose* pose : {&from, &to})
+    {
+        for (const ItemPose::Piece& piece : pose->pieces)
+        {
+            if (std::any_of(out.pieces.begin(), out.pieces.end(), [&](const ItemPose::Piece& each) { return each.name == piece.name; }))
+            {
+                continue;
+            }
+            const ItemPose::Piece a = named(from, piece.name);
+            const ItemPose::Piece b = named(to, piece.name);
+            out.pieces.push_back({piece.name, glm::mix(a.offset, b.offset, share), turned(a.turn, b.turn), share < 0.5f ? a.shown : b.shown});
+        }
+    }
+    return out;
+}
+
 ItemPose PoseOf(const ItemUse& use, bool second, float t)
 {
     ItemPose pose;
     const ItemMotionKey whole = SampleMotion(second ? use.secondMotion : use.motion, t);
+    pose.move = second ? &use.secondMotion : &use.motion;
     pose.offset = whole.offset;
     pose.turn = whole.turn;
     pose.shown = whole.shown > 0.5f;

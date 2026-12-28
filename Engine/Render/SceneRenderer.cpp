@@ -566,6 +566,10 @@ SceneRenderer::Look SceneRenderer::LookOf(const Mesh& mesh, const Material& mate
     look.values[2] = {material.emissive, material.emissiveTextured ? 1.0f : material.emissiveByColour ? 2.0f : 0.0f};
     const bool soiled = material.organic.x <= 0.5f && (material.soil.w > 0.0f || material.soilOver > 0.0f);
     look.values[3] = soiled ? glm::vec4(0.0f, glm::vec3(material.soil)) : material.organic;
+    if (material.organic.x <= 0.5f && material.drenched > 0.0f)
+    {
+        look.values[3].x = -material.drenched;
+    }
     look.values[4] = {soiled ? glm::vec3(material.soil.w, material.soilFrom, material.soilOver) : glm::vec3(material.organicBeat), material.drawnNearer};
     look.values[5] = {material.surfaceScale > 0.0f ? 1.0f / material.surfaceScale : 0.0f, std::clamp(material.surfaceKeep, 0.0f, 1.0f),
                       material.surfaceNatural ? 1.0f : 0.0f, material.surfaceOnRest && bgfx::isValid(mesh.restBuffer) ? 2.0f : material.surfaceOnThing ? 1.0f : 0.0f};
