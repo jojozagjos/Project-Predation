@@ -4560,3 +4560,128 @@ TEST_CASE("No hand spins or flings as things are taken out, put away and changed
         }
     }
 }
+
+TEST_CASE("Climbing leaves the hands on what they hold until it is put away", "[body][items][mantle]")
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(Paths::AssetsRoot() / "Data" / "items.json"));
+    const bool ladder = GENERATE(false, true);
+    Carrier carrier;
+    HandsWatch watch;
+    carrier.Take(*items.Find("ore_tracker"), watch);
+    carrier.harness.Settle(30);
+    BodyHarness& harness = carrier.harness;
+    const auto wrist = [&] { return harness.Bone(harness.Rig().hand[1]) - harness.View().eyePosition; };
+    const glm::vec3 resting = wrist();
+    PlayerState state = harness.State();
+    state.mantling = !ladder;
+    state.climbing = ladder;
+    state.ladderOut = {0.0f, 0.0f, 1.0f};
+    state.mantleDuration = 0.6f;
+    state.mantleFrom = state.position;
+    state.mantleTo = state.position + glm::vec3(0.0f, 1.1f, -0.9f);
+    state.mantleEdge = state.position + glm::vec3(0.0f, 1.1f, -0.55f);
+    const auto tick = [&] { harness.body.Update(harness.scene, state, harness.View(), harness.config, harness.physics, kTick); };
+    for (int i = 0; i < 8; ++i)
+    {
+        tick();
+        CHECK(glm::distance(wrist(), resting) < 0.1f);
+    }
+    // Its hands free, they go to the climb
+    harness.body.SetHeldItemForSimulation(false);
+    for (int i = 0; i < 12; ++i)
+    {
+        tick();
+    }
+    CHECK(glm::distance(wrist(), resting) > 0.15f);
+}
+
+TEST_CASE("A med kit's cartridge goes into the port on the raised arm, the left hand on it", "[body][items][use]")
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(Paths::AssetsRoot() / "Data" / "items.json"));
+    const ItemDefinition& kit = *items.Find("medkit");
+    Carrier carrier;
+    HandsWatch taken;
+    carrier.Take(kit, taken);
+    HandsWatch used;
+    used.See(carrier.harness);
+    BodyHarness& harness = carrier.harness;
+    const int ticks = static_cast<int>(kit.use.seconds * 60.0f);
+    for (int i = 0; i <= ticks; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(ticks);
+        harness.body.SetHeldItemPose(PoseOf(kit.use, false, t));
+        harness.Tick();
+        used.See(harness);
+        if (t > 0.6f && t < 0.83f)
+        {
+            // Seen, and the hand over the middle of the forearm
+            const PlayerView& view = harness.View();
+            const glm::vec3 wrist = harness.Bone(harness.Rig().hand[1]);
+            const glm::vec3 forearm = glm::mix(harness.Bone(harness.Rig().lowerArm[1]), wrist, 0.45f);
+            CHECK(glm::dot(wrist - view.eyePosition, view.Forward()) > 0.3f);
+            CHECK(wrist.y > view.eyePosition.y - 0.25f);
+            CHECK(glm::distance(harness.Bone(harness.Rig().hand[0]), forearm) < 0.32f);
+        }
+    }
+    for (const HandTrack& hand : used.hands)
+    {
+        INFO("spin " << hand.spin << " a second, speed " << hand.speed);
+        CHECK(hand.spin < 750.0f);
+        CHECK(hand.speed < 5.0f);
+    }
+}
+
+TEST_CASE("The view is punched as far as asked, and never far", "[body][view]")
+{
+    ViewMotion motion;
+    motion.Punch({0.5f, -0.2f, 0.3f});
+    glm::vec3 most{0.0f};
+    for (int i = 0; i < 60; ++i)
+    {
+        motion.Update(kTick);
+        const glm::mat4 seen = motion.On(glm::mat4(1.0f), 1.0f);
+        most.x = std::max(most.x, glm::degrees(std::asin(std::abs(seen[1][2]))));
+        most.y = std::max(most.y, glm::degrees(std::asin(std::abs(seen[0][2]))));
+        most.z = std::max(most.z, glm::degrees(std::asin(std::abs(seen[0][1]))));
+    }
+    CHECK(most.x == Catch::Approx(0.5f).margin(0.06f));
+    CHECK(most.y == Catch::Approx(0.2f).margin(0.04f));
+    CHECK(most.z == Catch::Approx(0.3f).margin(0.06f));
+
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(Paths::AssetsRoot() / "Data" / "items.json"));
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(Paths::AssetsRoot() / "Data" / "weapons.json"));
+    for (const ItemDefinition& item : items.All())
+    {
+        for (const ItemUse* move : {&item.draw, &item.stow, &item.use})
+        {
+            for (const ItemUse::Cue& cue : move->cues)
+            {
+                INFO(item.key << " at " << cue.at);
+                CHECK(glm::length(cue.push) < 1.0f);
+            }
+        }
+    }
+    int pushes = 0;
+    for (const char* key : {"sidearm", "carbine", "rifle", "shotgun", "flamethrower"})
+    {
+        const WeaponDefinition& weapon = *weapons.Find(key);
+        for (const auto* cues : {&weapon.reloadSounds, &weapon.reloadEmptySounds, &weapon.cycleSounds})
+        {
+            for (const WeaponSoundCue& cue : *cues)
+            {
+                INFO(key << " at " << cue.at);
+                CHECK(glm::length(cue.push) < 1.0f);
+                CHECK((!cue.sound.empty() || glm::length(cue.push) > 0.0f));
+                pushes += glm::length(cue.push) > 0.0f ? 1 : 0;
+            }
+        }
+    }
+    CHECK(pushes > 25);
+}

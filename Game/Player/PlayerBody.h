@@ -575,6 +575,8 @@ private:
     glm::vec2 CarrySway(const PlayerView& view, float aim, float dt, float steps = 1.0f);
     void BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& suit);
     void DestroySuit(Scene& scene);
+    // The port on the right sleeve, out of it along +y
+    glm::mat4 ArmPort() const;
     void PushSuit(Scene& scene);
     bool SuitPieceShown(const SuitPiece& piece) const;
     void PrintSuit(Scene& scene);
@@ -586,6 +588,8 @@ private:
     // How far each hand is closed (0 open, 1 gripping), eased to what it is doing
     void UpdateGrip(float dt, bool swimming);
     std::vector<SuitPiece> m_suit;
+    std::vector<Entity> m_armPort;
+    glm::mat4 m_cartridgeMoved{1.0f}; // from where it lies in the item to where it is
     std::vector<BoneIndex> m_suitBones;     // the suit asset's bones, as this skeleton's
     std::vector<glm::mat4> m_suitBind;        // by this skeleton's bones
     std::vector<glm::mat4> m_suitInverseBind; // and undone

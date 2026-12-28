@@ -338,7 +338,8 @@ void PredationGame::SyncEquippedWeapon()
     {
         // Quicker with something else to take up
         const bool swapping = wanted != kInvalidWeapon || heldNow != kInvalidItem;
-        m_weaponHolster = std::max(m_weaponHolster - m_lastFrameSeconds / (std::max(m_body.WeaponClipSeconds("unequip"), 0.2f) * (swapping ? 0.75f : 1.0f)), 0.0f);
+        const float seconds = std::max(m_body.WeaponClipSeconds("unequip"), 0.2f) * (swapping ? 0.75f : 1.0f);
+        m_weaponHolster = std::max(m_weaponHolster - m_lastFrameSeconds / (m_mantleStowing ? std::min(seconds, kClimbStowSeconds) : seconds), 0.0f);
         if (m_weaponHolster > 0.0f)
         {
             return;
@@ -355,7 +356,8 @@ void PredationGame::SyncEquippedWeapon()
             PlayNamed("Weapons/holster", m_body.HeldItemOrigin(), 0.18f, 1.15f, false);
         }
         // Quicker for a weapon
-        m_itemStow = std::max(m_itemStow - m_lastFrameSeconds / (held->stow.seconds * (wanted != kInvalidWeapon ? 0.65f : 1.0f)), 0.0f);
+        const float seconds = held->stow.seconds * (wanted != kInvalidWeapon ? 0.65f : 1.0f);
+        m_itemStow = std::max(m_itemStow - m_lastFrameSeconds / (m_mantleStowing ? std::min(seconds, kClimbStowSeconds) : seconds), 0.0f);
         if (m_itemStow > 0.0f)
         {
             return;

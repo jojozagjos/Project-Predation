@@ -1960,3 +1960,10 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1901 | Other players' guns are put away too | A teammate's gun vanished from their hands. It now goes down first and comes up in its own time, as yours does. |
 | 1902 | The view is not nudged by uneven frames | The small nudge as a hand stops dead took a long frame next to a short one for a stop. The hand's pace is now taken over a sixtieth of a second. |
 | 1903 | A test for hands | Every item and gun is taken out, put away and changed for another, and no hand may spin, turn much more than it has to, or move faster than 5 metres a second in the picture; no gun may come or go with its muzzle in sight. |
+| 1904 | (Your note) The beacon mast | Its pole no longer slides by itself as it is taken out. |
+| 1905 | (Your pick) Ore tracker | A sweep over the ground in front, a mark for each outcrop in the ore's own colour, and the name and distance of the one it is pointed at. Arrows say which way to turn when all of it is behind. |
+| 1906 | (Your note) What ore is on the site | The ore tracker lists every kind of ore left on the site, near or not. |
+| 1907 | (Your pick) Med kit | A cartridge is taken out of the case, put into a port on the suit's right sleeve, twisted, and drains into it. New cartridge and port models. |
+| 1908 | (Your note) The view on big motions | Magazines, bolts, pumps, shells, slides, canisters and item beats push the view as the part lands, each under one degree. Their sounds were moved to the same moment; several had been early or late. |
+| 1909 | (Your note) Climbing with something in hand | The hands stay on it until it is down out of sight, then take the ledge or ladder. |
+| 1910 | The tutorial list | Docs/TUTORIAL_CHECKLIST.md is written again from the game as it is, for somebody who has never seen it. |

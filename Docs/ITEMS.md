@@ -68,6 +68,17 @@ the item then relative to where it is carried -- metres right, up and forward of
 in degrees. Between keys it is eased. A flare also has `second_seconds`, `second_motion` and
 `second_sound`, for the throw.
 
+`pieces` moves parts of the item's model by name, with the same keys and an eighth number that hides a part when it is 0.
+`left` is the other hand: `[t, how far over, x, y, z]`, the point in the item's own space.
+
+`sounds` is a list of `{"at", "sound", "push"}`. `push` turns the view with it, `[up, right, roll right]` in degrees at its
+furthest. Keep each under 1, and put it where the hands meet something.
+
+`port` is for something taken out of the item and put into the port on the suit's right sleeve, as the med kit's cartridge is:
+`pieces` that leave the item, `nose` the end that goes in, `ready` and `away` places in front of the eye, and `keys` of
+`[t, place, out, twist, arm]`. `place` is 0 in the item, 1 ready, 2 at the port and 3 away. `out` is metres off the port,
+`twist` degrees, and `arm` how far the right forearm is raised. On somebody else it goes in ahead instead.
+
 The easiest way to shape a motion is by eye, in the editor: **Hold it** holds any item, and its **Use**
 section plays the use, scrubs through it, edits each key, adds a key wherever the scrubber stands, and
 writes it back with **Write to items.json**.

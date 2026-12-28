@@ -26,6 +26,7 @@ struct WeaponSoundCue
 {
     float at = 0.0f;
     std::string sound; // a folder in Assets/Audio
+    glm::vec3 push{0.0f}; // the view with it: up, right and rolled right, in degrees at its furthest
 };
 
 struct WeaponDefinition

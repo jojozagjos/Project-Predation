@@ -1050,15 +1050,18 @@ private:
     // Every place there is, all the way round, and a list of them
     void DrawWideScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     // The direction finder
-    // The ore tracker's: how strongly each kind of ore reads from here, pointed that way
-    struct OreReading
+    // The ore tracker's: every deposit in its reach, nearest first
+    struct OreMark
     {
-        std::string key;
-        std::string name;
-        float strength = 0.0f; // 0 to 1
+        const ResourceDef* ore = nullptr;
         float metres = 0.0f;
+        float bearing = 0.0f; // right of the way it is pointed
+        float strength = 0.0f; // 0 to 1, stronger straight ahead
     };
-    std::vector<OreReading> OreReadings(const glm::vec3& here, float yaw) const;
+    std::vector<OreMark> OreMarks(const glm::vec3& here, float yaw) const;
+    // The ore a deposit still has, and every kind left on the site
+    const ResourceDef* OreIn(const Deposit& deposit) const;
+    std::vector<const ResourceDef*> OreKinds() const;
     void DrawOreScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     void DrawFinderScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const;
     // The motion tracker's
@@ -2295,7 +2298,8 @@ private:
     float m_itemStow = 1.0f; // and how much of putting it away is left
     float m_useAsked = 0.0f; // seconds a use pressed while it was coming out is still wanted
     // The sounds of a motion between two moments of it
-    bool PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at);
+    // What is heard of it since, and how hard the view is pushed with that
+    glm::vec3 PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at, float gain);
 
     // Using what is in the hand (PredationGameItems.cpp)
     struct ItemUseState
@@ -2327,6 +2331,7 @@ private:
         bool second = false;
         float time = 0.0f;
         float seconds = 1.0f;
+        bool onOther = false;
     };
     std::map<uint8_t, RemoteUse> m_remoteUses;
     std::map<uint8_t, float> m_flareHeldBy;
@@ -2484,11 +2489,8 @@ private:
     // The camera going with the hands
     ViewMotion m_viewMotion;
     // An item's click or catch, felt as it is heard
-    static constexpr glm::vec3 kCueNudge{-14.0f, 0.0f, 7.0f};
-    glm::vec3 m_handWas{0.0f};
-    bool m_handDoing = false;
-    float m_handPace = 0.0f;
-    float m_handSpeed = 0.0f;
+    // How long what is in the hands takes to go away before they climb
+    static constexpr float kClimbStowSeconds = 0.14f;
     float m_aimWas = 0.0f;
     void UpdateViewMotion(float dt);
     // Visual recoil

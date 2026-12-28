@@ -133,7 +133,15 @@ void PredationGame::PlayCues(const std::vector<WeaponSoundCue>& cues, float from
     }
     for (const WeaponSoundCue& cue : cues)
     {
-        if (cue.at > from && cue.at <= to)
+        if (cue.at <= from || cue.at > to)
+        {
+            continue;
+        }
+        if (player == LocalPlayerId())
+        {
+            m_viewMotion.Punch(cue.push);
+        }
+        if (!cue.sound.empty())
         {
             PlayNamed(cue.sound, at, gain, 0.96f + 0.08f * Random01(), positioned);
             if (IsAuthority())

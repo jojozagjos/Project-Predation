@@ -76,8 +76,12 @@ struct ItemUse
     {
         float at = 0.0f;
         std::string sound;
+        glm::vec3 push{0.0f}; // the view with it: up, right and rolled right, in degrees at its furthest
     };
     std::vector<Cue> cues;
+    // Its cartridge, and by when: where it is, how far out and turned, and how far the arm is up
+    ItemPort port;
+    std::vector<ItemMotionKey> portMotion;
 };
 // The item as it is at `t` of its use, or of the second half of it
 ItemPose PoseOf(const ItemUse& use, bool second, float t);

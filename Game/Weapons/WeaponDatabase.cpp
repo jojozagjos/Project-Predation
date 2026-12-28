@@ -187,7 +187,11 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
                     WeaponSoundCue read;
                     ReadField(cue, "at", read.at);
                     ReadField(cue, "sound", read.sound);
-                    if (!read.sound.empty())
+                    if (const auto push = cue.find("push"); push != cue.end() && push->is_array() && push->size() == 3)
+                    {
+                        read.push = {(*push)[0].get<float>(), (*push)[1].get<float>(), (*push)[2].get<float>()};
+                    }
+                    if (!read.sound.empty() || read.push != glm::vec3(0.0f))
                     {
                         cues.push_back(read);
                     }

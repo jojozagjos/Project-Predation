@@ -836,6 +836,30 @@ crew walk across. **No cinematic** for docking -- it is all in play.
   console and seen live, the ship connecting to the station, with no cinematic (you, 2026-12-21).
 - **Scan-and-fly-past points of interest**: debris fields, beacons, wrecks too small to board.
 
+**Your answers (2026-12-28):**
+
+- All different, one family, generated: a long spine with modules on it, in the manner of the stations in the Alien films.
+- A working station does what an outpost does and nothing more. Every other one is a site: some only abandoned and still running, some dead.
+- A dead one has no gravity inside: you float, much as you swim. Its power brings the gravity back. Nobody goes outside.
+- Some have a creature or a small group, some have nothing. No giants.
+- The ship docks at the working ones; the shuttle goes to the others, as to any site.
+- No people yet, there or at the outposts.
+- Jobs: a site's, where they make sense, and bringing the station back: power, air, gravity, by hand.
+- Drifting ships: small ones often, a huge freighter now and then.
+- All of them are on the map and can be visited at any time, with a contract or without.
+- Black holes and the like are there to be seen.
+- New models are fine for all of it, and for anything at a site or an outpost that needs the same.
+
+**What the pictures have in common** (Sevastopol, Renaissance, Gateway), to build ours from without copying any:
+
+- One heavy level body, wide and thin, made of plates laid over plates, darkest underneath.
+- Towers of uneven height standing in clusters on it, stepped, with thin bridges from one to the next.
+- Masts and lattice booms, most of them hanging below; one or two long arms running out and narrowing.
+- Nearly black. Shape is read against the planet or the star behind it, with one edge lit.
+- Small windows, few and in rows; one big lit dock mouth; slow red lamps at the ends of things.
+- Detail in bands, crowded at joints and edges, with bare plate between.
+- Inside: low ceilings, padded and ribbed corridors, thick door frames, lit from the floor and the corners.
+
 ---
 
 ## Phase 11B -- Wrecks, salvage and the hold (moved here from 6, 2026-11-01)

@@ -16,6 +16,8 @@ public:
     glm::vec3 turnTo{0.0f};
     // A push, in degrees a second
     void Kick(const glm::vec3& turn) { m_rate += turn; }
+    // A push that turns the view this far at its furthest, in degrees
+    void Punch(const glm::vec3& degrees) { m_rate += degrees * (kPunch / kSize); }
     void Clear() { m_turn = m_rate = m_toWas = turnTo = glm::vec3(0.0f); }
 
     void Update(float dt)
@@ -40,8 +42,6 @@ public:
     // On top of a view
     glm::mat4 On(const glm::mat4& view, float share) const
     {
-        // Felt more than seen
-        constexpr float kSize = 0.25f;
         share *= kSize;
         // Never far over to a side, however hard it is pushed
         constexpr float kMostRoll = 2.0f;
@@ -54,6 +54,10 @@ public:
     const glm::vec3& Turn() const { return m_turn; }
 
 private:
+    // Felt more than seen
+    static constexpr float kSize = 0.25f;
+    // Degrees a second for each degree the spring lets it reach
+    static constexpr float kPunch = 44.5f;
     glm::vec3 m_turn{0.0f};
     glm::vec3 m_rate{0.0f};
     glm::vec3 m_toWas{0.0f};

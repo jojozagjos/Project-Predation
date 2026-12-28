@@ -40,6 +40,16 @@ enum class WorkGrip : uint8_t
     Side
 };
 
+// A cartridge taken out of what is held and put into the port on the right forearm
+struct ItemPort
+{
+    std::vector<std::string> pieces; // what goes with it
+    glm::vec3 nose{0.0f};            // its end that goes in, in the item's frame, the rest of it along +x from there
+    // Where it waits and where it is thrown, from the eye: right, up and forward
+    glm::vec3 ready{0.0f};
+    glm::vec3 away{0.0f};
+};
+
 // How a held thing is at one moment of being used
 struct ItemPose
 {
@@ -60,6 +70,15 @@ struct ItemPose
     float left = 0.0f;
     glm::vec3 leftAt{0.0f};
     WorkGrip leftGrip = WorkGrip::Pinch;
+    // Its cartridge: 0 in the item, 1 waiting, 2 at the port, 3 thrown; how far out of the port, and turned in it, in degrees
+    const ItemPort* port = nullptr;
+    float place = 0.0f;
+    float out = 0.0f;
+    float twist = 0.0f;
+    // How far the right forearm is brought up in front
+    float arm = 0.0f;
+    // Into somebody else's, held out to them
+    bool onOther = false;
     // Which move it is a moment of, or none
     const void* move = nullptr;
 };

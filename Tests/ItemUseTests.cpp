@@ -149,9 +149,17 @@ TEST_CASE("A use as it is partway", "[items][use]")
         return lid->turn.x;
     };
     CHECK(lidAt(0.0f) == Catch::Approx(0.0f));
-    CHECK(lidAt(0.5f) > 90.0f);
-    CHECK(PoseOf(kit, false, 0.5f).left > 0.9f);
-    CHECK(PoseOf(kit, false, 0.5f).shown);
+    CHECK(lidAt(0.28f) > 90.0f);
+    CHECK(PoseOf(kit, false, 0.28f).left > 0.9f);
+    CHECK(PoseOf(kit, false, 0.28f).shown);
+    CHECK(PoseOf(kit, false, 0.28f).place == Catch::Approx(0.0f));
+    // The case put down, its cartridge home in the raised arm
+    const ItemPose home = PoseOf(kit, false, 0.6f);
+    CHECK_FALSE(home.shown);
+    CHECK(home.arm == Catch::Approx(1.0f));
+    CHECK(home.place == Catch::Approx(2.0f));
+    CHECK(home.out == Catch::Approx(0.0f).margin(0.001f));
+    CHECK(PoseOf(kit, false, 1.0f).arm == Catch::Approx(0.0f));
     // Used up, it is gone from the hand
     CHECK_FALSE(PoseOf(kit, false, 1.0f).shown);
     // A flare being thrown has lost its cap already

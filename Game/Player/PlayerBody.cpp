@@ -9,6 +9,7 @@
 #include "Engine/Render/Mesh.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/Player/PlayerController.h"
+#include "Game/World/PropKit.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -220,6 +221,9 @@ CVar<float> cv_edgeClose{"hand.edge_close", 0.05f, "Holding a flat thing by its 
 CVar<float> cv_edgeThumb{"hand.edge_thumb", 0.5f, "Holding a flat thing by its edge: how far the thumb closes over the front"};
 // The left hand working a held thing
 CVar<float> cv_fistRound{"hand.fist_round", 0.02f, "The left hand closed on a held thing: its palm this far from the point"};
+CVar<float> cv_portRight{"hand.port_right", -0.12f, "The right wrist as its port is held up, right of the eye"};
+CVar<float> cv_portUp{"hand.port_up", -0.12f, "The right wrist as its port is held up, over the eye"};
+CVar<float> cv_portAhead{"hand.port_ahead", 0.42f, "The right wrist as its port is held up, in front of the eye"};
 CVar<float> cv_pinchReach{"hand.pinch_reach", 0.075f, "The left hand's finger and thumb on a held thing: the point this far past its palm"};
 CVar<float> cv_pinchUnder{"hand.pinch_under", 0.03f, "And this far under it"};
 CVar<float> cv_pointReach{"hand.point_reach", 0.14f, "The left hand's one finger on a held thing: the point this far past its palm"};
@@ -556,6 +560,24 @@ void PlayerBody::DestroySuit(Scene& scene)
         }
     }
     m_suit.clear();
+    for (const Entity part : m_armPort)
+    {
+        scene.Destroy(part);
+    }
+    m_armPort.clear();
+}
+
+glm::mat4 PlayerBody::ArmPort() const
+{
+    constexpr float kAlong = 0.45f; // of the way down the forearm
+    constexpr float kOut = 0.057f;  // the sleeve's own thickness
+    const glm::vec3 elbow = m_pose.GlobalPosition(m_rig.lowerArm[kRight]);
+    const glm::vec3 wrist = m_pose.GlobalPosition(m_rig.hand[kRight]);
+    const glm::vec3 along = glm::normalize(wrist - elbow + glm::vec3(1e-6f));
+    glm::vec3 out = glm::vec3(m_pose.Global(m_rig.hand[kRight])[0]);
+    out -= along * glm::dot(out, along);
+    out = glm::length(out) > 1e-4f ? glm::normalize(out) : glm::vec3(0.0f, 1.0f, 0.0f);
+    return glm::mat4(glm::vec4(glm::cross(out, along), 0.0f), glm::vec4(out, 0.0f), glm::vec4(along, 0.0f), glm::vec4(glm::mix(elbow, wrist, kAlong) + out * kOut, 1.0f));
 }
 
 void PlayerBody::SetSuitLook(Scene& scene, const SuitLook& look)
@@ -2619,12 +2641,14 @@ void PlayerBody::UpdateRack()
 void PlayerBody::UpdateClimbFades(const PlayerState& state, float dt)
 {
     // Climbing takes both hands, whatever is in them
-    const float mantleTarget = state.mantling ? 1.0f : 0.0f;
+    // Once what was in them has been put away
+    const bool empty = !m_hasWeapon && !m_hasHeldItem;
+    const float mantleTarget = state.mantling && (empty || m_mantleFade > 0.0f) ? 1.0f : 0.0f;
     const float fadeStep = dt / std::max(m_config.mantleArmFadeSeconds, 0.01f);
     m_mantleFade = mantleTarget > m_mantleFade ? std::min(m_mantleFade + fadeStep * 3.0f, 1.0f)
                                                : std::max(m_mantleFade - fadeStep, 0.0f);
     // A ladder the same way
-    const bool onLadder = state.climbing && glm::length(state.ladderOut) > 0.5f;
+    const bool onLadder = state.climbing && glm::length(state.ladderOut) > 0.5f && (empty || m_ladderFade > 0.0f);
     m_ladderFade = onLadder ? std::min(m_ladderFade + fadeStep * 3.0f, 1.0f) : std::max(m_ladderFade - fadeStep, 0.0f);
 }
 
@@ -3228,6 +3252,49 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
         m_pose.SetGlobal(m_skeleton, m_rig.hand[side], frame);
         m_palmFace[static_cast<size_t>(side)] = glm::vec3(frame[0]) * (side == kLeft ? 1.0f : -1.0f);
     };
+    // The right forearm brought up across in front, its port to the eye, before the left hand goes to it
+    const float raised = m_flatness < 0.5f && !m_itemPose.onOther ? glm::clamp(m_itemPose.arm, 0.0f, 1.0f) : 0.0f;
+    if (raised > 0.001f)
+    {
+        place(kRight, shoulder, grasp(kRight, m_itemHold.at));
+        const ArmPlace from = ArmNow(kRight);
+        const glm::vec3 end = view.eyePosition + yawRight * cv_portRight.Get() + up * cv_portUp.Get() + forward * cv_portAhead.Get();
+        const TwoBoneIKResult arm = SolveTwoBoneIK(shoulder, end, glm::normalize(yawRight * 0.9f - up * 0.35f + forward * 0.25f), m_rig.upperArmLength, m_rig.lowerArmLength);
+        const glm::vec3 bend = glm::cross(arm.jointPosition - shoulder, arm.endPosition - arm.jointPosition);
+        const glm::vec3 along = glm::normalize(arm.endPosition - arm.jointPosition);
+        m_pose.SetGlobal(m_skeleton, m_rig.upperArm[kRight], SegmentFrame(m_rig.upperArm[kRight], shoulder, arm.jointPosition, bend));
+        m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[kRight], SegmentFrame(m_rig.lowerArm[kRight], arm.jointPosition, arm.endPosition, bend));
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[kRight], HandFrame(arm.endPosition, along, glm::normalize(forward * 0.55f - up), kRight));
+        PlaceArm(kRight, from, ArmNow(kRight), raised);
+        const glm::mat4 shown = m_pose.Global(m_rig.hand[kRight]);
+        m_hands[static_cast<size_t>(kRight)].position = glm::vec3(shown[3]);
+        m_palmFace[static_cast<size_t>(kRight)] = -glm::vec3(shown[0]);
+    }
+    const std::array<BoneIndex, 3> rightArm{m_rig.upperArm[kRight], m_rig.lowerArm[kRight], m_rig.hand[kRight]};
+    const std::array<glm::mat4, 3> rightAt{m_pose.Global(rightArm[0]), m_pose.Global(rightArm[1]), m_pose.Global(rightArm[2])};
+    // Where the cartridge is
+    glm::vec3 into{0.0f, 1.0f, 0.0f};
+    m_cartridgeMoved = glm::mat4(1.0f);
+    if (m_itemPose.port != nullptr && m_itemPose.place > 0.0f)
+    {
+        const ItemPort& port = *m_itemPose.port;
+        const auto framed = [](const glm::vec3& at, const glm::quat& turn) { return std::pair(at, turn); };
+        const auto fromEye = [&](const glm::vec3& at) { return view.eyePosition + yawRight * at.x + up * at.y + forward * at.z; };
+        const glm::quat lying = m_heldItemTransform.rotation * glm::quat_cast(glm::mat3(0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f));
+        const glm::mat4 socket = m_itemPose.onOther ? glm::mat4(glm::vec4(-yawRight, 0.0f), glm::vec4(-forward, 0.0f), glm::vec4(up, 0.0f), glm::vec4(fromEye({0.03f, -0.1f, 0.6f}), 1.0f)) : ArmPort();
+        const glm::quat plugged = glm::normalize(glm::quat_cast(glm::mat3(socket)));
+        into = glm::vec3(socket[1]);
+        const std::array<std::pair<glm::vec3, glm::quat>, 4> places{framed(m_heldItemTransform.position + m_heldItemTransform.rotation * port.nose, lying), framed(fromEye(port.ready), plugged),
+                                                                    framed(glm::vec3(socket[3]) + into * m_itemPose.out, plugged * glm::angleAxis(glm::radians(m_itemPose.twist), glm::vec3(0.0f, 1.0f, 0.0f))),
+                                                                    framed(fromEye(port.away), plugged)};
+        const float at = glm::clamp(m_itemPose.place, 0.0f, 3.0f);
+        const size_t before = std::min(static_cast<size_t>(at), size_t{2});
+        const float share = at - static_cast<float>(before);
+        const auto& [fromAt, fromTurn] = places[before];
+        const auto& [toAt, toTurn] = places[before + 1];
+        const glm::mat4 now = glm::translate(glm::mat4(1.0f), glm::mix(fromAt, toAt, share)) * glm::mat4_cast(glm::slerp(fromTurn, toTurn, share));
+        m_cartridgeMoved = now * glm::inverse(glm::translate(glm::mat4(1.0f), places[0].first) * glm::mat4_cast(lying));
+    }
     // The left arm before the right: on the thing with the other, or come over to work it
     const float coming = m_flatness < 0.5f ? glm::clamp(m_itemPose.left, 0.0f, 1.0f) : 0.0f;
     if (HoldingWithBoth() || coming > 0.001f)
@@ -3240,7 +3307,7 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
         if (coming > 0.001f)
         {
             const ArmPlace from = ArmNow(kLeft);
-            const glm::vec3 point = m_heldItemTransform.position + m_heldItemTransform.rotation * m_itemPose.leftAt;
+            const glm::vec3 point = glm::vec3(m_cartridgeMoved * glm::vec4(m_heldItemTransform.position + m_heldItemTransform.rotation * m_itemPose.leftAt, 1.0f));
             Grasp work;
             if (m_itemPose.leftGrip == WorkGrip::Point)
             {
@@ -3261,6 +3328,10 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
                 const glm::vec3 elbow = m_pose.GlobalPosition(m_rig.shoulder[kLeft]) - up * (m_rig.upperArmLength * 0.85f) - yawRight * 0.06f;
                 work.along = glm::normalize(glm::normalize(point - elbow) + yawRight * 0.3f - up * 0.3f);
                 work.palm = glm::normalize(glm::cross(work.along, glm::normalize(glm::cross(-up + yawRight * 0.35f, work.along))));
+                // Round with what it twists
+                const glm::quat round = glm::angleAxis(glm::radians(m_itemPose.twist * 0.5f), into);
+                work.along = round * work.along;
+                work.palm = round * work.palm;
                 work.contact = point - work.along * cv_pinchReach.Get() - work.palm * cv_pinchUnder.Get();
             }
             place(kLeft, leftShoulder, work);
@@ -3273,7 +3344,18 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
             }
         }
     }
-    place(kRight, shoulder, grasp(kRight, m_itemHold.at));
+    if (raised <= 0.001f)
+    {
+        place(kRight, shoulder, grasp(kRight, m_itemHold.at));
+    }
+    else
+    {
+        // Moving the left arm posed every bone after it again
+        for (size_t part = 0; part < rightArm.size(); ++part)
+        {
+            m_pose.SetGlobal(m_skeleton, rightArm[part], rightAt[part]);
+        }
+    }
 }
 
 void PlayerBody::UpdateMantleArms(const PlayerState& state, float weight)
@@ -4101,7 +4183,9 @@ void PlayerBody::PushToScene(Scene& scene)
         const auto& [moves, pivot, glows] = m_heldItemPieces[i];
         Transform at = m_heldItemTransform;
         // Not until the hand has got to it
-        bool shown = m_itemPose.shown && m_armSeam >= 0.5f;
+        const bool cartridge = m_itemPose.port != nullptr && m_itemPose.place > 0.0f &&
+                               std::find(m_itemPose.port->pieces.begin(), m_itemPose.port->pieces.end(), moves) != m_itemPose.port->pieces.end();
+        bool shown = (m_itemPose.shown || cartridge) && m_armSeam >= 0.5f;
         for (const ItemPose::Piece& piece : m_itemPose.pieces)
         {
             if (!moves.empty() && piece.name == moves)
@@ -4111,6 +4195,11 @@ void PlayerBody::PushToScene(Scene& scene)
                 at.rotation = m_heldItemTransform.rotation * turn;
                 shown = shown && piece.shown;
             }
+        }
+        if (cartridge)
+        {
+            at.position = glm::vec3(m_cartridgeMoved * glm::vec4(at.position, 1.0f));
+            at.rotation = glm::normalize(glm::quat_cast(glm::mat3(m_cartridgeMoved)) * at.rotation);
         }
         if (Transform* transform = scene.GetTransform(m_heldItemParts[i]))
         {
@@ -4948,6 +5037,11 @@ void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& s
         piece.hiddenInFirstPerson = piece.bone == m_rig.head || piece.bone == m_rig.neck || part.name == "NeckGaiter" || part.name == "WorkHood" || part.name == "WorkWarmer";
         m_suit.push_back(std::move(piece));
     }
+    for (const PropKit::Part& part : PropKit::Find("suit_port"))
+    {
+        const std::string name = "suit_port_" + std::to_string(m_armPort.size());
+        m_armPort.push_back(scene.CreateMeshEntity(name, Transform{}, meshes.Upload(part.mesh, name), FacilityMap::PartMaterial(part.kind)));
+    }
     m_suitPrinted.clear();
     PrintSuit(scene);
     PRED_LOG_INFO(Animation, "Player body: the crew suit, {} pieces", m_suit.size());
@@ -5215,6 +5309,12 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
                 wantIndex[kLeft] = 0.08f;
             }
         }
+        // Its fist closed as the forearm is held up
+        if (m_itemPose.arm > 0.3f)
+        {
+            want[kRight] = wantIndex[kRight] = 0.7f;
+            wantThumb[kRight] = 0.6f;
+        }
     }
     // It comes up already held
     const bool fresh = std::exchange(m_itemFresh, false) && m_hasHeldItem && !climbing;
@@ -5258,7 +5358,7 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
         }
         // On the thing held, as far as its own shape lets each finger
         const bool onItem = m_hasHeldItem && !m_hasWeapon && !climbing && !swimming && !lying && m_flatness < 0.5f && !m_seated && !m_rising && !m_heldShape.Empty() &&
-                            (side == kRight || HoldingWithBoth() || m_itemPose.left > 0.4f);
+                            (side == kRight ? m_itemPose.shown && m_itemPose.arm <= 0.3f : HoldingWithBoth() || (m_itemPose.left > 0.4f && m_itemPose.place <= 0.0f));
         // A pistol's support hand is round the firing hand, not the weapon
         const bool cupping = side == kLeft && m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z <= 0.08f && m_handAway[kLeft] < 0.5f;
         const bool fitted = (reaching && reach.out > 0.8f && reach.off <= 0.0f && reach.round != nullptr) || (onItem && !reaching) || (!reaching && onGun && !m_gunAt[static_cast<size_t>(side)].shape.Empty() && !cupping && (side == kRight || m_supportRejoin > 0.6f));
@@ -5588,6 +5688,21 @@ void PlayerBody::PushSuit(Scene& scene)
         const float loose = joint.digit == 0 ? m_gripThumb[hand] : joint.digit == 1 ? m_gripIndex[hand] : m_grip[hand];
         const float closed = glm::mix(loose, m_fingerFit[hand].close[static_cast<size_t>(joint.digit)][static_cast<size_t>(joint.link)], m_fingerFit[hand].weight);
         m_suitSkinning[static_cast<size_t>(joint.bone)] = m_suitSkinning[static_cast<size_t>(joint.parent)] * joint.Turned(closed);
+    }
+    const glm::mat4 port = ArmPort();
+    for (const Entity part : m_armPort)
+    {
+        if (Transform* transform = scene.GetTransform(part))
+        {
+            transform->position = glm::vec3(port[3]);
+            transform->rotation = glm::normalize(glm::quat_cast(glm::mat3(port)));
+        }
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->visible = m_config.visible && m_shown && m_suited;
+            renderer->hiddenFromCamera = m_config.scoped && !m_ragdoll.Active();
+            renderer->blocksSky = false;
+        }
     }
     for (const SuitPiece& piece : m_suit)
     {

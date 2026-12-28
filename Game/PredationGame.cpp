@@ -1773,20 +1773,6 @@ void PredationGame::UpdateViewMotion(float dt)
                                          -std::sin(glm::radians(doing.turn.y)) * 2.0f + doing.shift.x * 6.0f + doing.hand.x * 2.0f,
                                          -std::sin(glm::radians(doing.turn.z)) * 2.4f);
     }
-    // A hand brought up short: a magazine home, a bolt at its end
-    // Over a sixtieth of a second, however uneven the frames; one only now taken up has not moved
-    const float moved = doing.any && m_handDoing ? glm::distance(doing.hand, m_handWas) / dt : 0.0f;
-    m_handPace += (moved - m_handPace) * (1.0f - std::exp(-60.0f * dt));
-    const float speed = m_handPace;
-    m_handWas = doing.hand;
-    m_handDoing = doing.any;
-    if (doing.any && EquippedWeapon() != nullptr && m_handSpeed > 0.7f && speed < m_handSpeed * 0.35f)
-    {
-        const float hard = std::min(m_handSpeed, 2.5f);
-        m_viewMotion.Kick({9.0f * hard, 0.0f, -7.0f * hard});
-        m_handSpeed = 0.0f;
-    }
-    m_handSpeed = std::max(speed, m_handSpeed * std::exp(-14.0f * dt));
     // Into the shoulder and out again
     if (EquippedWeapon() != nullptr && !doing.any)
     {
@@ -1813,7 +1799,7 @@ void PredationGame::TryInteract()
     // A nod to what is picked up
     if (const InteractionSystem::Focus& at = m_interactions.CurrentFocus(); m_hidingSpot < 0 && at.valid && at.kind == InteractionKind::Pickup)
     {
-        m_viewMotion.Kick(glm::vec3(-20.0f, 0.0f, 6.0f));
+        m_viewMotion.Punch({-0.25f, 0.0f, 0.08f});
     }
     const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
     if (m_hidingSpot >= 0)

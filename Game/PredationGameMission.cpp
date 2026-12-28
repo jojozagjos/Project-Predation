@@ -1581,8 +1581,8 @@ void PredationGame::DoDeviceWork()
         if (DeviceOpen())
         {
             const float side = m_deviceSide == 0 ? -1.0f : 1.0f;
-            m_viewMotion.Kick(m_deviceHoldShut ? glm::vec3(0.0f, -8.0f * side, 12.0f * side)
-                                               : m_deviceGrip == WorkGrip::Point ? glm::vec3(7.0f, 0.0f, 0.0f) : glm::vec3(-11.0f, 0.0f, 5.0f * side));
+            m_viewMotion.Punch(m_deviceHoldShut ? glm::vec3(0.0f, -0.12f * side, 0.2f * side)
+                                                : m_deviceGrip == WorkGrip::Point ? glm::vec3(0.1f, 0.0f, 0.0f) : glm::vec3(-0.25f, 0.0f, 0.1f * side));
         }
         WorkControl(work->kind, work->payload);
     }

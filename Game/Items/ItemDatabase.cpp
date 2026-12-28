@@ -118,7 +118,21 @@ void ReadHandling(const nlohmann::json& from, ItemUse& out)
     out.leftGrip = grip == "fist" ? WorkGrip::Fist : grip == "point" ? WorkGrip::Point : WorkGrip::Pinch;
     for (const nlohmann::json& cue : from.value("sounds", nlohmann::json::array()))
     {
-        out.cues.push_back({cue.value("at", 0.0f), cue.value("sound", std::string())});
+        out.cues.push_back({cue.value("at", 0.0f), cue.value("sound", std::string()), ReadVec3(cue.value("push", nlohmann::json()), {-0.08f, 0.0f, 0.04f})});
+    }
+    if (const auto port = from.find("port"); port != from.end())
+    {
+        out.port.pieces = port->value("pieces", std::vector<std::string>());
+        out.port.nose = ReadVec3(port->value("nose", nlohmann::json()), glm::vec3(0.0f));
+        out.port.ready = ReadVec3(port->value("ready", nlohmann::json()), glm::vec3(0.0f));
+        out.port.away = ReadVec3(port->value("away", nlohmann::json()), glm::vec3(0.0f));
+        for (const nlohmann::json& key : port->value("keys", nlohmann::json::array()))
+        {
+            if (key.is_array() && key.size() == 5)
+            {
+                out.portMotion.push_back({key[0].get<float>(), {key[1].get<float>(), key[2].get<float>(), key[3].get<float>()}, glm::vec3(0.0f), key[4].get<float>()});
+            }
+        }
     }
 }
 
@@ -244,6 +258,12 @@ ItemPose BlendPoses(const ItemPose& from, const ItemPose& to, float share)
     out.left = std::min(from.left * (1.0f - share) + to.left, 1.0f);
     out.leftAt = from.left <= 0.001f ? to.leftAt : to.left <= 0.001f ? from.leftAt : glm::mix(from.leftAt, to.leftAt, share);
     out.leftGrip = from.left * (1.0f - share) > to.left * share ? from.leftGrip : to.leftGrip;
+    out.port = to.port != nullptr ? to.port : from.port;
+    out.place = glm::mix(from.place, to.place, share);
+    out.out = glm::mix(from.out, to.out, share);
+    out.twist = glm::mix(from.twist, to.twist, share);
+    out.arm = glm::mix(from.arm, to.arm, share);
+    out.onOther = to.onOther || (from.onOther && share < 1.0f);
     const auto named = [](const ItemPose& pose, const std::string& name)
     {
         for (const ItemPose::Piece& piece : pose.pieces)
@@ -293,6 +313,15 @@ ItemPose PoseOf(const ItemUse& use, bool second, float t)
         pose.leftAt = hand.offset;
         pose.leftGrip = use.leftGrip;
     }
+    if (!second && !use.portMotion.empty())
+    {
+        const ItemMotionKey port = SampleMotion(use.portMotion, t);
+        pose.port = &use.port;
+        pose.place = port.offset.x;
+        pose.out = port.offset.y;
+        pose.twist = port.offset.z;
+        pose.arm = port.shown;
+    }
     return pose;
 }
 
@@ -339,7 +368,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         {
             for (const std::string& key :
                  UnknownKeys(*use, {"kind", "seconds", "amount", "consumed", "start_sound", "done_sound", "motion",
-                                    "second_seconds", "second_motion", "second_sound", "pieces", "left", "left_grip", "sounds"}))
+                                    "second_seconds", "second_motion", "second_sound", "pieces", "left", "left_grip", "sounds", "port"}))
             {
                 m_warnings.push_back(definition.key + ".use: " + key);
                 PRED_LOG_WARN(Gameplay, "items.json: '{}' use has a key nothing reads, '{}' -- a typo?", definition.key, key);

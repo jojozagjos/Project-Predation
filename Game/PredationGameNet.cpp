@@ -1628,6 +1628,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
 
         // Put in their hands what the snapshot says they are holding, once what they had is put away
         bool stowing = false;
+        const auto stowSeconds = [&](float seconds) { return remote.mantling || remote.climbing ? std::min(seconds, kClimbStowSeconds) : seconds; };
         if (const ItemDefinition* had = avatar->heldItem != remote.heldItem && remote.alive ? m_items.Get(static_cast<ItemId>(avatar->heldItem)) : nullptr;
             had != nullptr && !had->stow.motion.empty() && !m_remoteUses.contains(remote.id))
         {
@@ -1638,13 +1639,13 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
                 const Transform* at = pickup.alive && pickup.item == had->id ? m_scene.GetTransform(pickup.entity) : nullptr;
                 return at != nullptr && glm::distance(at->position, remote.position) < 2.5f;
             });
-            avatar->itemStow = dropped ? 0.0f : std::max(avatar->itemStow - frameDeltaSeconds / had->stow.seconds, 0.0f);
+            avatar->itemStow = dropped ? 0.0f : std::max(avatar->itemStow - frameDeltaSeconds / stowSeconds(had->stow.seconds), 0.0f);
             stowing = avatar->itemStow > 0.0f;
         }
         bool holstering = false;
         if (avatar->heldItem != remote.heldItem && remote.alive && avatar->body.HasWeapon())
         {
-            avatar->weaponHolster = std::max(avatar->weaponHolster - frameDeltaSeconds / std::max(avatar->body.WeaponClipSeconds("unequip"), 0.2f), 0.0f);
+            avatar->weaponHolster = std::max(avatar->weaponHolster - frameDeltaSeconds / stowSeconds(std::max(avatar->body.WeaponClipSeconds("unequip"), 0.2f)), 0.0f);
             holstering = avatar->weaponHolster > 0.0f;
             stowing = stowing || holstering;
         }

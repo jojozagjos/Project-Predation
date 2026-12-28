@@ -194,28 +194,24 @@ void PredationGame::UpdateItemUse(float dt)
         const float before = m_itemUse.time / std::max(m_itemUse.seconds, 0.05f);
         m_itemUse.time += dt;
         const float t = m_itemUse.time / std::max(m_itemUse.seconds, 0.05f);
-        const ItemPose used = PoseOf(item->use, m_itemUse.second, t);
+        ItemPose used = PoseOf(item->use, m_itemUse.second, t);
+        used.onOther = m_itemUse.target != 0xFF;
         m_body.SetHeldItemPose(item->use.kind == ItemUseKind::Tune ? WithRadio(used) : used);
         if (!m_itemUse.second)
         {
-            for (const ItemUse::Cue& cue : item->use.cues)
+            const glm::vec3 push = PlayCues(item->use, before, t, m_body.HeldItemOrigin(), 0.6f);
+            m_viewMotion.Punch(push);
+            if (item->use.kind == ItemUseKind::Tune && push != glm::vec3(0.0f))
             {
-                if (cue.at > before && cue.at <= t)
-                {
-                    if (item->use.kind == ItemUseKind::Tune)
-                    {
-                        // At the click of its knob
-                        m_radioChannel = (m_radioChannel - 1 + m_radioStep + kRadioChannels) % kRadioChannels + 1;
-                    }
-                    PlayNamed(cue.sound, m_body.HeldItemOrigin(), 0.6f);
-                    m_viewMotion.Kick(kCueNudge);
-                }
+                // At the click of its knob
+                m_radioChannel = (m_radioChannel - 1 + m_radioStep + kRadioChannels) % kRadioChannels + 1;
             }
         }
         // A flare leaves the hand partway through the throw
         if (item->use.kind == ItemUseKind::Flare && m_itemUse.second && !m_itemUse.released && t >= 0.6f)
         {
             m_itemUse.released = true;
+            m_viewMotion.Punch({-0.5f, 0.0f, -0.2f});
             const PlayerView& view = m_player.View();
             const glm::vec3 from = m_body.HeldItemOrigin();
             const glm::vec3 velocity = view.Forward() * 11.0f + glm::vec3(0.0f, 2.5f, 0.0f) + m_player.State().velocity * 0.6f;
@@ -260,10 +256,7 @@ void PredationGame::UpdateItemUse(float dt)
         m_itemDraw = held->draw.motion.empty() ? 1.0f : std::min(m_itemDraw + dt / held->draw.seconds, 1.0f);
         m_radioRaise = 0.0f;
         m_body.SetHeldItemPose(posed(PoseOf(held->draw, false, m_itemDraw)));
-        if (PlayCues(held->draw, before, m_itemDraw, m_body.HeldItemOrigin()))
-        {
-            m_viewMotion.Kick(kCueNudge);
-        }
+        m_viewMotion.Punch(PlayCues(held->draw, before, m_itemDraw, m_body.HeldItemOrigin(), 0.35f));
     }
     else
     {
@@ -293,18 +286,21 @@ void PredationGame::UpdateItemUse(float dt)
     }
 }
 
-bool PredationGame::PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at)
+glm::vec3 PredationGame::PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at, float gain)
 {
-    bool any = false;
+    glm::vec3 push{0.0f};
     for (const ItemUse::Cue& cue : motion.cues)
     {
         if (cue.at > before && cue.at <= now)
         {
-            PlayNamed(cue.sound, at, 0.35f);
-            any = true;
+            if (!cue.sound.empty())
+            {
+                PlayNamed(cue.sound, at, gain);
+            }
+            push += cue.push;
         }
     }
-    return any;
+    return push;
 }
 
 void PredationGame::StartItemUse(const ItemDefinition& item)
@@ -533,9 +529,10 @@ void PredationGame::HandleItemUse(uint8_t player, const ItemUseMessage& use)
             {
                 // A flare already burning is thrown
                 const bool second = item->use.kind == ItemUseKind::Flare && m_flareHeldBy.count(player) != 0;
-                m_remoteUses[player] = {item->id, second, 0.0f, second ? item->use.secondSeconds : item->use.seconds};
+                const bool onOther = use.target != 0xFF && use.target != player;
+                m_remoteUses[player] = {item->id, second, 0.0f, second ? item->use.secondSeconds : item->use.seconds, onOther};
                 PlayerSound(player, second ? item->use.secondSound : item->use.startSound, 0.7f);
-                event.other = second ? 1 : 0;
+                event.other = second ? 1 : onOther ? 2 : 0;
             }
             else
             {
@@ -688,7 +685,7 @@ void PredationGame::OnItemUsedEvent(const WorldEventMessage& event)
     case ItemUseMessage::Start:
     {
         const bool second = event.other == 1 && !item->use.secondMotion.empty();
-        m_remoteUses[event.player] = {item->id, second, 0.0f, second ? item->use.secondSeconds : item->use.seconds};
+        m_remoteUses[event.player] = {item->id, second, 0.0f, second ? item->use.secondSeconds : item->use.seconds, event.other == 2};
         if (!event.quiet)
         {
             PlayerSound(event.player, second ? item->use.secondSound : item->use.startSound, 0.7f);
@@ -761,7 +758,7 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
             const float was = avatar.itemDraw;
             avatar.itemDraw = std::min(avatar.itemDraw + dt / carried->draw.seconds, 1.0f);
             avatar.body.SetHeldItemPose(PoseOf(carried->draw, false, avatar.itemDraw));
-            PlayCues(carried->draw, was, avatar.itemDraw, avatar.body.HeldItemOrigin());
+            PlayCues(carried->draw, was, avatar.itemDraw, avatar.body.HeldItemOrigin(), 0.35f);
             return;
         }
         avatar.body.SetHeldItemPose(lit && carried != nullptr ? PoseOf(carried->use, false, 1.0f) : RadioRaised(glm::smoothstep(0.0f, 1.0f, avatar.radioRaise)));
@@ -779,10 +776,12 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
         avatar.body.SetHeldItemPose(item != nullptr && item->use.consumed ? PoseOf(item->draw, false, 0.0f) : ItemPose{});
         return;
     }
-    avatar.body.SetHeldItemPose(PoseOf(item->use, use.second, t));
+    ItemPose used = PoseOf(item->use, use.second, t);
+    used.onOther = use.onOther;
+    avatar.body.SetHeldItemPose(std::move(used));
     for (const ItemUse::Cue& cue : item->use.cues)
     {
-        if (!use.second && cue.at > before && cue.at <= t)
+        if (!use.second && cue.at > before && cue.at <= t && !cue.sound.empty())
         {
             PlayerSound(id, cue.sound, 0.6f);
         }

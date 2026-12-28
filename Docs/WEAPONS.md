@@ -117,7 +117,9 @@ back on everybody's screen.
 
 Each weapon has its own report (`Assets/Audio/gunshot_<key>`), a casing that lands a moment after each
 shot, a click on an empty trigger, and a reload in parts timed by `reload_sounds` and
-`reload_empty_sounds` in `weapons.json`: each a sound and a fraction of the way through. Everybody near
+`reload_empty_sounds` in `weapons.json`: each a sound and a fraction of the way through. A `push` turns
+the view, `[up, right, roll right]` in degrees, at the moment the hands meet the part; `cycle_sounds` does the same for a bolt or
+pump. Everybody near
 hears somebody else's reload from the progress already in their snapshot. See `Assets/Audio/README.md`.
 
 ## Not yet

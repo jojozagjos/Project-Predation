@@ -303,11 +303,30 @@ def kits():
         p.cyl("Glass", (0.0 + k * 0.016, 0.01, -0.03), 0.0055, 0.034, "z", 12)
         p.cyl("Steel", (0.0 + k * 0.016, 0.01, -0.01), 0.0045, 0.007, "z", 12)
     p.box("DarkPlastic", (-0.012, 0.002, -0.05), (0.06, 0.008, -0.004), 0.002)
-    with p.part("injector", (0.06, 0.016, 0.045)):
-        p.cyl("Plastic", (0.06, 0.016, 0.045), 0.0105, 0.082, "x", 18, bevel=0.002, tint=(1.0, 0.95, 0.75))
-        p.cyl("Plastic", (0.107, 0.016, 0.045), 0.009, 0.014, "x", 16, bevel=0.002, tint=ORANGE)
-        p.cyl("Steel", (0.013, 0.016, 0.045), 0.0045, 0.014, "x", 12)
-        p.box("Paper", (0.03, 0.0255, 0.037), (0.075, 0.0272, 0.053), 0)
+    # A cartridge for the suit's port, its nose to -x
+    nose, cy, cz = 0.006, 0.0185, 0.045
+    with p.part("cartridge", (nose, cy, cz)):
+        p.cyl("Steel", (nose + 0.007, cy, cz), 0.0078, 0.014, "x", 18, bevel=0.0015)
+        for s in (-1, 1):
+            p.box("Steel", (nose + 0.004, cy - 0.002, cz + s * 0.0078 - 0.002), (nose + 0.008, cy + 0.002, cz + s * 0.0078 + 0.002), 0.0005)
+        p.cyl("DarkPlastic", (nose + 0.022, cy, cz), 0.0135, 0.018, "x", 22, bevel=0.002)
+        p.cyl("Plastic", (nose + 0.026, cy, cz), 0.0139, 0.004, "x", 22, tint=ORANGE)
+        p.cyl("Glass", (nose + 0.055, cy, cz), 0.0112, 0.05, "x", 22)
+        for k in range(3):
+            an = math.radians(90 + k * 120)
+            y, z = cy + 0.0122 * math.cos(an), cz + 0.0122 * math.sin(an)
+            p.cyl("Steel", (nose + 0.055, y, z), 0.0013, 0.05, "x", 6)
+        p.cyl("DarkPlastic", (nose + 0.09, cy, cz), 0.0135, 0.022, "x", 22, bevel=0.0025)
+        for k in range(12):
+            an = math.radians(k * 30)
+            y, z = cy + 0.0134 * math.cos(an), cz + 0.0134 * math.sin(an)
+            p.cyl("DarkPlastic", (nose + 0.09, y, z), 0.0014, 0.015, "x", 5)
+    # What is in it, in three lengths that each run down into its collar, and the plunger behind
+    for k, name in enumerate(("fluid", "fluid_b", "fluid_c")):
+        with p.part(name, (nose, cy, cz)):
+            p.cyl("Plastic", (nose + 0.0387 + k * 0.0153, cy, cz), 0.0096, 0.0153, "x", 20, tint=(0.95, 0.42, 0.06))
+    with p.part("plunger", (nose, cy, cz)):
+        p.cyl("DarkPlastic", (nose + 0.0785, cy, cz), 0.0104, 0.003, "x", 20)
     p.box("DarkPlastic", (-w / 2 + 0.004, -0.004, z0 + 0.004), (w / 2 - 0.004, 0.004, d / 2 - 0.004), 0)
     p.tube("DarkPlastic", [(-0.05, 0, z0 + 0.004), (-0.05, 0, z0 - 0.022), (0.05, 0, z0 - 0.022), (0.05, 0, z0 + 0.004)], 0.008, 10, bend=0.014)
 
@@ -566,7 +585,19 @@ def crew_gear():
         for k in range(10):
             with q.at((0, s * 0.135, 0), yaw=36 * k):
                 q.box("Plastic", (0.031, -0.01, -0.002), (0.0335, 0.01, 0.002), 0, tint=(0.25, 0.5, 0.95))
-    return [p, q]
+
+    # The port on the suit's right sleeve, out of it along +y
+    r = Prop("suit_port", 72)
+    r.box("DarkPlastic", (-0.0175, -0.02, -0.031), (0.0175, 0.0035, 0.031), 0.005, 3)
+    r.lathe("Steel", [(0.0145, 0.0), (0.0145, 0.0065), (0.0135, 0.0075), (0.0095, 0.0075), (0.0085, 0.0065), (0.0085, 0.0)], seg=26)
+    r.cyl("DarkPlastic", (0, 0.0042, 0), 0.0088, 0.001, seg=18)
+    for x in (-0.0125, 0.0125):
+        for z in (-0.023, 0.023):
+            r.cyl("Steel", (x, 0.0036, z), 0.0024, 0.0014, seg=8)
+    r.box("Paper", (-0.009, 0.0032, 0.0185), (0.009, 0.0039, 0.0255), 0)
+    r.box("Plastic", (-0.0022, 0.0037, 0.0195), (0.0022, 0.0042, 0.0245), 0, tint=RED)
+    r.box("Plastic", (-0.0055, 0.0037, 0.0208), (0.0055, 0.0042, 0.0232), 0, tint=RED)
+    return [p, q, r]
 
 if __name__ == "__main__":
     export([containers, electronics, beacon, core_drill, survey_marker, kits, devices, samples, salvage, crew_gear], "items")

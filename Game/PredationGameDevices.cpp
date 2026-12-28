@@ -44,6 +44,7 @@ constexpr Face kPlanFace{{3, 12, 7}, {112, 238, 152}, {42, 104, 64}, {14, 40, 24
 constexpr Face kRadarFace = kPlanFace;
 constexpr Face kFinderFace = kPlanFace;
 constexpr Rgb kWhite{238, 246, 244};
+constexpr float kOreMetres = 90.0f;
 constexpr Rgb kCrew{236, 220, 120};
 
 // As tall as the screen on the thing is, for its width (ScreenMesh)
@@ -125,6 +126,25 @@ void Glow(ScreenCanvas& canvas, const glm::vec2& at, float radius, Rgb colour, f
     canvas.Disc(at, radius * 0.45f, kWhite, bright);
 }
 
+Rgb Dimmed(Rgb colour, float by)
+{
+    const auto part = [by](uint8_t value) { return static_cast<uint8_t>(std::lround(static_cast<float>(value) * by)); };
+    return {part(colour.r), part(colour.g), part(colour.b)};
+}
+
+// An ore's colour as bright as a screen has it, and its name in a word
+Rgb OreColour(const ResourceDef& ore)
+{
+    const glm::vec3 bright = ore.color * (245.0f / std::max({ore.color.r, ore.color.g, ore.color.b, 0.01f}));
+    return {static_cast<uint8_t>(bright.r), static_cast<uint8_t>(bright.g), static_cast<uint8_t>(bright.b)};
+}
+std::string OreName(const ResourceDef& ore)
+{
+    std::string name = ore.name.substr(0, ore.name.find(' '));
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return name;
+}
+
 } // namespace
 
 void PredationGame::BuildDeviceFaces()
@@ -172,11 +192,17 @@ void PredationGame::BuildDeviceFaces()
         }
         else if (item->device == "ore")
         {
-            for (int row = 0; row < 4; ++row)
+            const Fan fan(canvas);
+            fan.Draw(canvas, face, {{0.33f, ""}, {0.66f, ""}, {1.0f, ""}});
+            int marked = 0;
+            for (const char* ore : {"res_iron", "res_copper", "res_helium3"})
             {
-                const float y = 70.0f + 78.0f * static_cast<float>(row);
-                canvas.Fill(18.0f, y + 34.0f, static_cast<float>(kScreenWide) - 18.0f, y + 54.0f, face.faint);
-                canvas.Fill(18.0f, y + 34.0f, 18.0f + 60.0f * static_cast<float>(4 - row), y + 54.0f, face.ink);
+                if (const ResourceDef* def = m_resourceRules.Find(ore))
+                {
+                    const glm::vec2 at = fan.At(glm::radians(-24.0f + 22.0f * static_cast<float>(marked)), marked == 1 ? 0.8f : 0.5f);
+                    canvas.FillQuad(at + glm::vec2(0.0f, -10.0f), at + glm::vec2(10.0f, 0.0f), at + glm::vec2(0.0f, 10.0f), at + glm::vec2(-10.0f, 0.0f), OreColour(*def));
+                }
+                ++marked;
             }
             Header(canvas, face, "ORE");
         }
@@ -1032,41 +1058,45 @@ void PredationGame::DrawWideScreen(ImageData& out, int high, const glm::vec3& he
     out = std::move(canvas.image);
 }
 
-std::vector<PredationGame::OreReading> PredationGame::OreReadings(const glm::vec3& here, float yaw) const
+const ResourceDef* PredationGame::OreIn(const Deposit& deposit) const
 {
-    constexpr float kReach = 90.0f;
-    std::vector<OreReading> readings;
-    for (const ResourceDef& def : m_resourceRules.All())
+    // What is dug, not what grows or what is left indoors
+    return deposit.units > 0 && deposit.key != "res_biomass" && deposit.key.rfind("res_", 0) == 0 ? m_resourceRules.Find(deposit.key) : nullptr;
+}
+
+std::vector<const ResourceDef*> PredationGame::OreKinds() const
+{
+    std::vector<const ResourceDef*> kinds;
+    for (const Deposit& deposit : m_deposits)
     {
-        // What is dug, not what grows or what is left indoors
-        if (def.key.rfind("res_", 0) != 0 || def.key == "res_biomass")
+        if (const ResourceDef* ore = OreIn(deposit); ore != nullptr && std::find(kinds.begin(), kinds.end(), ore) == kinds.end())
+        {
+            kinds.push_back(ore);
+        }
+    }
+    // Always in the same order
+    std::sort(kinds.begin(), kinds.end(), [](const ResourceDef* a, const ResourceDef* b) { return a->value < b->value; });
+    return kinds;
+}
+
+std::vector<PredationGame::OreMark> PredationGame::OreMarks(const glm::vec3& here, float yaw) const
+{
+    std::vector<OreMark> marks;
+    for (const Deposit& deposit : m_deposits)
+    {
+        const float metres = glm::distance(deposit.at, here);
+        const ResourceDef* ore = metres <= kOreMetres ? OreIn(deposit) : nullptr;
+        if (ore == nullptr)
         {
             continue;
         }
-        OreReading reading;
-        reading.key = def.key;
-        reading.name = def.name.substr(0, def.name.find(' '));
-        std::transform(reading.name.begin(), reading.name.end(), reading.name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        for (const Deposit& deposit : m_deposits)
-        {
-            const float metres = glm::distance(deposit.at, here);
-            if (deposit.key != def.key || deposit.units <= 0 || metres > kReach)
-            {
-                continue;
-            }
-            // Strongest straight ahead, a trace of it from behind
-            const float bearing = std::remainder(std::atan2(deposit.at.x - here.x, -(deposit.at.z - here.z)) - yaw, glm::two_pi<float>());
-            const float ahead = metres < 2.5f ? 1.0f : glm::mix(0.12f, 1.0f, std::pow(std::max(std::cos(bearing), 0.0f), 3.0f));
-            const float strength = std::pow(1.0f - metres / kReach, 1.4f) * ahead;
-            if (strength > reading.strength)
-            {
-                reading.strength = strength;
-                reading.metres = metres;
-            }
-        }
-        readings.push_back(std::move(reading));
+        // Strongest straight ahead, a trace of it from behind
+        const float bearing = std::remainder(std::atan2(deposit.at.x - here.x, -(deposit.at.z - here.z)) - yaw, glm::two_pi<float>());
+        const float ahead = metres < 2.5f ? 1.0f : glm::mix(0.12f, 1.0f, std::pow(std::max(std::cos(bearing), 0.0f), 3.0f));
+        marks.push_back({ore, metres, bearing, std::pow(1.0f - metres / kOreMetres, 1.4f) * ahead});
     }
-    return readings;
+    std::sort(marks.begin(), marks.end(), [](const OreMark& a, const OreMark& b) { return a.metres < b.metres; });
+    return marks;
 }
 
 void PredationGame::DrawOreScreen(ImageData& out, int high, const glm::vec3& here, float yaw, float flash) const
@@ -1074,41 +1104,100 @@ void PredationGame::DrawOreScreen(ImageData& out, int high, const glm::vec3& her
     const Face& face = kRadarFace;
     ScreenCanvas canvas(kScreenWide, high);
     canvas.Clear(face.glass);
-    const std::vector<OreReading> readings = OreReadings(here, yaw);
-    float most = 0.0f;
-    for (const OreReading& reading : readings)
+    const Fan fan(canvas);
+    fan.Draw(canvas, face, {{30.0f / kOreMetres, "30"}, {60.0f / kOreMetres, "60"}, {1.0f, "90"}});
+    // Over and back, a glow behind it
+    constexpr float kSweepSeconds = 1.6f;
+    const float over = std::fmod(m_deviceClock / kSweepSeconds, 2.0f);
+    const float way = over < 1.0f ? 1.0f : -1.0f;
+    const float sweep = kFanHalf * (over < 1.0f ? over * 2.0f - 1.0f : 3.0f - over * 2.0f);
+    for (int trail = 0; trail < 14; ++trail)
     {
-        most = std::max(most, reading.strength);
-    }
-    const float each = (static_cast<float>(high) - 56.0f) / static_cast<float>(std::max<size_t>(readings.size(), 1));
-    const float wide = static_cast<float>(kScreenWide) - 36.0f;
-    for (size_t r = 0; r < readings.size(); ++r)
-    {
-        const OreReading& reading = readings[r];
-        const float y = 56.0f + each * static_cast<float>(r);
-        const bool strongest = reading.strength > 0.02f && reading.strength >= most;
-        const Rgb ink = strongest ? face.lit : reading.strength > 0.02f ? face.ink : face.dim;
-        canvas.Text(18, static_cast<int>(y), reading.name.c_str(), ink, 4);
-        // How far, once it is plain
-        if (reading.strength > 0.25f)
+        const float at = sweep - way * glm::radians(1.4f) * static_cast<float>(trail);
+        if (std::abs(at) <= kFanHalf)
         {
-            char number[16];
-            std::snprintf(number, sizeof(number), "%dM", static_cast<int>(std::lround(reading.metres)));
-            canvas.Text(kScreenWide - 18 - canvas.TextWidth(number, 4), static_cast<int>(y), number, ink, 4);
-        }
-        const float top = y + 36.0f;
-        const float foot = y + each - 16.0f;
-        // A bar in cells, its needle jumping a little as it counts
-        constexpr int kCells = 20;
-        const float shown = reading.strength > 0.02f ? reading.strength + 0.03f * std::sin(m_deviceClock * 11.0f + static_cast<float>(r) * 2.0f) : 0.0f;
-        for (int cell = 0; cell < kCells; ++cell)
-        {
-            const float x = 18.0f + wide * static_cast<float>(cell) / kCells;
-            const bool on = (static_cast<float>(cell) + 0.5f) / kCells < shown;
-            canvas.Fill(x, top, x + wide / kCells - 3.0f, foot, on ? ink : face.faint);
+            canvas.Stroke(fan.At(at, 0.06f), fan.At(at, 0.99f), trail == 0 ? 3.0f : 6.0f, face.ink, trail == 0 ? 0.9f : 0.2f * (1.0f - static_cast<float>(trail) / 14.0f));
         }
     }
-    canvas.Disc({static_cast<float>(kScreenWide) - 26.0f, 21.0f}, 8.0f, face.lit, flash);
+    const std::vector<OreMark> marks = OreMarks(here, yaw);
+    const std::vector<const ResourceDef*> kinds = OreKinds();
+    // What it is pointed at, or else the nearest in sight of it
+    const OreMark* picked = nullptr;
+    float best = 1.0e9f;
+    for (const OreMark& mark : marks)
+    {
+        const float off = std::abs(mark.bearing) / glm::radians(8.0f);
+        const float score = mark.metres / kOreMetres + (off < 1.0f ? 0.5f * off : 2.0f + off);
+        if (std::abs(mark.bearing) <= kFanHalf && score < best)
+        {
+            best = score;
+            picked = &mark;
+        }
+    }
+    // Farthest first, so the near ones lie over them
+    for (auto mark = marks.rbegin(); mark != marks.rend(); ++mark)
+    {
+        if (std::abs(mark->bearing) > kFanHalf)
+        {
+            continue;
+        }
+        const Rgb colour = OreColour(*mark->ore);
+        const glm::vec2 at = fan.At(mark->bearing, std::max(mark->metres / kOreMetres, 0.08f));
+        // Lit as the sweep goes by it, then fading
+        const float gone = (sweep - mark->bearing) * way;
+        const float since = gone >= 0.0f ? gone : 2.0f * kFanHalf + gone + 2.0f * (kFanHalf + mark->bearing * way);
+        const float lit = std::clamp(1.0f - 0.55f * since / kFanHalf, 0.45f, 1.0f);
+        const float size = 9.0f;
+        canvas.Disc(at, size * 2.6f, colour, 0.45f * lit, true);
+        canvas.FillQuad(at + glm::vec2(0.0f, -size), at + glm::vec2(size, 0.0f), at + glm::vec2(0.0f, size), at + glm::vec2(-size, 0.0f), Dimmed(colour, lit));
+        if (&*mark == picked)
+        {
+            canvas.Ring(at, 17.0f + 6.0f * (1.0f - flash), 2.5f, face.lit, 0.55f + 0.45f * flash);
+        }
+    }
+    const float middle = kScreenWide * 0.5f;
+    if (picked != nullptr)
+    {
+        const std::string name = OreName(*picked->ore);
+        char number[16];
+        std::snprintf(number, sizeof(number), "%d", static_cast<int>(std::lround(picked->metres)));
+        const Rgb colour = OreColour(*picked->ore);
+        const int scale = FitScale(canvas, name, 5, 200);
+        canvas.Text(18, 80 - (7 * scale) / 2, name.c_str(), colour, scale);
+        canvas.Text(kScreenWide - 46 - canvas.TextWidth(number, 7), 56, number, face.ink, 7);
+        canvas.Text(kScreenWide - 38, 84, "M", face.dim, 3);
+    }
+    else if (!marks.empty())
+    {
+        // Off the fan: which way to turn
+        const float turn = marks.front().bearing > 0.0f ? 1.0f : -1.0f;
+        for (int mark = 0; mark < 3; ++mark)
+        {
+            const glm::vec2 tip{middle + turn * (124.0f + 20.0f * static_cast<float>(mark)), fan.apex.y - 40.0f};
+            const float lit = std::clamp(0.3f + flash * (1.2f - 0.3f * static_cast<float>(mark)), 0.0f, 1.0f);
+            canvas.Stroke(tip - glm::vec2(turn * 13.0f, 15.0f), tip, 5.0f, face.lit, lit);
+            canvas.Stroke(tip - glm::vec2(turn * 13.0f, -15.0f), tip, 5.0f, face.lit, lit);
+        }
+    }
+    else
+    {
+        Middled(canvas, middle, 70, kinds.empty() ? "NO ORE" : "NONE NEAR", face.dim, 4);
+    }
+    // Every kind there is on the site, near or not
+    if (!kinds.empty())
+    {
+        canvas.Text(18, 116, "ON SITE", face.dim, 2);
+        for (size_t k = 0; k < kinds.size() && k < 4; ++k)
+        {
+            const Rgb colour = OreColour(*kinds[k]);
+            const glm::vec2 at{27.0f + 180.0f * static_cast<float>(k % 2), 148.0f + 26.0f * static_cast<float>(k / 2)};
+            constexpr float kSize = 8.0f;
+            canvas.FillQuad(at + glm::vec2(0.0f, -kSize), at + glm::vec2(kSize, 0.0f), at + glm::vec2(0.0f, kSize), at + glm::vec2(-kSize, 0.0f), colour);
+            const std::string name = OreName(*kinds[k]);
+            const int scale = FitScale(canvas, name, 3, 150);
+            canvas.Text(static_cast<int>(at.x) + 17, static_cast<int>(at.y) - (7 * scale) / 2, name.c_str(), colour, scale);
+        }
+    }
     Header(canvas, face, "ORE");
     canvas.Lines();
     out = std::move(canvas.image);
@@ -1411,9 +1500,9 @@ void PredationGame::UpdateDevices(float dt)
         if (ore && !CinematicHoldsPlayers() && !m_cine.Active())
         {
             float most = 0.0f;
-            for (const OreReading& reading : OreReadings(holder.at, holder.yaw))
+            for (const OreMark& mark : OreMarks(holder.at, holder.yaw))
             {
-                most = std::max(most, reading.strength);
+                most = std::max(most, mark.strength);
             }
             screen.beepIn -= dt;
             if (most > 0.02f && screen.beepIn <= 0.0f)
