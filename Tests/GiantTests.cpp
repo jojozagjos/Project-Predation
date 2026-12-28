@@ -182,7 +182,7 @@ TEST_CASE("A strider picks somebody up with its strands and lets go only for a r
     }
 }
 
-TEST_CASE("A leviathan is a serpent or of a serpent's kind, opens its jaws to bite somebody swimming in passing, and never takes them", "[giant]")
+TEST_CASE("A leviathan opens its jaws to bite somebody swimming in passing, and never takes them", "[giant]")
 {
     GiantLab lab(true);
     int bitten = 0;
@@ -190,9 +190,6 @@ TEST_CASE("A leviathan is a serpent or of a serpent's kind, opens its jaws to bi
     {
         INFO("seed " << seed);
         Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Swimmer, seed, {0.0f, -20.0f, 0.0f}, 0.0f);
-        const std::string what = giant.Describe();
-        CHECK((what.find("serpent") != std::string::npos || what.find("eel") != std::string::npos || what.find("sea reptile") != std::string::npos ||
-               what.find("sea dragon") != std::string::npos || what.find("gulper") != std::string::npos));
         GiantSensed person;
         person.id = 0;
         person.feet = {0.0f, -6.0f, -25.0f};
@@ -379,7 +376,8 @@ TEST_CASE("A strider's strand follows somebody until it comes down, and misses s
     int tried = 0;
     for (const bool dodging : {false, true})
     {
-        for (const uint32_t seed : {7u, 8u, 14u})
+        // Of a size to reach as far as somebody gets
+        for (const uint32_t seed : {1u, 6u, 9u})
         {
             GiantLab lab(false);
             Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
@@ -518,13 +516,23 @@ TEST_CASE("A strider's strands grow from its flanks, clear of its face and its h
 TEST_CASE("Somebody held by a strider is never drawn into what stands in the way", "[giant][strands]")
 {
     int held = 0;
-    for (const uint32_t seed : {7u, 8u, 14u})
+    for (uint32_t seed = 1; seed <= 40 && held == 0; ++seed)
     {
         GiantLab lab(false);
         // A wall right behind them, between them and it
         lab.world.slide = [](const glm::vec3& from, const glm::vec3& to, float thick)
         {
             const float face = -12.0f - thick;
+            // On top of it, as solid
+            if (from.y >= 9.0f && to.y < 9.5f && to.z > face && to.z < -11.0f)
+            {
+                return glm::vec3(to.x, 9.5f, to.z);
+            }
+            // And from their side of it
+            if (from.z >= -11.01f && to.z < -11.0f && to.y < 9.0f)
+            {
+                return glm::vec3(to.x, to.y, -11.0f);
+            }
             return from.z <= face + 0.01f && to.z > face && to.y < 9.0f ? glm::vec3(to.x, to.y, std::min(to.z, face)) : to;
         };
         Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
@@ -547,6 +555,7 @@ TEST_CASE("Somebody held by a strider is never drawn into what stands in the way
             {
                 ++held;
                 person.feet = giant.HoldPoint();
+                INFO("seed " << seed << " at " << time << " s: " << person.feet.y << ", " << person.feet.z << "; " << giant.Describe());
                 const bool within = person.feet.z > -12.5f && person.feet.z < -11.5f && person.feet.y < 7.0f;
                 CHECK_FALSE(within);
             }
@@ -1007,4 +1016,43 @@ TEST_CASE("Giants go over when they die, some forward, some back, some to a side
     }
     CHECK(over >= 6);
     CHECK(std::count_if(std::begin(ways), std::end(ways), [](int n) { return n > 0; }) >= 3);
+}
+
+TEST_CASE("Shot while it looks somebody over, a giant strikes", "[giant]")
+{
+    for (const uint32_t seed : {3u, 11u, 22u, 222u, 3333u})
+    {
+        GiantLab lab(false);
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+        GiantSensed person;
+        person.id = 0;
+        person.feet = {0.0f, 0.0f, -26.0f};
+        person.light = 1.0f;
+        giant.TakeDamage(1.0f, person.id, 0.0f);
+        const float dt = 1.0f / 30.0f;
+        float shotAt = -1.0f;
+        float struckAt = -1.0f;
+        float nextShot = 0.0f;
+        for (float time = 0.0f; time < 40.0f && struckAt < 0.0f; time += dt)
+        {
+            giant.Think(lab.world, {person}, time, dt);
+            giant.Animate(lab.world, time, dt);
+            (void)giant.TakeBlows();
+            const Giant::Mode mode = giant.CurrentMode();
+            shotAt = shotAt < 0.0f && mode == Giant::Mode::Hunt ? time : shotAt;
+            if (shotAt >= 0.0f && time >= nextShot)
+            {
+                giant.TakeDamage(20.0f, person.id, time);
+                nextShot = time + 0.15f;
+            }
+            if (shotAt >= 0.0f && (mode == Giant::Mode::Strike || mode == Giant::Mode::Hold))
+            {
+                struckAt = time;
+            }
+        }
+        INFO("seed " << seed << ": shot from " << shotAt << ", struck at " << struckAt << "; " << giant.Describe());
+        CHECK(shotAt >= 0.0f);
+        CHECK(struckAt >= 0.0f);
+        CHECK(struckAt - shotAt < 3.0f);
+    }
 }

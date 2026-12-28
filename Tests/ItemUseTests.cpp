@@ -59,7 +59,6 @@ TEST_CASE("What an item's use does, by its name", "[items][use]")
         CHECK(item->use.motion.front().t == 0.0f);
         CHECK(item->use.motion.back().t == 1.0f);
         CHECK(glm::length(item->use.motion.front().offset) < 0.001f);
-        CHECK(item->benchCount >= 1);
     }
     CHECK(items.Find("medkit")->use.consumed);
     CHECK(items.Find("medkit")->use.amount > 20.0f);
@@ -304,56 +303,58 @@ TEST_CASE("How far the ice has cracked is told whole, and how thick the gas was 
     CHECK(back.amount == 1.0f);
 }
 
-TEST_CASE("Every item but the mission's drive is on both equipment benches", "[items][world]")
+TEST_CASE("Every item is taken out and put away in a way of its own", "[items]")
 {
-    PhysicsWorld physics;
-    PhysicsWorld::Settings settings;
-    settings.workerThreads = 1;
-    REQUIRE(physics.Init(settings));
-    Scene scene;
-    MeshLibrary meshes;
-    meshes.SetHeadless(true);
-    InteractionSystem interactions;
     ItemDatabase items;
     REQUIRE(items.LoadFromFile(ItemsFile()));
-    WorldObjects world;
-    world.Build(scene, meshes, physics, interactions, items, nullptr);
-
-    const auto onBench = [&](const glm::vec3& centre, float halfLength)
-    {
-        std::map<ItemId, int> found;
-        for (const WorldObjects::Pickup& pickup : world.Pickups())
-        {
-            const Transform* transform = scene.GetTransform(pickup.entity);
-            if (pickup.alive && transform != nullptr && std::abs(transform->position.x - centre.x) < halfLength &&
-                std::abs(transform->position.z - centre.z) < 1.0f)
-            {
-                found[pickup.item] += pickup.count;
-            }
-        }
-        return found;
-    };
-    const std::map<ItemId, int> test = onBench({TestMapSpec::kEquipmentBayX, 0.0f, TestMapSpec::kBayZ + 1.3f}, 2.6f);
-    const std::map<ItemId, int> lab = onBench(LabSpec::kBench, 2.6f);
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(ItemsFile().parent_path() / "weapons.json"));
+    std::vector<const ItemDefinition*> held;
     for (const ItemDefinition& item : items.All())
     {
-        if (item.id == kInvalidItem)
+        if (item.id == kInvalidItem || weapons.ForItem(item.key) != kInvalidWeapon)
         {
             continue;
         }
         INFO(item.key);
-        // Except what is only ever had from somewhere in the world
-        if (item.benchCount == 0)
+        REQUIRE(item.draw.motion.size() >= 3);
+        REQUIRE(item.stow.motion.size() >= 3);
+        CHECK(item.draw.seconds < 1.3f);
+        CHECK(item.stow.seconds < 0.7f);
+        // From out of sight to just as it is held, and back
+        for (const ItemUse* move : {&item.draw, &item.stow})
         {
-            CHECK(test.count(item.id) == 0);
-            CHECK(lab.count(item.id) == 0);
-            continue;
+            CHECK(move->motion.front().t == 0.0f);
+            CHECK(move->motion.back().t == 1.0f);
         }
-        CHECK(test.count(item.id) == 1);
-        CHECK(lab.count(item.id) == 1);
-        if (lab.count(item.id) == 1)
+        const ItemMotionKey& up = item.draw.motion.back();
+        const ItemMotionKey& down = item.stow.motion.front();
+        CHECK(glm::length(up.offset) + glm::length(up.turn) == 0.0f);
+        CHECK(glm::length(down.offset) + glm::length(down.turn) == 0.0f);
+        CHECK(item.draw.motion.front().offset.y < -0.15f);
+        CHECK(item.stow.motion.back().offset.y < -0.2f);
+        held.push_back(&item);
+    }
+    CHECK(held.size() > 30);
+    // No two alike
+    const auto apart = [](const ItemUse& a, const ItemUse& b)
+    {
+        float most = 0.0f;
+        for (int i = 0; i <= 10; ++i)
         {
-            CHECK(lab.at(item.id) == item.benchCount);
+            const ItemMotionKey x = SampleMotion(a.motion, static_cast<float>(i) * 0.1f);
+            const ItemMotionKey y = SampleMotion(b.motion, static_cast<float>(i) * 0.1f);
+            most = std::max(most, glm::distance(x.offset, y.offset) * 100.0f + glm::distance(x.turn, y.turn));
+        }
+        return most;
+    };
+    for (size_t i = 0; i < held.size(); ++i)
+    {
+        for (size_t k = i + 1; k < held.size(); ++k)
+        {
+            INFO(held[i]->key << " and " << held[k]->key);
+            CHECK(apart(held[i]->draw, held[k]->draw) > 12.0f);
+            CHECK(apart(held[i]->stow, held[k]->stow) > 6.0f);
         }
     }
 }

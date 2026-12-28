@@ -103,6 +103,24 @@ std::vector<ItemMotionKey> ReadLeft(const nlohmann::json& keys)
     return motion;
 }
 
+// How it is moved, its pieces, the left hand and what is heard
+void ReadHandling(const nlohmann::json& from, ItemUse& out)
+{
+    out.motion = ReadMotion(from.value("motion", nlohmann::json::array()));
+    const nlohmann::json pieces = from.value("pieces", nlohmann::json::object());
+    for (const auto& [name, keys] : pieces.items())
+    {
+        out.pieces.push_back({name, ReadMotion(keys)});
+    }
+    out.left = ReadLeft(from.value("left", nlohmann::json::array()));
+    const std::string grip = from.value("left_grip", std::string());
+    out.leftGrip = grip == "fist" ? WorkGrip::Fist : grip == "point" ? WorkGrip::Point : WorkGrip::Pinch;
+    for (const nlohmann::json& cue : from.value("sounds", nlohmann::json::array()))
+    {
+        out.cues.push_back({cue.value("at", 0.0f), cue.value("sound", std::string())});
+    }
+}
+
 nlohmann::json WriteMotion(const std::vector<ItemMotionKey>& motion)
 {
     nlohmann::json keys = nlohmann::json::array();
@@ -241,7 +259,7 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         definition.key = entry["key"].get<std::string>();
         for (const std::string& key :
              UnknownKeys(entry, {"key", "handle", "name", "max_stack", "mass", "shape", "size", "color", "roughness", "metallic",
-                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "hold_at", "hold_grip", "use", "bench_count", "device", "body", "loadout", "blurb", "two_handed", "water"}))
+                                 "emissive", "hold_offset", "hold_rotation", "hold_hand", "hold_support", "hold_at", "hold_grip", "use", "draw", "stow", "device", "body", "loadout", "blurb", "two_handed", "water", "job"}))
         {
             m_warnings.push_back(definition.key + ": " + key);
             PRED_LOG_WARN(Gameplay, "items.json: '{}' has a key nothing reads, '{}' -- a typo?", definition.key, key);
@@ -300,12 +318,20 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
         {
             definition.holdGrip = grip == "fist" ? HoldGrip::Fist : grip == "edge" ? HoldGrip::Edge : HoldGrip::Side;
         }
-        definition.benchCount = std::max(0, entry.value("bench_count", 1));
         definition.device = entry.value("device", std::string());
         definition.body = entry.value("body", std::string());
         definition.loadoutMax = std::max(0, entry.value("loadout", 0));
+        definition.job = entry.value("job", false);
         definition.blurb = entry.value("blurb", std::string());
         definition.twoHanded = entry.value("two_handed", false);
+        for (const auto& [name, out] : {std::pair{"draw", &definition.draw}, std::pair{"stow", &definition.stow}})
+        {
+            if (const auto move = entry.find(name); move != entry.end() && move->is_object())
+            {
+                out->seconds = std::max(move->value("seconds", 0.5f), 0.05f);
+                ReadHandling(*move, *out);
+            }
+        }
         if (const auto use = entry.find("use"); use != entry.end() && use->is_object())
         {
             ItemUse& out = definition.use;
@@ -317,20 +343,8 @@ bool ItemDatabase::LoadFromFile(const std::filesystem::path& file)
             out.doneSound = use->value("done_sound", std::string());
             out.secondSeconds = std::max(use->value("second_seconds", 0.5f), 0.05f);
             out.secondSound = use->value("second_sound", std::string());
-            out.motion = ReadMotion(use->value("motion", nlohmann::json::array()));
             out.secondMotion = ReadMotion(use->value("second_motion", nlohmann::json::array()));
-            const nlohmann::json pieces = use->value("pieces", nlohmann::json::object());
-            for (const auto& [name, keys] : pieces.items())
-            {
-                out.pieces.push_back({name, ReadMotion(keys)});
-            }
-            out.left = ReadLeft(use->value("left", nlohmann::json::array()));
-            const std::string grip = use->value("left_grip", std::string());
-            out.leftGrip = grip == "fist" ? WorkGrip::Fist : grip == "point" ? WorkGrip::Point : WorkGrip::Pinch;
-            for (const nlohmann::json& cue : use->value("sounds", nlohmann::json::array()))
-            {
-                out.cues.push_back({cue.value("at", 0.0f), cue.value("sound", std::string())});
-            }
+            ReadHandling(*use, out);
             if (out.kind == ItemUseKind::None && use->contains("kind"))
             {
                 PRED_LOG_WARN(Gameplay, "Item '{}' has a use of a kind nothing knows: '{}'", definition.key,

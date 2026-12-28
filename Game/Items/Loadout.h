@@ -18,20 +18,27 @@ using Loadout = std::vector<LoadoutPick>;
 
 namespace Loadouts
 {
+// Where a kit comes from: the locker, so many of each; a campaign's armoury, as many as are aboard; or anything at all
+enum class Source : uint8_t
+{
+    Locker,
+    Armoury,
+    Everything
+};
 // Everything the locker issues, in items.json's order
-std::vector<ItemId> Issued(const ItemDatabase& items);
+std::vector<ItemId> Issued(const ItemDatabase& items, Source source = Source::Locker);
 
 // How many slots a kit takes
 int SlotsFor(const ItemDatabase& items, const Loadout& kit);
 
 // Made into something that could be drawn
-Loadout Clamp(const ItemDatabase& items, const Loadout& kit, int slots, bool capped = true);
+Loadout Clamp(const ItemDatabase& items, const Loadout& kit, int slots, Source source = Source::Locker);
 
 // The slots taken up by what did not come from the locker, which stays when a kit is drawn
-int KeptSlots(const ItemDatabase& items, const Inventory& inventory);
+int KeptSlots(const ItemDatabase& items, const Inventory& inventory, Source source = Source::Locker);
 
 // Hands back everything that came from the locker and takes `kit` instead
-Loadout Draw(const ItemDatabase& items, Inventory& inventory, const Loadout& kit, bool capped = true);
+Loadout Draw(const ItemDatabase& items, Inventory& inventory, const Loadout& kit, Source source = Source::Locker);
 
 // As text, for remembering between games
 std::string ToText(const ItemDatabase& items, const Loadout& kit);

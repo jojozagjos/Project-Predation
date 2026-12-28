@@ -102,6 +102,7 @@ bool SettingsRow(const char* name, const char* setting = nullptr)
 struct QualityPreset
 {
     const char* name;
+    float scale; // how big the world is drawn (r.scale)
     float shadowDistance;
     float grass;   // how thick the grass is drawn (r.grass)
     float weather; // how much of what falls is drawn (r.weather)
@@ -114,10 +115,11 @@ struct QualityPreset
 
 // What each word means, in the settings it sets
 constexpr QualityPreset kPresets[] = {
-    {"Low", 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f, false},
-    {"Medium", 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f, true},
-    {"High", 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f, true},
-    {"Ultra", 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f, true},
+    {"Very low", 0.6f, 24.0f, 0.2f, 0.3f, false, 10.0f, 0, 0.0f, false},
+    {"Low", 0.8f, 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f, false},
+    {"Medium", 1.0f, 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f, true},
+    {"High", 1.0f, 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f, true},
+    {"Ultra", 1.0f, 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f, true},
 };
 
 int GetSettingInt(const char* name, int fallback)
@@ -705,6 +707,7 @@ void PredationGame::DrawSettings()
     if (tab("Graphics"))
     {
         ImGui::BeginChild("##graphics");
+        const float scale = GetSettingFloat("r.scale", 1.0f);
         const float shadowDistance = GetSettingFloat("r.shadow_distance", 64.0f);
         const float grass = GetSettingFloat("r.grass", 1.0f);
         const float weather = GetSettingFloat("r.weather", 1.0f);
@@ -718,7 +721,7 @@ void PredationGame::DrawSettings()
         const char* presetName = "Custom";
         for (const QualityPreset& preset : kPresets)
         {
-            if (std::abs(preset.shadowDistance - shadowDistance) < 0.5f && std::abs(preset.grass - grass) < 0.01f &&
+            if (std::abs(preset.scale - scale) < 0.005f && std::abs(preset.shadowDistance - shadowDistance) < 0.5f && std::abs(preset.grass - grass) < 0.01f &&
                 std::abs(preset.weather - weather) < 0.01f && preset.reflections == reflections &&
                 std::abs(preset.reflectionDistance - reflectionDistance) < 0.5f && preset.msaa == msaa && std::abs(preset.ambientOcclusion - ambientOcclusion) < 0.01f &&
                 preset.clouds == clouds)
@@ -736,6 +739,7 @@ void PredationGame::DrawSettings()
                 {
                     if (ImGui::Selectable(preset.name, std::strcmp(preset.name, presetName) == 0))
                     {
+                        SetSetting("r.scale", std::to_string(preset.scale));
                         SetSetting("r.shadow_distance", std::to_string(preset.shadowDistance));
                         SetSetting("r.grass", std::to_string(preset.grass));
                         SetSetting("r.weather", std::to_string(preset.weather));
@@ -750,11 +754,22 @@ void PredationGame::DrawSettings()
             }
             ImGui::PopID();
 
+            ImGui::PushID("scale");
+            SettingsRow("3D resolution", "r.scale");
+            {
+                float value = scale * 100.0f;
+                if (ImGui::SliderFloat("##v", &value, 40.0f, 100.0f, "%.0f%%"))
+                {
+                    SetSetting("r.scale", std::to_string(std::round(value) / 100.0f));
+                }
+            }
+            ImGui::PopID();
+
             ImGui::PushID("shadowdistance");
             SettingsRow("Shadow distance", "r.shadow_distance");
             {
                 float value = shadowDistance;
-                if (ImGui::SliderFloat("##v", &value, 40.0f, 128.0f, "%.0f m"))
+                if (ImGui::SliderFloat("##v", &value, 20.0f, 128.0f, "%.0f m"))
                 {
                     SetSetting("r.shadow_distance", std::to_string(value));
                 }

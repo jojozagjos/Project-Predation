@@ -147,7 +147,8 @@ public:
     void Shutdown();
 
     // Makes sure the targets match the window and the multisampling
-    bgfx::FrameBufferHandle Prepare(int width, int height, int msaa);
+    // Its targets so big, its picture shown over a window so big
+    bgfx::FrameBufferHandle Prepare(int width, int height, int msaa, int windowWidth, int windowHeight);
 
     // How far aside this frame is drawn (Renderer::SetJitter)
     glm::vec2 NextJitter();
@@ -265,6 +266,8 @@ private:
     std::array<bgfx::TextureHandle, kBloomLevels> m_bloomColor{};
     std::array<int, kBloomLevels> m_bloomWidth{};
     std::array<int, kBloomLevels> m_bloomHeight{};
+    int m_windowWidth = 0;
+    int m_windowHeight = 0;
     int m_width = 0;
     int m_height = 0;
     int m_msaa = -1;

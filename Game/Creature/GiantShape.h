@@ -18,7 +18,6 @@ public:
         Torso,  // a chest and hips with next to nothing between
         Sacs,   // swollen, in bags
         Column, // on end
-        Long,   // many legs down both sides
         Count
     };
 
@@ -42,7 +41,6 @@ private:
     float Torso(const glm::vec3& p) const;
     float Sacs(const glm::vec3& p) const;
     float Column(const glm::vec3& p) const;
-    float Long(const glm::vec3& p) const;
 
     struct Bag
     {

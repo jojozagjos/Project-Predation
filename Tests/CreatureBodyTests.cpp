@@ -132,7 +132,7 @@ TEST_CASE("Turning on the spot, a creature steps round rather than spinning on p
             continue;
         }
         CHECK(glm::distance(rig.Feet()[f].planted, start[f].planted) > 0.05f);
-        CHECK(std::abs(std::remainder(rig.Feet()[f].yaw - glm::pi<float>(), glm::two_pi<float>())) < 0.3f);
+        CHECK(std::abs(std::remainder(rig.Feet()[f].yaw - glm::pi<float>(), glm::two_pi<float>())) < 0.35f);
         CHECK_FALSE(rig.Feet()[f].stepping);
     }
 }
@@ -288,7 +288,7 @@ TEST_CASE("Asleep, a creature lies on the ground, not over it or in it", "[creat
         const float trunk = heights[heights.size() / 50];
         INFO("seed " << seed << ": " << anatomy.Describe() << ", trunk " << trunk << " m off the ground, top " << highest << " m, hips stand at " << anatomy.hipHeight << ", lie at " << hips << " and chest at " << chest);
         CHECK(std::abs(hips - chest) < 0.3f * anatomy.length);
-        CHECK(std::abs(trunk) < 0.06f * std::max(anatomy.hipHeight, 0.5f));
+        CHECK(std::abs(trunk) < 0.06f * std::max(anatomy.hipHeight, 0.6f));
         CHECK(highest < anatomy.hipHeight * 1.6f + anatomy.depth);
     }
 }

@@ -1497,7 +1497,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     const float hi = centre + half;
     const float top = base + (outside ? inside.y : inside.y - 0.2f);
     const float kThick = outside ? FacilitySpec::kAirlockWall : wayOut ? 0.18f : 0.1f;
-    const Kind shell = outside ? Kind::Cladding : Kind::Wall; // Lined with steel inside, below
+    const Kind shell = outside ? Kind::Cladding : Kind::Wall; // Lined inside, below
     const auto world = [&](float a, float o, float y)
     {
         const glm::vec2 p = line + along * a + outward * o;
@@ -1549,26 +1549,52 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
             dressed(Kind::Trim, lo - kThick - kProud, hi + kThick + kProud, at, at + kWide, top + kThick, top + kThick + kProud);
         }
     }
-    piece(shell, lo - kThick, lo, skin, front + kThick, base, top + kThick);
-    piece(shell, hi, hi + kThick, skin, front + kThick, base, top + kThick);
-    piece(shell, lo, hi, skin, front + kThick, top, top + kThick);
+    // Inside a building, up to its ceiling
+    const float roof = outside ? top + kThick : base + kClear;
+    piece(shell, lo - kThick, lo, skin, front + kThick, base, roof);
+    piece(shell, hi, hi + kThick, skin, front + kThick, base, roof);
+    piece(shell, lo, hi, skin, front + kThick, top, roof);
     const float door = doorway.x * 0.5f;
+    const bool rolls = out.placements.doors[inner].rollUp;
     piece(shell, lo, -door, front, front + kThick, base, top);
     piece(shell, door, hi, front, front + kThick, base, top);
     piece(shell, -door, door, front, front + kThick, base + doorway.y, top);
-    // Lined inside with steel
+    // Lined inside with painted plate
     constexpr float kLine = 0.012f;
-    dressed(Kind::Steel, lo, lo + kLine, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
-    dressed(Kind::Steel, hi - kLine, hi, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
-    dressed(Kind::Steel, lo + kLine, hi - kLine, skin + 0.01f, front - 0.01f, top - kLine, top);
-    dressed(Kind::Steel, lo + kLine, -door, front - kLine, front, base + 0.02f, top - kLine);
-    dressed(Kind::Steel, door, hi - kLine, front - kLine, front, base + 0.02f, top - kLine);
-    dressed(Kind::Steel, -door, door, front - kLine, front, base + doorway.y, top - kLine);
+    dressed(Kind::Kit, lo, lo + kLine, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
+    dressed(Kind::Kit, hi - kLine, hi, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);
+    dressed(Kind::Kit, lo + kLine, hi - kLine, skin + 0.01f, front - 0.01f, top - kLine, top);
+    dressed(Kind::Kit, lo + kLine, -door, front - kLine, front, base + 0.02f, top - kLine);
+    dressed(Kind::Kit, door, hi - kLine, front - kLine, front, base + 0.02f, top - kLine);
+    dressed(Kind::Kit, -door, door, front - kLine, front, base + doorway.y, top - kLine);
     const float jamb = door + 0.12f;
-    dressed(Kind::Steel, lo + kLine, -jamb, skin, skin + kLine, base + 0.02f, top - kLine);
-    dressed(Kind::Steel, jamb, hi - kLine, skin, skin + kLine, base + 0.02f, top - kLine);
-    dressed(Kind::Steel, -jamb, jamb, skin, skin + kLine, base + doorway.y + 0.14f, top - kLine);
-    // Its floor a steel plate
+    dressed(Kind::Kit, lo + kLine, -jamb, skin, skin + kLine, base + 0.02f, top - kLine);
+    dressed(Kind::Kit, jamb, hi - kLine, skin, skin + kLine, base + 0.02f, top - kLine);
+    dressed(Kind::Kit, -jamb, jamb, skin, skin + kLine, base + doorway.y + 0.14f, top - kLine);
+    // Something modelled (airlock.py), its front turned to `facing`
+    const auto fitted = [&](const char* name, const glm::vec3& at, glm::vec2 facing, const glm::vec3& size = glm::vec3(1.0f))
+    {
+        FacilityMap::Dressing model;
+        model.form = FacilityMap::Dressing::Form::Model;
+        model.kind = Kind::Steel;
+        model.text = name;
+        model.centre = at;
+        model.size = size;
+        model.rotation = glm::angleAxis(std::atan2(-facing.x, -facing.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        out.dressing.push_back(model);
+    };
+    const auto lettered = [&](const char* text, const glm::vec3& at, glm::vec2 facing, float high)
+    {
+        FacilityMap::Dressing words;
+        words.form = FacilityMap::Dressing::Form::Text;
+        words.kind = Kind::Accent;
+        words.text = text;
+        words.centre = at;
+        words.size = {Lettering::Width(words.text, high), high, 0.0f};
+        words.rotation = glm::angleAxis(std::atan2(-facing.x, -facing.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        out.dressing.push_back(words);
+    };
+    // Its floor a steel plate, striped before each door, grating down the middle
     dressed(Kind::Steel, lo + kLine, hi - kLine, skin + 0.01f, front - 0.01f, base, base + 0.006f);
     for (const float o : {skin + 0.06f, front - 0.18f})
     {
@@ -1578,40 +1604,92 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
             dressed(i % 2 == 0 ? Kind::Accent : Kind::DarkSteel, a, a + doorway.x / 10.0f, o, o + 0.12f, base + 0.006f, base + 0.01f);
         }
     }
-    // The panel it is cycled at, beside the inner door
-    dressed(Kind::Steel, door + 0.18f, door + 0.42f, skin + 0.01f, skin + 0.07f, base + 1.15f, base + 1.55f);
-    dressed(Kind::Screen, door + 0.21f, door + 0.39f, skin + 0.07f, skin + 0.075f, base + 1.3f, base + 1.5f);
-    dressed(Kind::Steel, door + 0.18f, door + 0.42f, front - 0.07f, front - 0.01f, base + 1.15f, base + 1.55f);
-    dressed(Kind::Screen, door + 0.21f, door + 0.39f, front - 0.075f, front - 0.07f, base + 1.3f, base + 1.5f);
-    // What cycles its air
+    const float grateFrom = skin + 0.24f;
+    const float grateTo = front - 0.24f;
+    const int tiles = std::max(static_cast<int>(std::lround(grateTo - grateFrom)), 1);
+    const float tile = (grateTo - grateFrom) / static_cast<float>(tiles);
+    for (int k = 0; k < tiles; ++k)
+    {
+        fitted("airlock_grate", world(0.0f, grateFrom + tile * (static_cast<float>(k) + 0.5f), base + 0.018f), outward, {doorway.x, 1.0f, tile});
+    }
     const float mid = (skin + front) * 0.5f;
+    const float deep = front - skin;
+    const bool small = deep < 2.6f;
+    // Ribs round it: up its walls, across its roof, a brace in each corner
+    constexpr float kRib = 0.075f;
+    constexpr float kRibWide = 0.14f;
+    std::vector<float> ribs;
+    if (small)
+    {
+        ribs = {mid + deep * 0.36f, mid - deep * 0.36f};
+    }
+    else
+    {
+        ribs = {skin + 0.24f, mid - 0.62f, mid + 0.62f, front - 0.24f};
+    }
+    for (const float o : ribs)
+    {
+        const float o0 = o - kRibWide * 0.5f;
+        const float o1 = o + kRibWide * 0.5f;
+        dressed(Kind::DarkSteel, lo + kLine, lo + kLine + kRib, o0, o1, base + 0.006f, top - kLine);
+        dressed(Kind::DarkSteel, hi - kLine - kRib, hi - kLine, o0, o1, base + 0.006f, top - kLine);
+        dressed(Kind::DarkSteel, lo + kLine + kRib, hi - kLine - kRib, o0, o1, top - kLine - kRib, top - kLine);
+        for (const float s : {-1.0f, 1.0f})
+        {
+            constexpr float kBrace = 0.3f;
+            const float corner = s < 0.0f ? lo + kLine + kRib : hi - kLine - kRib;
+            FacilityMap::Dressing brace;
+            brace.kind = Kind::DarkSteel;
+            brace.centre = world(corner - s * kBrace * 0.5f, o, top - kLine - kRib - kBrace * 0.5f);
+            brace.size = glm::vec3(kBrace * 1.4142f, 0.05f, kRibWide - 0.02f);
+            // Leaning up and in from the wall
+            const glm::vec3 x = glm::normalize(glm::vec3(-along.x * s, 1.0f, -along.y * s));
+            const glm::vec3 z{outward.x, 0.0f, outward.y};
+            brace.rotation = glm::normalize(glm::quat_cast(glm::mat3(x, glm::cross(z, x), z)));
+            out.dressing.push_back(brace);
+        }
+    }
+    // On each wall a vent, low, and the pipes that feed it along the top
     for (const float s : {-1.0f, 1.0f})
     {
         const float wall = centre + s * (half - kLine);
-        const float face = wall - s * 0.05f;
-        // Along the wall
-        dressed(Kind::DarkSteel, std::min(wall, face), std::max(wall, face), mid - 0.42f, mid + 0.42f, base + 0.22f, base + 0.62f);
-        for (int k = 0; k < 6; ++k)
+        const glm::vec2 facing = along * -s;
+        fitted("airlock_vent", world(wall, mid, base + 0.44f), facing);
+        const float high = top - 0.42f;
+        const float run = deep - 0.04f;
+        fitted("airlock_pipes", world(wall, mid, high), facing, {run, 1.0f, 1.0f});
+        const int clamps = std::max(static_cast<int>(run / 1.1f), 2);
+        for (int k = 0; k < clamps; ++k)
         {
-            const float y = base + 0.27f + 0.06f * static_cast<float>(k);
-            const float lip = face - s * 0.015f;
-            dressed(Kind::Steel, std::min(face, lip), std::max(face, lip), mid - 0.39f, mid + 0.39f, y, y + 0.022f);
+            const float o = skin + 0.42f + (deep - 0.84f) * (clamps > 1 ? static_cast<float>(k) / static_cast<float>(clamps - 1) : 0.5f);
+            fitted("airlock_clamp", world(wall, o, high), facing);
         }
-        for (const float drop : {0.0f, 0.12f})
-        {
-            const float in0 = wall - s * (0.03f + drop);
-            const float in1 = in0 - s * 0.09f;
-            dressed(Kind::DarkSteel, std::min(in0, in1), std::max(in0, in1), skin + 0.04f, front - 0.04f, top - 0.2f - drop, top - 0.11f - drop);
-        }
+        // Down to the vent
         const float drop0 = wall - s * 0.03f;
-        const float drop1 = drop0 - s * 0.09f;
-        dressed(Kind::DarkSteel, std::min(drop0, drop1), std::max(drop0, drop1), mid + 0.47f, mid + 0.56f, base + 0.62f, top - 0.11f);
+        const float drop1 = drop0 - s * 0.07f;
+        dressed(Kind::Steel, std::min(drop0, drop1), std::max(drop0, drop1), mid + 0.34f, mid + 0.41f, base + 0.66f, high - 0.1f);
+        if (!small)
+        {
+            fitted("airlock_rail", world(wall, mid - 0.13f, base + 1.08f), facing, {0.8f, 1.0f, 1.0f});
+            // Its air, in bottles, between the last ribs on one side
+            if (s > 0.0f && !rolls)
+            {
+                const float o = front - 0.24f - (front - 0.24f - mid - 0.62f) * 0.5f;
+                fitted("airlock_bottles", world(wall, o, base + 0.006f), facing);
+                piece(Kind::DarkSteel, wall - 0.15f, wall, o - 0.24f, o + 0.24f, base, base + 1.1f);
+            }
+        }
     }
-    dressed(Kind::DarkSteel, -0.3f, 0.3f, mid - 0.3f, mid + 0.3f, base + 0.006f, base + 0.012f);
-    for (int k = 0; k < 7; ++k)
+    if (outside || wayOut)
     {
-        const float a = -0.27f + 0.09f * static_cast<float>(k);
-        dressed(Kind::Steel, a, a + 0.03f, mid - 0.27f, mid + 0.27f, base + 0.012f, base + 0.018f);
+        const float over = base + doorway.y + 0.2f;
+        const bool innerFirst = outside;
+        // Over the building's own way out there is a lit sign already
+        if (innerFirst)
+        {
+            lettered("INNER DOOR", world(0.0f, skin + kLine + 0.004f, over), outward, 0.12f);
+        }
+        lettered(innerFirst ? "OUTER DOOR" : "INNER DOOR", world(0.0f, front - kLine - 0.004f, over), -outward, 0.12f);
     }
     // Its name over its door, outside, but for a clean room's
     if (outside || wayOut)
@@ -1640,7 +1718,7 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
                 break;
             }
         }
-        lamp.range = 4.0f;
+        lamp.range = small ? 4.0f : 6.5f;
         lamp.boundsMin = glm::min(world(lo, skin, base), world(hi, front, top));
         lamp.boundsMax = glm::max(world(lo, skin, base), world(hi, front, top));
         out.lamps.push_back(lamp);
@@ -1659,6 +1737,9 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     outer.slides = slides;
     out.placements.doors[inner].slides = slides;
     outer.partner = static_cast<int>(inner);
+    // The way to the outside, or to the building from a clean room
+    outer.outside = outside;
+    out.placements.doors[inner].outside = !outside;
     out.placements.doors[inner].style = WorldObjects::PlacedDoor::Style::Airlock;
     out.placements.doors[inner].partner = static_cast<int>(out.placements.doors.size());
     out.locks.emplace_back(glm::min(world(lo, skin, base), world(hi, front, top)), glm::max(world(lo, skin, base), world(hi, front, top)));

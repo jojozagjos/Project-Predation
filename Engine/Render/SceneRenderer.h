@@ -9,9 +9,11 @@
 
 #include <bgfx/bgfx.h>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <utility>
@@ -75,6 +77,8 @@ public:
     bool Init(ShaderLibrary& shaders);
     // Whether the world is drawn as linear light for post-processing to finish
     void SetLinearOutput(bool linear) { m_linearOutput = linear; }
+    // How big what it is drawn into is
+    void SetOutputSize(int width, int height) { m_outputSize = {std::max(width, 1), std::max(height, 1)}; }
     void Shutdown();
     // A square of the map of what is pressed into soft ground (GroundMarks), `size` texels across in all
     void UpdateGroundMap(int size, int x, int y, int across, const uint16_t* texels);
@@ -290,10 +294,12 @@ private:
     bgfx::UniformHandle m_uDeck = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFogParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMist = BGFX_INVALID_HANDLE;       // Environment::mistTop, mistAmount
+    bgfx::UniformHandle m_uShutRoom = BGFX_INVALID_HANDLE;   // Environment::shutRoom
     bgfx::UniformHandle m_uCameraPosition = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uGrade = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uOutput = BGFX_INVALID_HANDLE;
     bool m_linearOutput = false;
+    glm::ivec2 m_outputSize{1, 1};
     bool m_reflectionLinear = false;
     bgfx::UniformHandle m_uLights = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSunShadowMtx = BGFX_INVALID_HANDLE;

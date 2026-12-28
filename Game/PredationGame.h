@@ -40,6 +40,7 @@
 #include "Game/Creature/TacticLearner.h"
 #include "Game/Creature/CreatureTuning.h"
 #include "Game/Player/PlayerBody.h"
+#include "Game/Player/ViewMotion.h"
 #include "Game/Player/PlayerController.h"
 #include "Game/Mission/Briefing.h"
 #include "Game/World/PaneBreak.h"
@@ -220,6 +221,8 @@ private:
     void SendPowerTo(int player);
     void SensePower(CreatureSenses& senses, const std::vector<SensedPlayer>& players) const;
     void SenseThings(CreatureSenses& senses, const Creature& creature) const;
+    // Nothing between it and a thing lying near it
+    bool ReachesTo(const Creature& creature, const glm::vec3& at) const;
     void PlaceTaken(float dt);
     // How a creature holds it, and how thick it is there
     static Transform HeldBy(const Creature& creature, const ItemDefinition& item, float& thick);
@@ -427,6 +430,8 @@ private:
     float m_fearShown = 0.0f;       // how afraid the picture looks, eased
     // Being held
     Creature* CreatureHoldingMe();
+    // How somebody in the hold of `by` hangs in it; nothing in nobody's
+    std::optional<HeldPose> HeldPoseOf(uint8_t by, const glm::vec3& feet, float yaw);
     void UpdateGrabbedView(float dt);
     bool m_wasHeld = false;
     float m_heldFor = 0.0f;
@@ -690,7 +695,8 @@ private:
     ItemId m_ammoWanted = kInvalidItem;
     // Puts the rounds in, once whoever decides has decided
     void GiveAmmunition(int crateIndex, int rounds, ItemId gun);
-    std::string AmmunitionPrompt(int crateIndex);
+    // What is said of an ammunition box, and how much is left in it
+    std::pair<std::string, std::string> AmmunitionPrompt(int crateIndex);
     void EnterHidingSpot(int index);
     void LeaveHidingSpot();
     // Health and stamina, bottom left
@@ -1024,6 +1030,7 @@ private:
     void WorkControl(InteractionKind kind, int payload);
     // Where the camera stands to work a device up close, and what it looks at
     bool DeviceView(MissionProps::Device device, glm::vec3& eye, glm::vec3& target) const;
+    float DeviceEase() const;
 
     // The host telling everybody how the mission stands
     void BroadcastMission(bool quiet = false, int player = -1);
@@ -1033,6 +1040,7 @@ private:
     // How things stand onto the terminal, the panels
     void ShowMission();
     // The shuttle has gone, here
+    void HandInJobThings();
     void OnMissionOver();
     void DrawMissionHud();
     void DeployTo(uint16_t site);
@@ -1359,7 +1367,9 @@ private:
     void ApplyDocument(DocumentKind kind, const std::string& text);
     void SendSiteChoices(int player = -1);
     // What falls at the site and round the outpost, held so (site_weather)
-    void HoldSiteWeather(const std::string& kind, float amount);
+    // Coming on over a while, or there at once
+    void HoldSiteWeather(const std::string& kind, float amount, bool atOnce = true);
+    void EaseHeldWeather(SiteMap& place, float dt) const;
     // The same, left to come in fronts
     void LetSiteWeather(const std::string& kind, float climate);
     void SendSiteWeather(int player = -1);
@@ -1971,6 +1981,8 @@ private:
     Weather::Front SiteFront(const SiteMap& site, double clock) const;
     float m_stormNow = 0.0f; // how hard the weather is falling out there now
     bool m_weatherHeld = false;
+    std::string m_weatherWanted;
+    float m_weatherWantedAmount = 0.0f;
     bool m_weatherSet = false; // chosen by a command, so sent to whoever joins
     // The shuttle out in it
     float m_shuttleOut = 0.0f;
@@ -2259,6 +2271,10 @@ private:
     WorldObjects m_world;
     // -1 when not hidden
     ItemId m_heldItem = kInvalidItem;
+    float m_itemDraw = 1.0f; // how far it has been taken out
+    float m_itemStow = 1.0f; // and how much of putting it away is left
+    // The sounds of a motion between two moments of it
+    void PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at);
 
     // Using what is in the hand (PredationGameItems.cpp)
     struct ItemUseState
@@ -2451,6 +2467,12 @@ private:
     bool m_firePressLatch = false;
     // Console-driven trigger
     int m_debugTriggerTicks = 0;
+    // The camera going with the hands
+    ViewMotion m_viewMotion;
+    glm::vec3 m_handWas{0.0f};
+    float m_handSpeed = 0.0f;
+    float m_aimWas = 0.0f;
+    void UpdateViewMotion(float dt);
     // Visual recoil
     float m_weaponKick = 0.0f;
     // Runs 0 to 1 as a weapon is brought up
@@ -2485,10 +2507,13 @@ private:
         PlayerBody body;
         PlayerState state;
         PlayerView view;
+        HeldFollow hold;
         bool built = false;
         bool collapsed = false;
         glm::vec3 deathPush{0.0f};
         uint8_t heldItem = 0xFF;
+        float itemDraw = 1.0f;
+        float itemStow = 1.0f;
         // Firing is an event
         float weaponKick = 0.0f;
         float weaponCycle = 1.0f;
@@ -2606,9 +2631,13 @@ private:
     // Where the site's own doors begin among the world's (WorldObjects::Doors)
     size_t m_facilityDoorsFirst = 0;
     // How full of the sea each of the site's lockouts is now, from its doors
-    void UpdateLockouts(float dt);
+    void UpdateLockouts();
     // The door of an airlock behind whoever is in it, shut by itself once they are all clear of it
     void UpdateAirlocks(float dt);
+    void AirlockLights(std::vector<PunctualLight>& lights) const;
+    void AirlockSteam(std::vector<Sprite>& out) const;
+    // How far the air is gone from an airlock where the ears are, 0 to 1
+    float AirlockEmptied(const glm::vec3& at) const;
     std::vector<float> m_airlockHeld;
     std::vector<uint8_t> m_airlockOpen; // how each airlock's open door was opened
     int m_debugCompanion = 0; // sky_companion
@@ -2689,6 +2718,22 @@ private:
     // The hand working it: which, and how far into a press it is (1 to 0)
     int m_deviceSide = 1;
     float m_devicePress = 0.0f;
+    // What the hand is on its way to, worked once it is there
+    struct DeviceWork
+    {
+        InteractionKind kind{};
+        int payload = 0;
+    };
+    std::optional<DeviceWork> m_deviceWork;
+    bool m_deviceOpening = false;
+    // What the hand closes on, and whether that is a cover shut
+    std::optional<MissionProps::Bar> m_deviceBar; // what the hand closes on, where it is one
+    glm::quat m_deviceTurned{1.0f, 0.0f, 0.0f, 0.0f}; // how the control was turned as it was taken hold of
+    glm::quat m_deviceTurnWas{1.0f, 0.0f, 0.0f, 0.0f}; // and a frame ago
+    std::shared_ptr<const SolidShape> m_deviceHold;
+    bool m_deviceHoldShut = false;
+    void DoDeviceWork();
+    void FollowDevice(float dt);
     Entity m_deviceWorked;
     WorkGrip m_deviceGrip = WorkGrip::Point;
     // mission_hand
@@ -2706,10 +2751,15 @@ private:
     std::array<bool, kMaxPlayers> m_seatPinned{};
     std::array<glm::vec3, kMaxPlayers> m_seatPinnedAt{};              // what was in the hand going up to one
     float m_deviceBlend = 0.0f;
+    glm::vec3 m_deviceLean{0.0f}; // to what is worked, further than the eye is
+    glm::vec3 m_deviceCover{0.0f}; // the edge of a cover being shut, and how much it is looked at
+    float m_deviceCoverSeen = 0.0f;
+    float m_devicePace = 0.0f;
+    glm::vec3 m_deviceEye{0.0f};
+    glm::vec3 m_deviceTarget{0.0f};
     float m_deviceOpenFor = 0.0f;
     // A use held still at this moment of it, for looking at; under nought for not
     float m_holdUse = -1.0f;
-    float m_itemRaise = 0.0f;
     std::map<uint16_t, float> m_hurtCryAt; // when each creature may cry out again, hurt
     bool m_worldHeld = false;
     // How many more samples the ship's hold takes
@@ -2791,6 +2841,12 @@ private:
     VoiceId m_briefingVoice = kInvalidVoice;
     // The loadout locker's screen, and the kit being chosen on it while it is open
     Entity m_loadoutScreen;
+    // The test map's two, with everything on them
+    std::array<Entity, 2> m_testLoadouts;
+    TextureHandle m_testLoadoutTexture;
+    static std::array<CinePose, 2> TestLoadoutPoses();
+    Entity AddLoadoutScreen(const CinePose& at, TextureHandle picture, const char* name);
+    Loadouts::Source KitFrom() const;
     TextureHandle m_loadoutTexture;
     std::string m_loadoutFrontKey; // what the locker's front last showed
     void DrawLoadoutFront();
@@ -2873,6 +2929,29 @@ private:
         float hard = 1.0f;
     };
     std::vector<Landing> m_landings;
+    // The parts of a creature that trail along the ground (its net id and a bone)
+    std::unordered_map<uint32_t, Pressed> m_trailed;
+    // What lies dead, by its net id (-1 a giant): where it was, how long it has lain, and once it is pressed in
+    struct Lain
+    {
+        glm::vec3 at{0.0f};
+        float still = 0.0f;
+        bool pressed = false;
+    };
+    std::unordered_map<int, Lain> m_lain;
+    // What everybody has picked up on their suit, by player
+    struct Soiled
+    {
+        bool known = false;
+        glm::vec2 at{0.0f};
+        glm::vec3 colour{0.0f};
+        float up = 0.0f;
+        float over = 0.0f;
+    };
+    std::unordered_map<uint8_t, Soiled> m_soiled;
+    void UpdateSoil(PlayerBody& body, uint8_t player, const PlayerState& state, float dt);
+    void PressTrailing(const Creature& creature);
+    void PressLying(int of, const std::vector<MeshVertex>& skin, const Transform& placed, float reach, float hard, float dt);
     void PressLandings(float dt);
     // Where what lives at the site had walked before anybody came, pressed with its own feet
     void PressOldSteps(float dt);
@@ -2917,7 +2996,14 @@ private:
     // Who was swimming when last looked at, by player id
     std::map<int, bool> m_wasSwimming;
     float m_underwaterBefore = 0.0f; // And the eye under it, last frame
-    std::vector<float> m_airlockWas;
+    struct AirlockHeard
+    {
+        float through = -1.0f;
+        bool asked[2] = {false, false};
+        bool open[2] = {false, false};
+        bool shut[2] = {true, true};
+    };
+    std::vector<AirlockHeard> m_airlockWas;
     // Rings on the water from what moves in it
     struct Ripple
     {
@@ -3260,6 +3346,7 @@ private:
     glm::mat4 m_viewProjection{1.0f};
     VoiceId m_buzz = kInvalidVoice;
     std::vector<float> m_sparkLevels;
+    double m_sparkHeard = -100.0;
     // How long until a drop of water next falls from the ceiling somewhere in sight
     float m_dripIn = 3.0f;
     VoiceId m_drone = kInvalidVoice;
@@ -3409,6 +3496,8 @@ private:
     void ApplySuitsEvent(const WorldEventMessage& event);
     // The suit against the world
     SuitConditions SuitConditionsAt(const glm::vec3& at) const;
+    // How hard the sun flares over the site, 0 to 1
+    float SunFlare() const;
     SuitRatings SuitRatingsOf(uint8_t player) const;
     void UpdateSuits(float dt);
     void UpdateSuitSounds(float dt);
@@ -3450,6 +3539,10 @@ private:
     SuitHarm m_suitOut;
     float m_suitHealthSeen = 100.0f;
     float m_suitHissIn = 0.0f;
+    float m_suitVapourIn = 0.0f;
+    float m_suitTornSide = 1.0f; // which side of it the tear is on
+    float m_suitTorn = 0.0f;     // the tear as last seen
+    double m_suitSealedAt = -100.0;
     float m_suitTickIn = 0.0f;
     float m_suitAlarmIn = 0.0f;
 };

@@ -114,10 +114,13 @@ struct ItemDefinition
     std::optional<HoldGrip> holdGrip;
     ItemHold Hold() const;
     ItemUse use;
-    // How many are laid out on each equipment bench
-    int benchCount = 1;
+    // Taken out, ending as it is held, and put away from there; only their motion, pieces, left hand and sounds are used
+    ItemUse draw;
+    ItemUse stow;
     // Aboard the ship everything is drawn at the loadout locker instead
     int loadoutMax = 0;
+    // Belongs to a job at a site: never carried away from it once that is over
+    bool job = false;
     std::string blurb;
     // What it shows while it is held, for the things that are screens
     std::string device;

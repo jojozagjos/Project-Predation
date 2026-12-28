@@ -1,6 +1,7 @@
 #include "Game/World/SitePlan.h"
 
 #include "Game/World/SiteRoad.h"
+#include "Game/World/OutpostAreas.h"
 #include "Game/World/SiteStructures.h"
 
 #include "Game/World/FacilityMap.h"
@@ -2550,6 +2551,45 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         {
             put(Kind::WeatherStation, at, {1.0f, 6.0f, 1.0f}, built.Range(0.0f, 6.28f), 1.5f);
             plan.blocks.push_back({Kind::Fence, glm::vec3(at.x, O.y + 0.6f, at.y), {5.0f, 1.2f, 5.0f}, facing(-towards)});
+        }
+        // A yard or two of what is done there
+        if (!submerged && !caverned && !underground)
+        {
+            using Area = OutpostAreas::Kind;
+            std::vector<Area> kinds;
+            switch (plan.type)
+            {
+            case FacilityType::Mining: kinds = {Area::Drill, Area::Silos, Area::Power, Area::Boneyard}; break;
+            case FacilityType::Refinery: kinds = {Area::Cooling, Area::Silos, Area::Power, Area::Wells}; break;
+            case FacilityType::CargoDepot: kinds = {Area::Boneyard, Area::Slipway, Area::Tanks, Area::OldPad}; break;
+            case FacilityType::Habitat: kinds = {Area::Growhouses, Area::Court, Area::Power, Area::Tanks}; break;
+            case FacilityType::ResearchLab: kinds = {Area::Growhouses, Area::Power, Area::Comms, Area::Cooling, Area::OldPad}; break;
+            case FacilityType::CommsRelay: kinds = {Area::Comms, Area::Power, Area::Tanks, Area::OldPad}; break;
+            case FacilityType::Observatory: kinds = {Area::Comms, Area::Power, Area::Cooling, Area::OldPad}; break;
+            case FacilityType::SurveyCamp: kinds = {Area::Wells, Area::Drill, Area::Tanks}; break;
+            case FacilityType::None: break;
+            }
+            for (int wanted = built.Chance(0.4f) ? 2 : 1; wanted > 0 && !kinds.empty(); --wanted)
+            {
+                const auto pick = kinds.begin() + built.Int(0, static_cast<int>(kinds.size()) - 1);
+                const Area area = *pick;
+                kinds.erase(pick);
+                const OutpostAreas::Size size = OutpostAreas::SizeOf(area);
+                const float radius = glm::length(glm::vec2(size.wide, size.deep)) * 0.5f;
+                if (!beside(main, 6.0f, 70.0f, radius, at, towards) || (size.tall && glm::distance(at, flat(plan.landing)) < padReach + 45.0f))
+                {
+                    continue;
+                }
+                cover.push_back({at, radius});
+                Yard yard;
+                yard.kind = static_cast<int>(area);
+                yard.at = at + towards * (size.deep * 0.5f);
+                yard.yaw = glm::degrees(std::atan2(-towards.x, -towards.y));
+                yard.seed = Mix(seed, 0x9A4Du + static_cast<uint32_t>(wanted));
+                plan.yards.push_back(yard);
+                const glm::vec2 half = std::abs(towards.x) > 0.5f ? glm::vec2(size.deep, size.wide) * 0.5f : glm::vec2(size.wide, size.deep) * 0.5f;
+                plan.levelled.push_back({at.x - half.x, at.y - half.y, at.x + half.x, at.y + half.y});
+            }
         }
     }
     if (submerged)

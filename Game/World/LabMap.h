@@ -22,9 +22,8 @@ inline constexpr float kWallHeight = 5.0f;
 // Where to stand when you arrive, looking north into it
 inline constexpr glm::vec3 kSpawn{kX, 0.5f, kZ + 27.0f};
 
-// The bench by the spawn, with the weapons on it, and the ammunition beside it
-inline constexpr glm::vec3 kBench{kX - 5.0f, 0.0f, kZ + 30.2f};
-inline constexpr float kBenchTop = 0.92f;
+// The loadout's screen on the south wall by the spawn, and the ammunition beside it
+inline constexpr float kLoadoutX = kX - 5.0f;
 inline constexpr glm::vec3 kAmmo{kX - 8.0f, 0.0f, kZ + 30.2f};
 
 // The crate yard

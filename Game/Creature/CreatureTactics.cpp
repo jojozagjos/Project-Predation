@@ -260,7 +260,8 @@ bool CreatureBrain::PickFlankPoint(const CreatureSenses& senses, const glm::vec3
     float best = 0.0f;
     bool found = false;
     uint32_t seed = static_cast<uint32_t>(m_random.Next());
-    for (int i = 0; i < 32; ++i)
+    // Longer where there is little to choose from
+    for (int i = 0; i < (found && best > 0.15f ? 32 : 96); ++i)
     {
         glm::vec3 candidate;
         if (!senses.nav->RandomPointNear(source, 15.0f, seed, candidate, senses.tall))

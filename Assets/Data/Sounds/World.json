@@ -979,5 +979,217 @@
         "gain": 0.35
       }
     ]
+  },
+  "airlock_fill": {
+    "seconds": 5.2,
+    "variants": 2,
+    "vary": 0.04,
+    "seed": 9101,
+    "room": 0.3,
+    "room_size": 0.25,
+    "layers": [
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 700,
+        "q": 3,
+        "decay": 0.05,
+        "length": 0.15,
+        "gain": 0.8
+      },
+      {
+        "source": "noise",
+        "filter": "bandpass",
+        "cutoff": 700,
+        "cutoff_end": 2600,
+        "q": 0.7,
+        "start": 0.05,
+        "attack": 0.12,
+        "hold": 3.4,
+        "decay": 0.9,
+        "length": 4.8,
+        "gain": 0.85
+      },
+      {
+        "source": "noise",
+        "color": "brown",
+        "filter": "lowpass",
+        "cutoff": 220,
+        "cutoff_end": 420,
+        "start": 0.1,
+        "attack": 0.5,
+        "hold": 3.2,
+        "decay": 0.8,
+        "length": 4.8,
+        "am_hz": 9,
+        "am_depth": 0.25,
+        "gain": 0.6
+      },
+      {
+        "source": "saw",
+        "hz": 58,
+        "hz_end": 74,
+        "filter": "lowpass",
+        "cutoff": 260,
+        "start": 0.1,
+        "attack": 0.6,
+        "hold": 3.2,
+        "decay": 0.7,
+        "length": 4.8,
+        "gain": 0.22
+      }
+    ]
+  },
+  "airlock_drain": {
+    "seconds": 5.2,
+    "variants": 2,
+    "vary": 0.04,
+    "seed": 9111,
+    "room": 0.3,
+    "room_size": 0.25,
+    "layers": [
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 600,
+        "q": 3,
+        "decay": 0.05,
+        "length": 0.15,
+        "gain": 0.8
+      },
+      {
+        "source": "noise",
+        "filter": "bandpass",
+        "cutoff": 2400,
+        "cutoff_end": 380,
+        "q": 0.7,
+        "start": 0.05,
+        "attack": 0.06,
+        "hold": 2.2,
+        "decay": 2,
+        "length": 4.9,
+        "gain": 0.9
+      },
+      {
+        "source": "saw",
+        "hz": 92,
+        "hz_end": 46,
+        "filter": "lowpass",
+        "cutoff": 320,
+        "cutoff_end": 140,
+        "start": 0.1,
+        "attack": 0.4,
+        "hold": 2.8,
+        "decay": 1.4,
+        "length": 4.9,
+        "gain": 0.32
+      },
+      {
+        "source": "noise",
+        "color": "brown",
+        "filter": "lowpass",
+        "cutoff": 300,
+        "cutoff_end": 120,
+        "start": 0.1,
+        "attack": 0.3,
+        "hold": 2.6,
+        "decay": 1.6,
+        "length": 4.9,
+        "am_hz": 7,
+        "am_depth": 0.3,
+        "gain": 0.6
+      }
+    ]
+  },
+  "airlock_lever": {
+    "seconds": 0.6,
+    "variants": 3,
+    "vary": 0.05,
+    "seed": 9121,
+    "room": 0.2,
+    "room_size": 0.2,
+    "layers": [
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 1500,
+        "q": 2,
+        "decay": 0.03,
+        "length": 0.08,
+        "gain": 0.7
+      },
+      {
+        "source": "click",
+        "filter": "lowpass",
+        "cutoff": 800,
+        "start": 0.14,
+        "decay": 0.06,
+        "length": 0.18,
+        "drive": 0.25,
+        "gain": 1
+      },
+      {
+        "source": "noise",
+        "color": "pink",
+        "filter": "bandpass",
+        "cutoff": 1100,
+        "q": 1.2,
+        "start": 0.02,
+        "attack": 0.02,
+        "decay": 0.08,
+        "length": 0.16,
+        "gain": 0.25
+      }
+    ]
+  },
+  "airlock_shut": {
+    "seconds": 1.1,
+    "variants": 3,
+    "vary": 0.05,
+    "seed": 9131,
+    "room": 0.35,
+    "room_size": 0.3,
+    "layers": [
+      {
+        "source": "click",
+        "filter": "lowpass",
+        "cutoff": 420,
+        "decay": 0.12,
+        "length": 0.35,
+        "drive": 0.35,
+        "gain": 1.1
+      },
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 950,
+        "q": 3,
+        "start": 0.16,
+        "decay": 0.05,
+        "length": 0.14,
+        "gain": 0.6
+      },
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 820,
+        "q": 3,
+        "start": 0.27,
+        "decay": 0.05,
+        "length": 0.14,
+        "gain": 0.55
+      },
+      {
+        "source": "noise",
+        "color": "pink",
+        "filter": "lowpass",
+        "cutoff": 900,
+        "start": 0.02,
+        "attack": 0.01,
+        "decay": 0.2,
+        "length": 0.5,
+        "gain": 0.35
+      }
+    ]
   }
 }

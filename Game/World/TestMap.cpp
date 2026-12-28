@@ -299,8 +299,6 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
 
     // Equipment bay
     zone(kEquipmentBayX, kBayZ, kBayHalfWidth * 2.0f + 1.4f, 5.6f, {0.24f, 0.32f, 0.26f});
-    builder.AddBox("equipment_bench", AtPosition(kEquipmentBayX, kBenchTop * 0.5f, kBayZ + 1.3f),
-                   {kBayHalfWidth * 2.0f, kBenchTop, 0.75f}, kStairMaterial);
     builder.AddBox("equipment_backboard", AtPosition(kEquipmentBayX, 1.35f, kBayZ + 1.95f),
                    {kBayHalfWidth * 2.0f + 0.6f, 2.7f, 0.2f}, kWallMaterial);
 

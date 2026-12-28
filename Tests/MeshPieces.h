@@ -111,7 +111,7 @@ inline float Gap(const std::vector<MeshVertex>& vertices, const std::vector<uint
                  const std::vector<uint32_t>& faces, float allow)
 {
     float nearest = 1.0e9f;
-    const size_t step = std::max<size_t>(piece.size() / (piece.size() > 1000 ? 60 : 12), 1);
+    const size_t step = std::max<size_t>(piece.size() / (piece.size() > 1000 ? 240 : 12), 1);
     for (size_t i = 0; i < piece.size(); i += step)
     {
         const glm::vec3 p = vertices[piece[i]].position;

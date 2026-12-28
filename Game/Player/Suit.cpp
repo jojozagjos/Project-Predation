@@ -53,7 +53,7 @@ constexpr float kWarmthRate = 1.0f / 140.0f;
 constexpr float kBareChill = 10.0f;
 // Water under ice, against air as cold
 constexpr float kSoakedChill = 4.0f;
-// The dose: a full storm gives the lot in about two minutes outside, a tenth of that sheltered
+// The dose: a full storm gives the lot in about two minutes in the open
 constexpr float kDoseRate = 1.0f / 120.0f;
 constexpr float kDoseFade = 1.0f / 400.0f;
 
@@ -83,6 +83,11 @@ bool IsExposure(const char* cause)
 void Tear(SuitState& suit, float damage, const SuitRatings& ratings)
 {
     suit.breach = std::clamp(suit.breach + std::max(damage, 0.0f) * kTearPerDamage * ratings.tears, 0.0f, 1.0f);
+}
+
+float SealsIn(const SuitState& suit, const SuitRatings& ratings)
+{
+    return suit.breach / std::max(kSealing * ratings.sealing, 1e-4f);
 }
 
 SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const SuitRatings& ratings)
@@ -134,7 +139,7 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
     }
 
     // The dose: building while out in it, fading the rest of the time
-    const float taking = out.radiation * (out.sheltered ? 0.1f : 1.0f) * (ratings.worn ? ratings.dose : 1.5f);
+    const float taking = out.radiation * (ratings.worn ? ratings.dose : 1.5f);
     suit.dose = std::clamp(suit.dose + (taking * kDoseRate - kDoseFade) * seconds, 0.0f, 1.0f);
     if (suit.dose > 0.6f)
     {

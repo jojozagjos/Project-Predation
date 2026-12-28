@@ -10,6 +10,7 @@
 
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -24,8 +25,23 @@ class WeaponDatabase;
 class WorldObjects
 {
 public:
-    // How long an airlock takes to cycle its air before its door opens (SetDoorOpen), seconds
-    static constexpr float kAirlockCycle = 2.2f;
+    // An airlock's air going from one side's to the other's, and its bolts drawing back before a door opens, seconds
+    static constexpr float kAirlockCycle = 5.0f;
+    static constexpr float kAirlockBolts = 0.45f;
+    // An airlock's control beside one of its doors, on one side of the wall it is in
+    struct Station
+    {
+        std::vector<Entity> parts;
+        Entity handle; // what it is used by
+        Entity needle;
+        std::vector<Entity> levers;
+        Entity lamp;
+        Transform rest;
+        glm::vec3 needleAt{0.0f}; // their pivots in its own frame
+        glm::vec3 leverAt{0.0f};
+        float thrown = 0.0f; // its lever, 0 up to 1 down
+        float reads = 0.0f;  // its needle, 0 to 1
+    };
     struct Door
     {
         Entity entity;
@@ -40,10 +56,9 @@ public:
         float speed = 4.5f;  // radians per second
         int partner = -1;      // an airlock's other door (PlacedDoor::partner)
         float openIn = -1.0f;  // seconds until it opens, the air cycling
-        // An airlock door's warning lights, one over it on each side
-        Entity lamps[2];
-        Entity lampHousings[2];
-        glm::vec3 lampAt[2]{};
+        bool outside = false;  // an airlock's outer door
+        float air = 0.0f;      // how far an airlock's air is this door's side's, 0 to 1
+        Station stations[2];
         bool locked = false;
         // A roller shutter's (PlacedDoor::rollUp)
         bool rollUp = false;
@@ -55,6 +70,24 @@ public:
 
         bool IsOpen() const;
         bool IsMoving() const;
+    };
+
+    // What an airlock has between its doors
+    struct Chamber
+    {
+        int inner = -1; // into m_doors
+        int outer = -1;
+        glm::vec3 middle{0.0f}; // on its floor
+        glm::vec3 beacon{0.0f}; // the turning lamp in its ceiling
+        glm::vec3 vents[2]{};   // on its walls, low
+        glm::vec3 across{1.0f, 0.0f, 0.0f}; // from the first to the second
+        std::vector<Entity> parts;
+        Entity lamp;
+        float turning = 0.0f; // the lamp, 0 to 1
+        // How far through its air is, 0 to 1, or -1
+        float Cycling(const std::vector<Door>& doors) const;
+        // Its air coming in, not going out
+        bool Filling(const std::vector<Door>& doors) const;
     };
 
     struct Pickup
@@ -90,6 +123,7 @@ public:
         Entity entity; // the first of its parts
         std::vector<Entity> parts;
         std::vector<Entity> lidParts;
+        std::array<Entity, 3> lamps; // on its front, one lit for each magazine's worth left
         glm::vec3 lidRest{0.0f}; // where the lid sits closed
         int loads = -1;          // magazines' worth left in it, for whatever gun; -1 for the ship's, out of its armoury
         float lidAngle = 0.0f;
@@ -148,6 +182,7 @@ public:
         bool slides = false;
         Style style = Style::Room;
         int partner = -1;
+        bool outside = false; // an airlock's outer door
     };
     struct PlacedThing
     {
@@ -178,14 +213,15 @@ public:
     bool ToggleDoor(int index, InteractionSystem& interactions);
     // Whether the player here has a keycard in hand
     void SetHaveKeycard(bool have) { m_haveKeycard = have; }
-    void SetDoorOpen(int index, bool open, InteractionSystem& interactions);
+    // `settled`: as it was left, with nothing to wait for
+    void SetDoorOpen(int index, bool open, InteractionSystem& interactions, bool settled = false);
 
     Door* GetDoor(int index);
     Pickup* GetPickup(int index);
     HidingSpot* GetHidingSpot(int index);
     AmmoCrate* GetAmmoCrate(int index);
     // Takes rounds out of it
-    bool DrawFromAmmoCrate(int index, int loads, InteractionSystem& interactions);
+    bool DrawFromAmmoCrate(int index, int loads, InteractionSystem& interactions, Scene& scene);
 
     // Removes a pickup from the world, for when it goes into a bag
     bool ConsumePickup(int index, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
@@ -208,6 +244,7 @@ public:
     void SetNetworkState(int index, const glm::vec3& position, const glm::quat& rotation);
 
     const std::vector<Door>& Doors() const { return m_doors; }
+    const std::vector<Chamber>& Chambers() const { return m_chambers; }
     const std::vector<Pickup>& Pickups() const { return m_pickups; }
     const std::vector<HidingSpot>& HidingSpots() const { return m_hidingSpots; }
     const std::vector<AmmoCrate>& AmmoCrates() const { return m_ammoCrates; }
@@ -220,13 +257,19 @@ private:
                 const std::string& name, bool registerInteractable, const std::string& model = "door_room", const MeshData* shape = nullptr);
     int AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
                   const glm::vec3& position, float yaw);
+    static void ShowAmmoLeft(Scene& scene, const AmmoCrate& crate);
     int AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
                      float yaw, int loads = -1);
     // Removes a pickup from the world, whether it was taken or fell out of the level
     void Despawn(Pickup& pickup, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
 
+    void FitAirlock(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, int door, float width);
+    void FitChamber(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, int inner, int outer, float width);
+    void UpdateAirlocks(Scene& scene, InteractionSystem& interactions, float dt);
+
     std::vector<Door> m_doors;
-    float m_clock = 0.0f; // For the airlocks' lights' pulse
+    std::vector<Chamber> m_chambers;
+    float m_clock = 0.0f; // For the airlocks' lights
     bool m_haveKeycard = false;
     std::vector<Pickup> m_pickups;
     // Every pickup ever spawned, counted

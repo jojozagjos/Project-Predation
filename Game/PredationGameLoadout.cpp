@@ -8,7 +8,9 @@
 #include "Engine/Render/Primitives.h"
 #include "Engine/Render/TextureLibrary.h"
 #include "Engine/Debug/ImGuiLayer.h"
+#include "Game/World/LabMap.h"
 #include "Game/World/ScreenCanvas.h"
+#include "Game/World/TestMap.h"
 
 #include <imgui.h>
 
@@ -159,34 +161,82 @@ void PredationGame::BuildLoadoutLocker()
     m_loadoutFrontKey.clear();
     DrawLoadoutFront();
 
-    const CinePose at = m_ship.LoadoutLocker();
+    m_loadoutScreen = AddLoadoutScreen(m_ship.LoadoutLocker(), m_loadoutTexture, "loadout_screen");
+
+    m_testLoadoutTexture = textures.CreateDynamic(kWide, kHigh, "test_loadout_screen");
+    if (m_testLoadoutTexture.IsValid())
+    {
+        ScreenCanvas canvas(kWide, kHigh);
+        canvas.Clear({8, 10, 12});
+        canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 52.0f, {44, 26, 8});
+        canvas.Text(18, 12, "LOADOUT", kAmber, 4);
+        canvas.Line(0.0f, 52.0f, static_cast<float>(kWide), 52.0f, kAmberDim, 2);
+        canvas.Text((kWide - canvas.TextWidth("ALL ITEMS", 5)) / 2, 120, "ALL ITEMS", kSoft, 5);
+        canvas.Text((kWide - canvas.TextWidth("NO LIMIT", 3)) / 2, 182, "NO LIMIT", kAmber, 3);
+        canvas.Box(1.0f, 1.0f, static_cast<float>(kWide - 2), static_cast<float>(kHigh - 2), kFaint);
+        canvas.Lines();
+        textures.Update(m_testLoadoutTexture, canvas.image);
+    }
+    const std::array<CinePose, 2> poses = TestLoadoutPoses();
+    for (size_t i = 0; i < poses.size(); ++i)
+    {
+        m_testLoadouts[i] = AddLoadoutScreen(poses[i], m_testLoadoutTexture, "test_loadout_screen");
+    }
+}
+
+std::array<CinePose, 2> PredationGame::TestLoadoutPoses()
+{
+    // On the equipment bay's board and the lab's south wall, both facing north
+    const glm::quat north = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+    constexpr float kOff = 0.07f;
+    CinePose bay;
+    bay.position = {TestMapSpec::kEquipmentBayX, 1.45f, TestMapSpec::kBayZ + 1.85f - kOff};
+    bay.rotation = north;
+    CinePose lab;
+    lab.position = {LabSpec::kLoadoutX, 1.45f, LabSpec::kZ + LabSpec::kHalf - kOff};
+    lab.rotation = north;
+    return {bay, lab};
+}
+
+Loadouts::Source PredationGame::KitFrom() const
+{
+    return m_map == MapChoice::TestMap || m_map == MapChoice::Lab ? Loadouts::Source::Everything : m_campaignOpen ? Loadouts::Source::Armoury : Loadouts::Source::Locker;
+}
+
+Entity PredationGame::AddLoadoutScreen(const CinePose& at, TextureHandle picture, const char* name)
+{
     Transform transform;
     transform.position = at.position;
     transform.rotation = at.rotation;
     Material material = Material::Diffuse(glm::vec3(1.0f), 0.3f);
-    material.baseColorTexture = m_loadoutTexture;
+    material.baseColorTexture = picture;
     material.emissive = glm::vec3(1.25f);
     material.emissiveTextured = true;
     MakeScreenGlass(material);
     AddScreenHousing(m_scene, m_app->GetMeshes(), transform, {kScreenW, kScreenH}, ScreenHousingStyle{0.04f, 0.06f, 0.012f, true});
-    m_loadoutScreen = m_scene.CreateMeshEntity("loadout_screen", transform, m_app->GetMeshes().Upload(LockerQuad(), "loadout_screen"),
-                                               material);
-    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_loadoutScreen))
+    const Entity screen = m_scene.CreateMeshEntity(name, transform, m_app->GetMeshes().Upload(LockerQuad(), "loadout_screen"), material);
+    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(screen))
     {
         renderer->castsShadow = false;
     }
 
     Interactable interactable;
-    interactable.entity = m_loadoutScreen;
+    interactable.entity = screen;
     interactable.kind = InteractionKind::Loadout;
     interactable.verb = "Choose";
     interactable.name = "loadout";
     interactable.range = 2.6f;
     m_interactions.Register(interactable);
+    return screen;
 }
 
 glm::vec3 PredationGame::LockerBy(const glm::vec3& from) const
 {
+    if (KitFrom() == Loadouts::Source::Everything)
+    {
+        const std::array<CinePose, 2> poses = TestLoadoutPoses();
+        return glm::distance(poses[0].position, from) < glm::distance(poses[1].position, from) ? poses[0].position : poses[1].position;
+    }
     // The ship's, or a shuttle's own once it is fitted
     glm::vec3 best = m_ship.LoadoutLocker().position;
     if (m_campaignOpen && m_campaign.Upgrade("shuttle") >= 1)
@@ -207,11 +257,24 @@ void PredationGame::OpenLoadout()
 {
     // Everybody chooses every time
     m_loadoutChoice.clear();
-    for (const ItemId id : Loadouts::Issued(m_items))
+    const Loadouts::Source from = KitFrom();
+    for (const ItemId id : Loadouts::Issued(m_items, from))
     {
-        m_loadoutChoice.push_back({id, KitWanted(id) ? 1 : 0});
+        m_loadoutChoice.push_back({id, from != Loadouts::Source::Everything && KitWanted(id) ? 1 : 0});
     }
-    if (m_campaignOpen)
+    if (from == Loadouts::Source::Everything)
+    {
+        // What is carried already stays unless it is taken off
+        for (int i = 0; i < m_inventory.SlotCount(); ++i)
+        {
+            const Inventory::Slot& slot = m_inventory.At(i);
+            for (LoadoutPick& pick : m_loadoutChoice)
+            {
+                pick.count += !slot.IsEmpty() && pick.item == slot.item ? slot.count : 0;
+            }
+        }
+    }
+    if (from == Loadouts::Source::Armoury)
     {
         std::map<std::string, int> stock = Stock();
         Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
@@ -275,14 +338,16 @@ void PredationGame::DrawKit(const Loadout& wanted)
     }
     Loadout kit = wanted;
     std::map<std::string, int> stock;
-    if (m_campaignOpen)
+    const Loadouts::Source from = KitFrom();
+    const bool armoury = from == Loadouts::Source::Armoury;
+    if (armoury)
     {
         stock = Stock();
         Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
         kit = Armoury::Within(m_items, stock, kit);
     }
-    const Loadout drawn = Loadouts::Draw(m_items, m_inventory, kit, !m_campaignOpen);
-    if (m_campaignOpen)
+    const Loadout drawn = Loadouts::Draw(m_items, m_inventory, kit, from);
+    if (armoury)
     {
         Armoury::Issue(stock, m_items, m_weaponData, m_inventory, drawn);
         // A client's own count is the host's to keep
@@ -320,9 +385,10 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
     {
         kit.push_back({static_cast<ItemId>(pick.item), pick.count});
     }
-    kit = Loadouts::Clamp(m_items, kit, m_inventory.SlotCount(), !m_campaignOpen);
+    const Loadouts::Source from = KitFrom();
+    kit = Loadouts::Clamp(m_items, kit, m_inventory.SlotCount(), from);
     // In a campaign, out of the armoury
-    if (m_campaignOpen)
+    if (from == Loadouts::Source::Armoury)
     {
         std::map<std::string, int>& stock = Stock();
         std::map<ItemId, int> carried;
@@ -344,7 +410,7 @@ void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
         CampaignChanged();
     }
     // Everything from the locker they had before went back into it
-    for (const ItemId id : Loadouts::Issued(m_items))
+    for (const ItemId id : Loadouts::Issued(m_items, from))
     {
         const auto found = std::find_if(kit.begin(), kit.end(), [&](const LoadoutPick& pick) { return pick.item == id; });
         m_host.SetCarried(player, static_cast<uint16_t>(id), found != kit.end() ? found->count : 0);
@@ -425,16 +491,19 @@ void PredationGame::DrawLoadoutPanel()
     }
 
     const int slots = m_inventory.SlotCount();
-    const int kept = Loadouts::KeptSlots(m_items, m_inventory);
+    const Loadouts::Source from = KitFrom();
+    const bool armoury = from == Loadouts::Source::Armoury;
+    const bool unlimited = from == Loadouts::Source::Everything;
+    const int kept = Loadouts::KeptSlots(m_items, m_inventory, from);
     const int room = slots - kept;
     // In a campaign, the ship's armoury
     std::map<std::string, int> stock;
-    if (m_campaignOpen)
+    if (armoury)
     {
         stock = Stock();
         Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
     }
-    const auto mostOf = [&](const ItemDefinition& item) { return m_campaignOpen ? std::max(stock[item.key], 0) : item.loadoutMax; };
+    const auto mostOf = [&](const ItemDefinition& item) { return unlimited ? 63 : armoury ? std::max(stock[item.key], 0) : item.loadoutMax; };
     const auto usedNow = [&] { return Loadouts::SlotsFor(m_items, m_loadoutChoice); };
     const auto canAdd = [&](const LoadoutPick& pick, const ItemDefinition& item)
     {
@@ -522,7 +591,7 @@ void PredationGame::DrawLoadoutPanel()
     for (const int index : cards)
     {
         const ItemId id = m_loadoutChoice[static_cast<size_t>(index)].item;
-        const WeaponDefinition* weapon = m_campaignOpen ? WeaponOf(id) : nullptr;
+        const WeaponDefinition* weapon = armoury ? WeaponOf(id) : nullptr;
         if (weapon != nullptr && std::any_of(m_campaign.gunParts.begin(), m_campaign.gunParts.end(), [&](const std::string& part) { return part.ends_with(":" + weapon->key); }))
         {
             guns.push_back(id);
@@ -677,7 +746,7 @@ void PredationGame::DrawLoadoutPanel()
         // How many are taken, large, of how many there are
         {
             const std::string count = std::to_string(pick.count);
-            const std::string of = " / " + std::to_string(mostOf(*item));
+            const std::string of = unlimited ? std::string() : " / " + std::to_string(mostOf(*item));
             const float big = base * 1.35f;
             const float countWide = font->CalcTextSizeA(big, FLT_MAX, 0.0f, count.c_str()).x;
             const float ofWide = ImGui::CalcTextSize(of.c_str()).x;
@@ -749,11 +818,14 @@ void PredationGame::DrawLoadoutPanel()
         {
             row("FOR THIS MISSION", "YES", kGold);
         }
-        row(m_campaignOpen ? "ABOARD" : "MOST YOU MAY TAKE", std::to_string(mostOf(*item)), kInk);
+        if (!unlimited)
+        {
+            row(armoury ? "ABOARD" : "MOST YOU MAY TAKE", std::to_string(mostOf(*item)), kInk);
+        }
         if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
         {
             row("LOADED", std::to_string(weapon->magazineSize) + " + " + std::to_string(weapon->reserveOnPickup), kInk);
-            if (m_campaignOpen)
+            if (armoury)
             {
                 const int rounds = std::max(stock[Armoury::AmmoKey(item->key)], 0);
                 row("ROUNDS ABOARD", std::to_string(rounds), rounds > 0 ? kInk : IM_COL32(230, 100, 80, 255));
@@ -794,7 +866,7 @@ void PredationGame::DrawLoadoutPanel()
         {
             const Inventory::Slot& slot = m_inventory.At(i);
             const ItemDefinition* own = m_items.Get(slot.item);
-            if (!slot.IsEmpty() && own != nullptr && own->loadoutMax <= 0)
+            if (!slot.IsEmpty() && own != nullptr && own->loadoutMax <= 0 && !unlimited)
             {
                 belt.push_back({slot.item, slot.count, -1});
             }
@@ -1034,13 +1106,14 @@ void PredationGame::RenderAttachmentGun()
 
 void PredationGame::RegisterLoadoutCommands()
 {
-    m_app->GetConsole().RegisterCommand("loadout", "Open the loadout locker's screen (aboard, stood in front of it first): loadout",
+    m_app->GetConsole().RegisterCommand("loadout", "Open the loadout locker's screen (aboard or on the test map, stood in front of it first): loadout",
                             [this](const std::vector<std::string>&)
                             {
                                 // Its screen closes anywhere further off
-                                if (m_map == MapChoice::Ship)
+                                const bool testing = KitFrom() == Loadouts::Source::Everything;
+                                if (m_map == MapChoice::Ship || testing)
                                 {
-                                    const CinePose at = m_ship.LoadoutLocker();
+                                    const CinePose at = testing ? TestLoadoutPoses()[m_map == MapChoice::Lab ? 1 : 0] : m_ship.LoadoutLocker();
                                     m_player.Teleport(at.position + at.rotation * glm::vec3(0.0f, 0.0f, 1.4f) - glm::vec3(0.0f, 1.45f, 0.0f));
                                 }
                                 OpenLoadout();

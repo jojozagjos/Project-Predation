@@ -2603,7 +2603,7 @@ comes from; and the deployment console moved from in front of the briefing scree
   Drawing a kit hands back everything you had from the locker and gives you the new one, weapons loaded; what was found
   (the keycard, the drive) is kept and takes its slot.
 - **What is issued** is data: `loadout` and `blurb` per item in items.json. The benches aboard are
-  empty; bench_count still lays out the test map's and the creature lab's.
+  empty; the test map and the creature lab have a loadout of their own with every item and no limit.
 - **Multiplayer**: the locker is nobody else's business, so a client draws its kit itself and tells the host
   (MessageType::Loadout); the host checks they are at the locker, holds the kit to the limits, and sets its count of
   what they carry to it, so drops and uses are checked against what was really drawn. Protocol 28.

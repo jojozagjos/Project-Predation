@@ -48,6 +48,7 @@ add_executable(PredationTests
     FacilityTests.cpp
     FacilityCreatureTests.cpp
     LiftTests.cpp
+    HeldPoseTests.cpp
     ItemUseTests.cpp
     DataFileTests.cpp
     CampaignTests.cpp

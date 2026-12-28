@@ -41,9 +41,9 @@ inline constexpr float kBayHeight = 2.7f;
 inline float ExitWidth(const FacilityLayout::Exit& exit) { return exit.bay ? kBayWidth : kDoorWidth; }
 inline float ExitHeight(const FacilityLayout::Exit& exit) { return exit.bay ? kBayHeight : kDoorHeight; }
 // An airlock built out from a way out (FacilityLayout::Outside::airlocks)
-inline constexpr float kAirlockDepth = 3.6f;
-inline constexpr float kAirlockWidth = 3.4f;
-inline constexpr float kAirlockHeight = 3.0f;
+inline constexpr float kAirlockDepth = 4.2f;
+inline constexpr float kAirlockWidth = 3.8f;
+inline constexpr float kAirlockHeight = 3.1f;
 // A way out's airlock built inside the building (FacilityLayout::Exit::roomy)
 inline constexpr float kInsideAirlockWidth = 5.2f;
 inline constexpr float kInsideAirlockDepth = 4.9f;

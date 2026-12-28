@@ -889,9 +889,18 @@ TEST_CASE("A creature lying in wait by a door, found there -- looked straight at
             // Off to one side of the way it watches
             const glm::vec3 watch = creature.Brain().Ambush().watch;
             const glm::vec3 ahead = glm::normalize(glm::vec3(watch.x - at.x, 0.0f, watch.z - at.z));
-            const glm::vec3 off = glm::normalize(ahead + glm::vec3(-ahead.z, 0.0f, ahead.x) * 1.4f);
-            glm::vec3 stand;
-            REQUIRE(lab.nav.NearestPoint(at + off * 8.0f, 3.0f, stand));
+            glm::vec3 stand = at;
+            bool open = false;
+            for (const float side : {1.4f, -1.4f, 0.9f, -0.9f})
+            {
+                for (const float away : {8.0f, 6.0f, 4.5f})
+                {
+                    const glm::vec3 off = glm::normalize(ahead + glm::vec3(-ahead.z, 0.0f, ahead.x) * side);
+                    open = open || (lab.nav.NearestPoint(at + off * away, 1.0f, stand) &&
+                                    clear(at + glm::vec3(0.0f, 1.0f, 0.0f), stand + glm::vec3(0.0f, 1.5f, 0.0f)));
+                }
+            }
+            REQUIRE(open);
             player.feet = stand;
             player.forward = glm::normalize(glm::vec3(at.x - stand.x, 0.0f, at.z - stand.z));
         }

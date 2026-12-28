@@ -15,7 +15,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 89;
+inline constexpr uint16_t kProtocolVersion = 90;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;

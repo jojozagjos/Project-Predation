@@ -1,5 +1,6 @@
 #include "Game/Creature/Creature.h"
 #include "Game/Creature/CreatureEyes.h"
+#include "Game/Creature/Eyelids.h"
 
 #include "Engine/Core/Log.h"
 #include "Engine/Navigation/NavMesh.h"
@@ -779,6 +780,15 @@ bool Creature::SkinReady(uint32_t seed)
     return found->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
+namespace
+{
+// The size of its skin's folds and scales
+float SkinMetres(const CreatureAnatomy& anatomy)
+{
+    return std::clamp((anatomy.length + anatomy.depth * 2.0f) * 0.24f, 0.2f, 1.4f);
+}
+} // namespace
+
 void Creature::BuildVisual(MeshLibrary& meshes)
 {
     m_skin = SkinFor(m_anatomy);
@@ -787,7 +797,7 @@ void Creature::BuildVisual(MeshLibrary& meshes)
     const std::string prefix = "creature_" + std::to_string(m_anatomy.seed) + "_" + std::to_string(reinterpret_cast<uintptr_t>(this));
     m_skinMesh = meshes.CreateSkinned(skin.mesh, prefix + "_skin");
     // Its folds and scales sized to it
-    const Material flesh = SkinMaterial(m_anatomy, std::clamp((m_anatomy.length + m_anatomy.depth * 2.0f) * 0.24f, 0.2f, 1.4f));
+    const Material flesh = SkinMaterial(m_anatomy, SkinMetres(m_anatomy));
     m_skinEntity = m_scene.CreateMeshEntity(prefix + "_skin", Transform{}, m_skinMesh, flesh);
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(m_skinEntity))
     {
@@ -823,8 +833,6 @@ namespace
 {
 constexpr int kEyeAround = 32;
 constexpr int kEyeRings = 12;
-constexpr int kLidAcross = 12;
-constexpr int kLidDeep = 5;
 } // namespace
 
 void Creature::MakeEyes(MeshLibrary& meshes, const std::string& prefix)
@@ -838,7 +846,6 @@ void Creature::MakeEyes(MeshLibrary& meshes, const std::string& prefix)
         return;
     }
     m_eyeRandom = m_anatomy.seed * 2654435761u + 77u;
-    const uint32_t lidColour = SkinColour(glm::mix(m_anatomy.skin, m_anatomy.underside, 0.3f) * 0.62f, 0.75f);
     for (size_t e = 0; e < skin.glints.size(); ++e)
     {
         EyeBall eye;
@@ -848,11 +855,11 @@ void Creature::MakeEyes(MeshLibrary& meshes, const std::string& prefix)
         eye.across = glm::normalize(skin.glintAcross[e] - eye.facing * glm::dot(skin.glintAcross[e], eye.facing));
         eye.gaze = eye.facing;
         m_eyes.push_back(eye);
-        const auto grid = [](MeshData& mesh, int rows, int columns, uint32_t colour, bool turned)
+        const auto grid = [](MeshData& mesh, int rows, int columns)
         {
             const auto first = static_cast<uint32_t>(mesh.vertices.size());
             MeshVertex vertex;
-            vertex.color = colour;
+            vertex.color = 0xFF000000u;
             mesh.vertices.insert(mesh.vertices.end(), static_cast<size_t>((rows + 1) * (columns + 1)), vertex);
             for (int j = 0; j < rows; ++j)
             {
@@ -860,20 +867,12 @@ void Creature::MakeEyes(MeshLibrary& meshes, const std::string& prefix)
                 {
                     const uint32_t a = first + static_cast<uint32_t>(j * (columns + 1) + i);
                     const uint32_t b = a + static_cast<uint32_t>(columns + 1);
-                    if (turned)
-                    {
-                        mesh.indices.insert(mesh.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
-                    }
-                    else
-                    {
-                        mesh.indices.insert(mesh.indices.end(), {a, a + 1, b, a + 1, b + 1, b});
-                    }
+                    mesh.indices.insert(mesh.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
                 }
             }
         };
-        grid(m_eyeShape, kEyeRings, kEyeAround, 0xFF000000u, true);
-        grid(m_lidShape, kLidDeep, kLidAcross, lidColour, false);
-        grid(m_lidShape, kLidDeep, kLidAcross, lidColour, true);
+        grid(m_eyeShape, kEyeRings, kEyeAround);
+        Eyelids::Add(m_lidShape, [&](float back, float round) { return LidColour(m_anatomy, back, round); });
     }
     // Dark and wet, with only a low light in it
     Material glint = Material::Diffuse(glm::vec3(0.012f) + m_anatomy.eyeGlow * 0.05f, 0.12f);
@@ -883,10 +882,8 @@ void Creature::MakeEyes(MeshLibrary& meshes, const std::string& prefix)
     LookAbout(glm::mat4(1.0f), false, 0.0f);
     m_glintMesh = meshes.CreateDynamic(m_eyeShape, prefix + "_glints");
     m_glintEntity = m_scene.CreateMeshEntity(prefix + "_glints", Transform{}, m_glintMesh, glint);
-    Material lid = Material::Diffuse(glm::vec3(1.0f), std::clamp(m_anatomy.roughness, 0.4f, 0.9f));
-    lid.weathering = 0.0f;
-    m_lidMesh = meshes.CreateDynamic(m_lidShape, prefix + "_lids");
-    m_lidEntity = m_scene.CreateMeshEntity(prefix + "_lids", Transform{}, m_lidMesh, lid);
+    m_lidMesh = meshes.CreateSkinned(m_lidShape, prefix + "_lids");
+    m_lidEntity = m_scene.CreateMeshEntity(prefix + "_lids", Transform{}, m_lidMesh, SkinMaterial(m_anatomy, SkinMetres(m_anatomy) * 0.5f));
     for (const Entity entity : {m_glintEntity, m_lidEntity})
     {
         if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
@@ -940,12 +937,12 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
     m_startle = std::max(m_startle - dt / 0.9f, 0.0f);
     m_film = dead ? 0.0f : std::max(m_film - dt / 0.42f, 0.0f);
     const float film = std::sin(m_film * glm::pi<float>());
-    m_blink = std::max(m_blink - dt / 0.26f, 0.0f);
+    m_blink = dead ? m_blink : std::max(m_blink - dt / 0.26f, 0.0f);
     // Shut quickly and opened slower
-    const auto shutAt = [&](float blink) { return dead ? 0.35f : asleep ? 1.0f : blink > 0.65f ? (1.0f - blink) / 0.35f : blink / 0.65f; };
+    const auto shutAt = [&](float blink) { return asleep ? 1.0f : blink > 0.65f ? (1.0f - blink) / 0.35f : blink / 0.65f; };
     // Narrowed on what it is about to go for, stretched wide as it sees somebody or runs from them
     const float narrowed = m_windup > 0.0f || doing == Behavior::Attack ? 0.26f : doing == Behavior::Stalk ? 0.2f : doing == Behavior::Observe ? 0.1f : doing == Behavior::Retreat ? -0.14f : 0.0f;
-    const float squint = dead || asleep ? 0.0f : glm::mix(narrowed + 0.03f * std::sin(m_shownTime * 0.9f), -0.26f, m_startle);
+    const float squint = asleep ? 0.0f : glm::mix(narrowed + 0.03f * std::sin(m_shownTime * 0.9f), -0.26f, m_startle);
     // Wide on what it is after, or in fright
     const float seen = m_startle > 0.7f ? 0.03f : m_startle > 0.0f ? 0.27f : -1.0f;
     const float wantedPupil = !dead && seen > 0.0f ? seen : dead ? 0.3f : doing == Behavior::Attack || doing == Behavior::Hunt ? 0.24f : doing == Behavior::Retreat ? 0.28f : doing == Behavior::Stalk ? 0.08f : 0.13f;
@@ -965,7 +962,9 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
         EyeBall& eye = m_eyes[e];
         // One a touch behind the other
         const float shut = shutAt(std::clamp(m_blink > 0.0f ? m_blink + 0.09f * static_cast<float>(e % 3) : 0.0f, 0.0f, 1.0f));
-        const float closed = std::clamp(shut + squint * (1.0f - shut), -0.3f, 1.0f);
+        // Dead, they stop where they are, or not much more than half over it
+        eye.closed = dead ? eye.closed + (std::min(eye.closed, 0.55f) - eye.closed) * std::min(dt * 1.5f, 1.0f) : std::clamp(shut + squint * (1.0f - shut), -0.3f, 1.0f);
+        const float closed = eye.closed;
         if (!dead)
         {
             // Those past the first two look about on their own while nobody is there
@@ -1002,30 +1001,13 @@ void Creature::LookAbout(const glm::mat4& head, bool dead, float dt)
                 eyeBounds.max = glm::max(eyeBounds.max, vertex.position);
             }
         }
-        // Its lids: each a slice of a shell hinged at the corners, drawn over it, and following its gaze a little
+        // Its lids, following its gaze a little
         const glm::vec3 above = glm::cross(eye.across, eye.facing).y >= 0.0f ? glm::cross(eye.across, eye.facing) : -glm::cross(eye.across, eye.facing);
-        const float lift = std::asin(std::clamp(glm::dot(g, above), -1.0f, 1.0f));
-        for (const float side : {1.0f, -1.0f})
+        const Eyelids::Eye lidded{eye.middle, eye.facing, eye.across, above, eye.size};
+        Eyelids::Pose(&m_lidShape.vertices[lidAt], lidded, Eyelids::PlainRim(lidded), closed, std::asin(std::clamp(glm::dot(g, above), -1.0f, 1.0f)));
+        for (size_t k = 0; k < Eyelids::kVertices; ++k, ++lidAt)
         {
-            const float open = side > 0.0f ? 0.62f + lift * 0.7f : -0.58f + lift * 0.4f;
-            const float edge = glm::mix(open, -0.12f + lift * 0.3f, closed);
-            for (int j = 0; j <= kLidDeep; ++j)
-            {
-                const float back = static_cast<float>(j) / kLidDeep;
-                const float a = glm::mix(edge, side * 1.9f, back);
-                // Rolled in at its edge
-                // and spreading out behind it to the edge of the socket
-                const float r = eye.size * (j == 0 ? 1.01f : 1.07f + 0.42f * back * back);
-                for (int i = 0; i <= kLidAcross; ++i)
-                {
-                    const float b = static_cast<float>(i) / kLidAcross * glm::pi<float>();
-                    MeshVertex& vertex = m_lidShape.vertices[lidAt++];
-                    vertex.normal = eye.across * std::cos(b) + (eye.facing * std::cos(a) + above * std::sin(a)) * std::sin(b);
-                    vertex.position = eye.middle + vertex.normal * r;
-                    lidBounds.min = glm::min(lidBounds.min, vertex.position);
-                    lidBounds.max = glm::max(lidBounds.max, vertex.position);
-                }
-            }
+            lidBounds.Expand(m_lidShape.vertices[lidAt].position);
         }
     }
     if (repaint)
@@ -1992,10 +1974,11 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
     }
 
     m_burst *= std::exp(-dt * 0.9f);
-    wanted *= (1.0f - m_lame) * (m_time < m_staggerUntil ? 0.12f : 1.0f);
+    wanted *= (1.0f - m_lame) * (m_time < m_staggerUntil ? (m_brain.MindMadeUp(m_time) ? 0.55f : 0.12f) : 1.0f);
     // Getting up to speed and stopping take a moment, longer the heavier it is
     const float heft = std::clamp(std::pow(80.0f / std::max(m_caps.mass, 1.0f), 0.3f), 0.5f, 1.15f);
-    const float rate = intent.leap || m_speed > m_caps.runSpeed * 1.5f ? 140.0f : heft * (wanted > m_speed ? 9.0f : 13.0f);
+    const float heftNow = heft * (m_brain.MindMadeUp(m_time) ? 1.6f : 1.0f);
+    const float rate = intent.leap || m_speed > m_caps.runSpeed * 1.5f ? 140.0f : heftNow * (wanted > m_speed ? 9.0f : 13.0f);
     m_speed += std::clamp(wanted - m_speed, -rate * dt, rate * dt);
 
     // Turning: towards whatever it is looking at, or else the way it is going
@@ -2017,7 +2000,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
         const float turn = WrapAngle(target - m_yaw);
         const bool standing = m_speed < 0.3f;
         // How fast it would like to be turning
-        const float bulk = std::clamp(1.35f - 0.3f * m_anatomy.length, 0.55f, 1.2f);
+        const float bulk = std::clamp(1.35f - 0.3f * m_anatomy.length, 0.55f, 1.2f) * (m_brain.MindMadeUp(m_time) ? 1.8f : 1.0f);
         const float most = (standing ? 2.4f : kTurnRate * 0.8f) * bulk;
         float desired = std::clamp(turn * 3.5f, -most, most);
         if (standing && faceTarget && std::abs(turn) < 0.3f && m_reach == Reaching::No)
@@ -2694,6 +2677,7 @@ void Creature::UpdateVisual(float dt)
             // Going out of them slowly as it lies there
             m_lit = lying ? std::max(m_lit - dt / 4.5f, 0.0f) : 1.0f - m_getUp;
             renderer->material.emissive = m_glow * (m_lit * (1.0f + 0.07f * std::sin(m_shownTime * 2.1f) + 0.7f * m_startle));
+            renderer->material.baseColor = glm::mix(glm::vec3(0.012f) + m_anatomy.eyeGlow * 0.05f, FadedEye(m_anatomy.eyeGlow), lying ? 1.0f - m_lit : 0.0f);
         }
     }
     if (!m_ragdoll.Active() && dt > 0.0f)

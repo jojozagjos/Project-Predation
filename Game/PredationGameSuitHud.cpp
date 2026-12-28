@@ -50,6 +50,63 @@ enum class Icon
     Dose,
 };
 
+// What is doing it, drawn after a gauge
+enum class Cause
+{
+    None,
+    Sun,
+    Water,
+    Storm,
+    Lava,
+};
+
+void DrawCause(ImDrawList* draw, Cause cause, ImVec2 c, float r, ImU32 colour)
+{
+    const float line = std::max(r * 0.18f, 1.2f);
+    switch (cause)
+    {
+    case Cause::None:
+        break;
+    case Cause::Sun:
+        draw->AddCircleFilled(c, r * 0.42f, colour);
+        for (int i = 0; i < 8; ++i)
+        {
+            const float a = 0.7853982f * static_cast<float>(i);
+            draw->AddLine({c.x + std::cos(a) * r * 0.62f, c.y + std::sin(a) * r * 0.62f}, {c.x + std::cos(a) * r, c.y + std::sin(a) * r}, colour, line);
+        }
+        break;
+    case Cause::Water:
+        for (const float y : {-0.45f, 0.05f, 0.55f})
+        {
+            ImVec2 wave[9];
+            for (int i = 0; i < 9; ++i)
+            {
+                const float t = static_cast<float>(i) / 8.0f;
+                wave[i] = {c.x + (t * 2.0f - 1.0f) * r, c.y + y * r + std::sin(t * 12.566f) * r * 0.16f};
+            }
+            draw->AddPolyline(wave, 9, colour, 0, line);
+        }
+        break;
+    case Cause::Storm:
+        for (int i = 0; i < 3; ++i)
+        {
+            const float y = c.y + (static_cast<float>(i) - 1.0f) * r * 0.5f;
+            const float from = i == 1 ? -1.0f : -0.55f;
+            draw->AddLine({c.x + from * r, y}, {c.x + r * 0.5f, y}, colour, line);
+            draw->PathArcTo({c.x + r * 0.5f, y - r * 0.2f}, r * 0.2f, 1.5707963f, -1.9f, 8);
+            draw->PathStroke(colour, 0, line);
+        }
+        break;
+    case Cause::Lava:
+    {
+        const ImVec2 flame[7] = {{c.x, c.y - r}, {c.x + r * 0.35f, c.y - r * 0.3f}, {c.x + r * 0.55f, c.y + r * 0.3f}, {c.x + r * 0.3f, c.y + r * 0.85f},
+                                 {c.x - r * 0.3f, c.y + r * 0.85f}, {c.x - r * 0.55f, c.y + r * 0.3f}, {c.x - r * 0.3f, c.y - r * 0.2f}};
+        draw->AddConvexPolyFilled(flame, 7, colour);
+        break;
+    }
+    }
+}
+
 void DrawIcon(ImDrawList* draw, Icon icon, ImVec2 c, float r, ImU32 colour)
 {
     const float line = std::max(r * 0.2f, 1.2f);
@@ -142,7 +199,7 @@ void PredationGame::DrawCondition()
     };
     float up = 0.0f;
     // One gauge: its drawing, then how full it is in short strokes
-    const auto gauge = [&](HudGauge& shown, Icon icon, bool wanted, float value, float thick, int strokes, const glm::vec3& colour, bool warn, const char* words)
+    const auto gauge = [&](HudGauge& shown, Icon icon, bool wanted, float value, float thick, int strokes, const glm::vec3& colour, bool warn, const char* words, Cause cause = Cause::None)
     {
         value = std::clamp(value, 0.0f, 1.0f);
         shown.there += ((wanted ? 1.0f : 0.0f) - shown.there) * (1.0f - std::exp(-(wanted ? 12.0f : 4.0f) * dt));
@@ -192,6 +249,9 @@ void PredationGame::DrawCondition()
             const float size = 12.5f * s;
             draw->AddText(ImGui::GetFont(), size, {w.x + 1.0f, w.y - size * 0.5f + 1.0f}, IM_COL32(0, 0, 0, static_cast<int>(170 * alpha)), words);
             draw->AddText(ImGui::GetFont(), size, {w.x, w.y - size * 0.5f}, Colour(colour, alpha * bright), words);
+            const float along = w.x + ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, words).x + 14.0f * s;
+            DrawCause(draw, cause, {along + 1.0f, w.y + 1.5f}, 7.5f * s, IM_COL32(0, 0, 0, static_cast<int>(120 * alpha)));
+            DrawCause(draw, cause, {along, w.y}, 7.5f * s, Colour(colour, alpha));
         }
         up += (h + 10.0f * s) * alpha;
     };
@@ -216,14 +276,23 @@ void PredationGame::DrawCondition()
     gauge(m_hudGauges[2], Icon::Lamp, m_torchOn || m_torchCharge < 0.995f, m_torchCharge, 5.0f, 20, level(m_torchCharge, 0.3f, 0.12f, {0.98f, 0.92f, 0.68f}),
           m_torchCharge < 0.12f, nullptr);
     // The suit's
-    gauge(m_hudGauges[3], Icon::Air, suit.air < 0.999f || leaking, suit.air, 5.0f, 20, level(suit.air, 0.4f, 0.2f, {0.6f, 0.9f, 0.96f}), leaking || suit.air < 0.2f,
-          leaking ? "LEAK" : nullptr);
+    char leak[24] = "";
+    const bool sealed = !leaking && m_time - m_suitSealedAt < 2.0;
+    if (leaking)
+    {
+        std::snprintf(leak, sizeof(leak), "LEAK %ds", static_cast<int>(std::ceil(Suit::SealsIn(suit, SuitRatingsOf(LocalPlayerId())))));
+    }
+    gauge(m_hudGauges[3], Icon::Air, suit.air < 0.999f || leaking || sealed, suit.air, 5.0f, 20, level(suit.air, 0.4f, 0.2f, {0.6f, 0.9f, 0.96f}), leaking || suit.air < 0.2f,
+          leaking ? leak : sealed ? "SEALED" : nullptr);
     const float strain = std::abs(suit.warmth);
     const bool cold = suit.warmth < 0.0f;
     gauge(m_hudGauges[4], cold ? Icon::Cold : Icon::Heat, strain > 0.3f, strain, 5.0f, 20,
-          strain > 0.8f ? kRed : strain > 0.6f ? kAmber : cold ? glm::vec3(0.6f, 0.78f, 1.0f) : glm::vec3(1.0f, 0.78f, 0.5f), strain > 0.8f, cold ? "COLD" : "HEAT");
-    gauge(m_hudGauges[5], Icon::Dose, suit.dose > 0.1f, suit.dose, 5.0f, 20, suit.dose > 0.6f ? kRed : suit.dose > 0.35f ? kAmber : glm::vec3(0.85f, 0.92f, 0.5f),
-          suit.dose > 0.6f, "DOSE");
+          strain > 0.8f ? kRed : strain > 0.6f ? kAmber : cold ? glm::vec3(0.6f, 0.78f, 1.0f) : glm::vec3(1.0f, 0.78f, 0.5f), strain > 0.8f, cold ? "COLD" : "HEAT",
+          m_suitOutside.sheltered ? Cause::None : cold ? (m_suitOutside.soaked ? Cause::Water : m_suitOutside.storm ? Cause::Storm : Cause::None) : m_suitOutside.lava ? Cause::Lava : Cause::None);
+    gauge(m_hudGauges[5], Icon::Dose, suit.dose > 0.1f || m_suitOutside.radiation > 0.03f, suit.dose, 5.0f, 20,
+          suit.dose > 0.6f ? kRed : suit.dose > 0.35f ? kAmber : glm::vec3(0.85f, 0.92f, 0.5f), suit.dose > 0.6f || m_suitOutside.radiation > 0.03f,
+          "DOSE",
+          m_suitOutside.radiation > 0.03f ? Cause::Sun : Cause::None);
 }
 
 void PredationGame::DrawReport()

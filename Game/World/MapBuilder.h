@@ -274,7 +274,7 @@ private:
             const glm::vec3* best = nullptr;
             for (const glm::vec3& at : feet)
             {
-                if (at.y < lowest + 0.05f && (best == nullptr || glm::dot(at, way) > glm::dot(*best, way)))
+                if (at.y < lowest + 0.03f && (best == nullptr || glm::dot(at, way) > glm::dot(*best, way)))
                 {
                     best = &at;
                 }

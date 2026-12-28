@@ -1834,3 +1834,41 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1775 | (Your note) Shoulder caps and armour sank into the suit | Caps, rib plates, arm plates, side padding and knee pads follow the cloth under them. The small caps are not worn under the large ones. Padding, plates and vest sides are layered so none comes through another. Made in suit.psuit |
 | 1776 | (Your note) Forearm guards, metal rings and air tanks were lumpy | Each made again in the same place and size: smooth guards, round wrist and boot rings, round tanks. Trouser legs tucked inside the boots. Made in suit.psuit |
 | 1777 | Forearm guards crumpled as the wrist turned | Armour and seals on a forearm turn as one piece instead of twisting along their length like the sleeve |
+| 1778 | (Your note) Airlocks rebuilt | Airlocks are now proper pressure rooms: ribbed walls, grating, pipes, air bottles, handrails, floor vents, an INNER DOOR and OUTER DOOR, and a control station by each door with a lever, a pressure gauge and a red/amber/green lamp. Only one door can ever be open. A door on the side the air already matches opens after its bolts; the other waits 5 seconds while the air changes, with a turning amber light, steam from the vents and the needle moving. Doors shut behind you. On airless worlds the sound fades as the air goes. Undersea ones fill and drain. Synced in multiplayer. |
+| 1779 | (Your note) The tracker shows the top objective | It showed whichever job was nearest or last touched; it now always shows the first one on the list. |
+| 1780 | (Your note) Mission camera moves smoothly | The close-up camera eases in and out, and steps back to your own view the same way instead of snapping. |
+| 1781 | (Your note) Mission items do not leave their site | A mission item, like the scrubber cartridge, stayed in your hands after leaving or loading a save elsewhere. They are now handed in or taken back when the site is left. |
+| 1782 | (Your note) Nothing hangs under creatures and giants | Small stub tails and rounded shapes under the body are gone, and a test fails if one ever comes back. |
+| 1783 | (Your note) Creature teeth and looks | Teeth no longer clip through lips and jaws, and body shapes, skins, tails and spikes are mixed more widely so creatures repeat less. |
+| 1784 | (Your note) Giants and leviathans have living eyes | They blink, their lids move and their pupils follow what they look at, as creatures' do. |
+| 1785 | (Your note) Ammunition boxes show what is left | Three lamps on the front count the magazines left, and the prompt says how many. The prompt had been worked out before but never drawn. |
+| 1786 | Lamps no longer burn a white spot on smooth walls | A lamp was mirrored as a tiny point; it is now mirrored as wide as the lamp is. |
+| 1787 | Creatures see turning the lights out through | One that went for a light switch gave up after 3 seconds most of the time. |
+| 1788 | Creatures find a way round you more often | When few places to flank from are free they look at more of them. |
+| 1789 | No daylight or kelp through an airlock wall | Daylight seeped through the thin walls of a shut airlock as pale strips, and kelp leaves poked in. |
+| 1790 | (Your note) No giants or leviathans like real animals | The bodies that looked like beasts, apes, crabs, whales, fish and rays are gone, and so are the long giants. What is left is invented. |
+| 1791 | (Your note) Creatures react to being shot while sizing you up | One sizing you up stood there and could be shot dead. It now charges or bolts the moment it is hit. |
+| 1792 | (Your note) No vehicles at sites | None stand in the yard or on the pad any more. |
+| 1793 | (Your note) Airlock doors have no prompt | Only the lever by the door does. |
+| 1794 | (Your note) Radiation from the sun can be told | A flaring sun glares and flickers, the suit clicks up in dose, and shade or a roof stops it. The dose, cold, tear and air each have their own small sign on the visor. |
+| 1795 | (Your note) Tears in the suit are clear | Air is seen and heard leaking at a tear, and the suit says so when it has sealed itself. |
+| 1796 | (Your note) No static in the sound | The ticking of the old radiation counter is gone, and a failing lamp sparks far less and more quietly. |
+| 1797 | (Your note) Eyelids of giants and leviathans | They are skinned like the body around them, close with no gap, and stay where they were at death with the eye dulled behind them. |
+| 1798 | (Your note) A dead giant's searchlight stays still | It went on turning after the body fell. |
+| 1799 | (Your note) All bodies mark soft ground | Creatures, giants and leviathans press and drag marks in sand and snow, living and dead. |
+| 1800 | (Your note) Fins and spikes are skinned | They were one flat colour. |
+| 1801 | (Your note) Creatures do not grab through walls | A thing has to be in reach with nothing in between. |
+| 1802 | (Your note) No gap over an airlock | The ceiling of the room is closed round it. |
+| 1803 | (Your note) Snow, sand and ash gather on the suit | From the boots up while walking, all over in a storm or lying down. It wears off indoors and washes off in rain or water. |
+| 1804 | (Your note) site_weather changes gradually | Add "now" to have it at once. |
+| 1805 | (Your note) Being grabbed | A tall creature lifts you by the chest with your feet kicking; a low one hauls you over backwards with its face above you. Your hands push at it and the view goes with the body. Every player sees it. |
+| 1806 | (Your note) Camera animations | The view moves with drawing, stowing, reloading and using things, and with opening panels and throwing levers, each in its own way. The movements are small. |
+| 1807 | (Your note) Every item is drawn and stowed in its own way | For you and for others watching. |
+| 1808 | (Your note) The test map has a loadout | Every item, unlimited, from a screen in both areas in place of the table. |
+| 1809 | (Your note) Hands on mission devices | Hands take hold of what they work: round a lever or a wheel, finger and thumb on a knob, the fingertip on the key. They go with it as it moves, and lids, flaps and doors are opened and shut by their edges with nothing passing through. The camera comes closer, looks round to a door being shut, and never shows your own shoulders. |
+| 1810 | No grass through things on the ground | It grew up inside a transmitter's case and round beacons and survey markers. |
+| 1811 | Very low graphics preset | With a setting for the size the picture is drawn at, for much weaker computers. |
+| 1812 | Visiting ships are read ahead | One arriving at an outpost no longer holds up a frame. |
+| 1813 | (Your note) Claws, teeth and horns are no longer hollow | Every claw, tooth, horn and spike on the creatures was built inside out, so you looked through the near side into the inside of the far one. They are the right way out and closed at the root, and a test checks every part. |
+| 1814 | Leviathans end in a point | The fins that run to the end of an eel-like body went on past it and were cut off flat, leaving the tail open. |
+| 1815 | No ivy over a breaker board | It hung down over the board in overgrown buildings. |

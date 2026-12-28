@@ -1,5 +1,7 @@
 #include "Game/World/OutpostLife.h"
 
+#include "Engine/Core/Loading.h"
+
 #include "Engine/Core/Log.h"
 #include "Game/World/Exhaust.h"
 #include "Game/World/PartBuilder.h"
@@ -292,6 +294,7 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
     {
         return;
     }
+    ShipMap::ReadModels();
     std::vector<const ShipKind*> kinds;
     for (const ShipKind& kind : kShipKinds)
     {
@@ -320,6 +323,7 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
             {
                 continue; // The crew's own name is on it
             }
+            LoadingRest();
             (Glows(part.name) ? jets : hull).parts.push_back(part);
             const glm::mat4 at = whole.PartMatrixAt(part, nullptr, 0.0f);
             for (const MeshVertex& vertex : whole.BuildPartMesh(part).vertices)
@@ -349,6 +353,7 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
         {
             if (part.name.rfind("fx_", 0) != 0)
             {
+                LoadingRest();
                 shell.Append(hull.BuildPartMesh(part), hull.PartMatrixAt(part, nullptr, 0.0f));
             }
         }

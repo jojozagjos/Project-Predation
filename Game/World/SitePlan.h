@@ -280,6 +280,15 @@ struct SitePlan
         std::vector<ModelPart> dressing;
     };
     std::vector<Outlying> outlying;
+    // A yard off by itself, the like of an outpost's (OutpostAreas): its front's middle, turned so many degrees about up
+    struct Yard
+    {
+        int kind = 0;
+        glm::vec2 at{0.0f};
+        float yaw = 0.0f;
+        uint32_t seed = 0;
+    };
+    std::vector<Yard> yards;
     // Fences across the land, a post at each point of the line
     struct Fence
     {

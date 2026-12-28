@@ -278,9 +278,9 @@ bool PredationGame::OnInit(Application& app)
     cv_sunShadows.Set(true);
     cv_skyShadows.Set(true);
     cv_spotShadows.Set(true);
-    if (cv_shadowDistance.Get() < 40.0f)
+    if (cv_shadowDistance.Get() < 20.0f)
     {
-        cv_shadowDistance.Set(40.0f);
+        cv_shadowDistance.Set(20.0f);
     }
     LoadCinematics();
     app.GetPhysics().OptimizeBroadPhase();
@@ -387,7 +387,10 @@ bool PredationGame::PerformInteraction(InteractionKind kind, int index, uint8_t 
         }
         if (const WorldObjects::Door* opened = m_world.GetDoor(index); opened != nullptr)
         {
-            PlaySound(m_sounds.door.Pick(), opened->hinge, 0.8f);
+            if (opened->partner < 0)
+            {
+                PlaySound(m_sounds.door.Pick(), opened->hinge, 0.8f);
+            }
             MakeNoise(NoiseKind::Door, opened->hinge, NoiseReach::kDoor, player);
         }
         if (m_sessionMode == SessionMode::Host)
@@ -882,6 +885,10 @@ void PredationGame::GoToMap(MapChoice map)
                   std::to_string(m_facility.Plan().buildings.size()) + " buildings.";
         break;
     }
+    }
+    if (m_map == MapChoice::Facility && map != MapChoice::Facility)
+    {
+        HandInJobThings();
     }
     m_map = map;
     m_spawnYaw = yaw;
@@ -1440,6 +1447,28 @@ Creature* PredationGame::CreatureHoldingMe()
     return nullptr;
 }
 
+std::optional<HeldPose> PredationGame::HeldPoseOf(uint8_t by, const glm::vec3& feet, float yaw)
+{
+    if (by == kGiantHolder)
+    {
+        // Round the waist, the legs loose
+        HeldPose pose;
+        pose.yaw = yaw;
+        pose.floor = feet.y - 50.0f;
+        pose.grip = feet + glm::vec3(0.0f, 0.94f + HeldPose::kHipsToGrip, 0.0f) + pose.Front() * HeldPose::kDeep;
+        return pose;
+    }
+    const Creature* holder = by != kNotHeld ? CreatureById(by) : nullptr;
+    if (holder == nullptr || !holder->Alive())
+    {
+        return std::nullopt;
+    }
+    // At the end of its snout, only the teeth in
+    const glm::vec3 mouth = holder->MouthAt() + holder->Forward() * (holder->Anatomy().headLength * 0.4f);
+    const RayHit under = m_app->GetPhysics().RayCastStatic({feet.x, std::max(mouth.y, feet.y + 0.5f), feet.z}, glm::vec3(0.0f, -1.0f, 0.0f), 6.0f);
+    return HeldPose::By(mouth, holder->Forward(), under ? under.position.y : feet.y);
+}
+
 void PredationGame::UpdateGrabbedView(float dt)
 {
     // Held: your head is turned to the thing that has you
@@ -1699,8 +1728,59 @@ void PredationGame::ShareReach(uint8_t player, const glm::vec3& at, WorkGrip gri
     }
 }
 
+void PredationGame::UpdateViewMotion(float dt)
+{
+    if (dt <= 0.0f)
+    {
+        return;
+    }
+    const PlayerBody::Doing doing = m_body.HandsDoing();
+    if (doing.any)
+    {
+        // Over with it as it is tipped, and down to what the other hand is at
+        m_viewMotion.turnTo += glm::vec3(std::sin(glm::radians(doing.turn.x)) * 2.4f + doing.shift.y * 9.0f - glm::length(doing.hand) * 2.2f,
+                                         -std::sin(glm::radians(doing.turn.y)) * 2.0f + doing.shift.x * 6.0f + doing.hand.x * 2.0f,
+                                         -std::sin(glm::radians(doing.turn.z)) * 2.4f);
+    }
+    // A hand brought up short: a magazine home, a bolt at its end
+    const float speed = doing.any ? glm::distance(doing.hand, m_handWas) / dt : 0.0f;
+    m_handWas = doing.hand;
+    if (doing.any && m_handSpeed > 0.7f && speed < m_handSpeed * 0.35f)
+    {
+        const float hard = std::min(m_handSpeed, 2.5f);
+        m_viewMotion.Kick({9.0f * hard, 0.0f, -7.0f * hard});
+        m_handSpeed = 0.0f;
+    }
+    m_handSpeed = std::max(speed, m_handSpeed * std::exp(-14.0f * dt));
+    // Into the shoulder and out again
+    if (EquippedWeapon() != nullptr && !doing.any)
+    {
+        m_viewMotion.Kick(glm::vec3(-6.0f, 0.0f, 9.0f) * (m_weapon.aim - m_aimWas));
+    }
+    m_aimWas = m_weapon.aim;
+    // Up close, after the hand and what it moves
+    if (DeviceOpen() && m_devicePress > 0.0f)
+    {
+        if (const Transform* at = m_scene.GetTransform(m_deviceWorked))
+        {
+            const std::optional<MissionProps::Edge> edge = m_missionProps.EdgeOf(m_scene, m_deviceWorked);
+            const glm::vec3 ahead = glm::normalize(m_deviceTarget - m_deviceEye);
+            const glm::vec3 right = glm::normalize(glm::cross(ahead, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-6f));
+            const glm::vec3 to = (edge.has_value() ? edge->at : at->position) - m_deviceTarget;
+            m_viewMotion.turnTo += glm::vec3(to.y * 3.0f, glm::dot(to, right) * 3.0f, glm::dot(to, right) * 1.2f);
+        }
+    }
+    m_viewMotion.Update(dt);
+}
+
 void PredationGame::TryInteract()
 {
+    // A nod to it as the hand goes out
+    if (const InteractionSystem::Focus& at = m_interactions.CurrentFocus(); m_hidingSpot < 0 && at.valid && at.kind != InteractionKind::Device)
+    {
+        const bool door = at.kind == InteractionKind::Door || at.kind == InteractionKind::ShuttleDoor;
+        m_viewMotion.Kick(door ? glm::vec3(-6.0f, 5.0f, 13.0f) : at.kind == InteractionKind::Pickup ? glm::vec3(-20.0f, 0.0f, 6.0f) : glm::vec3(-13.0f, 0.0f, 5.0f));
+    }
     const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
     if (m_hidingSpot >= 0)
     {
@@ -1761,7 +1841,7 @@ void PredationGame::TryInteract()
     if (focus.kind == InteractionKind::Loadout)
     {
         // What comes out of it goes on a suit
-        if (!SuitWorn(LocalPlayerId()))
+        if (!SuitWorn(LocalPlayerId()) && KitFrom() != Loadouts::Source::Everything)
         {
             PlayNamed("UI/back", m_renderEye, 0.5f, 0.7f, false);
             return;
@@ -2136,31 +2216,40 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     // An airlock cycling (WorldObjects::SetDoorOpen)
     {
         const std::vector<WorldObjects::Door>& doors = m_world.Doors();
-        m_airlockWas.resize(doors.size(), -1.0f);
-        for (size_t i = 0; i < doors.size(); ++i)
+        const std::vector<WorldObjects::Chamber>& airlocks = m_world.Chambers();
+        m_airlockWas.resize(airlocks.size());
+        for (size_t i = 0; i < airlocks.size(); ++i)
         {
-            const WorldObjects::Door& door = doors[i];
-            if (door.partner < 0)
+            const WorldObjects::Chamber& airlock = airlocks[i];
+            AirlockHeard& was = m_airlockWas[i];
+            const float through = airlock.Cycling(doors);
+            const glm::vec3 middle = airlock.middle + glm::vec3(0.0f, 1.2f, 0.0f);
+            if (was.through < 0.0f && through >= 0.0f)
             {
-                continue;
+                PlayNamed(airlock.Filling(doors) ? "World/airlock_fill" : "World/airlock_drain", middle, 0.85f, 1.0f, true);
             }
-            const float was = m_airlockWas[i];
-            m_airlockWas[i] = door.openIn;
-            const glm::vec3 top = (door.lampAt[0] + door.lampAt[1]) * 0.5f;
-            if (was < 0.0f && door.openIn >= 0.0f)
+            was.through = through;
+            for (int d = 0; d < 2; ++d)
             {
-                PlayNamed("World/airlock_cycle", top, 0.8f, 1.0f, true);
-            }
-            if (door.openIn >= 0.0f && std::floor(door.openIn * 4.0f) != std::floor(std::max(was, 0.0f) * 4.0f))
-            {
-                for (const glm::vec3& lamp : door.lampAt)
+                const WorldObjects::Door& door = doors[static_cast<size_t>(d == 0 ? airlock.inner : airlock.outer)];
+                const bool open = door.target != door.closedYaw;
+                const bool asked = door.openIn >= 0.0f;
+                const glm::vec3 at = door.hinge + glm::vec3(0.0f, 1.2f, 0.0f);
+                if (asked && !was.asked[d])
                 {
-                    m_splashes.Emit(lamp + glm::vec3(0.0f, 0.1f, 0.0f), 0.35f, glm::vec3(0.85f, 0.88f, 0.9f));
+                    PlayNamed("World/airlock_lever", at, 0.8f, 1.0f, true);
                 }
-            }
-            if (was >= 0.0f && door.openIn < 0.0f && door.target == door.openYaw)
-            {
-                PlayNamed("World/airlock_open", top, 0.9f, 1.0f, true);
+                if (open && !was.open[d])
+                {
+                    PlayNamed("World/airlock_open", at, 0.9f, 1.0f, true);
+                }
+                if (door.angle == door.closedYaw && !was.shut[d])
+                {
+                    PlayNamed("World/airlock_shut", at, 0.9f, 1.0f, true);
+                }
+                was.asked[d] = asked;
+                was.open[d] = open;
+                was.shut[d] = door.angle == door.closedYaw;
             }
         }
     }
@@ -2269,7 +2358,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
 
     // The water to swim in, as the site has it now
     UpdateWater();
-    UpdateLockouts(static_cast<float>(fixedDt));
+    UpdateLockouts();
     UpdateAirlocks(static_cast<float>(fixedDt));
     // Wading: slower the deeper the water (or acid)
     using Liquid = SiteMap::Look::Liquid;
@@ -2807,6 +2896,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
     UpdateMouseCapture();
 
+    {
+        const Creature* holder = CreatureHoldingMe();
+        const bool giant = holder == nullptr && HeldLocally();
+        m_player.FollowHold(m_player.State().alive ? HeldPoseOf(giant ? kGiantHolder : holder != nullptr ? holder->NetId() : kNotHeld, m_player.State().position, m_lookYaw)
+                                                   : std::nullopt,
+                            deltaSeconds);
+    }
     m_player.UpdateView(deltaSeconds, static_cast<float>(alpha));
     if (cv_eyeLog.Get())
     {
@@ -2984,8 +3080,13 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_weatherField.Clear();
         for (SiteMap* each : {&m_facility, &m_outpostGround})
         {
-            if (!each->Built() || m_weatherHeld)
+            if (!each->Built())
             {
+                continue;
+            }
+            if (m_weatherHeld)
+            {
+                EaseHeldWeather(*each, WorldSeconds(deltaSeconds));
                 continue;
             }
             if (each != place || m_screen != Screen::Playing)
@@ -3384,6 +3485,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // Up close to a mission device
     DeviceCamera(view, viewPosition);
     SuitLockerCamera(view, viewPosition);
+    // The head goes with the hands
+    UpdateViewMotion(deltaSeconds);
+    if (m_cameraMode == CameraMode::FirstPerson && m_player.State().alive && !m_supportDrone.Active() && !CinematicFilmed() && m_suitLockerBlend <= 0.0f)
+    {
+        view = m_viewMotion.On(view, std::clamp(cv_cameraShake.Get(), 0.0f, 1.0f) * (1.0f - 0.75f * (DeviceOpen() ? 0.0f : m_weapon.aim)));
+    }
 
     // Where the picture is actually taken from this frame
     m_renderEye = viewPosition;
@@ -3477,10 +3584,19 @@ void PredationGame::OnUpdate(double dt, double alpha)
     if (DeviceOpen() && m_deviceBlend > 0.0f && m_mySeat < 0 && posed.alive)
     {
         // Within an arm's length of it, which the eye may not be
-        glm::vec3 eye;
-        glm::vec3 target;
-        const float closer = DeviceView(m_device, eye, target) ? std::clamp(glm::distance(eye, target) - 0.6f, 0.0f, 0.5f) * m_deviceBlend : 0.0f;
-        const glm::vec3 moved = m_renderEye - bodyView.eyePosition + m_renderForward * closer - glm::vec3(0.0f, 0.6f * closer, 0.0f);
+        const float closer = std::clamp(glm::distance(m_deviceEye, m_deviceTarget) - 0.6f, 0.0f, 0.5f) * DeviceEase();
+        glm::vec3 in = m_renderForward * closer - glm::vec3(0.0f, 0.6f * closer, 0.0f) + m_deviceLean;
+        // Never so far that its own shoulders come into the picture
+        const glm::vec3 flat = glm::normalize(glm::vec3(m_renderForward.x, 0.0f, m_renderForward.z) + glm::vec3(1e-6f));
+        const float dip = std::sqrt(std::max(1.0f - m_renderForward.y * m_renderForward.y, 0.0f));
+        const glm::vec3 lift = glm::vec3(0.0f, dip, 0.0f) - flat * m_renderForward.y;
+        const glm::vec3 neck = in + flat * 0.12f - glm::vec3(0.0f, 0.16f, 0.0f);
+        const float widest = std::tan(m_renderVerticalFov * 0.5f);
+        if (const float over = glm::dot(neck, m_renderForward) * widest + glm::dot(neck, lift); over > 0.0f)
+        {
+            in -= flat * (over / std::max(widest * dip - m_renderForward.y, 0.2f));
+        }
+        const glm::vec3 moved = m_renderEye - bodyView.eyePosition + in;
         posed.position += moved;
         posed.velocity = glm::vec3(0.0f);
         bodyView.eyePosition += moved;
@@ -3488,6 +3604,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
         bodyView.yaw = std::atan2(m_renderForward.x, -m_renderForward.z);
         bodyView.pitch = std::asin(std::clamp(m_renderForward.y, -1.0f, 1.0f));
     }
+    FollowDevice(deltaSeconds);
+    m_body.SetHeldBy(m_player.Hold().Held() ? std::optional(m_player.Hold().Pose()) : std::nullopt);
     m_body.Update(m_scene, posed, bodyView, m_player.Config(), app.GetPhysics(), deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;
     laps.Mark("Update: own body");
@@ -4016,6 +4134,15 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
     m_openDaylight = glm::smoothstep(0.01f, 0.16f, glm::dot(environment.ambientSky, glm::vec3(0.2126f, 0.7152f, 0.0722f)) +
                                                        environment.sunIntensity * std::max(-environment.sunDirection.y, 0.0f) * 0.5f);
+    // Flaring, it beats down hard and unsteady: seen on everything it falls on
+    if (const float flare = m_map == MapChoice::Facility ? SunFlare() : 0.0f; flare > 0.0f)
+    {
+        const float t = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
+        const float surge = 0.5f + 0.3f * std::sin(t * 1.9f) + 0.2f * std::sin(t * 4.7f + 1.3f);
+        environment.sunIntensity *= 1.0f + flare * (0.35f + 0.55f * surge);
+        environment.sunColor = glm::mix(environment.sunColor, glm::vec3(1.0f, 0.97f, 0.9f), 0.5f * flare);
+        environment.sunDisc *= 1.0f + 0.5f * flare;
+    }
     // Turned up or down by hand (F3's Light tab), last
     environment.sunIntensity *= std::max(cv_sunScale.Get(), 0.0f);
     environment.ambientSky *= std::max(cv_skyLightScale.Get(), 0.0f);
@@ -4243,7 +4370,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         {
             const glm::vec4 clip = projection * view * glm::vec4(-m_scene.GetEnvironment().sunDirection, 0.0f);
             post.sunAhead = clip.w > 1.0e-4f ? glm::vec3(clip.x / clip.w, clip.y / clip.w, 1.0f) : glm::vec3(0.0f);
-            post.lensFlare = std::max(cv_lensFlare.Get(), 0.0f);
+            post.lensFlare = std::max(cv_lensFlare.Get(), 0.0f) * (1.0f + (m_map == MapChoice::Facility ? 1.8f * SunFlare() : 0.0f));
         }
         // Editing a cinematic, the picture is in the editor's preview
         glm::vec2 previewMin;
@@ -4340,7 +4467,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const float heldOut = std::clamp(std::min(nearest, m_torchNear > 0.0f ? m_torchNear : nearest) - kClearOf, 0.05f, cv_torchReach.Get());
             const float aside = heldOut / cv_torchReach.Get();
             const glm::vec3 held = torchEye + torchForward * heldOut + (right * 0.10f - glm::vec3(0.0f, 0.10f, 0.0f)) * aside;
-            const glm::vec3 lens = glm::mix(held, torchEye + glm::vec3(0.0f, 0.06f, 0.0f) - torchForward * 0.1f, DeviceOpen() ? m_deviceBlend : 0.0f);
+            const glm::vec3 lens = glm::mix(held, torchEye + glm::vec3(0.0f, 0.06f, 0.0f) - torchForward * 0.1f, DeviceOpen() ? DeviceEase() : 0.0f);
             m_torchNear = m_torchNear <= 0.0f ? nearest : glm::mix(m_torchNear, nearest, std::min(m_lastFrameSeconds * kTorchDims, 1.0f));
             m_torchAhead = m_torchAhead <= 0.0f ? ahead : std::exp(glm::mix(std::log(m_torchAhead), std::log(ahead), std::min(m_lastFrameSeconds * 3.0f, 1.0f)));
             const glm::vec3 toward = torchEye + torchForward * m_torchAhead - lens;
@@ -4353,7 +4480,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             // Up close to a device, a hand's breadth off it
             const float toLit = std::max(m_torchNear - heldOut, kClearOf);
             const float closeness = TorchDimmed(toLit);
-            torch.intensity = cv_torchIntensity.Get() * TorchStrength() * (glm::mix(1.0f, 0.05f, DeviceOpen() ? m_deviceBlend : 0.0f)) * closeness;
+            torch.intensity = cv_torchIntensity.Get() * TorchStrength() * glm::mix(1.0f, 0.05f, DeviceOpen() ? DeviceEase() : 0.0f) * closeness;
             torch.range = cv_torchRange.Get();
             torch.innerAngle = cv_torchInner.Get();
             torch.outerAngle = cv_torchOuter.Get();
@@ -4548,6 +4675,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         GatherFireLights(environment.sceneLights);
         GatherGasLights(environment.sceneLights);
         GatherShuttleLights(environment.sceneLights, deltaSeconds);
+        AirlockLights(environment.sceneLights);
         // The day coming down a hole into a cave
         for (const SitePlan::Cave& cave : m_facility.Built() ? m_facility.Plan().caves : std::vector<SitePlan::Cave>{})
         {
@@ -5099,7 +5227,7 @@ void PredationGame::OnRender()
                                      seen.sunColor * seen.sunIntensity * (0.2f + 0.25f * std::max(-seen.sunDirection.y, 0.0f));
                 waterLook.overcastShare = cover * glm::smoothstep(0.45f, 0.85f, cover);
             }
-            waterLook.pixel = {1.0f / static_cast<float>(std::max(app.GetRenderer().Width(), 1)), 1.0f / static_cast<float>(std::max(app.GetRenderer().Height(), 1))};
+            waterLook.pixel = {1.0f / static_cast<float>(std::max(app.GetRenderer().SceneWidth(), 1)), 1.0f / static_cast<float>(std::max(app.GetRenderer().SceneHeight(), 1))};
             // The water in the ice's holes under what stands out over it
             if (const Mesh* holes = WaterLand().IceHoles().IsValid() ? app.GetMeshes().Get(WaterLand().IceHoles()) : nullptr)
             {
@@ -5204,6 +5332,7 @@ void PredationGame::OnRender()
         Vents::Plumes(m_outpostSteam, glm::vec3(0.88f), 0.12f, seconds, wind, m_scene.GetEnvironment(), viewPosition, m_airSprites);
     }
     RampSteam(m_airSprites);
+    AirlockSteam(m_airSprites);
     ExhaustSprites(m_airSprites);
     FireSprites(m_airSprites);
     GasSprites(m_airSprites);

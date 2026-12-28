@@ -272,6 +272,20 @@ ParticleLook Particles::SnowSpray()
     return look;
 }
 
+ParticleLook Particles::SuitVapour()
+{
+    ParticleLook look = Dust({0.86f, 0.9f, 0.95f}, 0.3f);
+    look.alpha = 0.3f;
+    look.size = 0.03f;
+    look.endSize = 0.24f;
+    look.life = 0.55f;
+    look.speed = 2.2f;
+    look.spread = 0.16f;
+    look.gravity = 0.0f;
+    look.drag = 2.6f;
+    return look;
+}
+
 ParticleLook Particles::PadGrit(const glm::vec3& ground)
 {
     // Grit and dust blown off a pad (or the ground) by a ship's lift jets

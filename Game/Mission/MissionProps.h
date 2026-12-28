@@ -5,9 +5,11 @@
 #include "Engine/Scene/Scene.h"
 #include "Game/Interaction/Interactable.h"
 #include "Game/Mission/Mission.h"
+#include "Game/Player/HandFit.h"
 #include "Game/World/Vehicles.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -76,6 +78,37 @@ public:
     Device DeviceOf(Entity entity) const;
     // How a hand takes hold of a device's control
     WorkGrip GripOf(Entity entity) const;
+    // A door, a lid or a cover: its free edge, the way out from its hinge there, and how far it has got (0 shut, 1 open)
+    struct Edge
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 away{1.0f, 0.0f, 0.0f};
+        glm::vec3 top{0.0f}; // from a lid to the hand over it; nought for a door
+        // A flap let down on its lower edge: its outside, and out of it; nought for the rest
+        glm::vec3 faceAt{0.0f};
+        glm::vec3 face{0.0f};
+        float open = 0.0f;
+        bool moving = false;
+    };
+    std::optional<Edge> EdgeOf(const Scene& scene, Entity entity) const;
+    // A lever's bar or a handwheel's rim: where a hand closes on it, the way it runs there and how thick it is, in the thing's own frame
+    struct Bar
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 axis{0.0f, 0.0f, 1.0f};
+        float thick = 0.02f;
+        bool rim = false;
+        bool swung = false; // pushed right over, the hand kept as it is
+    };
+    // `focus`: where it is worked, in its frame; `from`: the way to the hand, in the world
+    // What is taken hold of to work it: the lever on a switch
+    Entity HandleOf(Entity entity) const { return entity.IsValid() && entity == m_board.mainBase ? m_board.main.entity : entity; }
+    std::optional<Bar> BarOf(const Scene& scene, Entity entity, const glm::vec3& focus, const glm::vec3& from) const;
+    // A thing's bounds in its own frame, all its materials' parts
+    AABB BoxOf(const Scene& scene, Entity entity) const;
+    static SolidShape ShapeOf(const Bar& bar);
+    // What a hand at `at` closes on, in the thing's own frame. Shut, a cover's edge goes on back into what it is on
+    SolidShape HoldOf(const Scene& scene, Entity entity, const glm::vec3& at, const glm::vec3& eye, bool shut) const;
     // Where each of a device's controls is, in the world
     std::vector<glm::vec3> ControlPoints(Device device, const Scene& scene, const InteractionSystem& interactions) const;
     std::vector<std::pair<Entity, glm::vec3>> Controls(Device device, const Scene& scene, const InteractionSystem& interactions, bool workableOnly) const;
@@ -170,6 +203,15 @@ private:
         glm::vec3 light{0.0f}; // And what light it has of its own
     };
     std::vector<Rider> m_riders;
+    // A cover, the space it takes in its own frame, and which way it goes: from its hinge, and through it
+    struct Slab
+    {
+        const Moving* cover = nullptr;
+        AABB box;
+        int across = 0;
+        int thick = 2;
+    };
+    std::optional<Slab> SlabOf(const Scene& scene, Entity entity) const;
     MeshLibrary* m_meshes = nullptr;
     std::vector<BodyHandle> m_colliders;
     std::vector<Entity> m_controls;

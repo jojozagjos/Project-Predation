@@ -1143,6 +1143,7 @@ void PlayerController::UpdateView(float dt, float alpha)
         renderPosition +
         glm::vec3(0.0f, m_view.eyeHeight + m_view.stepOffset + m_view.landingDip + m_view.bobOffset, 0.0f) + mantleShift;
     m_view.eyePosition += m_config.LeanEyeShift(m_state.leanAmount, m_view.Right());
+    m_view.eyePosition = m_hold.Eye(m_view.eyePosition);
 
     // Then make sure it is not inside anything
     if (m_physics != nullptr)

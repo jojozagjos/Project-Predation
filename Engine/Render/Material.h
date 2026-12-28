@@ -77,6 +77,11 @@ struct Material
     bool soft = false;
     // How much it has been out in the weather, 0 to 1
     float weathering = 1.0f;
+    // What a walker has picked up off the ground (not on tissue): its colour and how far up from the feet it has come,
+    // the height of those feet in the world, and how much there is all over
+    glm::vec4 soil{0.0f};
+    float soilFrom = 0.0f;
+    float soilOver = 0.0f;
     // The outside of something large that stands over open ground: its underside takes the light that comes back up off it
     bool overGround = false;
     // Drawn this many metres nearer the eye than it is (lit where it is)

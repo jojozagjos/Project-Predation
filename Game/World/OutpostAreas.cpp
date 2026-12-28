@@ -1867,5 +1867,26 @@ void Build(Works& w, Kind kind)
     }
 }
 
+std::shared_ptr<Outpost::Layout> Alone(Kind kind, uint32_t seed, float yaw)
+{
+    auto made = std::make_shared<Outpost::Layout>();
+    OutpostGround ground;
+    ground.worn = 0.35f;
+    OutpostStyle style;
+    style.abandoned = true;
+    style.lit = 0.0f;
+    Random random(seed);
+    Outpost::Kit kit{*made, ground, style, random};
+    static const glm::vec3 kPanels[] = {{0.46f, 0.46f, 0.44f}, {0.52f, 0.49f, 0.42f}, {0.36f, 0.40f, 0.41f}, {0.50f, 0.36f, 0.24f}, {0.33f, 0.39f, 0.33f}};
+    kit.panel = kPanels[random.Int(0, 4)];
+    kit.top = kAloneTop;
+    Works works{kit, {0.0f, 0.0f}, yaw};
+    Build(works, kind);
+    // Nobody left anything to drive out there
+    std::erase_if(made->props, [](const auto& thing) { return thing.name.starts_with("vehicle_"); });
+    ground.Draw(kAloneTop, 0.0f, made->solid);
+    return made;
+}
+
 } // namespace OutpostAreas
 } // namespace pred

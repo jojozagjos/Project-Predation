@@ -16,6 +16,8 @@ struct SuitConditions
     float cold = 0.0f;      // 0 to 1, how hard the cold pulls
     float heat = 0.0f;      // 0 to 1, how hard the heat pushes
     float radiation = 0.0f;
+    bool storm = false;     // the cold is the storm's
+    bool lava = false;      // the heat is the lava's
 };
 
 struct SuitState
@@ -56,6 +58,8 @@ namespace Suit
 {
 // A hit tears it, the harder the more
 void Tear(SuitState& suit, float damage, const SuitRatings& ratings = {});
+// How long until its tear has closed by itself, in seconds
+float SealsIn(const SuitState& suit, const SuitRatings& ratings = {});
 // One step of `seconds`
 SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const SuitRatings& ratings = {});
 // Back to as it was made (a new body)

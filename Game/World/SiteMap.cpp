@@ -8,6 +8,8 @@
 #include "Game/Mission/Mission.h"
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/Lettering.h"
+#include "Game/World/Outpost.h"
+#include "Game/World/OutpostAreas.h"
 #include "Game/World/PropKit.h"
 
 #include "Engine/Debug/FrameStats.h"
@@ -2240,6 +2242,17 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                        if (m_plan.OnBuilding(at, 1.5f) || glm::distance(at, glm::vec2(m_plan.landing.x, m_plan.landing.z)) < 14.0f)
                                        {
                                            return false;
+                                       }
+                                       // Nor over an airlock, or before its door
+                                       for (const Lockout& airlock : m_airlocks)
+                                       {
+                                           const glm::vec2 before = airlock.inward * -3.0f;
+                                           const glm::vec2 low = glm::vec2(airlock.min.x, airlock.min.z) + glm::min(before, glm::vec2(0.0f));
+                                           const glm::vec2 high = glm::vec2(airlock.max.x, airlock.max.z) + glm::max(before, glm::vec2(0.0f));
+                                           if (glm::distance(at, glm::clamp(at, low, high)) < reach + 0.6f)
+                                           {
+                                               return false;
+                                           }
                                        }
                                        // Nor where a tube runs between the buildings
                                        for (const SitePlan::Tube& tube : m_plan.tubes)
@@ -4589,6 +4602,22 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         builder.SetStructure(0);
     }
+    for (const SitePlan::Yard& place : m_plan.yards)
+    {
+        const auto kind = static_cast<OutpostAreas::Kind>(place.kind);
+        const std::shared_ptr<Outpost::Layout> made = LoadingAside([kind, place] { return OutpostAreas::Alone(kind, place.seed, place.yaw); });
+        const CinePose home{glm::vec3(place.at.x, m_plan.origin.y, place.at.y), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
+        auto yard = std::make_unique<Yard>();
+        yard->solid.SetMerged(true);
+        yard->dressing.SetMerged(true);
+        yard->solid.Build(scene, meshes, &physics, std::make_shared<ModelAsset>(std::move(made->solid)), home, ground, m_tag + "_yard_");
+        yard->solid.SetLevel(scene);
+        yard->dressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(made->dressing)), home, 0, m_tag + "_yard_dressing_");
+        yard->things.Build(scene, meshes, &physics, made->props, glm::vec3(0.2f, 0.29f, 0.12f), Outpost::Trees::None, home.position, ground);
+        m_yards.push_back(std::move(yard));
+        PRED_LOG_INFO(Gameplay, "Site yard {} at {:.0f} {:.0f}, turned {:.0f}", OutpostAreas::NameOf(kind), place.at.x, place.at.y, place.yaw);
+        LoadingRest();
+    }
     // What stands out on the land round it (an outpost's)
     if (!m_plan.outlying.empty())
     {
@@ -4780,10 +4809,18 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
         m_coverBuild.wait();
         m_coverBuild = {};
     }
+    m_coverOff.clear();
     m_shuttle.Clear(scene, &physics);
     m_shuttleLamp = -1;
     m_outlying.Clear(scene, &physics);
     m_outlyingDressing.Clear(scene, nullptr);
+    for (const std::unique_ptr<Yard>& yard : m_yards)
+    {
+        yard->solid.Clear(scene, &physics);
+        yard->dressing.Clear(scene, nullptr);
+        yard->things.Clear(scene, &physics);
+    }
+    m_yards.clear();
     for (CoverTile& tile : m_coverTiles)
     {
         DropCoverTile(scene, tile);
@@ -5297,6 +5334,27 @@ void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& ey
     });
 }
 
+void SiteMap::KeepCoverOff(std::vector<glm::vec3> places)
+{
+    if (m_coverBuild.valid())
+    {
+        m_coverBuild.wait();
+        m_coverBuild = {};
+    }
+    m_coverReady.clear();
+    m_coverOff = std::move(places);
+    m_coverSettledAt = glm::vec2(1.0e9f);
+    for (CoverTile& tile : m_coverTiles)
+    {
+        tile.madeAt = glm::vec2(-1.0e9f);
+    }
+}
+
+bool SiteMap::CoverOff(float x, float z, float reach) const
+{
+    return std::any_of(m_coverOff.begin(), m_coverOff.end(), [&](const glm::vec3& at) { return glm::distance(glm::vec2(at.x, at.z), glm::vec2(x, z)) < reach; });
+}
+
 MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const
 {
     constexpr float kPatch = 2.0f;
@@ -5367,7 +5425,7 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
                 const float size = (0.3f + 0.35f * hash(px, pz, static_cast<uint32_t>(i * 4 + 2))) * glm::mix(0.4f, 1.0f, glm::smoothstep(cut, cut + 0.3f, wild));
                 const float yaw = hash(px, pz, static_cast<uint32_t>(i * 4 + 3)) * 6.2831853f;
                 // None standing into a building's wall
-                if (m_plan.Indoors(glm::vec3(x, m_terrain.Height(x, z) + 0.3f, z), size * 1.15f * spread * 0.5f + 0.1f))
+                if (CoverOff(x, z, 0.5f + size * 0.5f) || m_plan.Indoors(glm::vec3(x, m_terrain.Height(x, z) + 0.3f, z), size * 1.15f * spread * 0.5f + 0.1f))
                 {
                     continue;
                 }
@@ -5446,7 +5504,7 @@ MeshData SiteMap::BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margi
                 const float y = m_terrain.Height(at.x, at.y);
                 if (!m_terrain.OnField(at.x, at.y) || m_terrain.WaterDepth(at.x, at.y) > -0.15f || m_terrain.BedAt(at.x, at.y) > 0.3f || m_terrain.NearOpening(at.x, at.y, 2.0f) ||
                     m_terrain.Wildness(at.x, at.y) < 0.45f || m_terrain.Worn(at.x, at.y) > 0.3f || m_terrain.Normal(at.x, at.y).y < 0.88f ||
-                    m_terrain.InRock(at.x, at.y) || m_terrain.Daylight(at.x, at.y) < 0.6f || m_plan.Indoors(glm::vec3(at.x, y + 0.3f, at.y), 0.4f))
+                    m_terrain.InRock(at.x, at.y) || m_terrain.Daylight(at.x, at.y) < 0.6f || CoverOff(at.x, at.y, 0.7f) || m_plan.Indoors(glm::vec3(at.x, y + 0.3f, at.y), 0.4f))
                 {
                     continue;
                 }

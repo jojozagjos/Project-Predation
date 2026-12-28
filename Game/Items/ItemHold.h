@@ -31,12 +31,13 @@ struct ItemHold
     HoldGrip grip = HoldGrip::Side;
 };
 
-// How the left hand works it: finger and thumb, closed round it, or one finger on it
+// How a hand works it: finger and thumb, closed round it, one finger on it, or flat to its side
 enum class WorkGrip : uint8_t
 {
     Pinch,
     Fist,
-    Point
+    Point,
+    Side
 };
 
 // How a held thing is at one moment of being used

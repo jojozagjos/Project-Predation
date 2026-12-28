@@ -451,8 +451,7 @@ void PredationGame::DrawHud()
     // Nothing in the middle of the view from inside a locker
     const std::string prompt = m_hidingSpot >= 0 || LockerOpen() || m_mapOpen || m_inventoryOpen || m_paused || m_settingsOpen || CinematicFilmed() || DeviceOpen()
                                    ? std::string()
-                                   : focus.valid && focus.kind == InteractionKind::AmmoCrate ? AmmunitionPrompt(focus.payload)
-                                                                                             : focus.prompt;
+                                   : focus.prompt;
     if (!prompt.empty())
     {
         // Marking the thing itself
@@ -486,6 +485,10 @@ void PredationGame::DrawHud()
         const Interactable* target = m_interactions.Find(focus.entity);
         std::string verb = target != nullptr && !target->verb.empty() ? target->verb : prompt;
         std::string name = target != nullptr && !target->verb.empty() ? target->name : std::string();
+        if (focus.kind == InteractionKind::AmmoCrate)
+        {
+            std::tie(verb, name) = AmmunitionPrompt(focus.payload);
+        }
         if (swipe)
         {
             verb = "Swipe keycard";

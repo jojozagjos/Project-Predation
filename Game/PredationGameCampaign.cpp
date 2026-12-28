@@ -320,8 +320,40 @@ void PredationGame::SendSiteChoices(int player)
                                                             "\n" + (m_outpostTest.seed == 0 ? std::string() : std::to_string(m_outpostTest.seed)) + "\n" + std::to_string(m_outpostTest.pad) + "\n" + m_outpostTest.owner);
 }
 
-void PredationGame::HoldSiteWeather(const std::string& kind, float amount)
+void PredationGame::EaseHeldWeather(SiteMap& place, float dt) const
 {
+    constexpr float kComes = 1.0f / 40.0f;
+    constexpr float kGoes = 1.0f / 25.0f;
+    SiteMap::Look look = place.GetLook();
+    const bool same = Weather::KindOf(look.weather) == Weather::KindOf(m_weatherWanted);
+    const float to = same ? m_weatherWantedAmount : 0.0f;
+    if (same && look.weatherAmount == to)
+    {
+        return;
+    }
+    // What falls now is over before the next begins
+    look.weatherAmount = to > look.weatherAmount ? std::min(look.weatherAmount + kComes * dt, to) : std::max(look.weatherAmount - kGoes * dt, to);
+    if (!same && (look.weatherAmount <= 0.0f || Weather::KindOf(look.weather) == Weather::Kind::None))
+    {
+        look.weather = m_weatherWanted;
+        look.weatherAmount = 0.0f;
+        place.SetLook(look);
+        return;
+    }
+    place.SetWeatherAmount(look.weatherAmount);
+}
+
+void PredationGame::HoldSiteWeather(const std::string& kind, float amount, bool atOnce)
+{
+    m_weatherWanted = kind;
+    m_weatherWantedAmount = std::clamp(amount, 0.0f, 1.0f);
+    if (!atOnce)
+    {
+        m_weatherHeld = true;
+        m_weatherSet = true;
+        SendSiteWeather();
+        return;
+    }
     for (SiteMap* place : {&m_facility, &m_outpostGround})
     {
         SiteMap::Look look = place->GetLook();
@@ -342,8 +374,8 @@ void PredationGame::SendSiteWeather(int player)
     {
         return;
     }
-    const SiteMap::Look& look = m_facility.GetLook();
-    m_host.SendDocument(player, DocumentKind::SiteWeather, look.weather + "\n" + std::to_string(m_weatherHeld ? look.weatherAmount : m_climateAmount) + (m_weatherHeld ? "" : "\nfronts"));
+    m_host.SendDocument(player, DocumentKind::SiteWeather,
+                        m_weatherWanted + "\n" + std::to_string(m_weatherHeld ? m_weatherWantedAmount : m_climateAmount) + (m_weatherHeld ? "" : "\nfronts"));
 }
 
 void PredationGame::LetSiteWeather(const std::string& kind, float climate)
@@ -366,7 +398,7 @@ void PredationGame::ApplyDocument(DocumentKind kind, const std::string& text)
         }
         else
         {
-            HoldSiteWeather(text.substr(0, split), amount);
+            HoldSiteWeather(text.substr(0, split), amount, false);
         }
         return;
     }
@@ -1193,25 +1225,26 @@ void PredationGame::RegisterCampaignCommands()
                              {
                                  return argument == 1   ? std::vector<std::string>{"none", "snow", "rain", "dust", "ash"}
                                         : argument == 2 ? std::vector<std::string>{"0.3", "0.6", "1"}
+                                        : argument == 3 ? std::vector<std::string>{"now"}
                                                         : std::vector<std::string>{};
                              });
         console.SetCompleter("day_hour", [](size_t argument)
                              { return argument == 1 ? std::vector<std::string>{"6", "9", "12", "15", "18", "21", "0"} : std::vector<std::string>{}; });
     }
     // Played together, the host's to set and everybody's to see
-    console.RegisterCommand("site_weather", "What falls at the site, or round the outpost, you are at, to see it (played together, for everybody): site_weather <none|snow|rain|dust|ash> [amount 0-1]",
+    console.RegisterCommand("site_weather", "What falls at the site, or round the outpost, you are at, coming on over a while or at once (played together, for everybody): site_weather <none|snow|rain|dust|ash> [amount 0-1] [now]",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 2)
                                 {
-                                    m_app->GetConsole().PrintError("Usage: site_weather <none|snow|rain|dust|ash> [amount 0-1]");
+                                    m_app->GetConsole().PrintError("Usage: site_weather <none|snow|rain|dust|ash> [amount 0-1] [now]");
                                     return;
                                 }
                                 if (ForwardToHost(args))
                                 {
                                     return;
                                 }
-                                HoldSiteWeather(args[1], args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.7f);
+                                HoldSiteWeather(args[1], args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.7f, args.size() >= 4 && args[3] == "now");
                             });
     console.RegisterCommand("site_storm", "A storm on its way to the site you are at: site_storm [seconds until it is here] [dust|snow|rain|ash]",
                             [this](const std::vector<std::string>& args)

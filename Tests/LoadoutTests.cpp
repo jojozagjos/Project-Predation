@@ -49,6 +49,28 @@ TEST_CASE("The locker issues the kit and not what is only ever found", "[loadout
     }
 }
 
+TEST_CASE("The test map's loadout has every item there is, as many as will fit", "[loadout]")
+{
+    const ItemDatabase items = LoadItems();
+    constexpr Loadouts::Source kAll = Loadouts::Source::Everything;
+    size_t there = 0;
+    for (const ItemDefinition& item : items.All())
+    {
+        there += item.id != kInvalidItem ? 1 : 0;
+    }
+    CHECK(Loadouts::Issued(items, kAll).size() == there);
+    Inventory bag;
+    const ItemId drive = items.IdOf("data_drive");
+    const ItemId medkit = items.IdOf("medkit");
+    const Loadout drawn = Loadouts::Draw(items, bag, {{drive, 1}, {medkit, 5}}, kAll);
+    CHECK(CountIn(drawn, drive) == 1);
+    CHECK(CountIn(drawn, medkit) == 5);
+    // The lot goes back for the next
+    CHECK(Loadouts::KeptSlots(items, bag, kAll) == 0);
+    Loadouts::Draw(items, bag, {{medkit, 1}}, kAll);
+    CHECK(CountIn(Loadouts::Draw(items, bag, {{medkit, 1}}, kAll), medkit) == 1);
+}
+
 TEST_CASE("Everything cannot be taken at once", "[loadout]")
 {
     const ItemDatabase items = LoadItems();
@@ -84,7 +106,7 @@ TEST_CASE("A kit is held to what may be had and what fits", "[loadout]")
     CHECK(CountIn(tight, medkit) == 0);
 
     // In a campaign no limit per person
-    const Loadout uncapped = Loadouts::Clamp(items, {{medkit, 5}, {medkit, 3}, {keycard, 1}, {sidearm, 2}}, 6, false);
+    const Loadout uncapped = Loadouts::Clamp(items, {{medkit, 5}, {medkit, 3}, {keycard, 1}, {sidearm, 2}}, 6, Loadouts::Source::Armoury);
     CHECK(CountIn(uncapped, medkit) > items.Get(medkit)->loadoutMax);
     CHECK(CountIn(uncapped, keycard) == 0);
     CHECK(Loadouts::SlotsFor(items, uncapped) <= 6);

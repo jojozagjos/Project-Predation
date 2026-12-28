@@ -74,6 +74,8 @@ public:
     static ParticleLook AcidSmoke();
     static ParticleLook Exhaust();
     static ParticleLook SnowSpray();
+    // Air getting out of a torn suit, freezing as it goes
+    static ParticleLook SuitVapour();
     static ParticleLook PadGrit(const glm::vec3& ground);
 
 private:

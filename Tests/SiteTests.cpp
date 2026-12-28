@@ -21,6 +21,7 @@
 #include "Game/World/Surfaces.h"
 #include "Game/World/Vents.h"
 #include "Game/World/Weather.h"
+#include "MeshPieces.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -575,13 +576,17 @@ TEST_CASE("Print which seeds' sites have which structures round them, and where"
     }
     WARN(text);
 }
-TEST_CASE("Print what stands off the ground at sites", "[.feet]")
+namespace
 {
-    const char* from = std::getenv("PRED_FEET_FROM");
-    const char* count = std::getenv("PRED_FEET_COUNT");
-    const uint32_t first = from != nullptr ? static_cast<uint32_t>(std::atoi(from)) : 1u;
-    const uint32_t many = count != nullptr ? static_cast<uint32_t>(std::atoi(count)) : 4u;
-    std::string text;
+// What is drawn at sites that stands off the ground: all that does by any of its feet, and what touches nothing at all
+struct OffGround
+{
+    std::string all;
+    std::string floating;
+};
+OffGround StandingOff(uint32_t first, uint32_t many)
+{
+    OffGround off;
     for (uint32_t seed = first; seed < first + many; ++seed)
     {
         Scene scene;
@@ -601,7 +606,7 @@ TEST_CASE("Print what stands off the ground at sites", "[.feet]")
         MapBuilder::s_drawnFeet = &drawn;
         site.Build(static_cast<uint16_t>(seed), scene, meshes, physics, nullptr);
         MapBuilder::s_drawnFeet = nullptr;
-        // A model's pieces are one thing
+        // A model's pieces are one thing, and so are a tree's wood and leaves
         {
             std::map<std::pair<std::string, std::array<float, 16>>, size_t> known;
             std::vector<MapBuilder::DrawnFoot> whole;
@@ -610,7 +615,7 @@ TEST_CASE("Print what stands off the ground at sites", "[.feet]")
                 std::array<float, 16> where{};
                 std::copy_n(&piece.where[0][0], 16, where.begin());
                 const bool placed = piece.where != glm::mat4(1.0f);
-                const auto [at, fresh] = known.try_emplace({piece.name + (placed ? "" : std::to_string(whole.size())), where}, whole.size());
+                const auto [at, fresh] = known.try_emplace({(piece.name == "site_foliage" ? "site_scatter" : piece.name) + (placed ? "" : std::to_string(whole.size())), where}, whole.size());
                 if (fresh)
                 {
                     whole.push_back(std::move(piece));
@@ -624,7 +629,7 @@ TEST_CASE("Print what stands off the ground at sites", "[.feet]")
                 {
                     lowest = std::min(lowest, foot.y);
                 }
-                std::erase_if(into.feet, [&](const glm::vec3& foot) { return foot.y > lowest + 0.05f; });
+                std::erase_if(into.feet, [&](const glm::vec3& foot) { return foot.y > lowest + 0.03f; });
             }
             drawn = std::move(whole);
         }
@@ -708,6 +713,7 @@ TEST_CASE("Print what stands off the ground at sites", "[.feet]")
             }
             return gap;
         };
+        std::vector<std::pair<uint32_t, std::string>> loose; // what its feet say stands on nothing
         for (const MapBuilder::DrawnFoot& foot : drawn)
         {
             float worst = 0.0f;
@@ -725,11 +731,99 @@ TEST_CASE("Print what stands off the ground at sites", "[.feet]")
                 char line[240];
                 std::snprintf(line, sizeof(line), "seed %u %s at %.1f %.2f %.1f gap %.2f to %.2f\n", seed, foot.name.c_str(), static_cast<double>(foot.feet.empty() ? at.x : foot.feet[0].x),
                               static_cast<double>(foot.feet.empty() ? at.y : foot.feet[0].y), static_cast<double>(foot.feet.empty() ? at.z : foot.feet[0].z), static_cast<double>(best), static_cast<double>(worst));
-                text += line;
+                off.all += line;
+                // A building's own pieces hold one another up, a pad's edging is fixed to its side, and a pipe's stands are under its ends
+                if (best > 0.05f && best < 8.9f && foot.name.rfind("facility", 0) != 0 && foot.name != "site_pad_nosing" && foot.name != "site_pipe")
+                {
+                    loose.emplace_back(static_cast<uint32_t>(&foot - drawn.data()), line);
+                }
             }
         }
+        // Unless it is fixed to something that does not float
+        const auto touches = [&](uint32_t one, const std::set<uint32_t>& floating)
+        {
+            constexpr float kNear = 0.03f;
+            const std::vector<glm::vec3>& faces = drawn[one].faces;
+            for (size_t i = 0; i + 2 < faces.size(); i += 3)
+            {
+                for (size_t k = 0; k < 3; ++k)
+                {
+                    const glm::vec3 a = faces[i + k];
+                    const glm::vec3 b = faces[i + (k + 1) % 3];
+                    const int steps = std::clamp(static_cast<int>(glm::distance(a, b) / 0.06f), 1, 200);
+                    for (int step = 0; step < steps; ++step)
+                    {
+                        const glm::vec3 at = glm::mix(a, b, static_cast<float>(step) / static_cast<float>(steps));
+                        if (at.y - site.Terrain().GroundHeight(at.x, at.z) < kNear)
+                        {
+                            return true;
+                        }
+                        const auto found = over.find(cell(static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.z))));
+                        if (found == over.end())
+                        {
+                            continue;
+                        }
+                        for (const auto& [d, t] : found->second)
+                        {
+                            const glm::vec3* p = &drawn[d].faces[t];
+                            const glm::vec3 low = glm::min(glm::min(p[0], p[1]), p[2]) - glm::vec3(kNear);
+                            const glm::vec3 high = glm::max(glm::max(p[0], p[1]), p[2]) + glm::vec3(kNear);
+                            if (d != one && !floating.contains(d) && glm::all(glm::greaterThan(at, low)) && glm::all(glm::lessThan(at, high)) &&
+                                pieces::ToTriangle(at, p[0], p[1], p[2]) < kNear)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+        std::set<uint32_t> floating;
+        for (const auto& [one, line] : loose)
+        {
+            floating.insert(one);
+        }
+        for (bool held = true; held;)
+        {
+            held = false;
+            for (const auto& [one, line] : loose)
+            {
+                if (floating.contains(one) && touches(one, floating))
+                {
+                    floating.erase(one);
+                    held = true;
+                }
+            }
+        }
+        for (const auto& [one, line] : loose)
+        {
+            off.floating += floating.contains(one) ? line : "";
+        }
     }
-    WARN(text);
+    return off;
+}
+} // namespace
+
+TEST_CASE("Print what stands off the ground at sites", "[.feet]")
+{
+    const char* from = std::getenv("PRED_FEET_FROM");
+    const char* count = std::getenv("PRED_FEET_COUNT");
+    WARN(StandingOff(from != nullptr ? static_cast<uint32_t>(std::atoi(from)) : 1u, count != nullptr ? static_cast<uint32_t>(std::atoi(count)) : 4u).all);
+}
+
+TEST_CASE("Nothing at a site floats over the ground: the first of them", "[site][floating]")
+{
+    const std::string floating = StandingOff(1, 3).floating;
+    INFO(floating);
+    CHECK(floating.empty());
+}
+
+TEST_CASE("Nothing at a site floats over the ground: some more", "[site][floating]")
+{
+    const std::string floating = StandingOff(9, 3).floating;
+    INFO(floating);
+    CHECK(floating.empty());
 }
 
 TEST_CASE("Print what is drawn near a point of a site's building", "[.near]")

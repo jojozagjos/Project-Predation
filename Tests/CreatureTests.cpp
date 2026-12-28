@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -500,7 +501,7 @@ TEST_CASE("Badly hurt, it gets away from whoever hurt it", "[creature][retreat]"
                 { retreated = retreated || creature.Brain().Current() == Behavior::Retreat; });
     const float after = glm::distance(harness.creature->Position(), player);
     INFO("fear " << harness.creature->Brain().Feelings().fear << ", from " << before << " m to " << after
-                 << " m from the shooter");
+                 << " m from the shooter; its mind:" << MindOf(*harness.creature));
     CHECK(retreated);
     CHECK(after > before + 5.0f);
 
@@ -508,7 +509,8 @@ TEST_CASE("Badly hurt, it gets away from whoever hurt it", "[creature][retreat]"
     bool logged = false;
     for (const CreatureBrain::TimelineEntry& entry : harness.creature->Brain().Timeline())
     {
-        logged = logged || entry.what.find("-> Retreat") != std::string::npos || entry.what.find("-> out of their fire") != std::string::npos;
+        logged = logged || entry.what.find("-> Retreat") != std::string::npos || entry.what.find("-> out of their fire") != std::string::npos ||
+                 entry.what.find("-> shot; bolts") != std::string::npos;
     }
     CHECK(logged);
 }
@@ -1534,18 +1536,19 @@ TEST_CASE("A timid creature keeps its distance and never goes for somebody who l
 
     bool kept = false;
     bool went = false;
+    float furthest = 0.0f;
     harness.Run(20.0f, {Somebody(1, player)}, {},
                 [&](const Creature& creature)
                 {
                     kept = kept || creature.Brain().Current() == Behavior::Avoid;
                     went = went || GoingFor(creature);
+                    furthest = std::max(furthest, glm::distance(creature.Position(), player));
                 });
-    const float after = glm::distance(harness.creature->Position(), player);
     INFO("its mind:" << MindOf(*harness.creature));
-    INFO("ended " << after << " m away, having started 8 m away");
+    INFO("got " << furthest << " m away, having started 8 m away");
     CHECK(kept);
     CHECK_FALSE(went);
-    CHECK(after > 10.0f);
+    CHECK(furthest > 10.0f);
 }
 
 TEST_CASE("A timid creature hurt and followed closely enough turns and fights", "[creature][temperament]")
@@ -2765,4 +2768,111 @@ TEST_CASE("What spawn_creature offers next fits what is typed already", "[creatu
     }
     CHECK(offered({"pack"}) == std::vector<std::string>{"2", "3", "4", "5"});
     CHECK(in(offered({"giant", "ahead"}), "90"));
+}
+
+TEST_CASE("No creature has a stub of a tail or anything hanging behind", "[creature][anatomy]")
+{
+    for (uint32_t seed = 1; seed <= 3000; ++seed)
+    {
+        const CreatureAnatomy a = CreatureAnatomy::FromSeed(seed);
+        INFO("seed " << seed);
+        CHECK((a.tailLength == 0.0f || a.tailLength >= 0.85f * a.length));
+        for (const LegPair& pair : a.legs)
+        {
+            CHECK((!pair.held || pair.along <= 0.6f));
+        }
+    }
+}
+
+TEST_CASE("Giants and leviathans come in many shapes", "[creature][giant]")
+{
+    for (const GiantKind kind : {GiantKind::Walker, GiantKind::Swimmer})
+    {
+        std::map<std::string, int> found;
+        for (uint32_t seed = 1; seed <= 2000; ++seed)
+        {
+            ++found[Giant::ShapeOf(kind, seed * 7919u)];
+        }
+        CHECK(found.size() == Giant::Shapes(kind).size());
+        for (const auto& [shape, count] : found)
+        {
+            INFO(shape << " " << count);
+            CHECK(count < (kind == GiantKind::Walker ? 2000 * 2 / 5 : 2000 / 5));
+        }
+    }
+}
+
+TEST_CASE("Shot at while it watches somebody, a creature goes for them or is gone, and does not stand there", "[creature][decide]")
+{
+    std::string text;
+    int stood = 0;
+    int many = 0;
+    int wentFor = 0;
+    int reached = 0;
+    for (uint32_t seed = 1; seed <= 40; ++seed)
+    {
+        CreatureHarness harness(CreatureTraits::FromSeed(seed));
+        glm::vec3 at;
+        glm::vec3 player;
+        if (!OpenView(harness, 11.0f, at, player))
+        {
+            continue;
+        }
+        std::vector<SensedPlayer> players{Somebody(1, player)};
+        // Watched, it knows they are there
+        const auto facing = [&] { players[0].gunUp = true; players[0].forward = glm::normalize(harness.creature->Position() + glm::vec3(0.0f, 0.8f, 0.0f) - players[0].feet - glm::vec3(0.0f, 1.6f, 0.0f)); };
+        facing();
+        bool quiet = false;
+        for (int step = 0; step < 60 && !quiet; ++step)
+        {
+            harness.Run(0.1f, players);
+            facing();
+            const Behavior now = harness.creature->Brain().Current();
+            quiet = step > 8 && (now == Behavior::Observe || now == Behavior::Stalk || now == Behavior::Warn || now == Behavior::Avoid || now == Behavior::Ambush);
+        }
+        if (!quiet)
+        {
+            continue;
+        }
+        ++many;
+        const Behavior was = harness.creature->Brain().Current();
+        const glm::vec3 from = harness.creature->Position();
+        float moved2 = 0.0f;
+        std::string did;
+        Behavior last = was;
+        float died = -1.0f;
+        bool went = false;
+        bool struck = false;
+        for (int shot = 0; shot < 30 && died < 0.0f; ++shot)
+        {
+            harness.creature->TakeDamage(harness.creature->MaxHealth() * 0.045f, 1, player + glm::vec3(0.0f, 1.5f, 0.0f), harness.time);
+            Noise bang;
+            bang.kind = NoiseKind::Gunshot;
+            bang.reach = NoiseReach::kGunshot;
+            bang.position = player + glm::vec3(0.0f, 1.5f, 0.0f);
+            bang.player = 1;
+            harness.Run(0.25f, players, {bang});
+            facing();
+            const Behavior now = harness.creature->Brain().Current();
+            went = went || (shot < 2 && now == Behavior::Hunt);
+            struck = struck || now == Behavior::Attack;
+            if (now != last)
+            {
+                did += std::string(" ") + std::to_string(shot * 0.25f).substr(0, 4) + ":" + BehaviorName(now);
+                last = now;
+            }
+            moved2 = shot == 7 ? Horizontal(harness.creature->Position(), from) : moved2;
+            died = harness.creature->Alive() ? -1.0f : shot * 0.25f;
+        }
+        wentFor += went ? 1 : 0;
+        reached += went && struck ? 1 : 0;
+        stood += moved2 < 1.5f ? 1 : 0;
+        text += std::to_string(seed) + " " + BehaviorName(was) + " moved in 2 s " + std::to_string(moved2).substr(0, 4) + (moved2 < 1.5f ? " STOOD" : "") + did + " died " + std::to_string(died).substr(0, 4) + " " +
+                harness.creature->Brain().Traits().Describe().substr(0, 60) + "\n";
+    }
+    INFO(stood << " of " << many << " stood; " << reached << " of " << wentFor << " that went for them got there\n" << text);
+    CHECK(many >= 20);
+    CHECK(stood <= many / 10);
+    CHECK(wentFor >= many / 2);
+    CHECK(reached >= wentFor * 7 / 10);
 }

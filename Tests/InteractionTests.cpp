@@ -468,7 +468,7 @@ TEST_CASE("Hidden in a locker, you look out of its door whichever way it is turn
     }
 }
 
-TEST_CASE("An airlock's two doors are never open together: opening one shuts the other, and it opens once the air has cycled", "[interaction][door]")
+TEST_CASE("An airlock's two doors are never open together, and one opens at once only when the air is already its side's", "[interaction][door]")
 {
     PhysicsWorld physics;
     PhysicsWorld::Settings settings;
@@ -491,6 +491,7 @@ TEST_CASE("An airlock's two doors are never open together: opening one shuts the
     outer.hinge = {0.0f, 0.0f, 3.0f};
     outer.openYaw = -1.6f;
     outer.partner = 0;
+    outer.outside = true;
     placements.doors = {inner, outer};
     WorldObjects world;
     world.AddFacility(scene, meshes, physics, interactions, items, placements);
@@ -503,16 +504,38 @@ TEST_CASE("An airlock's two doors are never open together: opening one shuts the
     };
     const auto open = [&](int door) { return world.GetDoor(door)->IsOpen(); };
 
-    // The inner one opens, after its cycle
+    // Left with the outside's air in it: the outer opens once its bolts are drawn
+    REQUIRE(world.Chambers().size() == 1);
+    CHECK(world.Chambers()[0].inner == 0);
+    CHECK(world.Chambers()[0].outer == 1);
+    world.SetDoorOpen(1, true, interactions);
+    CHECK_FALSE(open(1));
+    run(WorldObjects::kAirlockBolts + 1.6f);
+    CHECK(open(1));
+    CHECK(world.Chambers()[0].Cycling(world.Doors()) < 0.0f);
+    // The inner one, after its cycle
     world.SetDoorOpen(0, true, interactions);
-    run(0.5f);
+    run(4.0f);
     CHECK_FALSE(open(0));
-    run(3.0f);
+    CHECK(world.Chambers()[0].Cycling(world.Doors()) > 0.1f);
+    CHECK(world.Chambers()[0].Filling(world.Doors()));
+    // Asked for again, it goes on from where it was
+    world.SetDoorOpen(0, true, interactions);
+    run(5.0f);
+    CHECK(open(0));
+    CHECK(world.GetDoor(0)->air == 1.0f);
+    CHECK(world.GetDoor(1)->air == 0.0f);
+    // Shut and opened again on the same side, no wait but the bolts
+    world.SetDoorOpen(0, false, interactions);
+    run(2.0f);
+    CHECK_FALSE(open(0));
+    world.SetDoorOpen(0, true, interactions);
+    run(WorldObjects::kAirlockBolts + 1.6f);
     CHECK(open(0));
     // Asked to open the outer
     world.SetDoorOpen(1, true, interactions);
     bool both = false;
-    for (int frame = 0; frame < 60 * 6; ++frame)
+    for (int frame = 0; frame < 60 * 9; ++frame)
     {
         world.Update(scene, physics, interactions, 1.0f / 60.0f);
         both = both || (world.GetDoor(0)->angle != world.GetDoor(0)->closedYaw && world.GetDoor(1)->angle != world.GetDoor(1)->closedYaw);
@@ -520,4 +543,9 @@ TEST_CASE("An airlock's two doors are never open together: opening one shuts the
     CHECK_FALSE(both);
     CHECK_FALSE(open(0));
     CHECK(open(1));
+    // As it was left, for whoever joins
+    world.SetDoorOpen(0, true, interactions, true);
+    CHECK(open(0));
+    CHECK_FALSE(open(1));
+    CHECK(world.GetDoor(0)->air == 1.0f);
 }

@@ -1,0 +1,51 @@
+#pragma once
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/vec3.hpp>
+
+#include <algorithm>
+
+namespace pred
+{
+// The head going with the hands: turned after what they do and jogged as they meet something
+class ViewMotion
+{
+public:
+    // Pitch up, yaw right and roll right, in degrees
+    glm::vec3 turnTo{0.0f};
+    // A push, in degrees a second
+    void Kick(const glm::vec3& turn) { m_rate += turn; }
+    void Clear() { m_turn = m_rate = turnTo = glm::vec3(0.0f); }
+
+    void Update(float dt)
+    {
+        // A spring a little short of settling at once
+        constexpr float kStiff = 150.0f;
+        constexpr float kDamp = 17.0f;
+        constexpr float kMost = 3.0f;
+        const glm::vec3 to = glm::clamp(turnTo, glm::vec3(-kMost), glm::vec3(kMost));
+        for (float left = std::min(dt, 0.1f); left > 0.0f; left -= 1.0f / 120.0f)
+        {
+            const float step = std::min(left, 1.0f / 120.0f);
+            m_rate += ((to - m_turn) * kStiff - m_rate * kDamp) * step;
+            m_turn += m_rate * step;
+        }
+        turnTo = glm::vec3(0.0f);
+    }
+
+    // On top of a view
+    glm::mat4 On(const glm::mat4& view, float share) const
+    {
+        const glm::vec3 a = glm::radians(m_turn * share);
+        glm::mat4 turned = glm::rotate(glm::mat4(1.0f), a.z, glm::vec3(0.0f, 0.0f, 1.0f));
+        turned = glm::rotate(turned, -a.x, glm::vec3(1.0f, 0.0f, 0.0f));
+        turned = glm::rotate(turned, a.y, glm::vec3(0.0f, 1.0f, 0.0f));
+        return turned * view;
+    }
+    const glm::vec3& Turn() const { return m_turn; }
+
+private:
+    glm::vec3 m_turn{0.0f};
+    glm::vec3 m_rate{0.0f};
+};
+} // namespace pred

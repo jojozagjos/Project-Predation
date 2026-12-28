@@ -35,6 +35,8 @@ private:
     float m_cell = 0.0f;
 };
 
+// As far open as a finger goes; one at it still touches the thing
+inline constexpr float kFingerOpenest = -0.35f;
 // How far each joint of a hand closes: by digit from the thumb, then by link from the knuckle
 using FingerClose = std::array<std::array<float, 3>, 5>;
 

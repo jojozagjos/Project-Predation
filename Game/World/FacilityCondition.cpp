@@ -659,6 +659,15 @@ struct Dresser
 
     void Overgrown()
     {
+        // Not over the door of a breaker board
+        std::vector<glm::vec3> boards;
+        for (const FacilityLayout::Placed& thing : layout.things)
+        {
+            if (thing.thing == FacilityLayout::Thing::Breaker)
+            {
+                boards.push_back(FacilityMap::PlacedAgainstWall(layout, thing, 0.1f));
+            }
+        }
         for (const Face& face : faces)
         {
             // Damp up the foot of the wall, green
@@ -673,6 +682,11 @@ struct Dresser
                 {
                     glm::vec3 at = face.middle + face.along * random.Range(-kFaceHalf + 0.15f, kFaceHalf - 0.15f) + face.out * 0.018f + glm::vec3(0.0f, face.clear, 0.0f);
                     const float reach = random.Range(0.8f, 2.4f);
+                    if (std::any_of(boards.begin(), boards.end(), [&](const glm::vec3& board)
+                                    { return at.y > board.y && at.y < board.y + 4.0f && glm::distance(glm::vec2(at.x, at.z), glm::vec2(board.x, board.z)) < 0.62f; }))
+                    {
+                        continue;
+                    }
                     float down = 0.0f;
                     while (down < reach)
                     {

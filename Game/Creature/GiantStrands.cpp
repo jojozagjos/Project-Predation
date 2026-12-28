@@ -427,6 +427,11 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         return;
     }
     const bool dead = m_mode == Mode::Dead;
+    m_strandsStill = dead && std::all_of(m_strands.begin(), m_strands.end(), [](const Strand& strand) { return strand.still > 1.5f; }) ? m_strandsStill + dt : 0.0f;
+    if (m_strandsStill > 0.7f && m_life <= 0.0f)
+    {
+        return;
+    }
     const Bulk self = m_lamps.empty() ? Bulk{} : BulkNow(body, bodyTurn);
     const bool working = m_mode == Mode::Hunt || m_mode == Mode::Strike || m_mode == Mode::Hold || m_mode == Mode::Linger || m_mode == Mode::Feel;
     const bool drawingOut = m_mode == Mode::Hold && m_reachingIn && time < m_pullOutUntil + 0.6f;
@@ -1078,14 +1083,26 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
             Lamp& lamp = m_lamps[strand.which];
             const glm::vec3 tip = line.back();
             const glm::vec3 hung = Unit(tip - line[line.size() - 2], glm::vec3(0.0f, -1.0f, 0.0f));
-            const glm::vec3 meant = lamp.aimed ? Unit(lamp.aim - tip, HeadForward()) : HeadForward();
-            const glm::vec3 wanted = dead ? hung : self.Past(tip, meant, lamp.aimed ? glm::distance(lamp.aim, tip) : m_bodyHeight * 2.0f);
-            lamp.way = Unit(lamp.way + (wanted - lamp.way) * std::min(dt * 6.0f, 1.0f), wanted);
             const float size = m_bodyHeight * kLampSize;
-            const glm::vec3 faces = Towards(hung, lamp.way, 2.0f);
-            lamp.way = faces;
-            glm::vec3 above = glm::vec3(0.0f, 1.0f, 0.0f) - faces * faces.y;
-            above = glm::length(above) > 0.05f && !dead ? glm::normalize(above) : Unit(side - faces * glm::dot(side, faces), glm::vec3(0.0f, 0.0f, 1.0f));
+            glm::vec3 above{0.0f, 1.0f, 0.0f};
+            if (dead)
+            {
+                // Stiff on the end of its limb, carried by it
+                const glm::quat carriedBy = glm::length(lamp.limb) > 0.5f ? glm::rotation(lamp.limb, hung) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+                lamp.way = Unit(carriedBy * lamp.way, hung);
+                above = carriedBy * lamp.above;
+            }
+            else
+            {
+                const glm::vec3 meant = lamp.aimed ? Unit(lamp.aim - tip, HeadForward()) : HeadForward();
+                const glm::vec3 wanted = self.Past(tip, meant, lamp.aimed ? glm::distance(lamp.aim, tip) : m_bodyHeight * 2.0f);
+                lamp.way = Towards(hung, Unit(lamp.way + (wanted - lamp.way) * std::min(dt * 6.0f, 1.0f), wanted), 2.0f);
+            }
+            const glm::vec3 faces = lamp.way;
+            above -= faces * glm::dot(above, faces);
+            above = glm::length(above) > 0.05f ? glm::normalize(above) : Unit(side - faces * glm::dot(side, faces), glm::vec3(0.0f, 0.0f, 1.0f));
+            lamp.limb = hung;
+            lamp.above = above;
             glm::vec3 middle = tip + (hung + faces) * (size * 2.05f);
             // Never into anything
             if (world.slide)

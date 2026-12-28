@@ -242,9 +242,9 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
 
     // Every kind turns up about as often as any other
     const float plan = random.Unit();
-    a.plan = plan < 0.26f    ? BodyPlan::Crawler
-             : plan < 0.44f ? BodyPlan::Quadruped
-             : plan < 0.56f ? BodyPlan::Hexapod
+    a.plan = plan < 0.16f    ? BodyPlan::Crawler
+             : plan < 0.4f  ? BodyPlan::Quadruped
+             : plan < 0.6f  ? BodyPlan::Hexapod
                             : BodyPlan::Biped;
     // Or the kind chosen for it, living somewhere
     if (CreatureSeed::Plan(seed) < BodyPlan::Count)
@@ -254,7 +254,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
     // Whether it is built as a person is, if it stands on two legs, and some of those go on all fours instead
     SeededRandom built(AnatomyStream(seed & ~CreatureSeed::kVariantBits) ^ 0x9E6C63D0876A9A47ull);
     const bool manlike = built.Unit() < 0.4f;
-    if (a.plan == BodyPlan::Biped && CreatureSeed::Plan(seed) >= BodyPlan::Count && manlike && built.Unit() < 0.35f)
+    if (a.plan == BodyPlan::Biped && CreatureSeed::Plan(seed) >= BodyPlan::Count && manlike && built.Unit() < 0.25f)
     {
         a.plan = BodyPlan::Crawler;
     }
@@ -265,7 +265,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         if (crawler)
         {
             a.build = b < 0.25f ? BodyBuild::Ordinary : b < 0.45f ? BodyBuild::Gaunt : b < 0.56f ? BodyBuild::Heavy
-                    : b < 0.7f ? BodyBuild::Stilted : b < 0.8f ? BodyBuild::Hunched : BodyBuild::Hulking;
+                    : b < 0.67f ? BodyBuild::Stilted : b < 0.75f ? BodyBuild::Hunched : b < 0.87f ? BodyBuild::Hulking : BodyBuild::Long;
         }
         else
         {
@@ -286,7 +286,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         const float h = look.Unit();
         if (crawler)
         {
-            a.headShape = h < 0.4f ? HeadShape::Skull : h < 0.75f ? HeadShape::Maw : h < 0.88f ? HeadShape::Pitted : HeadShape::Ordinary;
+            a.headShape = h < 0.22f ? HeadShape::Skull : h < 0.42f ? HeadShape::Maw : h < 0.56f ? HeadShape::Pitted : h < 0.7f ? HeadShape::Beak : h < 0.84f ? HeadShape::Snout : HeadShape::Ordinary;
         }
         else
         {
@@ -681,8 +681,17 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
     }
     else if (!crawler)
     {
-        a.headLength = std::clamp(a.headLength, 0.3f * a.length, 0.52f * a.length);
-        a.headWidth = std::clamp(a.headWidth, 0.5f * a.width, 0.92f * a.width);
+        // Mostly head, some of them
+        SeededRandom size(AnatomyStream(seed) ^ 0x3C79AC492BA7B653ull);
+        const bool great = size.Unit() < 0.16f;
+        a.headLength = great ? size.Range(0.56f, 0.74f) * a.length : std::clamp(a.headLength, 0.3f * a.length, 0.52f * a.length);
+        a.headWidth = great ? size.Range(0.95f, 1.25f) * a.width : std::clamp(a.headWidth, 0.5f * a.width, 0.92f * a.width);
+        if (great)
+        {
+            a.neckLength *= 0.6f;
+            a.neckThickness *= 1.5f;
+            a.jawLength = a.headLength * size.Range(0.8f, 1.05f);
+        }
     }
     a.headWidth = std::clamp(a.headWidth, 0.5f * a.headLength, 0.95f * a.headLength);
     a.headDepth = std::clamp(a.headDepth, 0.45f * a.headLength, 0.85f * a.headLength);
@@ -717,8 +726,8 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
                                                           glm::vec3{0.4f, 0.46f, 0.41f}, glm::vec3{0.13f, 0.085f, 0.07f}, glm::vec3{0.68f, 0.62f, 0.56f}};
             const glm::vec3 tone = kSkinTones[static_cast<size_t>(RangeInt(paint, 0, static_cast<int>(kSkinTones.size()) - 1))];
             const float light = std::max({tone.x, tone.y, tone.z});
-            a.skin = glm::mix(vary(tone, 0.08f), a.skin, 0.28f);
-            a.underside = glm::mix(vary(tone * 1.08f, 0.06f), a.underside, 0.22f);
+            a.skin = glm::mix(vary(tone, 0.08f), a.skin, 0.45f);
+            a.underside = glm::mix(vary(tone * 1.08f, 0.06f), a.underside, 0.38f);
             a.markings = glm::mix(tone * glm::vec3(0.55f, 0.36f, 0.4f), a.markings, 0.25f + 0.2f * (1.0f - light));
             a.pattern = paint.Unit() < 0.5f ? SkinPattern::Veined : SkinPattern::Mottled;
             a.patternContrast *= 0.6f;
@@ -727,7 +736,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         const float horns = paint.Unit();
         a.horns = horns < 0.2f ? 2 : horns < 0.32f ? 4 : 0;
         a.hornLength = a.horns > 0 ? paint.Range(0.35f, 1.0f) : 0.0f;
-        a.crest = !crawler && a.plan != BodyPlan::Biped && paint.Unit() < 0.25f ? paint.Range(0.18f, 0.45f) : 0.0f;
+        a.crest = !crawler && a.plan != BodyPlan::Biped && paint.Unit() < 0.28f ? paint.Range(0.18f, 0.75f) : 0.0f;
     }
 
     // The build's own marks
@@ -743,6 +752,8 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
     {
         a.tailLength *= 1.5f;
     }
+    // A tail as long as its body, or none: no stub of one
+    a.tailLength = a.tailLength < 0.4f * a.length ? 0.0f : std::max(a.tailLength, 0.9f * a.length);
     // Standing up on its back legs, like a person
     {
         const uint32_t h = (a.seed & ~CreatureSeed::kVariantBits) * 3266489917u + 0x165667B1u;
@@ -763,7 +774,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         if (a.tailLength > 0.3f)
         {
             const float end = more.Unit();
-            a.tailEnd = end < 0.24f ? TailEnd::Plain : end < 0.32f ? TailEnd::Fan : end < 0.42f ? TailEnd::Spikes : TailEnd::Plain;
+            a.tailEnd = end < 0.24f ? TailEnd::Plain : end < 0.33f ? TailEnd::Fan : end < 0.45f ? TailEnd::Spikes : TailEnd::Plain;
         }
         const float mouth = more.Unit();
         if (mouth < 0.14f && a.headShape != HeadShape::Maw)
@@ -775,16 +786,16 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
         {
             (void)more.Range(0.8f, 2.2f);
         }
-        if (a.crest <= 0.0f && more.Unit() < 0.16f && !a.person)
+        if (a.crest <= 0.0f && more.Unit() < 0.24f && !a.person)
         {
             a.quills = RangeInt(more, 10, 18);
-            a.quillLength = more.Range(0.25f, 0.6f);
+            a.quillLength = more.Range(0.25f, 0.85f);
         }
         a.spurs = more.Unit() < 0.2f;
-        if (a.crest <= 0.0f && a.quills == 0 && !crawler && !a.person && more.Unit() < 0.14f)
+        if (a.crest <= 0.0f && a.quills == 0 && !crawler && !a.person && more.Unit() < 0.24f)
         {
             a.fins = RangeInt(more, 2, 4);
-            a.finHeight = more.Range(0.25f, 0.55f);
+            a.finHeight = more.Range(0.25f, 0.8f);
         }
         if (a.build != BodyBuild::Gaunt && !crawler && more.Unit() < 0.12f)
         {
@@ -814,7 +825,7 @@ CreatureAnatomy CreatureAnatomy::FromSeed(uint32_t seed)
                 arm.arm = true;
                 arm.held = true;
                 const float down = static_cast<float>(k + 1) / static_cast<float>(rows + 1);
-                arm.along = a.person ? 0.12f + 0.62f * down : 0.06f + 0.8f * down;
+                arm.along = a.person ? 0.12f + 0.4f * down : 0.06f + 0.52f * down;
                 arm.hipSpread = a.width * (a.person ? 0.4f : 0.34f);
                 arm.footSpread = arm.hipSpread + 0.03f * s;
                 const float length = std::min(size * wrong.Range(0.8f, 1.2f), a.hipHeight * 0.6f);
@@ -894,7 +905,7 @@ CreatureAnatomy::RestPose CreatureAnatomy::Rest() const
 
     pose.tailBase = pose.rump;
     pose.tailDirection = glm::normalize(plan == BodyPlan::Biped ? glm::vec3(0.0f, 0.05f, 1.0f)
-                                                                : glm::vec3(0.0f, -0.25f, 1.0f));
+                                                                : glm::vec3(0.0f, -0.06f, 1.0f));
     return pose;
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Physics/CharacterController.h"
+#include "Game/Player/HeldPose.h"
 #include "Game/Player/PlayerTypes.h"
 #include "Game/Player/SuitFit.h"
 
@@ -67,6 +68,9 @@ public:
     // A fall from there is never the end of them by itself
     void Detach(const glm::vec3& footPosition);
     bool IsAttached() const { return m_attached; }
+    // The eye goes with a body something has hold of; each frame, before UpdateView
+    void FollowHold(const std::optional<HeldPose>& pose, float dt) { m_hold.Update(pose, dt); }
+    const HeldFollow& Hold() const { return m_hold; }
     // The level's ladders, to climb
     void SetLadders(const std::vector<Ladder>* ladders) { m_ladders = ladders; }
     // The water there is to swim in
@@ -146,6 +150,7 @@ private:
     const WaterQuery* m_water = nullptr;
     const RestQuery* m_restful = nullptr;
     glm::vec3 m_attachPosition{0.0f};
+    HeldFollow m_hold;
 
     // Position at the start of the current tick, for render interpolation
     glm::vec3 m_prevPosition{0.0f};

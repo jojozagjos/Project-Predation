@@ -147,6 +147,8 @@ glm::mat4 SegmentMatrix(const glm::vec3& a, const glm::vec3& b, const glm::vec3&
 }
 
 // A hand's frame at the wrist: along it to the knuckles, and the way its palm faces
+constexpr float kPointClose = 0.08f; // a pointing finger, nearly straight
+
 glm::mat4 HandFrame(const glm::vec3& wrist, const glm::vec3& along, const glm::vec3& palm, int side)
 {
     const glm::vec3 y = glm::normalize(along + glm::vec3(1e-6f));
@@ -598,6 +600,28 @@ void PlayerBody::SetVisible(Scene& scene, bool visible)
             renderer->hiddenFromCamera = (piece.hiddenInFirstPerson && m_config.hideHead || m_config.scoped) && !m_ragdoll.Active();
             renderer->blocksSky = false;
         }
+    }
+}
+
+void PlayerBody::SetSoiled(Scene& scene, const glm::vec4& soil, float from, float over)
+{
+    const auto lay = [&](Entity entity)
+    {
+        MeshRenderer* renderer = scene.GetMeshRenderer(entity);
+        if (renderer != nullptr && renderer->material.glass <= 0.0f && renderer->material.roughness > 0.3f)
+        {
+            renderer->material.soil = soil;
+            renderer->material.soilFrom = from;
+            renderer->material.soilOver = over;
+        }
+    };
+    for (const Part& part : m_parts)
+    {
+        lay(part.entity);
+    }
+    for (const SuitPiece& piece : m_suit)
+    {
+        lay(piece.entity);
     }
 }
 
@@ -2785,8 +2809,53 @@ void PlayerBody::ReachWith(int side, const glm::vec3& at, const glm::vec3& into,
     reach.at = at;
     reach.into = glm::length(into) > 1e-4f ? glm::normalize(into) : glm::vec3(0.0f, 0.0f, -1.0f);
     reach.grip = grip;
+    reach.asked = true;
+    reach.round = nullptr;
+    reach.axis = glm::vec3(0.0f);
+    reach.roll = 0.0f;
     // Its way there on top
     reach.hold = std::max(reach.hold, hold + (1.0f - reach.out) * kReachOutSeconds);
+}
+
+void PlayerBody::ReachAlong(int side, const glm::vec3& axis)
+{
+    m_reach[static_cast<size_t>(side)].axis = axis;
+}
+
+void PlayerBody::ReachRoll(int side, float radians)
+{
+    m_reach[static_cast<size_t>(side)].roll = radians;
+}
+
+PlayerBody::Doing PlayerBody::HandsDoing() const
+{
+    Doing doing;
+    if (m_hasWeapon)
+    {
+        doing.any = m_weaponPose.reloading || m_weaponPose.draw < 1.0f || m_weaponPose.holster < 1.0f || m_weaponPose.cycle < 1.0f;
+        if (doing.any)
+        {
+            doing.shift = m_seamShown.shift;
+            doing.turn = glm::degrees(glm::eulerAngles(m_seamShown.turn));
+            // Whichever of them has gone furthest
+            doing.hand = glm::length(m_seamShown.hand[kLeft]) > glm::length(m_seamShown.hand[kRight]) ? m_seamShown.hand[kLeft] : m_seamShown.hand[kRight];
+        }
+    }
+    else if (m_hasHeldItem)
+    {
+        doing.any = glm::length(m_itemPose.offset) + glm::length(m_itemPose.turn) * 0.01f + m_itemPose.left > 0.01f;
+        doing.shift = m_itemPose.offset;
+        doing.turn = m_itemPose.turn;
+        doing.hand = m_itemPose.leftAt * m_itemPose.left;
+    }
+    return doing;
+}
+
+void PlayerBody::ReachRound(int side, std::shared_ptr<const SolidShape> shape, const glm::mat4& placed)
+{
+    Reach& reach = m_reach[static_cast<size_t>(side)];
+    reach.round = shape != nullptr && !shape->Empty() ? std::move(shape) : nullptr;
+    reach.roundAt = placed;
 }
 
 void PlayerBody::UpdateReach(const PlayerView& view, float dt)
@@ -2797,44 +2866,111 @@ void PlayerBody::UpdateReach(const PlayerView& view, float dt)
     {
         Reach& reach = m_reach[static_cast<size_t>(side)];
         const bool free = !(m_hasWeapon && m_reloadRunning) && m_mantleFade <= 0.001f && m_ladderFade <= 0.001f;
-        reach.hold = free ? reach.hold - dt : 0.0f;
-        reach.out = std::clamp(reach.out + (reach.hold > 0.0f ? dt / kReachOutSeconds : -dt / kReachBackSeconds), 0.0f, 1.0f);
+        // However long a frame is, a hand still asked for stays out
+        reach.hold = !free ? 0.0f : reach.asked ? std::max(reach.hold - dt, 0.001f) : reach.hold - dt;
+        reach.asked = false;
+        const bool on = reach.hold > 0.0f;
+        const bool round = reach.grip == WorkGrip::Fist && glm::length(reach.axis) > 0.5f;
+        reach.off = std::clamp(reach.off + (on || !round ? -dt : dt) / 0.12f, 0.0f, 1.0f);
+        reach.out = std::clamp(reach.out + (on ? dt / kReachOutSeconds : round && reach.off < 0.7f ? 0.0f : -dt / kReachBackSeconds), 0.0f, 1.0f);
         if (reach.out <= 0.0f)
         {
+            reach.off = 0.0f;
             reach.hold = 0.0f;
+            reach.slid = 0.0f;
             continue;
         }
         const float weight = glm::smoothstep(0.0f, 1.0f, reach.out);
         const glm::vec3 inward = right * (side == kLeft ? 1.0f : -1.0f);
-        const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
+        glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
         // Where the palm goes, the way the hand runs and the way it faces
         glm::vec3 along;
         glm::vec3 palm;
         glm::vec3 contact;
+        // Turned no further than its wrist bends, `ahead` and `under` the palm to what it is on
+        // A bar end on to the arm is taken with the wrist cocked over
+        const float bend = glm::radians(round && std::abs(glm::dot(reach.axis, glm::normalize(reach.at - shoulder))) > 0.6f ? 58.0f : 36.0f);
+        const auto withinBend = [&](float ahead, float under)
+        {
+            for (int step = 0; step < 3; ++step)
+            {
+                const glm::vec3 wrist = reach.at - palm * (under + cv_palmUnderBone.Get()) - along * (cv_palmFromWrist.Get() + ahead);
+                const TwoBoneIKResult arm = SolveTwoBoneIK(shoulder, wrist, glm::normalize(-up - inward * 0.7f), m_rig.upperArmLength, m_rig.lowerArmLength);
+                const glm::vec3 fore = glm::normalize(arm.endPosition - arm.jointPosition + glm::vec3(1e-6f));
+                const float bent = std::acos(std::clamp(glm::dot(fore, along), -1.0f, 1.0f));
+                const glm::vec3 about = glm::cross(along, fore);
+                if (bent <= bend || glm::length(about) < 1e-4f)
+                {
+                    break;
+                }
+                const glm::quat eased = glm::angleAxis(bent - bend, glm::normalize(about));
+                along = eased * along;
+                palm = eased * palm;
+            }
+        };
+        // Its fingers' own tips on it, or by rule with no suit read
+        const auto tipOn = [&](const glm::vec3& tip, float ahead, float under)
+        {
+            return glm::length(tip) < 0.05f ? reach.at - along * ahead - palm * under
+                                            : reach.at - glm::mat3(HandFrame(glm::vec3(0.0f), along, palm, side)) * tip + along * cv_palmFromWrist.Get() + palm * cv_palmUnderBone.Get();
+        };
         if (reach.grip == WorkGrip::Point)
         {
             along = glm::normalize(reach.into + inward * 0.25f + up * 0.12f);
             palm = glm::normalize(-up * 0.8f + inward * 0.6f);
             palm = glm::normalize(palm - along * glm::dot(palm, along));
-            contact = reach.at - along * cv_pointReach.Get() - palm * cv_pointUnder.Get();
+            withinBend(cv_pointReach.Get(), cv_pointUnder.Get());
+            contact = tipOn(m_pointTip[static_cast<size_t>(side)], cv_pointReach.Get(), cv_pointUnder.Get());
         }
         else if (reach.grip == WorkGrip::Fist)
         {
             along = glm::normalize(up * 0.75f + reach.into * 0.5f + inward * 0.35f);
             palm = glm::normalize(reach.into - along * glm::dot(reach.into, along));
+            // Across a bar, the fingers round it
+            if (const glm::vec3 onto = reach.into - reach.axis * glm::dot(reach.into, reach.axis); glm::length(reach.axis) > 0.5f && glm::length(onto) > 0.05f)
+            {
+                palm = glm::normalize(onto);
+                const glm::vec3 over = glm::cross(reach.axis, palm);
+                along = glm::dot(over, glm::normalize(reach.at - shoulder) + inward * 0.6f + up * 0.2f) < 0.0f ? -over : over;
+            }
             contact = reach.at - palm * cv_fistRound.Get();
+            if (round)
+            {
+                // In the fingers rather than the heel of the hand
+                withinBend(0.03f, cv_fistRound.Get());
+                contact = reach.at - palm * (cv_fistRound.Get() + 0.04f * reach.off) - along * (0.03f + 0.07f * reach.off);
+            }
+        }
+        else if (reach.grip == WorkGrip::Side)
+        {
+            palm = reach.into;
+            along = glm::normalize(reach.at - shoulder) * 0.6f + up * 0.7f;
+            along = glm::normalize(along - palm * glm::dot(palm, along));
+            const FingerFit& fit = m_fingerFit[static_cast<size_t>(side)];
+            if (fit.weight > 0.0f && fit.touch[0][0] <= kFingerOpenest)
+            {
+                reach.slid = std::min(reach.slid + dt * 0.2f, 0.055f);
+            }
+            contact = reach.at - palm * 0.01f + glm::cross(along, palm) * (side == kLeft ? -reach.slid : reach.slid);
         }
         else
         {
             along = glm::normalize(glm::normalize(reach.at - shoulder + up * 0.15f) + inward * 0.3f - up * 0.15f);
             palm = glm::normalize(-up * 0.7f + inward * 0.7f);
             palm = glm::normalize(palm - along * glm::dot(palm, along));
-            contact = reach.at - along * cv_pinchReach.Get() - palm * cv_pinchUnder.Get();
+            palm = glm::angleAxis(reach.roll, along) * palm;
+            withinBend(cv_pinchReach.Get(), cv_pinchUnder.Get());
+            contact = tipOn(m_pinchTip[static_cast<size_t>(side)], cv_pinchReach.Get(), cv_pinchUnder.Get());
         }
         const glm::mat4 before = m_pose.Global(m_rig.hand[side]);
         const glm::mat4 there = HandFrame(contact - along * cv_palmFromWrist.Get() - palm * cv_palmUnderBone.Get(), along, palm, side);
         glm::vec3 wrist = glm::mix(glm::vec3(before[3]), glm::vec3(there[3]), weight);
         const float longest = (m_rig.upperArmLength + m_rig.lowerArmLength) * 0.96f;
+        // The shoulder comes forward for the last of it
+        if (const float beyond = glm::length(wrist - shoulder) - longest; beyond > 0.0f)
+        {
+            shoulder += glm::normalize(wrist - shoulder) * std::min(beyond, 0.13f);
+        }
         if (const float away = glm::length(wrist - shoulder); away > longest)
         {
             wrist = shoulder + (wrist - shoulder) * (longest / away);
@@ -2848,7 +2984,14 @@ void PlayerBody::UpdateReach(const PlayerView& view, float dt)
         const glm::vec3 hinge = glm::cross(arm.jointPosition - shoulder, arm.endPosition - arm.jointPosition);
         m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side], SegmentFrame(m_rig.upperArm[side], shoulder, arm.jointPosition, hinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side], SegmentFrame(m_rig.lowerArm[side], arm.jointPosition, arm.endPosition, hinge));
-        const glm::mat4 frame = glm::translate(glm::mat4(1.0f), arm.endPosition) * glm::mat4_cast(turn);
+        // A wrist bends only so far
+        const glm::vec3 fore = glm::normalize(arm.endPosition - arm.jointPosition + glm::vec3(1e-6f));
+        const glm::vec3 hand = turn * up;
+        const float bent = std::acos(std::clamp(glm::dot(fore, hand), -1.0f, 1.0f));
+        const float most = bend + glm::radians(2.0f);
+        const glm::vec3 about = glm::cross(hand, fore);
+        const glm::quat held = bent > most && glm::length(about) > 1e-4f ? glm::angleAxis((bent - most) * weight, glm::normalize(about)) * turn : turn;
+        const glm::mat4 frame = glm::translate(glm::mat4(1.0f), arm.endPosition) * glm::mat4_cast(held);
         m_pose.SetGlobal(m_skeleton, m_rig.hand[side], frame);
         m_hands[static_cast<size_t>(side)].position = arm.endPosition;
         m_palmFace[static_cast<size_t>(side)] = glm::vec3(frame[0]) * (side == kLeft ? 1.0f : -1.0f);
@@ -4042,13 +4185,7 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     }
     if (risen)
     {
-        const glm::mat4 from = glm::inverse(m_lastRoot);
-        m_handoffPose.resize(static_cast<size_t>(m_pose.Size()));
-        for (int i = 0; i < m_pose.Size(); ++i)
-        {
-            m_handoffPose[static_cast<size_t>(i)] = from * m_pose.Global(static_cast<BoneIndex>(i));
-        }
-        m_handoff = 1.0f;
+        CarryPoseOn();
         m_placeLimbs = true;
     }
     if (m_seated || m_rising)
@@ -4067,15 +4204,23 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
         PushToScene(scene);
         return;
     }
-    if (state.swimming != m_swimming && m_pose.Size() > 0)
+    const bool heldBy = m_heldBy.has_value() && state.alive;
+    if ((state.swimming != m_swimming || heldBy != m_wasHeldBy) && m_pose.Size() > 0)
     {
-        const glm::mat4 from = glm::inverse(m_lastRoot);
-        m_handoffPose.resize(static_cast<size_t>(m_pose.Size()));
-        for (int i = 0; i < m_pose.Size(); ++i)
-        {
-            m_handoffPose[static_cast<size_t>(i)] = from * m_pose.Global(static_cast<BoneIndex>(i));
-        }
-        m_handoff = 1.0f;
+        CarryPoseOn();
+    }
+    if (heldBy)
+    {
+        m_wasHeldBy = true;
+        UpdateHeldBy(state, view, physics, dt);
+        HandOff(dt);
+        PushToScene(scene);
+        return;
+    }
+    if (m_wasHeldBy)
+    {
+        m_wasHeldBy = false;
+        m_placeLimbs = true;
     }
     if (state.swimming)
     {
@@ -4121,6 +4266,17 @@ void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView
     m_placeLimbs = false;
 }
 
+void PlayerBody::CarryPoseOn()
+{
+    const glm::mat4 from = glm::inverse(m_lastRoot);
+    m_handoffPose.resize(static_cast<size_t>(m_pose.Size()));
+    for (int i = 0; i < m_pose.Size(); ++i)
+    {
+        m_handoffPose[static_cast<size_t>(i)] = from * m_pose.Global(static_cast<BoneIndex>(i));
+    }
+    m_handoff = 1.0f;
+}
+
 void PlayerBody::HandOff(float dt)
 {
     // The body's own frame now
@@ -4142,6 +4298,103 @@ void PlayerBody::HandOff(float dt)
         const glm::quat turn = glm::slerp(glm::normalize(glm::quat_cast(glm::mat3(held))), glm::normalize(glm::quat_cast(glm::mat3(current))), now);
         const glm::vec3 at = glm::mix(glm::vec3(held[3]), glm::vec3(current[3]), now);
         m_pose.OverwriteGlobal(bone, glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turn));
+    }
+}
+
+void PlayerBody::UpdateHeldBy(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt)
+{
+    const HeldPose& held = *m_heldBy;
+    m_heldClock += dt;
+    m_bodyYaw = held.yaw;
+    m_flatness = 0.0f;
+    m_crouchness = 0.0f;
+    m_palmFace = {glm::vec3(0.0f), glm::vec3(0.0f)};
+    m_groundNormal = glm::vec3(0.0f, 1.0f, 0.0f);
+
+    // Thrown back and twisting in it
+    m_pose.ResetToBind(m_skeleton);
+    const glm::quat leaning = glm::angleAxis(held.lean, glm::vec3(1.0f, 0.0f, 0.0f));
+    const float twist = 0.09f * std::sin(m_heldClock * 4.3f) + 0.05f * std::sin(m_heldClock * 7.1f);
+    const glm::quat spine = glm::angleAxis(twist, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(-0.1f * held.lean, glm::vec3(1.0f, 0.0f, 0.0f));
+    m_pose.Local(m_rig.pelvis).rotation = leaning;
+    m_pose.Local(m_rig.spine).rotation = spine;
+    m_pose.Local(m_rig.chest).rotation = spine;
+    const glm::vec3 look = glm::inverse(BodyRotation() * leaning * spine * spine) * view.Forward();
+    const float turnHead = std::clamp(std::atan2(-look.x, -look.z), -1.2f, 1.2f);
+    const float nod = std::clamp(std::asin(std::clamp(look.y, -1.0f, 1.0f)), -0.9f, 0.7f);
+    m_pose.Local(m_rig.neck).rotation = glm::angleAxis(turnHead * 0.45f, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(nod * 0.45f, glm::vec3(1.0f, 0.0f, 0.0f));
+    m_pose.Local(m_rig.head).rotation = glm::angleAxis(turnHead * 0.55f, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(nod * 0.55f, glm::vec3(1.0f, 0.0f, 0.0f));
+
+    // Placed by its chest
+    m_rootPosition = held.Hips();
+    m_pose.ComputeGlobals(m_skeleton, glm::translate(glm::mat4(1.0f), m_rootPosition) * glm::mat4_cast(BodyRotation()));
+    m_rootPosition += held.Hips() - m_pose.GlobalPosition(m_rig.pelvis);
+    m_pose.ComputeGlobals(m_skeleton, glm::translate(glm::mat4(1.0f), m_rootPosition) * glm::mat4_cast(BodyRotation()));
+
+    const glm::vec3 up = held.Up();
+    const glm::vec3 front = held.Front();
+    const glm::vec3 right = held.Right();
+    const glm::vec3 facing = held.Facing();
+    if (m_hasWeapon || m_hasHeldItem)
+    {
+        UpdateArms(state, view, physics, dt);
+    }
+    else
+    {
+        // Pushing at it, one hand and then the other
+        for (int side = 0; side < 2; ++side)
+        {
+            const float sideSign = side == kLeft ? -1.0f : 1.0f;
+            const float shove = std::sin(m_heldClock * 6.0f + (side == kLeft ? 0.0f : 2.2f));
+            const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
+            const glm::vec3 hand = held.grip + front * (0.1f + 0.05f * shove) + right * (sideSign * 0.13f) + up * (0.03f + 0.04f * shove);
+            const TwoBoneIKResult arm = SolveTwoBoneIK(shoulder, hand, glm::normalize(right * sideSign * 0.9f - up * 0.5f), m_rig.upperArmLength, m_rig.lowerArmLength);
+            const glm::vec3 hinge = glm::cross(arm.jointPosition - shoulder, arm.endPosition - arm.jointPosition);
+            m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side], SegmentFrame(m_rig.upperArm[side], shoulder, arm.jointPosition, hinge));
+            m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side], SegmentFrame(m_rig.lowerArm[side], arm.jointPosition, arm.endPosition, hinge));
+            const glm::vec3 palm = glm::normalize(front * 0.45f - right * (sideSign * 0.9f));
+            glm::vec3 along = glm::normalize(front * 0.7f - up * 0.5f);
+            along = glm::normalize(along - palm * glm::dot(along, palm));
+            m_pose.SetGlobal(m_skeleton, m_rig.hand[side], HandFrame(arm.endPosition, along, palm, side));
+            m_palmFace[static_cast<size_t>(side)] = palm;
+            m_hands[static_cast<size_t>(side)].position = arm.endPosition;
+        }
+    }
+    // Heels scraping for a hold, or kicking at the air
+    const float span = m_rig.upperLegLength + m_rig.lowerLegLength;
+    for (int side = 0; side < 2; ++side)
+    {
+        const float sideSign = side == kLeft ? -1.0f : 1.0f;
+        const glm::vec3 hip = m_pose.GlobalPosition(m_rig.upperLeg[side]);
+        const float kick = m_heldClock * 7.0f + (side == kLeft ? 0.0f : 2.7f);
+        const float lift = std::max(std::sin(kick), 0.0f);
+        const float drop = hip.y - held.floor - m_rig.ankleHeight;
+        const bool hanging = drop > span * 0.96f;
+        glm::vec3 foot;
+        if (hanging)
+        {
+            foot = hip - glm::vec3(0.0f, span * (0.9f - 0.22f * lift), 0.0f) + facing * (span * 0.22f * std::cos(kick)) + right * (sideSign * 0.06f);
+            foot.y = std::max(foot.y, held.floor + m_rig.ankleHeight);
+        }
+        else
+        {
+            const float reach = std::sqrt(std::max(span * span * 0.84f - drop * drop, 0.0f));
+            foot = hip + facing * (reach * (0.72f + 0.2f * std::cos(kick))) + right * (sideSign * (0.08f + 0.12f * held.lean));
+            foot.y = held.floor + m_rig.ankleHeight + 0.07f * lift;
+        }
+        const glm::vec3 pole = glm::normalize(facing * std::cos(held.lean) + glm::vec3(0.0f, 0.2f + std::sin(held.lean), 0.0f) + right * (sideSign * 0.3f));
+        const TwoBoneIKResult leg = SolveTwoBoneIK(hip, foot, pole, m_rig.upperLegLength, m_rig.lowerLegLength);
+        const glm::vec3 kneeHinge = glm::cross(leg.jointPosition - hip, leg.endPosition - leg.jointPosition);
+        m_pose.SetGlobal(m_skeleton, m_rig.upperLeg[side], SegmentFrame(m_rig.upperLeg[side], hip, leg.jointPosition, kneeHinge));
+        m_pose.SetGlobal(m_skeleton, m_rig.lowerLeg[side], SegmentFrame(m_rig.lowerLeg[side], leg.jointPosition, leg.endPosition, kneeHinge));
+        const glm::vec3 shin = glm::normalize(leg.endPosition - leg.jointPosition + glm::vec3(1e-6f));
+        const glm::vec3 toes = glm::normalize(hanging ? facing * 0.8f + shin * 0.6f : facing + glm::vec3(0.0f, 0.5f * lift + 0.25f * held.lean, 0.0f));
+        m_pose.SetGlobal(m_skeleton, m_rig.foot[side], FootFrame(leg.endPosition, toes, -shin));
+        FootState& placed = m_feet[static_cast<size_t>(side)];
+        placed.position = placed.plant = placed.swingFrom = leg.endPosition;
+        placed.planted = false;
+        placed.holding = false;
+        placed.inSwing = false;
     }
 }
 
@@ -4507,6 +4760,32 @@ void PlayerBody::BuildSuit(Scene& scene, MeshLibrary& meshes, const SuitAsset& s
         m_suitBones[i] = m_skeleton.Find(suit.bones[i]);
     }
     SetSuitBind(suit.armDegrees, suit.legDegrees);
+    for (int side = 0; side < 2; ++side)
+    {
+        const auto tipOf = [&](int digit, float close) -> std::optional<glm::vec3>
+        {
+            std::array<const SuitJoint*, 3> joints{};
+            for (const SuitJoint& joint : suit.joints)
+            {
+                if (joint.hand == side && joint.digit == digit && joint.link >= 0 && joint.link < 3)
+                {
+                    joints[static_cast<size_t>(joint.link)] = &joint;
+                }
+            }
+            if (joints[0] == nullptr || joints[1] == nullptr || joints[2] == nullptr)
+            {
+                return std::nullopt;
+            }
+            const glm::vec3 last = joints[2]->at - joints[1]->at;
+            const glm::vec3 tip = joints[2]->at + last * 0.8f + glm::normalize(last) * 0.006f;
+            const glm::mat4 bent = joints[0]->Turned(close) * joints[1]->Turned(close) * joints[2]->Turned(close);
+            return glm::vec3(m_suitInverseBind[static_cast<size_t>(m_rig.hand[side])] * bent * glm::vec4(tip, 1.0f));
+        };
+        m_pointTip[static_cast<size_t>(side)] = tipOf(1, kPointClose).value_or(glm::vec3(0.0f));
+        const std::optional<glm::vec3> finger = tipOf(1, cv_workClose.Get());
+        const std::optional<glm::vec3> thumb = tipOf(0, cv_pinchThumb.Get());
+        m_pinchTip[static_cast<size_t>(side)] = finger.has_value() && thumb.has_value() ? (*finger + *thumb) * 0.5f : glm::vec3(0.0f);
+    }
     WearSuitLook(m_suitLook);
     static int s_bodies = 0;
     const int self = s_bodies++;
@@ -4855,9 +5134,9 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
         const bool reaching = reach.out > 0.25f && !lying;
         if (reaching)
         {
-            const bool there = reach.out > 0.9f;
-            want[side] = reach.grip == WorkGrip::Point ? 0.85f : there ? (reach.grip == WorkGrip::Fist ? 0.65f : cv_workClose.Get()) : 0.15f;
-            wantIndex[side] = reach.grip == WorkGrip::Point ? 0.08f : want[side];
+            const bool there = reach.out > 0.9f && reach.off <= 0.0f;
+            want[side] = reach.grip == WorkGrip::Point ? 0.85f : there ? (reach.grip == WorkGrip::Fist ? 0.65f : reach.grip == WorkGrip::Side ? 0.22f : cv_workClose.Get()) : 0.15f;
+            wantIndex[side] = reach.grip == WorkGrip::Point ? kPointClose : want[side];
             wantThumb[side] = reach.grip == WorkGrip::Point ? 0.7f : there ? cv_pinchThumb.Get() : 0.15f;
         }
         // Whatever overrides the hand as a whole closes the index finger and thumb with it
@@ -4872,7 +5151,7 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
                             (side == kRight || HoldingWithBoth() || m_itemPose.left > 0.4f);
         // A pistol's support hand is round the firing hand, not the weapon
         const bool cupping = side == kLeft && m_weaponVisual.supportGrip.z - m_weaponVisual.triggerGrip.z <= 0.08f && m_handAway[kLeft] < 0.5f;
-        const bool fitted = (onItem && !reaching) || (!reaching && onGun && !m_gunAt[static_cast<size_t>(side)].shape.Empty() && !cupping && (side == kRight || m_supportRejoin > 0.6f));
+        const bool fitted = (reaching && reach.out > 0.8f && reach.off <= 0.0f && reach.round != nullptr) || (onItem && !reaching) || (!reaching && onGun && !m_gunAt[static_cast<size_t>(side)].shape.Empty() && !cupping && (side == kRight || m_supportRejoin > 0.6f));
         float& weight = m_fingerFit[static_cast<size_t>(side)].weight;
         weight = fresh && onItem ? 1.0f : std::clamp(weight + (fitted ? dt : -dt) * 8.0f, 0.0f, 1.0f);
         // A hand closes in about a tenth of a second and opens a little slower
@@ -5149,16 +5428,24 @@ void PlayerBody::PushSuit(Scene& scene)
         const size_t hand = static_cast<size_t>(side);
         FingerFit& fit = m_fingerFit[hand];
         const auto knuckle = std::find_if(suit->joints.begin(), suit->joints.end(), [side](const SuitJoint& joint) { return joint.hand == side && joint.link == 0; });
-        if (fit.weight > 0.0f && m_hasWeapon && knuckle != suit->joints.end())
+        const Reach& reach = m_reach[hand];
+        const bool working = reach.out > 0.0f && reach.round != nullptr;
+        // Let go of, they open from where they were
+        if (reach.out > 0.0f && !working)
+        {
+            continue;
+        }
+        if (fit.weight > 0.0f && m_hasWeapon && !working && knuckle != suit->joints.end())
         {
             FitToGun(side, m_suitSkinning[static_cast<size_t>(knuckle->parent)], m_frameSeconds);
             continue;
         }
-        if (fit.weight <= 0.0f || !m_hasHeldItem || knuckle == suit->joints.end())
+        if (fit.weight <= 0.0f || !(m_hasHeldItem || working) || knuckle == suit->joints.end())
         {
             continue;
         }
-        const glm::mat4 from = glm::inverse(m_heldItemTransform.Matrix()) * m_suitSkinning[static_cast<size_t>(knuckle->parent)];
+        const SolidShape& shape = working ? *reach.round : m_heldShape;
+        const glm::mat4 from = glm::inverse(working ? reach.roundAt : m_heldItemTransform.Matrix()) * m_suitSkinning[static_cast<size_t>(knuckle->parent)];
         const std::array<float, 5> rest{m_gripThumb[hand], m_gripIndex[hand], m_grip[hand], m_grip[hand], m_grip[hand]};
         // Worked out again only once the hand has shifted on it
         float moved = ShiftedOn(from, fit.from);
@@ -5167,13 +5454,14 @@ void PlayerBody::PushSuit(Scene& scene)
             moved = std::max(moved, std::abs(rest[k] - fit.rest[k]) * 0.1f);
         }
         const bool taken = fit.weight < 0.05f;
-        if (moved > 0.006f || taken)
+        if (moved > 0.006f || taken || fit.on != &shape)
         {
+            fit.on = &shape;
             fit.from = from;
             fit.rest = rest;
             // The left hand working it closes no more than its task has it
-            const bool working = side == kLeft && !HoldingWithBoth();
-            fit.touch = FitFingers(*suit, side, from, m_heldShape, rest, working ? std::max(rest[2], rest[0]) : 1.0f);
+            const bool light = !working && side == kLeft && !HoldingWithBoth();
+            fit.touch = FitFingers(*suit, side, from, shape, rest, light ? std::max(rest[2], rest[0]) : 1.0f);
         }
         const float ease = taken ? 1.0f : std::min(m_frameSeconds * 12.0f, 1.0f);
         for (size_t digit = 0; digit < 5; ++digit)

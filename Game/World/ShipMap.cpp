@@ -636,10 +636,11 @@ void PaintedLikeHull(ModelAsset& model)
 namespace
 {
 // The ship's models, by name, read once
+std::map<std::string, std::shared_ptr<const ModelAsset>> g_models;
+
 std::shared_ptr<const ModelAsset> ShipModel(const std::string& name)
 {
-    static std::map<std::string, std::shared_ptr<const ModelAsset>> read;
-    std::shared_ptr<const ModelAsset>& model = read[name];
+    std::shared_ptr<const ModelAsset>& model = g_models[name];
     if (model == nullptr)
     {
         std::shared_ptr<ModelAsset> loaded = Vehicles::Load(name);
@@ -1048,6 +1049,43 @@ std::vector<uint8_t> ShipMap::TopView(const ModelAsset& hull, int size)
         }
     }
     return picture;
+}
+
+void ShipMap::ReadModels()
+{
+    std::vector<std::string> names;
+    for (const ShipKind& kind : kShipKinds)
+    {
+        for (const char* name : {kind.hullModel, kind.interiorModel})
+        {
+            if (const auto found = g_models.find(name); found == g_models.end() || found->second == nullptr)
+            {
+                names.emplace_back(name);
+            }
+        }
+    }
+    if (names.empty())
+    {
+        return;
+    }
+    std::map<std::string, std::shared_ptr<const ModelAsset>> read = LoadingAside(
+        [names]
+        {
+            std::map<std::string, std::shared_ptr<const ModelAsset>> made;
+            for (const std::string& name : names)
+            {
+                if (std::shared_ptr<const ModelAsset> model = Vehicles::Load(name))
+                {
+                    made.emplace(name, std::move(model));
+                }
+            }
+            return made;
+        });
+    for (auto& [name, model] : read)
+    {
+        std::shared_ptr<const ModelAsset>& here = g_models[name];
+        here = here == nullptr ? std::move(model) : here;
+    }
 }
 
 ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)

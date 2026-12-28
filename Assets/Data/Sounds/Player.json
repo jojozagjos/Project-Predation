@@ -299,30 +299,19 @@
       }
     ]
   },
-  "geiger": {
-    "seconds": 0.03,
-    "variants": 4,
-    "vary": 0.08,
+  "dose_note": {
+    "seconds": 0.16,
+    "variants": 1,
     "room": 0,
     "seed": 9371,
     "layers": [
       {
-        "source": "click",
-        "filter": "bandpass",
-        "cutoff": 3100,
-        "q": 3,
-        "decay": 0.0035,
-        "length": 0.015,
-        "gain": 1
-      },
-      {
-        "source": "noise",
-        "color": "white",
-        "filter": "highpass",
-        "cutoff": 2400,
-        "decay": 0.002,
-        "length": 0.008,
-        "gain": 0.4
+        "source": "sine",
+        "hz": 1980,
+        "attack": 0.003,
+        "decay": 0.045,
+        "length": 0.15,
+        "gain": 0.8
       }
     ]
   },
@@ -356,6 +345,44 @@
         "decay": 0.05,
         "length": 0.1,
         "gain": 0.12
+      }
+    ]
+  },
+  "suit_sealed": {
+    "seconds": 0.4,
+    "variants": 1,
+    "room": 0,
+    "seed": 9377,
+    "layers": [
+      {
+        "source": "noise",
+        "color": "pink",
+        "filter": "bandpass",
+        "cutoff": 1300,
+        "q": 1.1,
+        "attack": 0.01,
+        "decay": 0.07,
+        "length": 0.16,
+        "gain": 0.5
+      },
+      {
+        "source": "click",
+        "filter": "bandpass",
+        "cutoff": 1500,
+        "q": 4,
+        "start": 0.15,
+        "decay": 0.03,
+        "length": 0.08,
+        "gain": 1
+      },
+      {
+        "source": "sine",
+        "hz": 240,
+        "start": 0.15,
+        "attack": 0.002,
+        "decay": 0.05,
+        "length": 0.15,
+        "gain": 0.35
       }
     ]
   },

@@ -103,6 +103,10 @@ struct Environment
     float eyeInMedium = 0.0f;
     // Whether what is behind everything is that fog
     bool fogBehind = false;
+    // A room no daylight gets into, and how far it is shut
+    glm::vec3 shutRoomLow{0.0f};
+    glm::vec3 shutRoomHigh{0.0f};
+    float shutRoom = 0.0f;
     // How thick the air is with what the weather fills it with (0 to 1)
     float skyHaze = 0.0f;
     // How much of the air is still over the eye

@@ -519,6 +519,37 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
     m_shotBy = byPlayer;
     m_decideTimer = 1.0f;
     const bool toCover = m_behavior == Behavior::Retreat && time - m_tookCoverAt < 8.0f;
+    // Not once it is as badly hurt as that
+    const bool hurtBadly = m_state.pain > 1.0f || amount > maxHealth * 0.2f;
+    if (time < m_chargeUntil && m_behavior == Behavior::Hunt && !hurtBadly)
+    {
+        m_chargeUntil = std::clamp(time + 2.2f, m_chargeUntil, m_chargeFrom + 8.0f);
+    }
+    if (Track* track = FindTrack(byPlayer); track != nullptr && !hurtBadly && time > std::max(m_chargeUntil, m_boltUntil) + 5.0f && m_attack == AttackKind::None && m_holding < 0 &&
+                                            m_behavior != Behavior::PlayDead && m_behavior != Behavior::Retreat && m_behavior != Behavior::Drag)
+    {
+        const bool nerve = m_traits.temperament != Temperament::Timid && m_traits.aggression + (m_traits.Has(Quirk::Vengeful) ? 0.4f : 0.0f) > m_traits.fear * (m_traits.large ? 0.35f : 0.7f);
+        const bool canGetTo = track->noWaySince < 0.0f && time > track->stuckUntil && glm::distance(from, m_lastPosition) < 5.0f + m_traits.runSpeed * 2.2f;
+        if (nerve && canGetTo)
+        {
+            m_chargeFrom = time;
+            m_chargeUntil = time + 3.4f;
+            track->hostile = true;
+            if (m_behavior != Behavior::Hunt)
+            {
+                Switch(Behavior::Hunt, byPlayer, "shot; goes straight for " + track->name, time);
+            }
+        }
+        else if (!nerve)
+        {
+            m_boltUntil = time + 3.4f;
+            m_brokeOffAt = time;
+            m_haveFleePoint = false;
+            Switch(Behavior::Retreat, -1, "shot; bolts", time);
+            m_comeBackFor = m_traits.temperament != Temperament::Timid ? byPlayer : -1;
+        }
+    }
+    const bool decided = time < std::max(m_chargeUntil, m_boltUntil);
     if (m_attack == AttackKind::None && !toCover)
     {
         m_committedUntil = std::min(m_committedUntil, time);
@@ -553,7 +584,7 @@ void CreatureBrain::OnDamaged(float amount, int byPlayer, const glm::vec3& from,
     }
     // Hit after hit from too far off to do anything about; one great blow is for its fear to answer
     else if (const float farOff = glm::distance(from, m_lastPosition);
-             byPlayer >= 0 && m_holding < 0 && m_behavior != Behavior::PlayDead &&
+             byPlayer >= 0 && !decided && m_holding < 0 && m_behavior != Behavior::PlayDead &&
              ((m_underFire > 0.16f + 0.1f * m_traits.aggression && m_underFire < 0.4f && time - m_brokeOffAt > 14.0f && farOff > 7.0f) ||
               // From too far off to get to before the next one
               (farOff > ((m_traits.aggression > 0.7f && m_traits.fear < 0.6f) || m_traits.large ? 42.0f : 20.0f) && time - m_brokeOffAt > 6.0f)))
@@ -1836,6 +1867,11 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
 
     // Wandering is always there, and always poor
     add(Behavior::Roam, -1, "Roam", {{"nothing better", 0.15f}});
+    // On its way to the switch, it sees that through, whoever it was for lost or not
+    if (m_behavior == Behavior::Darken && !senses.switches.empty())
+    {
+        add(Behavior::Darken, m_target, "Put the lights out", {{"on its way to", 0.5f}});
+    }
 
     // Going to look at whatever it last noticed
     if (!m_interest.resolved)
@@ -2369,6 +2405,20 @@ void CreatureBrain::Decide(const CreatureSenses& senses)
                 option.considerations.push_back({"in the middle of a charge", hold});
                 option.score *= hold;
             }
+        }
+    }
+    // Set on getting to whoever shot it, or away
+    if (now < std::max(m_chargeUntil, m_boltUntil))
+    {
+        for (Option& option : m_options)
+        {
+            if (option.behavior == Behavior::PlayDead)
+            {
+                continue;
+            }
+            const bool meant = now < m_chargeUntil ? (option.behavior == Behavior::Hunt || option.behavior == Behavior::Attack) && option.target == m_shotBy : option.behavior == Behavior::Retreat;
+            option.considerations.push_back({"its mind made up", meant ? 2.5f : 0.05f});
+            option.score *= meant ? 2.5f : 0.05f;
         }
     }
     // Off after a blow
@@ -4090,11 +4140,11 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                 const bool rushes = knowsGuns && player->gunBusy;
                 const bool dodges = knowsGuns && player->gunUp && !player->gunBusy;
                 const bool shotAt = now - m_shotAt < 6.0f;
-                m_intent.speed = m_traits.runSpeed * (charging || rushes || (shotAt && gap > 12.0f) ? 1.3f : dodges ? 1.15f : 1.0f);
+                m_intent.speed = m_traits.runSpeed * (now < m_chargeUntil ? 1.45f : charging || rushes || (shotAt && gap > 12.0f) ? 1.3f : dodges ? 1.15f : 1.0f);
                 // Coming in under their eyes it does not run straight down their sights
                 const glm::vec3 fromThem = Flat(senses.position - player->feet);
                 const bool watched = glm::dot(Flat(player->forward), fromThem) > 0.55f;
-                if (watched && !rushes && std::abs(senses.position.y - player->feet.y) < 2.0f && gap > (dodges ? 4.0f : 6.0f) && gap < (shotAt ? 90.0f : 30.0f) && !charging && senses.nav != nullptr)
+                if (watched && !rushes && std::abs(senses.position.y - player->feet.y) < 2.0f && gap > (dodges ? 4.0f : 6.0f) && gap < (shotAt ? 90.0f : 30.0f) && !charging && now >= m_chargeUntil && senses.nav != nullptr)
                 {
                     if (now >= m_weaveUntil)
                     {
@@ -4453,7 +4503,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
             }
         }
         // Away after a blow, meaning to come back
-        if (!m_haveFleePoint && m_comeBackFor >= 0)
+        if (!m_haveFleePoint && m_comeBackFor >= 0 && now >= m_boltUntil)
         {
             const Track* victim = FindTrack(m_comeBackFor);
             if (victim != nullptr && PickHidingSpot(senses, victim->lastKnown, m_fleePoint))
@@ -4463,7 +4513,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
         }
         // Got there, or run long enough
         if (m_comeBackFor >= 0 && ((m_haveFleePoint && Horizontal(senses.position, m_fleePoint) <= 1.2f) || now >= m_retreatUntil) &&
-            senses.healthFraction > 0.3f)
+            senses.healthFraction > 0.3f && now >= m_boltUntil + 2.0f)
         {
             const int who = m_comeBackFor;
             m_comeBackFor = -1;
@@ -4493,7 +4543,7 @@ void CreatureBrain::Act(const CreatureSenses& senses, float dt)
                                  std::any_of(senses.players.begin(), senses.players.end(), [&](const SensedPlayer& player) {
                                      return player.alive && !m_slinking && Horizontal(player.feet, senses.position) < 16.0f;
                                  });
-            m_intent.speed = pressed ? m_traits.runSpeed * 1.15f : m_slinking || now < m_withdrawUntil ? m_traits.walkSpeed * 1.2f : m_traits.runSpeed * 1.1f;
+            m_intent.speed = now < m_boltUntil ? m_traits.runSpeed * 1.4f : pressed ? m_traits.runSpeed * 1.15f : m_slinking || now < m_withdrawUntil ? m_traits.walkSpeed * 1.2f : m_traits.runSpeed * 1.1f;
             m_intent.crouch = m_slinking && !pressed ? 0.8f : 0.0f;
         }
         else

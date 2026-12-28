@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <string>
 
 // What goes over soft ground, pressed into it (GroundMarks)
@@ -350,8 +351,46 @@ void PredationGame::PressCrawling(uint8_t player, const PlayerState& state)
     last.at = at;
 }
 
+void PredationGame::UpdateSoil(PlayerBody& body, uint8_t player, const PlayerState& state, float dt)
+{
+    Soiled& on = m_soiled[player];
+    const glm::vec2 at{state.position.x, state.position.z};
+    const float gone = on.known ? glm::distance(at, on.at) : 0.0f;
+    on.known = true;
+    on.at = at;
+    const SiteMap* ground = GroundHere(state.position);
+    float level = 0.0f;
+    const float under = ground != nullptr && ground->WaterAt(state.position, level) > 0.0f ? level - state.position.y : 0.0f;
+    const Soft soft = state.grounded && under <= 0.03f && ground != nullptr ? SoftAt(state.position) : Soft{};
+    if (soft.depth > 0.0f && gone < 2.0f)
+    {
+        // As much as the ground is soft, most of it in the first few hundred metres
+        const float loose = std::clamp(soft.depth / kInDust, 0.3f, 1.6f);
+        const bool snowy = m_coverSnowy && m_surfaceSnow > 0.3f || soft.moves < 0.2f;
+        const glm::vec3 colour = snowy ? glm::vec3(0.82f, 0.86f, 0.9f) : ground->GroundTint(at.x, at.y) * glm::mix(1.0f, 0.6f, glm::smoothstep(0.3f, 0.9f, m_surfaceWet));
+        const bool crawling = state.stance == PlayerStance::Prone;
+        const float more = gone * loose;
+        on.colour = on.up + on.over < 0.01f ? colour : glm::mix(on.colour, colour, std::min(more / 40.0f, 1.0f));
+        on.up += (0.9f - on.up) * std::min(more / (crawling ? 30.0f : 260.0f), 1.0f);
+        on.over += std::max((crawling ? 0.6f : 0.16f) - on.over, 0.0f) * std::min(more / (crawling ? 45.0f : 900.0f), 1.0f);
+    }
+    // Rain and wading wash it off, and it drops off slowly indoors
+    const bool in = ground == nullptr || ground->Plan().Indoors(state.position);
+    const bool rained = !in && Weather::KindOf(ground->GetLook().weather) == Weather::Kind::Rain;
+    const float off = dt * ((rained ? m_stormNow / 90.0f : 0.0f) + (in ? 1.0f / 240.0f : 0.0f));
+    on.up = std::max(on.up - off - (under > 0.2f ? dt / 8.0f : 0.0f), 0.0f);
+    on.over = std::max(on.over - off - (under > 0.9f ? dt / 8.0f : 0.0f), 0.0f);
+    const auto steps = [](float value) { return std::round(value * 256.0f) / 256.0f; };
+    body.SetSoiled(m_scene, glm::vec4(on.colour, steps(on.up)), state.position.y, steps(on.over));
+}
+
 void PredationGame::UpdateSettling(float dt)
 {
+    UpdateSoil(m_body, LocalPlayerId(), m_player.State(), dt);
+    for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
+    {
+        UpdateSoil(avatar->body, avatar->id, avatar->state, dt);
+    }
     constexpr float kEvery = 0.2f;
     m_settleIn -= dt;
     if (m_settleIn > 0.0f)
@@ -510,6 +549,119 @@ void PredationGame::PressLandings(float dt)
     std::erase_if(m_landings, [](const Landing& each) { return each.in <= 0.0f; });
 }
 
+void PredationGame::PressTrailing(const Creature& creature)
+{
+    if (creature.Clinging() != Creature::Cling::Floor || creature.Airborne() > 0.0f || creature.Ragdolled() || glm::distance(creature.Position(), m_renderEye) > 45.0f)
+    {
+        return;
+    }
+    const SiteMap* ground = GroundHere(creature.Position());
+    if (ground == nullptr || SoftAt({creature.Position().x, ground->Terrain().Height(creature.Position().x, creature.Position().z), creature.Position().z}).depth <= 0.0f)
+    {
+        return;
+    }
+    const std::vector<SkinBone>& bones = creature.Skin().bones;
+    const float load = std::clamp(0.4f + creature.Capabilities().mass / 600.0f, 0.4f, 1.6f);
+    for (size_t i = 0; i < bones.size(); ++i)
+    {
+        const SkinBone& bone = bones[i];
+        // Its feet are pressed as they land
+        if (bone.kind == BoneKind::End || bone.kind == BoneKind::Lower || bone.kind == BoneKind::Jaw)
+        {
+            continue;
+        }
+        const glm::vec3 tail(creature.BoneWorld(static_cast<int>(i)) * bone.restInverse * glm::vec4(bone.tail, 1.0f));
+        const float up = tail.y - bone.radius - ground->Terrain().Height(tail.x, tail.z);
+        const uint32_t key = (static_cast<uint32_t>(creature.NetId()) << 16) | static_cast<uint32_t>(i);
+        if (up > 0.02f)
+        {
+            m_trailed.erase(key);
+            continue;
+        }
+        Pressed& last = m_trailed[key];
+        const glm::vec2 at{tail.x, tail.z};
+        const float gone = last.known ? glm::distance(at, last.at) : 0.0f;
+        const float wide = std::clamp(bone.radius * 0.75f, 0.02f, 0.6f);
+        const bool first = !last.known || gone > 1.5f;
+        if (!first && gone < std::max(wide * 0.6f, 0.05f))
+        {
+            continue;
+        }
+        const glm::vec2 from = last.at;
+        last.known = true;
+        last.at = at;
+        const Soft soft = SoftAt({tail.x, ground->Terrain().Height(tail.x, tail.z), tail.z});
+        if (soft.depth <= 0.0f)
+        {
+            continue;
+        }
+        GroundMarks::Mark mark;
+        mark.shape = first ? GroundMarks::Shape::Pad : GroundMarks::Shape::Drag;
+        mark.at = first ? at : (at + from) * 0.5f;
+        mark.way = first ? glm::vec2(0.0f, -1.0f) : (at - from) / gone;
+        mark.half = first ? glm::vec2(wide) : glm::vec2(wide, gone * 0.5f + 0.03f);
+        mark.depth = std::min(soft.depth * load, GroundMarks::kDeepest);
+        mark.phase = static_cast<float>(i);
+        mark.made = m_groundAge;
+        soft.Give(mark);
+        mark.when = m_campaign.clock;
+        m_groundMarks.Leave(mark);
+    }
+}
+
+void PredationGame::PressLying(int of, const std::vector<MeshVertex>& skin, const Transform& placed, float reach, float hard, float dt)
+{
+    if (skin.empty())
+    {
+        return;
+    }
+    // Once it has come to rest, and again if it is moved
+    const auto at = [&](size_t i) { return placed.position + placed.rotation * (placed.scale * skin[i].position); };
+    glm::vec3 middle(0.0f);
+    const size_t step = std::max<size_t>(skin.size() / 16, 1);
+    int counted = 0;
+    for (size_t i = 0; i < skin.size(); i += step, ++counted)
+    {
+        middle += at(i);
+    }
+    middle /= static_cast<float>(counted);
+    Lain& lain = m_lain[of];
+    const float gone = glm::distance(middle, lain.at);
+    if (gone > (lain.pressed ? reach * 0.4f : 0.02f * std::max(reach, 1.0f)))
+    {
+        lain = {middle, 0.0f, false};
+    }
+    lain.still += dt;
+    if (lain.pressed || lain.still < 0.5f || glm::distance(middle, m_renderEye) > 150.0f)
+    {
+        return;
+    }
+    lain.pressed = true;
+    const SiteMap* ground = GroundHere(middle);
+    if (ground == nullptr)
+    {
+        return;
+    }
+    // Wherever any of it is down, by squares
+    std::set<std::pair<int, int>> squares;
+    const float square = reach * 1.6f;
+    for (size_t i = 0; i < skin.size(); i += 5)
+    {
+        const glm::vec3 p = at(i);
+        const std::pair<int, int> key{static_cast<int>(std::floor(p.x / square)), static_cast<int>(std::floor(p.z / square))};
+        if (squares.count(key) == 0 && p.y - ground->Terrain().Height(p.x, p.z) < 0.06f * std::max(reach, 1.0f))
+        {
+            squares.insert(key);
+            const glm::vec2 centre{(static_cast<float>(key.first) + 0.5f) * square, (static_cast<float>(key.second) + 0.5f) * square};
+            m_landings.push_back({of, {centre.x, ground->Terrain().Height(centre.x, centre.y), centre.y}, 0.02f * static_cast<float>(squares.size()), reach, hard});
+            if (squares.size() >= 70)
+            {
+                break;
+            }
+        }
+    }
+}
+
 void PredationGame::PressOldSteps(float dt)
 {
     if (m_oldStepsIn < 0.0f)
@@ -635,6 +787,8 @@ void PredationGame::UpdateGroundMarks(float dt)
         m_pressedBy.clear();
         m_crawled.clear();
         m_landings.clear();
+        m_trailed.clear();
+        m_lain.clear();
         m_oldStepsIn = 4.0f;
     }
     Environment& environment = m_scene.GetEnvironment();
@@ -653,6 +807,24 @@ void PredationGame::UpdateGroundMarks(float dt)
     m_groundAgedAt = m_campaign.clock;
     m_groundAge += gone * static_cast<double>(look.airless ? 0.0f : 1.0f + filling);
 
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        const Transform* placed = m_scene.GetTransform(creature->SkinEntity());
+        if (creature->Ragdolled() && placed != nullptr)
+        {
+            const float mass = creature->Capabilities().mass;
+            PressLying(creature->NetId(), creature->PosedSkin(), *placed, std::clamp(0.4f * std::cbrt(mass / 60.0f), 0.3f, 1.2f), std::clamp(0.8f + mass / 400.0f, 0.8f, 2.2f), dt);
+        }
+        else
+        {
+            PressTrailing(*creature);
+            m_lain.erase(creature->NetId());
+        }
+    }
+    if (const Transform* placed = m_giant && m_giant->Dead() ? m_scene.GetTransform(m_giant->SkinEntity()) : nullptr)
+    {
+        PressLying(-1, m_giant->PosedSkin(), *placed, 2.2f, 5.0f, dt);
+    }
     PressLandings(dt);
     PressOldSteps(dt);
     PressBodies();

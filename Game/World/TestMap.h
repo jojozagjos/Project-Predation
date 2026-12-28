@@ -26,10 +26,9 @@ inline constexpr float kGapWidths[] = {1.2f, 0.9f, 0.7f, 0.55f, 0.45f};
 
 inline constexpr float kSpawnZ = 16.0f;
 inline constexpr float kBayZ = 8.6f;
-inline constexpr float kEquipmentBayX = -13.5f; // everything you can pick up
+inline constexpr float kEquipmentBayX = -13.5f; // the loadout, with every item
 inline constexpr float kInteractionBayX = 13.5f; // everything you can open or get inside
 inline constexpr float kBayHalfWidth = 2.6f;
-inline constexpr float kBenchTop = 0.92f; // items sit on this
 
 // A row of low slabs, one per footstep surface, to walk along and hear them against each other
 struct SurfacePad

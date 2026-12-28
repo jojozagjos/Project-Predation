@@ -9,7 +9,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <cmath>
 #include <cstdio>
+#include <map>
+#include <set>
+#include <tuple>
 
 using namespace pred;
 
@@ -263,4 +268,158 @@ TEST_CASE("A leviathan's head stays on its neck, however it turns", "[giant][lev
         INFO("seed " << seed << ": " << giant.Describe() << "; its neck pulled " << worst << " at " << worstAt << " s");
         CHECK(worst < 0.35f);
     }
+}
+
+namespace
+{
+// Holes in a skin that are seen into: its open edges, joined up into rings, whose middle is not inside some other part of it
+std::string HolesIn(const MeshData& mesh, float smallest, const std::string& who)
+{
+    std::map<std::tuple<int, int, int>, uint32_t> known;
+    std::vector<uint32_t> joined(mesh.vertices.size());
+    for (size_t v = 0; v < mesh.vertices.size(); ++v)
+    {
+        const glm::vec3 at = mesh.vertices[v].position * 20000.0f;
+        joined[v] = known.try_emplace({static_cast<int>(std::lround(at.x)), static_cast<int>(std::lround(at.y)), static_cast<int>(std::lround(at.z))}, static_cast<uint32_t>(v)).first->second;
+    }
+    std::map<std::pair<uint32_t, uint32_t>, int> edges;
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+    {
+        const std::array<uint32_t, 3> t{joined[mesh.indices[i]], joined[mesh.indices[i + 1]], joined[mesh.indices[i + 2]]};
+        if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2])
+        {
+            continue;
+        }
+        for (int k = 0; k < 3; ++k)
+        {
+            const uint32_t a = t[static_cast<size_t>(k)];
+            const uint32_t b = t[static_cast<size_t>((k + 1) % 3)];
+            ++edges[{std::min(a, b), std::max(a, b)}];
+        }
+    }
+    std::map<uint32_t, std::vector<uint32_t>> open;
+    for (const auto& [edge, uses] : edges)
+    {
+        if (uses == 1)
+        {
+            open[edge.first].push_back(edge.second);
+            open[edge.second].push_back(edge.first);
+        }
+    }
+    std::string out;
+    std::set<uint32_t> seen;
+    for (const auto& [start, unused] : open)
+    {
+        std::vector<uint32_t> ring;
+        std::vector<uint32_t> next{start};
+        while (!next.empty())
+        {
+            const uint32_t at = next.back();
+            next.pop_back();
+            if (!seen.insert(at).second)
+            {
+                continue;
+            }
+            ring.push_back(at);
+            next.insert(next.end(), open[at].begin(), open[at].end());
+        }
+        if (ring.size() < 3)
+        {
+            continue;
+        }
+        glm::vec3 middle(0.0f);
+        for (const uint32_t v : ring)
+        {
+            middle += mesh.vertices[v].position / static_cast<float>(ring.size());
+        }
+        float across = 0.0f;
+        for (const uint32_t v : ring)
+        {
+            across = std::max(across, glm::distance(mesh.vertices[v].position, middle) * 2.0f);
+        }
+        if (across < smallest)
+        {
+            continue;
+        }
+        // How many times round the middle the rest of it goes
+        double round = 0.0;
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            const glm::dvec3 a(mesh.vertices[mesh.indices[i]].position - middle);
+            const glm::dvec3 b(mesh.vertices[mesh.indices[i + 1]].position - middle);
+            const glm::dvec3 c(mesh.vertices[mesh.indices[i + 2]].position - middle);
+            const double la = glm::length(a);
+            const double lb = glm::length(b);
+            const double lc = glm::length(c);
+            const double under = la * lb * lc + glm::dot(a, b) * lc + glm::dot(b, c) * la + glm::dot(c, a) * lb;
+            round += 2.0 * std::atan2(glm::dot(a, glm::cross(b, c)), under);
+        }
+        round /= 4.0 * glm::pi<double>();
+        if (std::abs(round) < 0.8)
+        {
+            char line[200];
+            std::snprintf(line, sizeof(line), "%s: %zu points round a hole %.1f cm across at (%.2f %.2f %.2f), %.2f round it\n", who.c_str(), ring.size(), across * 100.0f, middle.x, middle.y, middle.z, round);
+            out += line;
+        }
+    }
+    return out;
+}
+} // namespace
+
+TEST_CASE("No creature has a hole in it that is seen into", "[creature][joined][hollow]")
+{
+    std::string all;
+    for (uint32_t seed = 1; seed <= 24; ++seed)
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        all += HolesIn(CreatureSkin::Build(anatomy).mesh, 0.03f, "seed " + std::to_string(seed));
+    }
+    INFO(all);
+    CHECK(all.empty());
+}
+
+TEST_CASE("No giant has a hole in it that is seen into", "[giant][joined][hollow]")
+{
+    std::string all;
+    for (const GiantKind kind : {GiantKind::Walker, GiantKind::Swimmer})
+    {
+        Sea lab(kind == GiantKind::Walker ? 0.0f : -60.0f);
+        for (uint32_t seed = 1; seed <= 8; ++seed)
+        {
+            Giant giant(lab.scene, lab.meshes, lab.physics, kind, seed * 11u, {0.0f, kind == GiantKind::Walker ? 0.0f : -30.0f, 0.0f}, 0.0f);
+            all += HolesIn(giant.RestSkin(), giant.Size() * 0.01f, std::string(kind == GiantKind::Walker ? "strider " : "leviathan ") + std::to_string(seed * 11u));
+        }
+    }
+    INFO(all);
+    CHECK(all.empty());
+}
+
+TEST_CASE("No part of a creature is inside out", "[creature][joined][hollow]")
+{
+    std::string all;
+    for (uint32_t seed = 1; seed <= 24; ++seed)
+    {
+        const MeshData mesh = CreatureSkin::Build(CreatureAnatomy::FromSeed(seed)).mesh;
+        const pieces::Pieces split = pieces::Split(mesh, 5.0e-5f);
+        for (size_t p = 0; p < split.faces.size(); ++p)
+        {
+            int out = 0;
+            for (const uint32_t i : split.faces[p])
+            {
+                const MeshVertex& a = mesh.vertices[mesh.indices[i]];
+                const MeshVertex& b = mesh.vertices[mesh.indices[i + 1]];
+                const MeshVertex& c = mesh.vertices[mesh.indices[i + 2]];
+                out += glm::dot(glm::cross(b.position - a.position, c.position - a.position), a.normal + b.normal + c.normal) > 0.0f ? 1 : -1;
+            }
+            if (out < 0)
+            {
+                const glm::vec3 at = mesh.vertices[split.held[p].front()].position;
+                char line[160];
+                std::snprintf(line, sizeof(line), "seed %u: %zu faces at (%.2f %.2f %.2f)\n", seed, split.faces[p].size(), at.x, at.y, at.z);
+                all += line;
+            }
+        }
+    }
+    INFO(all);
+    CHECK(all.empty());
 }

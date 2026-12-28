@@ -314,7 +314,7 @@ Layout Plan(uint32_t seed, const std::function<bool(const glm::vec2&, float)>& f
     // On the pad itself, round its edges
     const Deck pad{glm::vec2(-half.x, -half.y) * (shape == 1 || shape == 4 ? 0.8f : 0.97f), half * (shape == 1 || shape == 4 ? 0.8f : 0.97f), kTop};
     layout.props.push_back({"pad_chocks", {draw.Chance(0.5f) ? 3.6f : -3.6f, -draw.Range(2.0f, 4.5f)}, kTop, draw.Range(-0.6f, 0.6f)});
-    Furnish(layout, draw, pad, 3 + draw.Pick(2), {"pad_power_cart", "pad_bowser", "pad_fire_point", "pad_hose_reel", "pad_tool_chest", "pad_trolley"}, true, taken, true);
+    Furnish(layout, draw, pad, 3 + draw.Pick(2), {"pad_fire_point", "pad_hose_reel", "pad_tool_chest", "pad_trolley"}, true, taken, true);
 
     float round = 0.0f;
     for (size_t k = 0; k < layout.outline.size(); ++k)
@@ -421,7 +421,7 @@ Layout PlanAtSea(uint32_t seed, float halfDeck, float sea)
     layout.props.push_back({"pad_chocks", {-s * 3.6f, -draw.Range(2.0f, 4.5f)}, 0.0f, draw.Range(-0.6f, 0.6f)});
     const Deck platform{glm::vec2(-halfDeck + 0.2f), glm::vec2(halfDeck - 0.2f), 0.0f};
     RailRound(layout, {glm::vec2(-halfDeck), glm::vec2(halfDeck), 0.0f}, open);
-    Furnish(layout, draw, platform, 5 + draw.Pick(2), {"pad_power_cart", "pad_bowser", "pad_fire_point", "pad_hose_reel", "pad_life_ring", "pad_tool_chest", "pad_trolley"}, true, taken);
+    Furnish(layout, draw, platform, 5 + draw.Pick(2), {"pad_fire_point", "pad_hose_reel", "pad_life_ring", "pad_tool_chest", "pad_trolley"}, true, taken);
     return layout;
 }
 

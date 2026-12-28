@@ -5,6 +5,7 @@
 #include <glm/vec2.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace pred
@@ -50,6 +51,9 @@ struct Size
 Size SizeOf(Kind kind);
 const char* NameOf(Kind kind);
 void Build(Works& w, Kind kind);
+// One by itself on its own poured ground and long left, its front's middle at the origin, turned `yaw` degrees
+std::shared_ptr<Outpost::Layout> Alone(Kind kind, uint32_t seed, float yaw);
+constexpr float kAloneTop = 0.1f;
 
 // A bed with a kerb round it, and what grows in it
 void Bed(Works& w, const glm::vec4& rect, bool trees, float high = 0.45f);

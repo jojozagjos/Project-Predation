@@ -808,7 +808,7 @@ void PredationGame::UpdateAmbience(float dt)
     const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed)) || (airless && under < 0.5f) ? 0.0f : 1.0f;
     const bool brokenOpen = airless && (m_facility.InRuin(m_renderEye) || (m_openAir > 0.05f && m_airRushes.empty()));
     m_earInVacuum = air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen) && !riding;
-    audio.SetVacuum(m_earInVacuum && inGame > 0.5f ? 1.0f : 0.0f);
+    audio.SetVacuum(inGame > 0.5f ? (m_earInVacuum ? 1.0f : airless ? AirlockEmptied(m_renderEye) : 0.0f) : 0.0f);
     // Under water, the open air above is hardly there
     const float sealed = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Sealed(m_renderEye) ? 1.0f : 0.0f;
     m_weatherHeard = 1.0f - sealed;
@@ -899,7 +899,12 @@ void PredationGame::UpdateAmbience(float dt)
                 continue;
             }
             m_particles.Emit(at, glm::vec3(0.0f, -1.0f, 0.0f), 5 + static_cast<int>(Random01() * 8.0f), Particles::Sparks(), floor);
-            PlayNamed("World/spark", at, 0.35f, 0.9f + 0.2f * Random01(), true);
+            // Heard now and then, not every time
+            if (m_time - m_sparkHeard > 12.0)
+            {
+                m_sparkHeard = m_time;
+                PlayNamed("World/spark", at, 0.16f, 0.9f + 0.2f * Random01(), true);
+            }
         }
     }
 

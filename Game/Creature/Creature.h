@@ -477,6 +477,7 @@ private:
         glm::vec3 across{1.0f, 0.0f, 0.0f};
         glm::vec3 gaze{0.0f, 0.0f, -1.0f};
         float size = 0.02f;
+        float closed = 0.0f; // how far its lids are over it
     };
     std::vector<EyeBall> m_eyes;
     Entity m_lidEntity;

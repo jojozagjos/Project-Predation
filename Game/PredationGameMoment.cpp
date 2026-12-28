@@ -323,7 +323,7 @@ bool PredationGame::RestoreWork(const nlohmann::json& work)
                 door->locked = (how & 2) != 0;
                 if (door->IsOpen() != ((how & 1) != 0))
                 {
-                    m_world.SetDoorOpen(static_cast<int>(i), (how & 1) != 0, m_interactions);
+                    m_world.SetDoorOpen(static_cast<int>(i), (how & 1) != 0, m_interactions, true);
                 }
             }
         }
@@ -368,7 +368,7 @@ bool PredationGame::RestoreWork(const nlohmann::json& work)
             const int loads = m_world.AmmoCrates()[i].loads;
             if (const int left = Whole(*crates, i, loads); loads > 0 && left >= 0 && left < loads)
             {
-                m_world.DrawFromAmmoCrate(static_cast<int>(i), loads - left, m_interactions);
+                m_world.DrawFromAmmoCrate(static_cast<int>(i), loads - left, m_interactions, m_scene);
             }
         }
     }
@@ -741,6 +741,10 @@ void PredationGame::ResumeMoment()
         if (const auto kit = me.find("kit"); kit != me.end() && kit->is_object())
         {
             WearKit(*kit);
+            if (!working)
+            {
+                HandInJobThings();
+            }
         }
         RestoreSuit(LocalPlayerId(), me);
         const std::optional<glm::vec3> at = PlaceKept(me);

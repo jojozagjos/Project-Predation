@@ -181,6 +181,8 @@ struct Renderer::Impl
     std::chrono::steady_clock::time_point shownAt{};
 
     bgfx::FrameBufferHandle sceneTarget = BGFX_INVALID_HANDLE;
+    int sceneWidth = 0;
+    int sceneHeight = 0;
     uint32_t ResetFlags() const
     {
         // Shown as soon as it is drawn
@@ -427,9 +429,11 @@ int Renderer::Msaa() const
     return m_impl->msaa;
 }
 
-void Renderer::SetSceneTarget(bgfx::FrameBufferHandle target)
+void Renderer::SetSceneTarget(bgfx::FrameBufferHandle target, int width, int height)
 {
     Impl& impl = *m_impl;
+    impl.sceneWidth = bgfx::isValid(target) ? width : 0;
+    impl.sceneHeight = bgfx::isValid(target) ? height : 0;
     const bool changed = bgfx::isValid(target) != bgfx::isValid(impl.sceneTarget);
     impl.sceneTarget = target;
     if (changed && impl.initialized)
@@ -448,8 +452,8 @@ void Renderer::BeginFrame()
     bgfx::setViewFrameBuffer(kViewMain, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewDebug, impl.sceneTarget);
     bgfx::setViewFrameBuffer(kViewDecals, impl.sceneTarget);
-    const auto w = static_cast<uint16_t>(impl.width);
-    const auto h = static_cast<uint16_t>(impl.height);
+    const auto w = static_cast<uint16_t>(SceneWidth());
+    const auto h = static_cast<uint16_t>(SceneHeight());
     const glm::mat4 projection = glm::translate(glm::mat4(1.0f), glm::vec3(impl.aside, 0.0f)) * impl.projection;
 
     // The world's depth clears the colour and the depth and is drawn first
@@ -518,6 +522,16 @@ int Renderer::Width() const
 int Renderer::Height() const
 {
     return m_impl->height;
+}
+
+int Renderer::SceneWidth() const
+{
+    return m_impl->sceneWidth > 0 ? m_impl->sceneWidth : m_impl->width;
+}
+
+int Renderer::SceneHeight() const
+{
+    return m_impl->sceneHeight > 0 ? m_impl->sceneHeight : m_impl->height;
 }
 
 bool Renderer::VSync() const

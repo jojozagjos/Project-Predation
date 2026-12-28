@@ -113,6 +113,8 @@ void SkinVertices(const CreatureSkin& skin, const std::vector<glm::mat4>& skinni
 float SkinMarkingAt(const CreatureAnatomy& anatomy, const glm::vec3& p, const glm::vec3& n, float unit);
 // A colour and how wet it is, as a vertex carries them
 uint32_t SkinColour(const glm::vec3& colour, float wet);
+// An eyelid's colour `back` from its edge (0 to 1) and `round` the eye
+uint32_t LidColour(const CreatureAnatomy& anatomy, float back, float round);
 // What its skin is made of, laid on it: `metres` across one repeat of it
 Material SkinMaterial(const CreatureAnatomy& anatomy, float metres, const char* hide = nullptr);
 

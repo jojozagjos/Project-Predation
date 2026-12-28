@@ -378,18 +378,8 @@ void MissionProps::SwingTo(Scene& scene, Moving& part, float target, float dt)
     }
 }
 
-void MissionProps::Control(const Scene& scene, InteractionSystem& interactions, Entity entity, InteractionKind kind, int payload, const glm::vec3& focus, float range,
-                           bool closeUp)
+AABB MissionProps::BoxOf(const Scene& scene, Entity entity) const
 {
-    Interactable interactable;
-    interactable.entity = entity;
-    interactable.kind = kind;
-    interactable.payload = payload;
-    interactable.focusOffset = focus;
-    interactable.range = range;
-    interactable.enabled = false;
-    interactable.closeUp = closeUp;
-    // Pointed at anywhere on it, its riders too
     AABB box;
     const auto take = [&](Entity part)
     {
@@ -409,7 +399,22 @@ void MissionProps::Control(const Scene& scene, InteractionSystem& interactions, 
             take(rider.entity);
         }
     }
-    if (box.IsValid())
+    return box;
+}
+
+void MissionProps::Control(const Scene& scene, InteractionSystem& interactions, Entity entity, InteractionKind kind, int payload, const glm::vec3& focus, float range,
+                           bool closeUp)
+{
+    Interactable interactable;
+    interactable.entity = entity;
+    interactable.kind = kind;
+    interactable.payload = payload;
+    interactable.focusOffset = focus;
+    interactable.range = range;
+    interactable.enabled = false;
+    interactable.closeUp = closeUp;
+    // Pointed at anywhere on it, its riders too
+    if (const AABB box = BoxOf(scene, entity); box.IsValid())
     {
         interactable.boxMin = box.min;
         interactable.boxMax = box.max;
@@ -541,7 +546,7 @@ void MissionProps::DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, T
     const glm::vec3 mainBlock{0.12f, 0.15f, 0.04f};
     board.mainBase = Model(scene, "mission_board_main", at, turn, {0.0f, kMainRow, back - mainBlock.z * 0.5f});
     board.main = Mover(scene, "mission_board_main_lever", at, turn, {0.0f, kMainRow, back - mainBlock.z},
-                         {1.0f, 0.0f, 0.0f}, -2.69f, -0.45f, 6.0f);
+                         {1.0f, 0.0f, 0.0f}, -2.69f, -0.45f, 3.5f);
     board.mainLamp = Model(scene, "mission_board_lamp", kGlassMaterial, at, turn, {-0.2f, kMainRow + 0.03f, back - 0.006f}, false);
 
     // The breakers
@@ -1406,7 +1411,8 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         }
         // Standing in front of it, looking in at its switches
         target = m_cabinet.at + m_cabinet.turn * glm::vec3(0.0f, MissionSpec::kCabinetPlinth + MissionSpec::kCabinetSize.y * 0.56f, 0.0f);
-        eye = m_cabinet.at + m_cabinet.turn * glm::vec3(0.0f, 1.45f, -0.95f);
+        // Nearer with its door out of the way
+        eye = m_cabinet.at + m_cabinet.turn * glm::mix(glm::vec3(0.0f, 1.45f, -0.95f), glm::vec3(0.0f, 1.32f, -0.55f), glm::smoothstep(0.6f, 1.0f, m_cabinet.door.t));
         return true;
     case Device::FuseBox:
         if (!m_fuseBox.built)
@@ -1447,7 +1453,7 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         }
         // In front of its box on the mast, its dish up over it in sight
         target = m_beacon.at + m_beacon.turn * glm::vec3(0.0f, 1.55f, 0.0f);
-        eye = m_beacon.at + m_beacon.turn * glm::vec3(0.15f, 1.75f, -1.15f);
+        eye = m_beacon.at + m_beacon.turn * glm::vec3(0.12f, 1.72f, -0.88f);
         return true;
     case Device::Filler:
     case Device::Pump:
@@ -1489,7 +1495,7 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         const glm::vec3& at = m_outcropAt[static_cast<size_t>(m_drill.drawnAt)];
         const glm::quat& turn = m_outcropTurn[static_cast<size_t>(m_drill.drawnAt)];
         target = at + turn * glm::vec3(0.04f, 1.32f - m_drill.shownDrop * 0.5f, 0.0f);
-        eye = at + turn * glm::vec3(0.32f, 1.62f, -0.95f);
+        eye = at + turn * glm::vec3(0.2f, 1.6f - m_drill.shownDrop * 0.25f, -0.72f);
         return true;
     }
     case Device::None:
@@ -1518,17 +1524,207 @@ std::vector<glm::vec3> MissionProps::ControlPoints(Device device, const Scene& s
     std::vector<glm::vec3> points;
     for (const auto& [entity, at] : Controls(device, scene, interactions, false))
     {
+        // A cover standing open has been seen to, and what is not out yet cannot be
+        const std::optional<Slab> slab = SlabOf(scene, entity);
+        const MeshRenderer* renderer = scene.GetMeshRenderer(entity);
+        if ((slab.has_value() && slab->cover->t > 0.5f) || renderer == nullptr || !renderer->visible)
+        {
+            continue;
+        }
         points.push_back(at);
     }
     return points;
+}
+
+std::optional<MissionProps::Slab> MissionProps::SlabOf(const Scene& scene, Entity entity) const
+{
+    Slab slab;
+    for (const Moving* each : {&m_board.door, &m_transmitter.lid, &m_fuseBox.cover, &m_cabinet.door, &m_rack.cover, &m_donor.hatch, &m_plant.cap})
+    {
+        slab.cover = each->entity.IsValid() && each->entity == entity ? each : slab.cover;
+    }
+    const MeshRenderer* renderer = slab.cover != nullptr ? scene.GetMeshRenderer(entity) : nullptr;
+    const Mesh* mesh = renderer != nullptr ? m_meshes->Get(renderer->mesh) : nullptr;
+    if (mesh == nullptr || !mesh->bounds.IsValid())
+    {
+        return std::nullopt;
+    }
+    slab.box = mesh->bounds;
+    // It turns about its own nought
+    const glm::vec3 axis = glm::abs(slab.cover->axis);
+    const int along = axis.x > axis.y ? (axis.x > axis.z ? 0 : 2) : axis.y > axis.z ? 1 : 2;
+    const auto far = [&](int k) { return std::max(std::abs(slab.box.min[k]), std::abs(slab.box.max[k])); };
+    const int a = (along + 1) % 3;
+    const int b = (along + 2) % 3;
+    slab.across = far(a) > far(b) ? a : b;
+    slab.thick = slab.across == a ? b : a;
+    slab.box = slab.thick == 1 ? BoxOf(scene, entity) : slab.box;
+    return slab;
+}
+
+std::optional<MissionProps::Edge> MissionProps::EdgeOf(const Scene& scene, Entity entity) const
+{
+    const std::optional<Slab> slab = SlabOf(scene, entity);
+    const Transform* transform = slab.has_value() ? scene.GetTransform(entity) : nullptr;
+    if (transform == nullptr)
+    {
+        return std::nullopt;
+    }
+    const int across = slab->across;
+    const bool low = std::abs(slab->box.min[across]) > std::abs(slab->box.max[across]);
+    glm::vec3 edge = (slab->box.min + slab->box.max) * 0.5f;
+    edge[across] = low ? slab->box.min[across] : slab->box.max[across];
+    glm::vec3 away(0.0f);
+    away[across] = low ? -1.0f : 1.0f;
+    // Below the handle of one that stands
+    const int along = 3 - across - slab->thick;
+    glm::vec3 upright(0.0f);
+    upright[along] = 1.0f;
+    if (const float up = (transform->rotation * upright).y; std::abs(up) > 0.7f)
+    {
+        edge[along] -= (up > 0.0f ? 1.0f : -1.0f) * std::min(0.2f, (slab->box.max[along] - slab->box.min[along]) * 0.3f);
+    }
+    Edge found;
+    if (slab->thick == 1)
+    {
+        // On top of it by its front, and round to that edge as it stands up
+        const float up = std::clamp(slab->cover->t, 0.0f, 1.0f);
+        edge[1] = glm::mix(slab->box.max.y, (slab->box.min.y + slab->box.max.y) * 0.5f, up);
+        edge -= away * (0.04f * (1.0f - up));
+        found.top = transform->rotation * glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), away, up));
+    }
+    if (slab->thick == 2 && std::abs(slab->cover->axis.x) > 0.7f)
+    {
+        glm::vec3 on = edge + away * 0.025f;
+        on.z = slab->box.min.z;
+        found.faceAt = transform->position + transform->rotation * on;
+        found.face = transform->rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+    }
+    found.at = transform->position + transform->rotation * edge;
+    found.away = transform->rotation * away;
+    found.open = std::max(slab->cover->t, 0.0f);
+    found.moving = slab->cover->t > 0.0f && slab->cover->t < 1.0f;
+    return found;
+}
+
+std::optional<MissionProps::Bar> MissionProps::BarOf(const Scene& scene, Entity entity, const glm::vec3& focus, const glm::vec3& from) const
+{
+    const Transform* transform = scene.GetTransform(entity);
+    const AABB box = BoxOf(scene, entity);
+    if (transform == nullptr || !box.IsValid())
+    {
+        return std::nullopt;
+    }
+    if (entity == m_board.main.entity)
+    {
+        Bar handle;
+        handle.at = {0.0f, 0.0735f, 0.0f};
+        handle.axis = {1.0f, 0.0f, 0.0f};
+        handle.thick = 0.028f;
+        handle.swung = true;
+        return handle;
+    }
+    const glm::vec3 size = box.max - box.min;
+    std::array<int, 3> by{0, 1, 2};
+    std::sort(by.begin(), by.end(), [&](int a, int b) { return size[a] > size[b]; });
+    const float longest = size[by[0]];
+    const float middle = size[by[1]];
+    const float least = size[by[2]];
+    Bar bar;
+    if (longest > 0.09f && middle > longest * 0.8f && least < middle * 0.7f)
+    {
+        // A wheel, by the rim on the hand's side of it
+        glm::vec3 toward = glm::inverse(transform->rotation) * from;
+        toward[by[2]] = 0.0f;
+        if (glm::length(toward) < 1e-3f)
+        {
+            return std::nullopt;
+        }
+        toward = glm::normalize(toward);
+        glm::vec3 normal(0.0f);
+        normal[by[2]] = 1.0f;
+        bar.thick = 0.016f;
+        bar.at = (box.min + box.max) * 0.5f + toward * (longest * 0.5f - bar.thick * 0.5f);
+        // The rim is at the front of it
+        const float eyeward = -(glm::inverse(transform->rotation) * from)[by[2]];
+        bar.at[by[2]] = (box.min + box.max)[by[2]] * 0.5f + (eyeward < 0.0f ? 0.004f : -0.004f);
+        bar.axis = glm::normalize(glm::cross(normal, toward));
+        bar.rim = true;
+        return bar;
+    }
+    if (longest > 0.14f && longest > middle * 2.2f)
+    {
+        bar.axis = glm::vec3(0.0f);
+        bar.axis[by[0]] = 1.0f;
+        bar.at = focus;
+        bar.thick = std::clamp(least, 0.016f, 0.036f);
+        return bar;
+    }
+    return std::nullopt;
+}
+
+SolidShape MissionProps::ShapeOf(const Bar& bar)
+{
+    SolidShape shape;
+    const glm::vec3 other = std::abs(bar.axis.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+    const glm::vec3 x = glm::normalize(glm::cross(other, bar.axis));
+    const glm::mat4 placed(glm::vec4(x, 0.0f), glm::vec4(glm::cross(bar.axis, x), 0.0f), glm::vec4(bar.axis, 0.0f), glm::vec4(bar.at, 1.0f));
+    shape.Add(Primitives::Box({bar.thick, bar.thick, 0.2f}), placed);
+    shape.Close();
+    return shape;
+}
+
+SolidShape MissionProps::HoldOf(const Scene& scene, Entity entity, const glm::vec3& at, const glm::vec3& eye, bool shut) const
+{
+    SolidShape shape;
+    const Transform* transform = scene.GetTransform(entity);
+    if (transform == nullptr)
+    {
+        return shape;
+    }
+    const glm::mat4 into = glm::inverse(transform->Matrix());
+    const glm::vec3 middle(into * glm::vec4(at, 1.0f));
+    constexpr float kRound = 0.13f;
+    const auto add = [&](const AABB& box, const glm::mat4& placed)
+    {
+        const glm::vec3 size = glm::max(box.max - box.min, glm::vec3(0.002f));
+        shape.Add(Primitives::Box(size), placed * glm::translate(glm::mat4(1.0f), (box.min + box.max) * 0.5f), middle - glm::vec3(kRound), middle + glm::vec3(kRound));
+    };
+    const auto part = [&](Entity of)
+    {
+        const Transform* placed = scene.GetTransform(of);
+        const MeshRenderer* renderer = scene.GetMeshRenderer(of);
+        const Mesh* mesh = renderer != nullptr ? m_meshes->Get(renderer->mesh) : nullptr;
+        if (placed != nullptr && mesh != nullptr && mesh->bounds.IsValid())
+        {
+            add(mesh->bounds, into * placed->Matrix());
+        }
+    };
+    part(entity);
+    for (const Rider& rider : m_riders)
+    {
+        if (rider.leader == entity)
+        {
+            part(rider.entity);
+        }
+    }
+    if (const std::optional<Slab> slab = shut ? SlabOf(scene, entity) : std::nullopt)
+    {
+        constexpr float kBack = 0.12f;
+        AABB box = slab->box;
+        const bool front = glm::vec3(into * glm::vec4(eye, 1.0f))[slab->thick] > (box.min[slab->thick] + box.max[slab->thick]) * 0.5f;
+        (front ? box.min : box.max)[slab->thick] += front ? -kBack : kBack;
+        add(box, glm::mat4(1.0f));
+    }
+    shape.Close();
+    return shape;
 }
 
 WorkGrip MissionProps::GripOf(Entity entity) const
 {
     const auto among = [&](std::initializer_list<Entity> these) { return std::find(these.begin(), these.end(), entity) != these.end(); };
     // Levers, wheels, doors and covers
-    if (among({m_board.door.entity, m_board.mainBase, m_transmitter.lid.entity, m_fuseBox.isolator.entity, m_cabinet.door.entity, m_cabinet.main.entity,
-               m_cabinet.standby.entity, m_cabinet.changeover.entity, m_rack.cover.entity, m_rack.sled, m_donor.hatch.entity, m_plant.mouth, m_plant.cap.entity,
+    if (among({m_board.door.entity, m_board.mainBase, m_transmitter.lid.entity, m_cabinet.door.entity, m_rack.cover.entity, m_rack.sled, m_donor.hatch.entity, m_plant.mouth, m_plant.cap.entity,
                m_plant.lever.entity, m_drill.feedLever}))
     {
         return WorkGrip::Fist;
@@ -2330,7 +2526,7 @@ void MissionProps::ShowPlant(Scene& scene, InteractionSystem& interactions, cons
         m_plant.strokesShown = state.primed;
         m_plant.stroke = 0.0f;
     }
-    m_plant.stroke = std::min(m_plant.stroke + dt * 2.5f, 1.0f);
+    m_plant.stroke = std::min(m_plant.stroke + dt * 1.6f, 1.0f);
     SwingTo(scene, m_plant.lever, 1.0f - std::abs(1.0f - m_plant.stroke * 2.0f), dt * 20.0f);
     SwingTo(scene, m_plant.needle, static_cast<float>(state.primed) / static_cast<float>(MissionSpec::kPrimeStrokes), dt);
     const bool primed = state.primed >= MissionSpec::kPrimeStrokes;

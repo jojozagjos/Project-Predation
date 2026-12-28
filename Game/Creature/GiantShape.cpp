@@ -41,8 +41,6 @@ const char* GiantTrunk::Name(Kind kind)
         return "swollen";
     case Kind::Column:
         return "upright";
-    case Kind::Long:
-        return "long";
     case Kind::Count:
         break;
     }
@@ -53,7 +51,7 @@ GiantTrunk::GiantTrunk(uint32_t seed, float height) : m_seed(seed * 31u + 7u), m
 {
     SeededRandom random(static_cast<uint64_t>(seed) * 0x9E3779B97F4A7C15ull + 0x632BE59BD9B4E019ull);
     const float pick = random.Unit();
-    m_kind = pick < 0.28f ? Kind::Hull : pick < 0.48f ? Kind::Torso : pick < 0.65f ? Kind::Sacs : pick < 0.83f ? Kind::Column : Kind::Long;
+    m_kind = pick < 0.31f ? Kind::Hull : pick < 0.54f ? Kind::Torso : pick < 0.76f ? Kind::Sacs : Kind::Column;
     const float h = height;
     m_cell = std::max(h * 0.0125f, 0.18f);
     m_bend = random.Range(-1.0f, 1.0f);
@@ -71,7 +69,8 @@ GiantTrunk::GiantTrunk(uint32_t seed, float height) : m_seed(seed * 31u + 7u), m
         {
             const float along = (static_cast<float>(k) + 0.5f) / static_cast<float>(count) * 1.7f - 0.85f;
             const float size = random.Range(0.34f, 0.68f) * std::min(m_radii.x, m_radii.y) * (1.15f - 0.4f * std::abs(along));
-            const float around = random.Range(0.0f, glm::two_pi<float>());
+            // Over its back and down its flanks, none of them under it
+            const float around = random.Range(-1.75f, 1.75f);
             Bag bag;
             bag.at = {std::sin(around) * m_radii.x * 0.5f, std::cos(around) * m_radii.y * 0.42f - m_radii.y * 0.12f, along * m_radii.z};
             bag.radii = size * glm::vec3(random.Range(0.9f, 1.15f), random.Range(0.9f, 1.3f), random.Range(0.9f, 1.2f));
@@ -82,11 +81,9 @@ GiantTrunk::GiantTrunk(uint32_t seed, float height) : m_seed(seed * 31u + 7u), m
     case Kind::Column:
         m_radii = h * glm::vec3(random.Range(0.075f, 0.1f), random.Range(0.17f, 0.25f), random.Range(0.08f, 0.11f));
         break;
-    case Kind::Long:
-        m_radii = h * glm::vec3(random.Range(0.06f, 0.08f), random.Range(0.05f, 0.068f), random.Range(0.36f, 0.46f));
-        break;
     default:
         m_radii = h * glm::vec3(random.Range(0.08f, 0.17f), random.Range(0.05f, 0.11f), random.Range(0.13f, 0.3f));
+        m_radii.z = std::min(m_radii.z, m_radii.x * 1.9f);
         break;
     }
 }
@@ -182,14 +179,8 @@ float GiantTrunk::Sacs(const glm::vec3& p) const
     const float n = Sdf::Fbm(p / (r.y * 0.42f), m_seed + 3u, 2) - 0.5f;
     veins = std::exp(-n * n * 900.0f);
     d -= veins * r.y * 0.035f;
-    // Teats of it hanging
-    for (size_t k = 0; k < m_bags.size(); k += 2)
-    {
-        const Bag& bag = m_bags[k];
-        const glm::vec3 root = bag.at - glm::vec3(0.0f, bag.radii.y * 0.7f, 0.0f);
-        d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, root, root - glm::vec3(bag.radii.x * 0.1f, bag.radii.y * 0.9f, 0.0f), bag.radii.x * 0.4f, std::max(bag.radii.x * 0.14f, m_cell * 1.4f)), r.y * 0.12f);
-    }
-    return d;
+    // Its underside smooth and shallow
+    return std::max(d, -r.y * 0.5f - p.y);
 }
 
 float GiantTrunk::Column(const glm::vec3& p) const
@@ -215,32 +206,6 @@ float GiantTrunk::Column(const glm::vec3& p) const
     return d;
 }
 
-float GiantTrunk::Long(const glm::vec3& p) const
-{
-    const glm::vec3& r = m_radii;
-    constexpr int kPlates = 9;
-    float d = 1.0e9f;
-    const auto middle = [&](float z) { return glm::vec3(0.0f, r.y * 0.35f * m_bend * std::cos(z * 2.4f), z * r.z); };
-    for (int k = 0; k < kPlates; ++k)
-    {
-        const float z = (static_cast<float>(k) + 0.5f) / kPlates * 1.84f - 0.92f;
-        const float size = 0.72f + 0.3f * std::sin((z + 1.0f) * 1.35f);
-        const glm::vec3 c = middle(z);
-        const float body = Sdf::Ellipsoid(p - c, {r.x * size, r.y * size, r.z * 0.15f});
-        d = k == 0 ? body : Sdf::SmoothUnion(d, body, r.y * 0.12f);
-        // A plate over the back of each, its edge standing out behind over the next
-        const glm::vec3 m{std::abs(p.x), p.y, p.z};
-        d = Sdf::SmoothUnion(d, Sdf::RoundCone(m, c + glm::vec3(0.0f, r.y * 0.72f * size, r.z * 0.02f), c + glm::vec3(r.x * 0.95f * size, r.y * 0.25f * size, r.z * 0.1f), r.y * 0.24f, r.y * 0.17f), r.y * 0.1f);
-    }
-    d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, middle(-0.9f), middle(0.9f), r.y * 0.5f, r.y * 0.45f), r.y * 0.15f);
-    // Two long tails
-    const glm::vec3 m{std::abs(p.x), p.y, p.z};
-    const glm::vec3 end = middle(0.9f);
-    const glm::vec3 at[] = {end, end + glm::vec3(r.x * 0.7f, r.y * 0.9f, r.z * 0.22f), end + glm::vec3(r.x * 1.1f, r.y * 0.2f, r.z * 0.5f)};
-    const float radius[] = {r.y * 0.36f, r.y * 0.24f, std::max(r.y * 0.09f, m_cell * 1.1f)};
-    return Sdf::SmoothUnion(d, Chain(m, at, radius, r.y * 0.1f), r.y * 0.15f);
-}
-
 float GiantTrunk::Distance(const glm::vec3& p) const
 {
     switch (m_kind)
@@ -251,8 +216,6 @@ float GiantTrunk::Distance(const glm::vec3& p) const
         return Sacs(p);
     case Kind::Column:
         return Column(p);
-    case Kind::Long:
-        return Long(p);
     default:
         return Sdf::Ellipsoid(p, m_radii);
     }

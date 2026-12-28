@@ -361,6 +361,7 @@ public:
     float SightRange() const;
     static float CloseSense();
     Behavior Current() const { return m_behavior; }
+    bool MindMadeUp(float time) const { return time < std::max(m_chargeUntil, m_boltUntil); }
     int CurrentTarget() const { return m_target; }
     // Where it believes whoever it is after to be, when it has any idea
     bool TargetKnownAt(glm::vec3& out) const;
@@ -1003,6 +1004,10 @@ private:
     // The share of its health shot off it lately, and when it last broke off for it
     float m_underFire = 0.0f;
     float m_brokeOffAt = -100.0f;
+    // Shot at from close enough to get to them: it goes for them and does not turn back on the way, or, without the nerve, it is gone at once
+    float m_chargeFrom = -100.0f;
+    float m_chargeUntil = -100.0f;
+    float m_boltUntil = -100.0f;
     float m_tookCoverAt = -1.0e9f;
     float m_lastShotAt = -100.0f;
     bool m_wary = false;

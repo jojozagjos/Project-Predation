@@ -295,8 +295,10 @@ bool PostProcess::Active() const
     return m_settings.enabled && bgfx::isValid(m_final) && bgfx::isValid(m_scene);
 }
 
-bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa)
+bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa, int windowWidth, int windowHeight)
 {
+    m_windowWidth = windowWidth;
+    m_windowHeight = windowHeight;
     if (!m_settings.enabled || !bgfx::isValid(m_final) || width <= 0 || height <= 0)
     {
         DestroyTargets();
@@ -762,7 +764,7 @@ void PostProcess::Apply(float seconds, bool originBottomLeft)
     }
     else
     {
-        bgfx::setViewRect(last, 0, 0, static_cast<uint16_t>(m_width), static_cast<uint16_t>(m_height));
+        bgfx::setViewRect(last, 0, 0, static_cast<uint16_t>(m_windowWidth), static_cast<uint16_t>(m_windowHeight));
     }
     bgfx::setViewClear(last, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
     const float lens[4] = {s.vignette, s.grain, std::clamp(s.wetLens, 0.0f, 1.0f), seconds};

@@ -534,8 +534,8 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
     switch (event.kind)
     {
     case WorldEventKind::DoorMoved:
-        m_world.SetDoorOpen(event.index, event.flag, m_interactions);
-        if (const WorldObjects::Door* moved = m_world.GetDoor(event.index); moved != nullptr && !event.quiet)
+        m_world.SetDoorOpen(event.index, event.flag, m_interactions, event.quiet);
+        if (const WorldObjects::Door* moved = m_world.GetDoor(event.index); moved != nullptr && moved->partner < 0 && !event.quiet)
         {
             PlaySound(m_sounds.door.Pick(), moved->hinge, 0.8f);
         }
@@ -614,7 +614,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
 
     case WorldEventKind::AmmoTaken:
-        m_world.DrawFromAmmoCrate(event.index, static_cast<int>(std::lround(event.amount)), m_interactions);
+        m_world.DrawFromAmmoCrate(event.index, static_cast<int>(std::lround(event.amount)), m_interactions, m_scene);
         if (event.player == LocalPlayerId())
         {
             GiveAmmunition(event.index, event.item, m_ammoWanted);
@@ -1574,15 +1574,34 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         // Leaning moves the eye out sideways, and the body is anchored to the eye
         const glm::vec3 leanRight{std::cos(remote.yaw), 0.0f, std::sin(remote.yaw)};
         avatar->view.eyePosition += config.LeanEyeShift(remote.leanAmount, leanRight);
+        avatar->hold.Update(remote.alive ? HeldPoseOf(remote.heldBy, avatar->drawn, remote.yaw) : std::nullopt, frameDeltaSeconds);
+        avatar->view.eyePosition = avatar->hold.Eye(avatar->view.eyePosition);
+        avatar->body.SetHeldBy(avatar->hold.Held() ? std::optional(avatar->hold.Pose()) : std::nullopt);
         // Their torch, which only the wire can say
         avatar->torchOn = remote.torchOn;
         avatar->view.yaw = remote.yaw;
         avatar->view.pitch = remote.pitch;
         avatar->view.leanRoll = glm::radians(config.leanAngleDegrees) * remote.leanAmount;
 
-        // Put in their hands what the snapshot says they are holding
-        if (avatar->heldItem != remote.heldItem)
+        // Put in their hands what the snapshot says they are holding, once what they had is put away
+        bool stowing = false;
+        if (const ItemDefinition* had = avatar->heldItem != remote.heldItem && remote.alive ? m_items.Get(static_cast<ItemId>(avatar->heldItem)) : nullptr;
+            had != nullptr && !had->stow.motion.empty() && !m_remoteUses.contains(remote.id))
         {
+            // Let go of, it is on the floor already
+            const std::vector<WorldObjects::Pickup>& pickups = m_world.Pickups();
+            const bool dropped = avatar->itemStow >= 1.0f && std::any_of(pickups.begin(), pickups.end(), [&](const WorldObjects::Pickup& pickup)
+            {
+                const Transform* at = pickup.alive && pickup.item == had->id ? m_scene.GetTransform(pickup.entity) : nullptr;
+                return at != nullptr && glm::distance(at->position, remote.position) < 2.5f;
+            });
+            avatar->itemStow = dropped ? 0.0f : std::max(avatar->itemStow - frameDeltaSeconds / had->stow.seconds, 0.0f);
+            stowing = avatar->itemStow > 0.0f;
+        }
+        if (!stowing && avatar->heldItem != remote.heldItem)
+        {
+            avatar->itemStow = 1.0f;
+            avatar->itemDraw = 0.0f;
             avatar->heldItem = remote.heldItem;
             const ItemDefinition* item = m_items.Get(static_cast<ItemId>(remote.heldItem));
             const WeaponDefinition* weapon =
@@ -1603,6 +1622,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             avatar->weaponDraw = 0.0f;
         }
 
+        avatar->itemStow = stowing ? avatar->itemStow : 1.0f;
         UpdateRemoteItemUse(*avatar, remote.id, frameDeltaSeconds);
         avatar->weaponKick = std::max(avatar->weaponKick - frameDeltaSeconds * 7.0f, 0.0f);
         const WeaponDefinition* held = WeaponHeldBy(remote.id);

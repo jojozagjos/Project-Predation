@@ -89,10 +89,6 @@ void BuildLabMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, Level
     Block(builder, "lab_wall_w", -kHalf - 0.5f, 0.0f, -kHalf, -kHalf, h, kHalf, kLabWall);
     Block(builder, "lab_wall_e", kHalf, 0.0f, -kHalf, kHalf + 0.5f, h, kHalf, kLabWall);
 
-    // The spawn's bench, for the weapons WorldObjects lays on it
-    Block(builder, "lab_bench", kBench.x - kX - 2.4f, 0.0f, kBench.z - kZ - 0.32f, kBench.x - kX + 2.4f, kBenchTop,
-          kBench.z - kZ + 0.32f, kLabConcrete);
-
     // The crate yard
     for (size_t i = 0; i < std::size(kBlockHeights); ++i)
     {

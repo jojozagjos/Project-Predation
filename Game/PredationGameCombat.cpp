@@ -329,6 +329,7 @@ void PredationGame::SyncEquippedWeapon()
     {
         // Nothing is changing hands
         m_weaponHolster = 1.0f;
+        m_itemStow = 1.0f;
         return;
     }
 
@@ -342,7 +343,29 @@ void PredationGame::SyncEquippedWeapon()
         }
     }
 
+    // So does an item, unless it has left the bag
+    if (const ItemDefinition* held = m_items.Get(m_heldItem); held != nullptr && !held->stow.motion.empty() && heldNow != m_heldItem && m_itemStow > 0.0f &&
+                                                              m_flareBurn <= 0.0f && m_player.State().alive && Carries(LocalPlayerId(), m_heldItem))
+    {
+        if (m_itemStow >= 1.0f)
+        {
+            StopItemUse();
+            PlayNamed("Weapons/holster", m_body.HeldItemOrigin(), 0.18f, 1.15f, false);
+        }
+        // Quicker for a weapon
+        m_itemStow = std::max(m_itemStow - m_lastFrameSeconds / (held->stow.seconds * (wanted != kInvalidWeapon ? 0.65f : 1.0f)), 0.0f);
+        if (m_itemStow > 0.0f)
+        {
+            return;
+        }
+    }
+    m_itemStow = 1.0f;
+
     // Anything that is not a weapon is still carried in a hand
+    if (heldNow != m_heldItem || heldNow != kInvalidItem)
+    {
+        m_itemDraw = 0.0f;
+    }
     if (heldNow != m_heldItem)
     {
         m_heldItem = heldNow;
@@ -355,6 +378,8 @@ void PredationGame::SyncEquippedWeapon()
             m_body.SetHeldItem(m_scene, m_app->GetMeshes(), item->key,
                                ItemParts(*item, nullptr, nullptr));
             m_body.SetHeldItemHold(item->Hold());
+            m_body.SetHeldItemPose(PoseOf(item->draw, false, 0.0f));
+            PlayNamed("Weapons/draw", m_player.State().position, 0.2f, 1.1f, false);
         }
     }
     m_weaponHolster = 1.0f;
@@ -643,10 +668,16 @@ PredationGame::AmmoNeed PredationGame::AmmunitionShort() const
     return {};
 }
 
-std::string PredationGame::AmmunitionPrompt(int crateIndex)
+std::pair<std::string, std::string> PredationGame::AmmunitionPrompt(int crateIndex)
 {
     const AmmoNeed need = AmmunitionShort();
     const WeaponDefinition* weapon = WeaponOf(need.gun);
+    const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
+    std::string left;
+    if (crate != nullptr && crate->loads >= 0)
+    {
+        left = std::to_string(crate->loads) + (crate->loads == 1 ? " magazine left" : " magazines left");
+    }
     if (weapon == nullptr)
     {
         bool armed = false;
@@ -654,10 +685,18 @@ std::string PredationGame::AmmunitionPrompt(int crateIndex)
         {
             armed = armed || (!m_inventory.At(slot).IsEmpty() && WeaponOf(m_inventory.At(slot).item) != nullptr);
         }
-        return armed ? "Ammunition full" : "Ammunition";
+        return {armed ? "Ammunition full" : "Ammunition", left};
+    }
+    if (crate != nullptr && FromStock(crate->loads))
+    {
+        left = std::to_string(std::max(Stock()[Armoury::AmmoKey(weapon->item)], 0)) + " left";
     }
     const int rounds = RoundsInCrate(crateIndex, *weapon, need.rounds);
-    return rounds > 0 ? "Take " + std::to_string(rounds) + " rounds, " + weapon->name : "None for the " + weapon->name;
+    if (rounds <= 0)
+    {
+        return {"None for the " + weapon->name, std::string()};
+    }
+    return {"Take " + std::to_string(rounds) + " rounds, " + weapon->name, left};
 }
 
 int PredationGame::RoundsInCrate(int crateIndex, const WeaponDefinition& weapon, int asked)
@@ -693,7 +732,7 @@ bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked, I
         CampaignChanged();
     }
     const int loads = (rounds + weapon->magazineSize - 1) / std::max(weapon->magazineSize, 1);
-    m_world.DrawFromAmmoCrate(crateIndex, loads, m_interactions);
+    m_world.DrawFromAmmoCrate(crateIndex, loads, m_interactions, m_scene);
     if (player == LocalPlayerId())
     {
         GiveAmmunition(crateIndex, rounds, gun);

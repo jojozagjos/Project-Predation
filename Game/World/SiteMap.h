@@ -6,6 +6,7 @@
 #include "Engine/Render/OcclusionBuffer.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/Landmark.h"
+#include "Game/World/OutpostProps.h"
 #include "Game/World/Vents.h"
 #include "Game/World/Signs.h"
 #include "Game/World/LevelLights.h"
@@ -198,6 +199,8 @@ public:
     bool UnderBuilding(float x, float z) const;
     // The grass round the eye, where the world grows it
     void UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& eye, float detail);
+    // None of it growing up through what stands at these places
+    void KeepCoverOff(std::vector<glm::vec3> places);
     // Its birds and fish (Wildlife), where they are now
     void UpdateWildlife(Scene& scene, MeshLibrary& meshes, double clock, float dt, const glm::vec3& eye, float daylight, float storm,
                         const std::vector<Wildlife::Shot>& shots, const std::vector<glm::vec4>& threats)
@@ -220,6 +223,14 @@ private:
     // What stands out on the land round it (SitePlan::outlying), solid and only to be seen
     VehicleProp m_outlying;
     VehicleProp m_outlyingDressing;
+    // Its yards (SitePlan::yards), and what stands about in them
+    struct Yard
+    {
+        VehicleProp solid;
+        VehicleProp dressing;
+        OutpostProps things;
+    };
+    std::vector<std::unique_ptr<Yard>> m_yards;
     WorldObjects::Placements m_placements;
     std::vector<Entity> m_entities;
     // The meshes it uploaded, given back when it is taken away (MeshLibrary::Release)
@@ -391,6 +402,8 @@ private:
     // The next few squares, being made on another thread
     std::future<std::vector<CoverPiece>> m_coverBuild;
     std::vector<CoverPiece> m_coverReady;
+    std::vector<glm::vec3> m_coverOff;
+    bool CoverOff(float x, float z, float reach) const;
     MeshData CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const;
     // Flowers in drifts through the grass, two kinds to a world, round the eye
     MeshData BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const;

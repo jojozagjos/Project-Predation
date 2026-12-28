@@ -32,6 +32,13 @@ inline float EyeGlowLevel(float across, float high, float pupilWidth = 0.13f, fl
     return std::clamp(level, 0.0f, 1.0f);
 }
 
+// The colour of an eye with the light gone out of it, dull and clouded over
+inline glm::vec3 FadedEye(const glm::vec3& glow)
+{
+    const float most = std::max({glow.x, glow.y, glow.z, 1.0e-3f});
+    return glm::mix(glm::vec3(0.46f, 0.47f, 0.45f), glow / most, 0.38f) * 0.85f;
+}
+
 // An eye turned from `facing` towards `wanted`, no further than it goes in its socket
 inline glm::vec3 TurnedEye(const glm::vec3& facing, const glm::vec3& wanted, float most)
 {

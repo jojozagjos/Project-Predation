@@ -233,7 +233,9 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
         out.cold = glm::smoothstep(-15.0f, -90.0f, look.temperature) * 0.75f;
         if (Weather::KindOf(look.weather) == Weather::Kind::Snow && look.temperature < 5.0f)
         {
-            out.cold += glm::smoothstep(0.5f, 1.0f, storm) * 0.5f;
+            const float blown = glm::smoothstep(0.5f, 1.0f, storm) * 0.5f;
+            out.storm = blown > out.cold * 0.5f;
+            out.cold += blown;
         }
         out.heat = glm::smoothstep(45.0f, 120.0f, look.temperature) * 0.75f;
     };
@@ -296,17 +298,30 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
                 }
             }
         }
-        out.heat += 0.9f * (1.0f - glm::smoothstep(1.0f, 9.0f, nearest));
+        const float near = 0.9f * (1.0f - glm::smoothstep(1.0f, 9.0f, nearest));
+        out.lava = near > out.heat;
+        out.heat += near;
     }
     out.cold = std::clamp(out.cold, 0.0f, 1.0f);
     out.heat = std::clamp(out.heat, 0.0f, 1.0f);
-    // Radiation: on worlds with no air to stop it and on storm-beaten ones
-    const float exposedTo = underWater ? 0.0f : look.airless ? 0.9f : look.biome == "stormworld" ? 0.6f : look.biome == "crystalline" ? 0.35f : 0.0f;
-    if (exposedTo > 0.0f)
+    // Radiation, straight from the sun while it flares: none in the shade
+    const glm::vec3 sun = -m_scene.GetEnvironment().sunDirection;
+    if (const float flare = underWater || out.sheltered ? 0.0f : SunFlare(); flare > 0.0f && sun.y > 0.02f && !m_app->GetPhysics().RayCastStatic(chest, sun, 300.0f))
     {
-        out.radiation = exposedTo * glm::smoothstep(0.35f, 0.85f, Weather::SpellAt(m_facility.Seed() ^ 0x5AD1A7u, m_campaign.clock));
+        out.radiation = flare * (look.airless ? 0.9f : 0.35f);
     }
     return out;
+}
+
+float PredationGame::SunFlare() const
+{
+    // On worlds with little or no air to stop it
+    const SiteMap::Look& look = m_facility.GetLook();
+    if (!m_facility.Built() || (!look.airless && look.biome != "crystalline"))
+    {
+        return 0.0f;
+    }
+    return glm::smoothstep(0.35f, 0.85f, Weather::SpellAt(m_facility.Seed() ^ 0x5AD1A7u, m_campaign.clock));
 }
 
 void PredationGame::UpdateSuits(float dt)
@@ -387,19 +402,38 @@ void PredationGame::UpdateSuitSounds(float dt)
     }
     const SuitState& suit = m_suits[LocalPlayerId()];
     const bool leaking = suit.breach > 0.04f && !m_suitOutside.breathable && !m_suitOutside.sheltered;
+    // The tear seen: its air blowing out of the side it is on, less as it closes
+    m_suitTornSide = suit.breach > m_suitTorn + 0.02f && m_suitTorn < 0.04f ? (Random01() < 0.5f ? -1.0f : 1.0f) : m_suitTornSide;
+    if (m_suitTorn > 0.04f && suit.breach <= 0.04f && !m_suitOutside.breathable && !m_suitOutside.sheltered)
+    {
+        m_suitSealedAt = m_time;
+        PlayNamed("Player/suit_sealed", m_player.State().position, 0.3f, 1.0f, false);
+    }
+    m_suitTorn = suit.breach;
+    m_suitVapourIn -= dt;
+    if (leaking && m_suitVapourIn <= 0.0f)
+    {
+        m_suitVapourIn = 0.03f;
+        const glm::vec3 ahead{std::sin(m_lookYaw), 0.0f, -std::cos(m_lookYaw)};
+        const glm::vec3 right{std::cos(m_lookYaw), 0.0f, std::sin(m_lookYaw)};
+        const glm::vec3 side = right * m_suitTornSide;
+        const glm::vec3 at = m_player.State().position + glm::vec3(0.0f, m_renderEye.y - m_player.State().position.y - 0.42f, 0.0f) + side * 0.24f + ahead * 0.3f;
+        ParticleLook vapour = Particles::SuitVapour();
+        vapour.alpha *= glm::mix(0.35f, 1.0f, std::min(suit.breach * 2.0f, 1.0f));
+        m_particles.Emit(at, glm::normalize(side + ahead * 0.55f + glm::vec3(0.0f, 0.35f, 0.0f)), 1, vapour);
+    }
     m_suitHissIn -= dt;
     if (leaking && m_suitHissIn <= 0.0f)
     {
         m_suitHissIn = 0.85f;
-        PlayNamed("Player/suit_leak", m_player.State().position, 0.12f + 0.3f * suit.breach, 0.95f + 0.1f * Random01(), false);
+        PlayNamed("Player/suit_leak", m_player.State().position, 0.08f + 0.34f * suit.breach, 1.15f - 0.25f * std::min(suit.breach * 2.0f, 1.0f), false);
     }
-    // Ticks as they fall, told apart even at the worst: run together they are a noise over everything
-    const float ticks = m_suitOutside.radiation * (m_suitOutside.sheltered ? 0.15f : 1.0f) * 5.0f;
+    // Its dose meter, one clean note at a time, sooner the harder it falls
     m_suitTickIn -= dt;
-    if (ticks > 0.05f && m_suitTickIn <= 0.0f && Random01() < ticks * dt)
+    if (m_suitOutside.radiation > 0.03f && m_suitTickIn <= 0.0f)
     {
-        m_suitTickIn = 0.11f;
-        PlayNamed("Player/geiger", m_player.State().position, 0.1f, 0.94f + 0.12f * Random01(), false);
+        m_suitTickIn = glm::mix(5.0f, 1.6f, std::min(m_suitOutside.radiation / 0.9f, 1.0f));
+        PlayNamed("Player/dose_note", m_player.State().position, 0.16f, 1.0f, false);
     }
     const float worst = std::max({leaking ? 0.5f + 0.5f * (1.0f - suit.air) : 0.0f, std::abs(suit.warmth) * 0.95f, suit.dose * 1.3f});
     m_suitAlarmIn -= dt;

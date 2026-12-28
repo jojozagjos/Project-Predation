@@ -236,6 +236,46 @@ void PredationGame::SensePower(CreatureSenses& senses, const std::vector<SensedP
     }
 }
 
+bool PredationGame::ReachesTo(const Creature& creature, const glm::vec3& at) const
+{
+    // From its chest and from low down, over whatever the thing lies against
+    const glm::vec3 to = at + glm::vec3(0.0f, 0.12f, 0.0f);
+    // A shut door is no part of the walls
+    const glm::vec2 a{creature.Position().x, creature.Position().z};
+    const glm::vec2 way = glm::vec2(to.x, to.z) - a;
+    for (const WorldObjects::Door& door : m_world.Doors())
+    {
+        if (std::abs(door.angle - door.closedYaw) > 0.35f || std::abs(door.hinge.y - at.y) > 2.5f)
+        {
+            continue;
+        }
+        const glm::vec3 panel = glm::angleAxis(door.closedYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(door.panelOffset.x * 2.0f, 0.0f, door.panelOffset.z * 2.0f);
+        const glm::vec2 across{panel.x, panel.z};
+        const glm::vec2 from = glm::vec2(door.hinge.x, door.hinge.z) - a;
+        const float turned = way.x * across.y - way.y * across.x;
+        if (std::abs(turned) < 1e-4f)
+        {
+            continue;
+        }
+        const float t = (from.x * across.y - from.y * across.x) / turned;
+        const float u = (from.x * way.y - from.y * way.x) / turned;
+        if (t > 0.0f && t < 1.0f && u > 0.0f && u < 1.0f)
+        {
+            return false;
+        }
+    }
+    for (const float up : {1.0f, 0.35f})
+    {
+        const glm::vec3 from = creature.Position() + glm::vec3(0.0f, up, 0.0f);
+        const float apart = glm::distance(from, to);
+        if (apart < 0.2f || !m_app->GetPhysics().RayCastStatic(from, (to - from) / apart, apart - 0.05f))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void PredationGame::SenseThings(CreatureSenses& senses, const Creature& creature) const
 {
     const auto carried = m_taken.find(creature.NetId());
@@ -251,7 +291,8 @@ void PredationGame::SenseThings(CreatureSenses& senses, const Creature& creature
         }
         const glm::vec3 at = m_app->GetPhysics().GetTransform(pickup.body).position;
         const bool held = std::any_of(m_taken.begin(), m_taken.end(), [&](const auto& one) { return one.second.pickup == static_cast<int>(i) && (one.second.has || one.first != creature.NetId()); });
-        if (held || glm::distance(at, creature.Position()) > 32.0f || glm::distance(at, m_facility.Plan().landing) < 14.0f)
+        const bool walled = glm::distance(at, creature.Position()) < 4.5f && !ReachesTo(creature, at);
+        if (held || walled || glm::distance(at, creature.Position()) > 32.0f || glm::distance(at, m_facility.Plan().landing) < 14.0f)
         {
             continue;
         }
@@ -279,7 +320,8 @@ void PredationGame::HandleThings(Creature& creature, const CreatureIntent& inten
     if (carried == m_taken.end())
     {
         const WorldObjects::Pickup* pickup = intent.take >= 0 && creature.Alive() ? m_world.GetPickup(intent.take) : nullptr;
-        if (pickup != nullptr && pickup->alive && glm::distance(physics.GetTransform(pickup->body).position, creature.Position()) < 3.5f)
+        if (pickup != nullptr && pickup->alive && glm::distance(physics.GetTransform(pickup->body).position, creature.Position()) < 3.5f &&
+            ReachesTo(creature, physics.GetTransform(pickup->body).position))
         {
             m_taken[creature.NetId()].pickup = intent.take;
             creature.Reach(physics.GetTransform(pickup->body).position);

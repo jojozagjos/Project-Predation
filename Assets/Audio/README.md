@@ -76,6 +76,8 @@ field.
 | `out_of_breath` | After running until there is nothing left |
 | `struggle` | Fighting a creature's grip |
 | `torch_on`, `torch_off` | The torch switched |
+| `dose_note` | The suit's dose meter, out in the light of a flaring sun |
+| `suit_sealed` | A tear in the suit closing |
 
 **World**
 

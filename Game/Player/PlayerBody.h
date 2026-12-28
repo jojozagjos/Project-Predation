@@ -5,6 +5,7 @@
 #include "Game/Items/ItemAppearance.h"
 #include "Game/Items/ItemHold.h"
 #include "Game/Player/HandFit.h"
+#include "Game/Player/HeldPose.h"
 #include "Game/Player/PlayerTypes.h"
 #include "Game/Player/Ragdoll.h"
 #include "Game/Player/SuitAsset.h"
@@ -261,6 +262,8 @@ public:
     // Runs once per frame after the view is updated
     void Update(Scene& scene, const PlayerState& state, const PlayerView& view,
                 const PlayerConfig& playerConfig, PhysicsWorld& physics, float dt);
+    // In something's hold: the hands at its head, or at what is round it
+    void SetHeldBy(const std::optional<HeldPose>& pose) { m_heldBy = pose; }
     // Sitting in a seat (a shuttle's)
     // How far the hips are from standing to sitting, over the floor and down, `in` of the way through it
     static void SitPath(float in, float& across, float& down, float& lean);
@@ -296,6 +299,8 @@ public:
 
     // Shown or hidden by the game (in a cinematic, say)
     void SetVisible(Scene& scene, bool visible);
+    // What it has picked up off the ground (Material::soil), its visor kept clear
+    void SetSoiled(Scene& scene, const glm::vec4& soil, float from, float over);
     // How much of what falls has settled on it (Material::weathering), its visor kept clear
     void SetSettled(Scene& scene, float settled);
     // Its tuning's `visible` changed
@@ -372,6 +377,21 @@ public:
     void ReachTo(const glm::vec3& at, const glm::vec3& into, WorkGrip grip, float hold = 0.16f);
     // The same with one hand, for as long as it is asked for every frame (0 left, 1 right)
     void ReachWith(int side, const glm::vec3& at, const glm::vec3& into, WorkGrip grip, float hold = 0.05f);
+    // What it closes its fingers on there, asked for with it
+    // A bar it closes round, the way that runs; and how far it has rolled over with what it turns, in radians
+    void ReachAlong(int side, const glm::vec3& axis);
+    void ReachRoll(int side, float radians);
+    void ReachRound(int side, std::shared_ptr<const SolidShape> shape, const glm::mat4& placed);
+    // What the hands are doing with a weapon or an item just now: how it is moved (metres) and turned (degrees, x y z), and
+    // where the hand working it has got to. Nothing while it is only held, or fired
+    struct Doing
+    {
+        glm::vec3 shift{0.0f};
+        glm::vec3 turn{0.0f};
+        glm::vec3 hand{0.0f};
+        bool any = false;
+    };
+    Doing HandsDoing() const;
     // How far a hand is out (0 to 1)
     float Reaching(int side) const { return m_reach[static_cast<size_t>(side)].out; }
     // How brightly the carried item glows
@@ -515,6 +535,9 @@ private:
     void UpdateLadderLegs(const PlayerState& state, float weight);
     // Swimming: the whole body posed for it, in place of the posture, arms and legs (see the definition)
     void UpdateSwim(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt);
+    void UpdateHeldBy(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt);
+    // What it does next is eased into from the pose it has
+    void CarryPoseOn();
     // Sitting in a seat (SetSeat)
     void UpdateSit(const PlayerView& view);
     void UpdateLegs(const PlayerState& state, const PlayerView& view, const PlayerConfig& playerConfig,
@@ -770,6 +793,9 @@ private:
     float m_swimFloor = 0.0f;
     float m_swimTread = 0.0f;
     bool m_swimming = false;
+    std::optional<HeldPose> m_heldBy;
+    bool m_wasHeldBy = false;
+    float m_heldClock = 0.0f;
     // Sitting (SetSeat)
     bool m_seated = false;
     bool m_wasSeated = false;
@@ -824,9 +850,20 @@ private:
         glm::vec3 into{0.0f, 0.0f, -1.0f};
         WorkGrip grip = WorkGrip::Point;
         float hold = 0.0f; // seconds left of it
+        bool asked = false; // since it was last posed
+        std::shared_ptr<const SolidShape> round;
+        glm::mat4 roundAt{1.0f};
+        glm::vec3 axis{0.0f}; // of a bar, or nought
+        float roll = 0.0f;
+        float slid = 0.0f; // along the edge it is on, to have the thumb clear of the face
+        float off = 0.0f;  // backed off what it has let go of, before it comes away
         float out = 0.0f;
     };
     std::array<Reach, 2> m_reach;
+    // A pointing finger's tip, in its hand's own frame
+    std::array<glm::vec3, 2> m_pointTip{};
+    // And where its finger and thumb meet
+    std::array<glm::vec3, 2> m_pinchTip{};
     bool m_hasHeldItem = false;
     Transform m_heldItemTransform;
     float m_gaitWeight = 0.0f;

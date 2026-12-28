@@ -226,23 +226,43 @@ void PredationGame::UpdateItemUse(float dt)
     {
         m_body.SetHeldItemPose(PoseOf(held->use, false, m_holdUse));
     }
+    else if (held != nullptr && m_itemStow < 1.0f)
+    {
+        m_body.SetHeldItemPose(PoseOf(held->stow, false, 1.0f - m_itemStow));
+    }
+    else if (held != nullptr && m_itemDraw < 1.0f)
+    {
+        const float before = m_itemDraw;
+        m_itemDraw = held->draw.motion.empty() ? 1.0f : std::min(m_itemDraw + dt / held->draw.seconds, 1.0f);
+        m_radioRaise = 0.0f;
+        m_body.SetHeldItemPose(PoseOf(held->draw, false, m_itemDraw));
+        PlayCues(held->draw, before, m_itemDraw, m_body.HeldItemOrigin());
+    }
     else
     {
-        // The next of what was just used up, brought up into view
-        m_itemRaise = std::max(m_itemRaise - dt / 0.35f, 0.0f);
-        ItemPose pose = m_flareBurn > 0.0f && held != nullptr ? PoseOf(held->use, false, 1.0f) : RadioRaised(raised);
-        pose.offset.y -= 0.35f * glm::smoothstep(0.0f, 1.0f, m_itemRaise);
-        m_body.SetHeldItemPose(std::move(pose));
+        m_body.SetHeldItemPose(m_flareBurn > 0.0f && held != nullptr ? PoseOf(held->use, false, 1.0f) : RadioRaised(raised));
     }
+    const bool settled = m_itemDraw >= 1.0f && m_itemStow >= 1.0f;
     // The radio's knob goes either way
     const bool back = held != nullptr && held->use.kind == ItemUseKind::Tune && m_app->GetInput().WasActionPressed("aim");
     m_radioStep = back ? -1 : 1;
     const bool pressed = (back || m_app->GetInput().WasActionPressed("fire")) && !m_paused && !m_inventoryOpen && !LockerOpen() &&
                          !ImGui::GetIO().WantCaptureMouse && !m_app->IsConsoleOpen() && !CinematicHoldsPlayers();
-    if (pressed && alive && held != nullptr && held->use.kind != ItemUseKind::None && !m_weapon.HasWeapon() &&
+    if (pressed && settled && alive && held != nullptr && held->use.kind != ItemUseKind::None && !m_weapon.HasWeapon() &&
         m_hidingSpot < 0 && !m_body.ArmsAreClimbing())
     {
         StartItemUse(*held);
+    }
+}
+
+void PredationGame::PlayCues(const ItemUse& motion, float before, float now, const glm::vec3& at)
+{
+    for (const ItemUse::Cue& cue : motion.cues)
+    {
+        if (cue.at > before && cue.at <= now)
+        {
+            PlayNamed(cue.sound, at, 0.35f);
+        }
     }
 }
 
@@ -335,8 +355,12 @@ void PredationGame::FinishItemUse()
     {
         return;
     }
-    // The next one of them comes up, unless this one is still in the hand
-    m_itemRaise = item->use.consumed && (use.second || item->use.kind != ItemUseKind::Flare) ? 1.0f : 0.0f;
+    // The next one of them is taken out, unless this one is still in the hand
+    if (item->use.consumed && (use.second || item->use.kind != ItemUseKind::Flare))
+    {
+        m_itemDraw = 0.0f;
+        m_body.SetHeldItemPose(PoseOf(item->draw, false, 0.0f));
+    }
     if (use.second)
     {
         // Thrown: it left the hand already, and the flare in the bag with it
@@ -684,6 +708,19 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
         }
         const bool radio = talking && static_cast<ItemId>(avatar.heldItem) == m_items.IdOf("radio");
         const ItemDefinition* carried = m_items.Get(static_cast<ItemId>(avatar.heldItem));
+        if (carried != nullptr && avatar.itemStow < 1.0f)
+        {
+            avatar.body.SetHeldItemPose(PoseOf(carried->stow, false, 1.0f - avatar.itemStow));
+            return;
+        }
+        if (carried != nullptr && avatar.itemDraw < 1.0f && !carried->draw.motion.empty())
+        {
+            const float was = avatar.itemDraw;
+            avatar.itemDraw = std::min(avatar.itemDraw + dt / carried->draw.seconds, 1.0f);
+            avatar.body.SetHeldItemPose(PoseOf(carried->draw, false, avatar.itemDraw));
+            PlayCues(carried->draw, was, avatar.itemDraw, avatar.body.HeldItemOrigin());
+            return;
+        }
         avatar.body.SetHeldItemPose(lit && carried != nullptr ? PoseOf(carried->use, false, 1.0f) : RadioRaised(radio ? 1.0f : 0.0f));
         return;
     }
@@ -695,7 +732,8 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
     if (item == nullptr || t > 1.3f)
     {
         m_remoteUses.erase(found);
-        avatar.body.SetHeldItemPose({});
+        avatar.itemDraw = item != nullptr && item->use.consumed ? 0.0f : 1.0f;
+        avatar.body.SetHeldItemPose(item != nullptr && item->use.consumed ? PoseOf(item->draw, false, 0.0f) : ItemPose{});
         return;
     }
     avatar.body.SetHeldItemPose(PoseOf(item->use, use.second, t));

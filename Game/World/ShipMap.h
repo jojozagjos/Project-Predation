@@ -155,6 +155,8 @@ public:
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
     // Another of these ships, its outside shut up, and its legs down
     static ModelAsset VisitorHull(const ShipKind& kind, const ShipHullLook& look);
+    // Every ship's models read on another thread, so none is read when it is first wanted
+    static void ReadModels();
     static ModelAsset VisitorLegs(const ShipKind& kind, const ShipHullLook& look);
     // A hull seen from right over it, its bow at the top: `size` square, four bytes a point. Any thread
     static std::vector<uint8_t> TopView(const ModelAsset& hull, int size);

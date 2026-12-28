@@ -202,6 +202,52 @@ void PredationGame::RegisterSiteCommands()
                                 }
                                 m_app->GetConsole().PrintError("No such door.");
                             });
+    console.RegisterCommand("airlock", "Stand in the nearest airlock and open one of its doors: airlock [inner|outer|<degrees turned>]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const std::vector<WorldObjects::Chamber>& all = m_world.Chambers();
+                                const auto away = [&](const WorldObjects::Chamber& each) { return glm::distance(each.middle, m_player.State().position); };
+                                const auto nearest = std::min_element(all.begin(), all.end(), [&](const auto& a, const auto& b) { return away(a) < away(b); });
+                                if (nearest == all.end())
+                                {
+                                    m_app->GetConsole().PrintError("No airlock here.");
+                                    return;
+                                }
+                                if (args.size() >= 2 && (args[1] == "outer" || args[1] == "inner"))
+                                {
+                                    m_world.SetDoorOpen(args[1] == "outer" ? nearest->outer : nearest->inner, true, m_interactions);
+                                    return;
+                                }
+                                const glm::vec3 through{-nearest->across.z, 0.0f, nearest->across.x};
+                                m_player.Teleport(nearest->middle - through * 1.5f + nearest->across * 0.5f);
+                                m_lookYaw = std::atan2(through.x, -through.z) + glm::radians(args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 0.0f);
+                                m_lookPitch = -0.12f;
+                            });
+    console.RegisterCommand("ammo_find", "Stand before an ammunition box, the n-th there is, and take from it so many times: ammo_find [n] [times]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const size_t n = args.size() >= 2 ? static_cast<size_t>(std::max(std::atoi(args[1].c_str()), 0)) : 0;
+                                if (n >= m_world.AmmoCrates().size())
+                                {
+                                    m_app->GetConsole().PrintError("There are " + std::to_string(m_world.AmmoCrates().size()) + ".");
+                                    return;
+                                }
+                                const WorldObjects::AmmoCrate& crate = m_world.AmmoCrates()[n];
+                                const Transform* at = m_scene.GetTransform(crate.entity);
+                                if (at == nullptr)
+                                {
+                                    return;
+                                }
+                                const glm::vec3 out = at->rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+                                m_player.Teleport(glm::vec3(at->position.x, at->position.y - 0.2f, at->position.z) + out * 1.0f);
+                                m_lookYaw = std::atan2(-out.x, out.z);
+                                m_lookPitch = -0.95f;
+                                for (int i = args.size() >= 3 ? std::atoi(args[2].c_str()) : 0; i > 0; --i)
+                                {
+                                    m_world.DrawFromAmmoCrate(static_cast<int>(n), 1, m_interactions, m_scene);
+                                }
+                                PRED_LOG_INFO(Gameplay, "ammo_find: {} has {} left", n, m_world.AmmoCrates()[n].loads);
+                            });
     console.RegisterCommand("cam_light", "A lamp on the camera, so bright (0 off): cam_light <0-100>",
                             [this](const std::vector<std::string>& args) { m_cameraLight = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 10.0f; });
     console.RegisterCommand("site_find", "Put the free camera before something in the site's buildings, the n-th there is: site_find <window|catwalk|a prop's name> [n]",

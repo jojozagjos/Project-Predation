@@ -338,40 +338,52 @@ void PredationGame::RegisterMissionCommands()
                                 m_missionOverFor = 0.0f;
                                 m_downFor = std::max(m_downFor, 872.0f);
                             });
-    console.RegisterCommand("mission_closeup", "Bring the camera up to a mission device, as pressing it does: mission_closeup <board|console|transmitter|terminal|workshop|stores|shipyard|fabricator|laboratory|keypad|note|fusebox|cabinet>",
+    using Close = MissionProps::Device;
+    static constexpr std::pair<const char*, Close> kCloseups[] = {
+        {"board", Close::Board}, {"console", Close::Console}, {"transmitter", Close::Transmitter}, {"keypad", Close::Keypad}, {"note", Close::Note},
+        {"fusebox", Close::FuseBox}, {"cabinet", Close::Cabinet}, {"rack", Close::Rack}, {"donor", Close::Donor}, {"filler", Close::Filler},
+        {"pump", Close::Pump}, {"valves", Close::Valves}, {"beacon", Close::Beacon}, {"drill", Close::Drill}, {"terminal", Close::ShipTerminal},
+        {"workshop", Close::Workshop}, {"stores", Close::Stores}, {"shipyard", Close::Shipyard}, {"fabricator", Close::Fabricator}, {"laboratory", Close::Laboratory}};
+    console.RegisterCommand("mission_closeup", "Bring the camera up to a mission device, as pressing it does, or say which there are here: mission_closeup [device|leave]",
                             [this](const std::vector<std::string>& args)
                             {
                                 const std::string which = args.size() >= 2 ? args[1] : "";
-                                const MissionProps::Device device = which == "board"         ? MissionProps::Device::Board
-                                                                    : which == "console"     ? MissionProps::Device::Console
-                                                                    : which == "transmitter" ? MissionProps::Device::Transmitter
-                                                                    : which == "terminal"    ? MissionProps::Device::ShipTerminal
-                                                                    : which == "workshop"    ? MissionProps::Device::Workshop
-                                                                    : which == "stores"      ? MissionProps::Device::Stores
-                                                                    : which == "shipyard"    ? MissionProps::Device::Shipyard
-                                                                    : which == "fabricator"  ? MissionProps::Device::Fabricator
-                                                                    : which == "laboratory"  ? MissionProps::Device::Laboratory
-                                                                    : which == "keypad"      ? MissionProps::Device::Keypad
-                                                                    : which == "note"        ? MissionProps::Device::Note
-                                                                    : which == "fusebox"     ? MissionProps::Device::FuseBox
-                                                                    : which == "cabinet"     ? MissionProps::Device::Cabinet
-                                                                    : which == "rack"        ? MissionProps::Device::Rack
-                                                                    : which == "beacon"      ? MissionProps::Device::Beacon
-                                                                    : which == "filler"      ? MissionProps::Device::Filler
-                                                                    : which == "pump"        ? MissionProps::Device::Pump
-                                                                    : which == "valves"      ? MissionProps::Device::Valves
-                                                                    : which == "donor"       ? MissionProps::Device::Donor
-                                                                    : which == "drill"       ? MissionProps::Device::Drill
-                                                                                             : MissionProps::Device::None;
-                                glm::vec3 eye;
-                                glm::vec3 target;
-                                if (device == MissionProps::Device::None || !DeviceView(device, eye, target))
+                                if (which == "leave")
                                 {
-                                    m_app->GetConsole().PrintError("usage: mission_closeup <board|console|transmitter|terminal|workshop|stores|shipyard|fabricator|laboratory|keypad|note|fusebox|cabinet> (one this site has)");
+                                    LeaveDevice();
                                     return;
                                 }
-                                EnterDevice(device);
+                                std::string here;
+                                for (const auto& [name, device] : kCloseups)
+                                {
+                                    glm::vec3 eye;
+                                    glm::vec3 target;
+                                    if (!DeviceView(device, eye, target))
+                                    {
+                                        continue;
+                                    }
+                                    if (which == name)
+                                    {
+                                        EnterDevice(device);
+                                        return;
+                                    }
+                                    here += std::string(here.empty() ? "" : ", ") + name;
+                                }
+                                m_app->GetConsole().Print("Here: " + (here.empty() ? "none" : here));
                             });
+    console.SetCompleter("mission_closeup",
+                         [](size_t argument)
+                         {
+                             std::vector<std::string> names;
+                             for (const auto& [name, device] : kCloseups)
+                             {
+                                 if (argument == 1)
+                                 {
+                                     names.push_back(name);
+                                 }
+                             }
+                             return names;
+                         });
     console.RegisterCommand("give", "Put something in this player's own hands, by its key (solo or the host): give <item key> [count]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -582,6 +594,7 @@ void PredationGame::ResetMission()
     {
         m_device = MissionProps::Device::None;
         m_deviceBlend = 0.0f;
+        m_devicePace = 0.0f;
         m_deviceLeaving = false;
         m_wantMouseCaptured = true;
         UpdateMouseCapture();
@@ -598,6 +611,7 @@ void PredationGame::ResetMission()
     }
     LayObjectives();
     m_missionProps.Build(m_scene, m_app->GetMeshes(), &m_app->GetTextures(), m_app->GetPhysics(), m_interactions, m_facility.Plan(), m_missionPlan, m_facility.Shuttle());
+    m_facility.KeepCoverOff(m_missionPlan.markers);
     // What can be taken out of the ground there (Resources)
     BuildDeposits();
     BuildGas();
@@ -1021,25 +1035,18 @@ void PredationGame::ApplyMissionEvent(const WorldEventMessage& event)
     ShowMission();
 }
 
-void PredationGame::OnMissionOver()
+void PredationGame::HandInJobThings()
 {
-    m_missionOverFor = 0.0f;
-    m_missionDocked = false;
-    // The host: what it came to, in the ship's log
-    RecordExpedition();
-    // What was taken out of the ground, carried aboard
-    StowSamples(m_mission.aboard);
-    // The drive (and the records drive) is the Company's now
-    for (const ItemId handedIn : {m_driveItem, m_recordsItem, m_markerItem, m_boardItem, m_copyItem, m_fuelItem, m_items.IdOf("direction_finder"), m_beaconItems[0],
-                                  m_beaconItems[1], m_beaconItems[2], m_drillItem, m_coreItem})
+    // The drive and whatever else belongs to the job is the Company's
+    for (const ItemDefinition& def : m_items.All())
     {
-        if (handedIn == kInvalidItem)
+        if (!def.job)
         {
             continue;
         }
         for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
         {
-            if (m_inventory.At(slot).item == handedIn)
+            if (m_inventory.At(slot).item == def.id && !m_inventory.At(slot).IsEmpty())
             {
                 m_inventory.RemoveFromSlot(slot, m_inventory.At(slot).count);
             }
@@ -1048,14 +1055,24 @@ void PredationGame::OnMissionOver()
         {
             for (const RemotePlayerView& remote : RemotePlayers())
             {
-                const int carried = m_host.CarriedCount(remote.id, static_cast<uint16_t>(handedIn));
-                if (carried > 0)
+                if (const int carried = m_host.CarriedCount(remote.id, static_cast<uint16_t>(def.id)); carried > 0)
                 {
-                    m_host.TakeCarried(remote.id, static_cast<uint16_t>(handedIn), carried);
+                    m_host.TakeCarried(remote.id, static_cast<uint16_t>(def.id), carried);
                 }
             }
         }
     }
+}
+
+void PredationGame::OnMissionOver()
+{
+    m_missionOverFor = 0.0f;
+    m_missionDocked = false;
+    // The host: what it came to, in the ship's log
+    RecordExpedition();
+    // What was taken out of the ground, carried aboard
+    StowSamples(m_mission.aboard);
+    HandInJobThings();
     TakeBackTools();
     PRED_LOG_INFO(Gameplay, "The shuttle has gone{}, {} aboard", m_mission.recovered ? " with the data" : " without the data",
                   std::popcount(static_cast<unsigned>(m_mission.aboard)));
@@ -1132,6 +1149,13 @@ void PredationGame::EnterDevice(MissionProps::Device device)
         m_deviceStowedSlot = m_inventory.SelectedSlot();
         m_inventory.SelectSlot(Inventory::kNoSlot);
     }
+    if (!DeviceOpen() || m_device != device)
+    {
+        m_deviceEye = eye;
+        m_deviceTarget = target;
+        m_deviceLean = glm::vec3(0.0f);
+        m_deviceCoverSeen = 0.0f;
+    }
     m_device = device;
     m_deviceOpenFor = 0.0f;
     m_deviceLeaving = false;
@@ -1149,6 +1173,7 @@ void PredationGame::LeaveDevice()
     {
         return;
     }
+    DoDeviceWork();
     m_deviceLeaving = true;
     TellDevice(m_device, false);
     m_missionProps.Hover(m_scene, Entity{});
@@ -1197,13 +1222,36 @@ void PredationGame::UpdateDevice(float dt)
     {
         return;
     }
-    // Up to it in half a second, and back as easily
-    m_deviceBlend = m_deviceLeaving ? std::max(m_deviceBlend - dt / 0.5f, 0.0f) : std::min(m_deviceBlend + dt / 0.5f, 1.0f);
+    // Up to it, and a little slower back; turned round half way it slows first
+    constexpr float kGoing = 0.6f;
+    constexpr float kComing = 0.85f;
+    const float pace = m_deviceLeaving ? -1.0f / kComing : 1.0f / kGoing;
+    m_devicePace += (pace - m_devicePace) * (1.0f - std::exp(-14.0f * dt));
+    m_deviceBlend = std::clamp(m_deviceBlend + m_devicePace * dt, 0.0f, 1.0f);
+    if ((m_deviceBlend >= 1.0f && m_devicePace > 0.0f) || (m_deviceBlend <= 0.0f && m_devicePace < 0.0f))
+    {
+        m_devicePace = 0.0f;
+    }
+    // What is worked there may change what the picture has to take in: followed, not jumped to
+    if (glm::vec3 seenFrom, seen; !m_deviceLeaving && DeviceView(m_device, seenFrom, seen))
+    {
+        const float follow = 1.0f - std::exp(-6.0f * dt);
+        m_deviceEye = glm::mix(m_deviceEye, seenFrom, follow);
+        if (m_deviceCoverSeen > 0.001f)
+        {
+            const float away = glm::distance(seenFrom, seen);
+            const float near = std::clamp(0.85f - glm::distance(m_deviceCover, seenFrom), 0.0f, 0.5f);
+            seenFrom -= glm::normalize(seen - seenFrom) * near * m_deviceCoverSeen;
+            const glm::vec3 round = glm::normalize(m_deviceCover - seenFrom + glm::vec3(1e-6f));
+            seen = seenFrom + glm::normalize(glm::mix(glm::normalize(seen - seenFrom), round, 0.7f * m_deviceCoverSeen) + glm::vec3(1e-6f)) * away;
+        }
+        m_deviceTarget = glm::mix(m_deviceTarget, seen, follow);
+    }
     // Once there, what there is to work at it shown
     m_deviceOpenFor += dt;
     if (!m_deviceLeaving)
     {
-        const float shown = m_deviceBlend >= 1.0f ? std::clamp(1.0f - (m_deviceOpenFor - 0.5f) / 2.5f, 0.0f, 1.0f) : 0.0f;
+        const float shown = m_deviceBlend >= 1.0f ? std::clamp(1.0f - (m_deviceOpenFor - kGoing) / 2.5f, 0.0f, 1.0f) : 0.0f;
         m_missionProps.ShowControls(m_scene, m_device, shown * (0.55f + 0.45f * std::sin(m_deviceOpenFor * 6.0f)));
     }
     if (m_deviceLeaving)
@@ -1325,25 +1373,18 @@ void PredationGame::UpdateDevice(float dt)
     const glm::vec3 ahead = glm::normalize(target - eye);
     if (hovered != nullptr && worked)
     {
+        DoDeviceWork();
         m_deviceSide = x < -0.12f ? 0 : x > 0.12f ? 1 : m_deviceSide;
         m_deviceWorked = under;
         m_deviceGrip = m_missionProps.GripOf(under);
         m_devicePress = 1.0f;
-    }
-    if (const Interactable* taken = m_devicePress > 0.0f ? m_interactions.Find(m_deviceWorked) : nullptr)
-    {
-        m_devicePress = std::max(m_devicePress - dt / 0.45f, 0.0f);
-        // On it, and moving with it: a button pushed in, a switch thrown, a lever where it goes
-        const float done = 1.0f - m_devicePress;
-        const float onto = glm::smoothstep(0.0f, 0.4f, done);
-        const float thrown = glm::smoothstep(0.4f, 0.75f, done);
-        glm::vec3 at = m_interactions.FocusPoint(m_scene, *taken) - ahead * (0.05f * (1.0f - onto));
-        at -= m_deviceGrip == WorkGrip::Pinch ? glm::vec3(0.0f, 0.03f * thrown, 0.0f) : m_deviceGrip == WorkGrip::Point ? ahead * (0.03f * thrown) : glm::vec3(0.0f);
-        m_body.ReachWith(m_deviceSide, at, ahead, m_deviceGrip);
-    }
-    else
-    {
-        m_devicePress = 0.0f;
+        m_deviceHold = nullptr;
+        m_deviceHoldShut = false;
+        const glm::vec3 across = glm::normalize(glm::cross(ahead, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-6f));
+        const glm::vec3 from = across * (m_deviceSide == 0 ? -0.85f : 0.85f) - glm::vec3(0.0f, 0.5f, 0.0f) - ahead * 0.3f;
+        m_deviceBar = m_deviceGrip == WorkGrip::Fist ? m_missionProps.BarOf(m_scene, m_missionProps.HandleOf(under), hovered->focusOffset, from) : std::nullopt;
+        const Transform* control = m_scene.GetTransform(m_missionProps.HandleOf(under));
+        m_deviceTurned = control != nullptr ? control->rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     }
     m_testerReading = on && Carries(LocalPlayerId(), m_items.IdOf("circuit_tester")) ? TesterReading(kind, payload) : std::string();
     if (on && worked)
@@ -1352,7 +1393,154 @@ void PredationGame::UpdateDevice(float dt)
         {
             ShareReach(LocalPlayerId(), m_interactions.FocusPoint(m_scene, *hovered), m_deviceGrip);
         }
-        WorkControl(kind, payload);
+        m_deviceWork = DeviceWork{kind, payload};
+        if (hovered == nullptr)
+        {
+            DoDeviceWork();
+        }
+    }
+}
+
+void PredationGame::FollowDevice(float dt)
+{
+    // After whatever it has hold of has moved
+    glm::vec3 eye;
+    glm::vec3 target;
+    if (!DeviceOpen() || m_deviceBlend < 1.0f || m_deviceLeaving || !DeviceView(m_device, eye, target))
+    {
+        return;
+    }
+    const glm::vec3 ahead = glm::normalize(target - eye);
+    const std::optional<MissionProps::Edge> edge = m_devicePress > 0.0f ? m_missionProps.EdgeOf(m_scene, m_deviceWorked) : std::nullopt;
+    // Leaning to what is out of an arm's reach
+    const Transform* worked = m_devicePress > 0.0f ? m_scene.GetTransform(m_deviceWorked) : nullptr;
+    glm::vec3 lean(0.0f);
+    if (worked != nullptr)
+    {
+        const glm::vec3 chest = eye - glm::vec3(0.0f, 0.25f, 0.0f) + ahead * std::clamp(glm::distance(eye, target) - 0.6f, 0.0f, 0.5f);
+        glm::vec3 to = (edge.has_value() ? edge->at : worked->position) - chest;
+        const float beyond = std::clamp(glm::length(to) - 0.6f, 0.0f, 0.4f);
+        to.y = 0.0f;
+        lean = glm::normalize(to + glm::vec3(1e-6f)) * beyond;
+        // Round to the side of a bar that points at the chest
+        if (m_deviceBar.has_value() && !m_deviceBar->rim && std::abs(glm::dot(worked->rotation * m_deviceBar->axis, ahead)) > 0.7f)
+        {
+            const glm::vec3 across = glm::normalize(glm::cross(ahead, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-6f));
+            lean += across * (m_deviceSide == 0 ? -0.22f : 0.22f);
+        }
+    }
+    m_deviceLean += (lean - m_deviceLean) * (1.0f - std::exp(-9.0f * dt));
+    // Looking round to a cover as it is shut
+    const bool shutting = edge.has_value() && (m_deviceWork.has_value() ? edge->open > 0.5f : !m_deviceOpening && edge->open > 0.1f);
+    if (shutting)
+    {
+        m_deviceCover = edge->at;
+    }
+    m_deviceCoverSeen += ((shutting ? 1.0f : 0.0f) - m_deviceCoverSeen) * (1.0f - std::exp(-6.0f * dt));
+    if (edge.has_value())
+    {
+        // A door or a lid round its free edge: all the way shut, and let go of once it is well open
+        if (m_deviceWork.has_value())
+        {
+            m_deviceOpening = edge->open < 0.5f;
+        }
+        const bool swinging = edge->moving && !m_deviceWork.has_value();
+        m_devicePress = !swinging ? std::max(m_devicePress - dt / 0.45f, 0.0f) : m_deviceOpening && edge->open > 0.4f ? 0.0f : 0.35f;
+        const bool pushed = !m_deviceOpening && glm::length(edge->face) > 0.5f;
+        m_body.ReachWith(m_deviceSide, pushed ? edge->faceAt + edge->face * (0.2f * glm::smoothstep(0.55f, 0.95f, m_devicePress)) : edge->at, pushed ? -edge->face : glm::length(edge->top) > 0.5f ? -edge->top : -edge->away, WorkGrip::Side);
+        const bool shut = edge->open <= 0.02f;
+        if (m_deviceHold == nullptr || shut != m_deviceHoldShut)
+        {
+            m_deviceHold = std::make_shared<SolidShape>(m_missionProps.HoldOf(m_scene, m_deviceWorked, edge->at, eye, shut));
+            m_deviceHoldShut = shut;
+        }
+        m_body.ReachRound(m_deviceSide, m_deviceHold, m_scene.GetTransform(m_deviceWorked)->Matrix());
+        if (m_devicePress <= 0.5f)
+        {
+            DoDeviceWork();
+        }
+    }
+    else if (const Interactable* taken = m_devicePress > 0.0f ? m_interactions.Find(m_deviceWorked) : nullptr)
+    {
+        const Transform* control = m_scene.GetTransform(m_missionProps.HandleOf(m_deviceWorked));
+        m_devicePress = std::max(m_devicePress - dt / (m_deviceBar.has_value() ? 0.6f : 0.45f), 0.0f);
+        if (m_devicePress <= 0.62f)
+        {
+            DoDeviceWork();
+        }
+        // On it, and moving with it: a button pushed in, a switch thrown, a lever where it goes
+        const float done = 1.0f - m_devicePress;
+        const float onto = glm::smoothstep(0.0f, 0.4f, done);
+        const float thrown = glm::smoothstep(0.4f, 0.75f, done);
+        const glm::quat turned = control != nullptr ? control->rotation * glm::inverse(m_deviceTurned) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        if (m_deviceBar.has_value() && control != nullptr)
+        {
+            // Round the bar or the rim, and let go once the arm can follow it no further
+            const glm::vec3 axis = control->rotation * m_deviceBar->axis;
+            const glm::vec3 at = control->position + control->rotation * m_deviceBar->at - ahead * (0.05f * (1.0f - onto));
+            // Kept hold of for as long as it is on the move
+            const glm::quat was = std::exchange(m_deviceTurnWas, control->rotation);
+            if (glm::length(glm::vec4(was.x, was.y, was.z, was.w) - glm::vec4(control->rotation.x, control->rotation.y, control->rotation.z, control->rotation.w)) > 1e-4f)
+            {
+                m_devicePress = std::max(m_devicePress, 0.2f);
+            }
+            const float most = m_deviceBar->rim ? 0.95f : m_deviceBar->swung ? 3.0f : 1.4f;
+            if (glm::angle(turned) > most && glm::angle(turned) < glm::two_pi<float>() - most)
+            {
+                m_devicePress = 0.0f;
+                DoDeviceWork();
+            }
+            // A rim from outside it, the fingers over its edge to the back; a bar from the front, the hand turning with it
+            const glm::vec3 against = glm::normalize(ahead * 0.85f - glm::vec3(0.0f, 0.5f, 0.0f));
+            const glm::vec3 onBar = m_deviceBar->swung ? ahead : control->rotation * (glm::inverse(m_deviceTurned) * against);
+            const glm::vec3 outward = glm::normalize(control->rotation * glm::cross(m_deviceBar->axis, glm::inverse(control->rotation) * ahead) + glm::vec3(1e-6f));
+            const glm::vec3 rimward = glm::dot(outward, at - control->position) > 0.0f ? -outward : outward;
+            m_body.ReachWith(m_deviceSide, at, m_deviceBar->rim ? glm::normalize(ahead * 0.5f + rimward * 0.87f) : onBar, m_deviceGrip);
+            m_body.ReachAlong(m_deviceSide, axis);
+            if (m_deviceHold == nullptr)
+            {
+                m_deviceHold = std::make_shared<SolidShape>(MissionProps::ShapeOf(*m_deviceBar));
+            }
+            m_body.ReachRound(m_deviceSide, m_deviceHold, control->Matrix());
+        }
+        else
+        {
+            const bool turns = std::abs(turned.w) < 0.9998f;
+            glm::vec3 at = m_interactions.FocusPoint(m_scene, *taken) - ahead * (0.05f * (1.0f - onto));
+            at -= m_deviceGrip == WorkGrip::Pinch && !turns ? glm::vec3(0.0f, 0.03f * thrown, 0.0f) : m_deviceGrip == WorkGrip::Point ? ahead * (0.03f * thrown) : glm::vec3(0.0f);
+            m_body.ReachWith(m_deviceSide, at, ahead, m_deviceGrip);
+            // A knob rolls the hand over with it
+            const float roll = 2.0f * std::atan2(glm::dot(glm::vec3(turned.x, turned.y, turned.z), ahead), turned.w);
+            m_body.ReachRoll(m_deviceSide, std::clamp(std::remainder(roll, glm::two_pi<float>()), -0.9f, 0.9f));
+            if (control != nullptr && m_deviceGrip != WorkGrip::Point)
+            {
+                if (m_deviceHold == nullptr)
+                {
+                    m_deviceHold = std::make_shared<SolidShape>(m_missionProps.HoldOf(m_scene, m_deviceWorked, m_interactions.FocusPoint(m_scene, *taken), eye, false));
+                }
+                m_body.ReachRound(m_deviceSide, m_deviceHold, control->Matrix());
+            }
+        }
+    }
+    else
+    {
+        m_devicePress = 0.0f;
+        DoDeviceWork();
+    }
+}
+
+void PredationGame::DoDeviceWork()
+{
+    if (const std::optional<DeviceWork> work = std::exchange(m_deviceWork, std::nullopt))
+    {
+        // As it gives: a cover pulled, a button pushed, a lever thrown
+        if (DeviceOpen())
+        {
+            const float side = m_deviceSide == 0 ? -1.0f : 1.0f;
+            m_viewMotion.Kick(m_deviceHoldShut ? glm::vec3(0.0f, -8.0f * side, 12.0f * side)
+                                               : m_deviceGrip == WorkGrip::Point ? glm::vec3(7.0f, 0.0f, 0.0f) : glm::vec3(-11.0f, 0.0f, 5.0f * side));
+        }
+        WorkControl(work->kind, work->payload);
     }
 }
 
@@ -1402,21 +1590,34 @@ bool PredationGame::DeviceView(MissionProps::Device device, glm::vec3& eye, glm:
     return true;
 }
 
+float PredationGame::DeviceEase() const
+{
+    // Starts and stops with no jerk at either end
+    const float t = m_deviceBlend;
+    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+}
+
 void PredationGame::DeviceCamera(glm::mat4& view, glm::vec3& eye) const
 {
-    glm::vec3 to;
-    glm::vec3 target;
-    if (!DeviceOpen() || m_deviceBlend <= 0.0f || !DeviceView(m_device, to, target))
+    if (!DeviceOpen() || m_deviceBlend <= 0.0f)
     {
         return;
     }
     // Eased from wherever the eye is to the device and back
-    const float blend = m_deviceBlend * m_deviceBlend * (3.0f - 2.0f * m_deviceBlend);
+    const float blend = DeviceEase();
     const glm::mat4 world = glm::inverse(view);
-    const glm::quat from = glm::normalize(glm::quat_cast(glm::mat3(world)));
-    const glm::quat toTurn = glm::quatLookAtRH(glm::normalize(target - to), glm::vec3(0.0f, 1.0f, 0.0f));
-    const glm::vec3 at = glm::mix(glm::vec3(world[3]), to, blend);
-    const glm::quat turn = glm::slerp(from, toTurn, blend);
+    const glm::vec3 at = glm::mix(glm::vec3(world[3]), m_deviceEye, blend);
+    // Turned and tipped apart, so the picture never leans on the way
+    const glm::vec3 ahead = -glm::vec3(world[2]);
+    const glm::vec3 there = glm::normalize(m_deviceTarget - m_deviceEye);
+    const auto yawOf = [](const glm::vec3& way) { return std::atan2(-way.x, -way.z); };
+    const auto pitchOf = [](const glm::vec3& way) { return std::asin(std::clamp(way.y, -1.0f, 1.0f)); };
+    const glm::quat upright = glm::angleAxis(yawOf(ahead), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(pitchOf(ahead), glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::quat lean = glm::inverse(upright) * glm::normalize(glm::quat_cast(glm::mat3(world)));
+    const float yaw = yawOf(ahead) + std::remainder(yawOf(there) - yawOf(ahead), glm::two_pi<float>()) * blend;
+    const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+                           glm::angleAxis(glm::mix(pitchOf(ahead), pitchOf(there), blend), glm::vec3(1.0f, 0.0f, 0.0f)) *
+                           glm::slerp(lean, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), blend);
     view = glm::inverse(glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turn));
     eye = at;
 }

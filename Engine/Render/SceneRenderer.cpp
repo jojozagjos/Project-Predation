@@ -134,6 +134,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uFogColor = bgfx::createUniform("u_fogColor", bgfx::UniformType::Vec4);
     m_uFogParams = bgfx::createUniform("u_fogParams", bgfx::UniformType::Vec4);
     m_uMist = bgfx::createUniform("u_mist", bgfx::UniformType::Vec4);
+    m_uShutRoom = bgfx::createUniform("u_shutRoom", bgfx::UniformType::Vec4, 2);
     m_uFogFrom = bgfx::createUniform("u_fogFrom", bgfx::UniformType::Vec4);
     m_uFarLand = bgfx::createUniform("u_farLand", bgfx::UniformType::Vec4);
     m_uFarColor = bgfx::createUniform("u_farColor", bgfx::UniformType::Vec4);
@@ -284,7 +285,7 @@ void SceneRenderer::Shutdown()
     const bgfx::UniformHandle uniforms[] = {
         m_uBaseColor,      m_uMaterialParams,  m_uEmissive,        m_uLightDirection,
         m_uLightColor,     m_uSecondSun,       m_uSecondShare,     m_uAmbientSky,      m_uAmbientGround,   m_uFogColor,
-        m_uFogParams,      m_uMist,            m_uFogFrom,         m_uFarLand,         m_uFarColor,        m_uFarHaze,         m_uDeck,            m_uCameraPosition,  m_uGrade,           m_uLights,
+        m_uFogParams,      m_uMist,            m_uShutRoom,        m_uFogFrom,         m_uFarLand,         m_uFarColor,        m_uFarHaze,         m_uDeck,            m_uCameraPosition,  m_uGrade,           m_uLights,
         m_uSunShadowMtx,   m_uSunShadowAxis,   m_uSunShadowParams, m_uSkyShadowMtx,
         m_uSkyShadowAxis,  m_uSkyShadowParams, m_sBaseColor,       m_sSunShadow,
         m_sSkyShadow,      m_uClipPlane,       m_uReflectParams,   m_sReflection,      m_uMirrorPlane,
@@ -302,7 +303,7 @@ void SceneRenderer::Shutdown()
     }
     m_uBaseColor = m_uMaterialParams = m_uEmissive = BGFX_INVALID_HANDLE;
     m_uLightDirection = m_uLightColor = m_uSecondSun = m_uSecondShare = m_uAmbientSky = m_uAmbientGround = BGFX_INVALID_HANDLE;
-    m_uFogColor = m_uFogParams = m_uMist = m_uFogFrom = m_uFarLand = m_uFarColor = m_uFarHaze = m_uDeck = m_uCameraPosition = BGFX_INVALID_HANDLE;
+    m_uFogColor = m_uFogParams = m_uMist = m_uShutRoom = m_uFogFrom = m_uFarLand = m_uFarColor = m_uFarHaze = m_uDeck = m_uCameraPosition = BGFX_INVALID_HANDLE;
     m_uGrade = m_uLights = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_uOutput))
     {
@@ -375,6 +376,8 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     // z: the eye in water, Environment::eyeInMedium
     const float mist[4] = {environment.mistTop, std::clamp(environment.mistAmount, 0.0f, 1.0f), std::clamp(environment.eyeInMedium, 0.0f, 1.0f), 0.0f};
     bgfx::setUniform(m_uMist, mist);
+    const glm::vec4 shutRoom[2] = {glm::vec4(environment.shutRoomLow, std::clamp(environment.shutRoom, 0.0f, 1.0f)), glm::vec4(environment.shutRoomHigh, 0.0f)};
+    bgfx::setUniform(m_uShutRoom, glm::value_ptr(shutRoom[0]), 2);
     // The fog measured from a point on the ground
     const float fogFrom[4] = {environment.fogFrom.x, environment.fogFrom.z, std::clamp(environment.fogFromAmount, 0.0f, 1.0f), std::max(environment.fogFromReach, 1.0f)};
     bgfx::setUniform(m_uFogFrom, fogFrom);
@@ -561,8 +564,9 @@ SceneRenderer::Look SceneRenderer::LookOf(const Mesh& mesh, const Material& mate
     look.values[1] = {material.metallic, material.roughness, material.soft ? -1.0f : material.reflectivity,
                       material.glass > 0.0f ? -1.0f - std::clamp(material.glass, 0.0f, 1.0f) : CutoutKind(material)};
     look.values[2] = {material.emissive, material.emissiveTextured ? 1.0f : material.emissiveByColour ? 2.0f : 0.0f};
-    look.values[3] = material.organic;
-    look.values[4] = {glm::vec3(material.organicBeat), material.drawnNearer};
+    const bool soiled = material.organic.x <= 0.5f && (material.soil.w > 0.0f || material.soilOver > 0.0f);
+    look.values[3] = soiled ? glm::vec4(0.0f, glm::vec3(material.soil)) : material.organic;
+    look.values[4] = {soiled ? glm::vec3(material.soil.w, material.soilFrom, material.soilOver) : glm::vec3(material.organicBeat), material.drawnNearer};
     look.values[5] = {material.surfaceScale > 0.0f ? 1.0f / material.surfaceScale : 0.0f, std::clamp(material.surfaceKeep, 0.0f, 1.0f),
                       material.surfaceNatural ? 1.0f : 0.0f, material.surfaceOnRest && bgfx::isValid(mesh.restBuffer) ? 2.0f : material.surfaceOnThing ? 1.0f : 0.0f};
     // The steep set
@@ -631,9 +635,7 @@ void SceneRenderer::BindShared()
 
 void SceneRenderer::SetOutput(bool onScreen)
 {
-    const bgfx::Stats* stats = bgfx::getStats();
-    const float output[4] = {m_linearOutput && onScreen ? 1.0f : 0.0f, 0.0f, 1.0f / static_cast<float>(std::max<uint16_t>(stats->width, 1)),
-                             1.0f / static_cast<float>(std::max<uint16_t>(stats->height, 1))};
+    const float output[4] = {m_linearOutput && onScreen ? 1.0f : 0.0f, 0.0f, 1.0f / static_cast<float>(m_outputSize.x), 1.0f / static_cast<float>(m_outputSize.y)};
     bgfx::setUniform(m_uOutput, output);
 }
 

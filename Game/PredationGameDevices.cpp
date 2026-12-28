@@ -360,11 +360,39 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         return true;
     }
-    // A plant's chain
-    if (m_missionPlan.chain && m_mission.stage == MissionState::Stage::Find && !MissionRules::PlantReady(m_mission, m_missionPlan) &&
-        (m_missionPlan.mapGiven || m_mission.found))
+    // The step at the top of what the crew is told to do
+    using Step = Objectives::Kind;
+    Objectives::Graph steps = m_objectives;
+    Objectives::Update(steps, m_mission, m_missionFoundNoPower);
+    const std::vector<int> open = steps.Open();
+    const Step now = open.empty() ? Step::Carry : steps.steps[static_cast<size_t>(open.front())].def->kind;
+    if (m_mission.stage == MissionState::Stage::Find && !m_missionPlan.AtMarkers())
     {
-        if ((m_mission.plant & MissionState::kFueled) == 0u)
+        float yaw = 0.0f;
+        if (now == Step::RestorePower && MissionBreakerAt(at, yaw))
+        {
+            return true;
+        }
+        if (now == Step::Route)
+        {
+            at = m_missionPlan.cabinet + glm::vec3(0.0f, 0.9f, 0.0f);
+            return true;
+        }
+        if (now == Step::Repair)
+        {
+            at = m_missionPlan.fuseBox;
+            return true;
+        }
+        if (now == Step::Code && (m_mission.seen & MissionState::kSeenNote) != 0u && !m_hintRead)
+        {
+            at = m_missionPlan.clue;
+            return true;
+        }
+    }
+    // A plant's chain
+    if ((now == Step::Fuel || now == Step::Prime || now == Step::Valves) && m_mission.stage == MissionState::Stage::Find && (m_missionPlan.mapGiven || m_mission.found))
+    {
+        if (now == Step::Fuel)
         {
             const bool fuelCarried = CrewCarries(m_fuelItem);
             at = fuelCarried ? m_missionPlan.filler : m_missionPlan.fuelCan;
@@ -381,7 +409,7 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
         }
         else
         {
-            at = m_mission.primed < MissionSpec::kPrimeStrokes ? m_missionPlan.pump : m_missionPlan.valves;
+            at = now == Step::Prime ? m_missionPlan.pump : m_missionPlan.valves;
         }
         return true;
     }
@@ -460,14 +488,6 @@ bool PredationGame::ObjectiveTargetRaw(const glm::vec3& here, glm::vec3& at) con
     {
     case MissionState::Stage::Find:
     {
-        // Found dead, the terminal waits on the breaker
-        glm::vec3 panel;
-        float yaw = 0.0f;
-        if (!m_mission.powered && (m_missionFoundNoPower || m_missionPlan.kind == MissionPlan::Kind::Restore) && MissionBreakerAt(panel, yaw))
-        {
-            at = panel;
-            return true;
-        }
         if (!m_missionPlan.mapGiven && !m_mission.found)
         {
             return false;

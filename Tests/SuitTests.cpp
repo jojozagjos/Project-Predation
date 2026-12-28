@@ -301,10 +301,10 @@ TEST_CASE("The suit is no chore: its air lasts, its tears seal, and only what be
     SuitState outside;
     CHECK(run(outside, storm, 60.0f).perSecond == 0.0f);
     CHECK(run(outside, storm, 60.0f).perSecond > 0.0f);
-    SuitConditions coveredStorm = storm;
-    coveredStorm.sheltered = true;
-    SuitState covered;
-    CHECK(run(covered, coveredStorm, 600.0f).perSecond == 0.0f);
+    // Out of it, the dose fades again
+    const float taken = outside.dose;
+    run(outside, shelter, 60.0f);
+    CHECK(outside.dose < taken);
 }
 
 TEST_CASE("What is fitted to a suit makes it better, tier by tier, and never proof", "[player][suit]")

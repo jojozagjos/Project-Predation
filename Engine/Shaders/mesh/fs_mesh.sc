@@ -27,6 +27,8 @@ uniform vec4 u_ambientSky;      // rgb = light from above
 uniform vec4 u_ambientGround;   // rgb = bounce from below
 uniform vec4 u_fogColor;
 uniform vec4 u_mist;
+// A room shut off from outside: its low and high corners, w of the first how far it is shut
+uniform vec4 u_shutRoom[2];
 uniform vec4 u_fogFrom;
 uniform vec4 u_deck;            // the cloud deck over the place (cloud_deck.sh)
 uniform vec4 u_farColor;
@@ -176,7 +178,8 @@ vec2 MarkAt(vec2 at, float close)
 // The lamps' shadows
 uniform vec4 u_lampShadowParams;
 // Living tissue (Material::organic)
-uniform vec4 u_organic;
+uniform vec4 u_organic;     // Not tissue, yzw = the colour of what it has picked up (Material::soil)
+uniform vec4 u_organicBeat; // and how far up that has come, the height it is from, and how much is all over
 SAMPLER2D(s_lampShadow, 6);
 
 // The lamps, clustered (the main view)
@@ -540,7 +543,9 @@ vec3 shadeLight(vec4 posRange, vec4 colorIntensity, vec4 dirInner, vec4 outerOn,
 	vec3 Hp = normalize(Lp + V);
 	float NoHp = max(dot(N, Hp), 0.0);
 	float VoHp = max(dot(V, Hp), 0.0);
-	float Dp = distributionGGX(NoHp, roughness);
+	// Given back as wide as the lamp is, not as a point
+	float broad = sqrt(min(roughness * roughness + 0.32 * outerOn.z / max(distance, 0.3), 1.0));
+	float Dp = distributionGGX(NoHp, broad);
 	float Visp = visibilitySmith(NoV, NoLp, roughness);
 	vec3 Fp = fresnelSchlick(f0, VoHp);
 	float reaches = lampLit;
@@ -1155,6 +1160,9 @@ void main()
 	skySlack = mix(min(skySlack, 0.2), skySlack, smoothstep(0.3, 0.7, abs(N.y)));
 	// Grass by the sky straight over it alone
 	float skyReaches = skyReaching(v_worldPos, u_materialParams.w > 1.5 ? vec3(0.0, 1.0, 0.0) : N, skySlack);
+	vec3 roomLow = step(u_shutRoom[0].xyz, v_worldPos);
+	vec3 roomHigh = step(v_worldPos, u_shutRoom[1].xyz);
+	skyReaches *= 1.0 - u_shutRoom[0].w * roomLow.x * roomLow.y * roomLow.z * roomHigh.x * roomHigh.y * roomHigh.z;
 	// A pane mirrors all that lies in front of it, not what stands over one spot of it
 	bool pane = u_materialParams.w < -0.5;
 	if (pane)
@@ -1246,6 +1254,17 @@ void main()
 		albedo = mix(albedo, u_marks[2].rgb, snow);
 		roughness = mix(roughness, mix(0.92, 0.75, u_marks[2].w), snow);
 		metallic = mix(metallic, 0.0, snow);
+	}
+	// Picked up walking and crawling, thickest at the feet
+	if (u_organic.x < 0.5 && u_organicBeat.x + u_organicBeat.z > 0.001)
+	{
+		float up = v_worldPos.y - u_organicBeat.y;
+		float loose = SurfaceClouds(v_texcoord0 * 9.0);
+		float low = u_organicBeat.x * (1.0 - smoothstep(0.05, 0.12 + 1.0 * u_organicBeat.x, up + 0.22 * (loose - 0.5)));
+		float soil = 0.85 * clamp(max(low, u_organicBeat.z * mix(0.45, 1.0, loose)), 0.0, 1.0);
+		albedo = mix(albedo, u_organic.yzw, soil);
+		roughness = mix(roughness, 0.92, soil);
+		metallic *= 1.0 - soil;
 	}
 	// Glass out in the weather (not the panes indoors): beads and runs of rain on it, frost in the cold
 	float paneFrost = 0.0;

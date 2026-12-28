@@ -316,6 +316,19 @@ int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phy
     return index;
 }
 
+void WorldObjects::ShowAmmoLeft(Scene& scene, const AmmoCrate& crate)
+{
+    const int lit = crate.loads < 0 ? static_cast<int>(crate.lamps.size()) : crate.loads;
+    for (size_t lamp = 0; lamp < crate.lamps.size(); ++lamp)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(crate.lamps[lamp]))
+        {
+            renderer->castsShadow = false;
+            renderer->material.emissive = static_cast<int>(lamp) < lit ? glm::vec3(0.12f, 1.0f, 0.25f) * 1.6f : glm::vec3(0.0f);
+        }
+    }
+}
+
 int WorldObjects::AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
                                float yaw, int loads)
 {
@@ -332,6 +345,18 @@ int WorldObjects::AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     crate.loads = loads;
     crate.body = physics.CreateBox({crateSize.x * 0.5f, crateSize.y * 0.5f, crateSize.z * 0.5f},
                       MakeTransform(position + glm::vec3(0.0f, crateSize.y * 0.5f, 0.0f), yaw), BodyMotion::Static);
+
+    // Its count, on the front
+    const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    for (size_t lamp = 0; lamp < crate.lamps.size(); ++lamp)
+    {
+        Transform at;
+        at.rotation = turn * glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+        at.position = position + turn * glm::vec3(0.06f * (1.0f - static_cast<float>(lamp)), 0.3f, -crateSize.z * 0.5f - 0.003f);
+        crate.lamps[lamp] = scene.CreateMeshEntity("ammo_crate_lamp", at, meshes.Upload(Primitives::Cylinder(0.014f, 0.012f, 16), "ammo_crate_lamp"),
+                                                   Material::Diffuse({0.05f, 0.06f, 0.05f}, 0.4f));
+    }
+    ShowAmmoLeft(scene, crate);
 
     const auto index = static_cast<int>(m_ammoCrates.size());
     m_ammoCrates.push_back(crate);
@@ -420,7 +445,6 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
             m_doors[first + i].partner = static_cast<int>(first) + partner;
         }
     }
-    // By each airlock door, on each side of the wall it is in
     for (size_t i = first; i < m_doors.size(); ++i)
     {
         Door& door = m_doors[i];
@@ -429,34 +453,12 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
             continue;
         }
         const PlacedDoor& placed = placements.doors[i - first];
-        const glm::vec3 along{std::cos(door.closedYaw), 0.0f, -std::sin(door.closedYaw)};
-        const glm::vec3 normal{along.z, 0.0f, -along.x};
-        // Beside its frame at its top corner, away from its hinge
-        const glm::vec3 middle = door.hinge + along * (placed.width + 0.32f) + glm::vec3(0.0f, placed.height - 0.1f, 0.0f);
-        static const MeshData kHousing = Primitives::Box({0.16f, 0.09f, 0.06f});
-        static const MeshData kLens = Primitives::Ellipsoid({0.055f, 0.035f, 0.035f}, 12, 8);
-        const MeshHandle housing = meshes.Upload(kHousing, "airlock_lamp_housing");
-        const MeshHandle lens = meshes.Upload(kLens, "airlock_lamp_lens");
-        for (int s = 0; s < 2; ++s)
+        door.outside = placed.outside;
+        door.air = placed.outside ? 1.0f : 0.0f;
+        FitAirlock(scene, meshes, physics, interactions, static_cast<int>(i), placed.width);
+        if (placed.outside && !m_doors[static_cast<size_t>(door.partner)].outside)
         {
-            const glm::vec3 out = normal * (s == 0 ? 1.0f : -1.0f);
-            const RayHit wall = physics.RayCastStatic(middle + out * 0.9f, -out, 0.9f);
-            if (!wall || glm::dot(wall.normal, out) < 0.7f)
-            {
-                door.lampAt[s] = middle + out * 0.15f;
-                continue;
-            }
-            const glm::vec3 face = wall.position;
-            Transform transform;
-            transform.position = face + out * 0.03f;
-            transform.rotation = glm::angleAxis(std::atan2(out.x, out.z), glm::vec3(0.0f, 1.0f, 0.0f));
-            door.lampHousings[s] = scene.CreateMeshEntity("airlock_lamp_housing", transform, housing, kHatchMaterial);
-            transform.position = face + out * 0.065f;
-            Material glow = Material::Diffuse(glm::vec3(0.9f), 0.3f);
-            door.lamps[s] = scene.CreateMeshEntity("airlock_lamp", transform, lens, glow);
-            door.lampAt[s] = transform.position;
-            MarkLevel(scene, door.lamps[s]);
-            MarkLevel(scene, door.lampHousings[s]);
+            FitChamber(scene, meshes, physics, door.partner, static_cast<int>(i), placed.width);
         }
     }
     for (const PlacedThing& locker : placements.lockers)
@@ -533,9 +535,8 @@ void WorldObjects::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physic
         AddLocker(scene, meshes, physics, interactions, position, 0.0f);
     }
 
-    // Ammunition crates, at either end of the equipment bench
+    // Ammunition crates, either side of the loadout
     {
-        // On the floor in front of the bench
         const glm::vec3 cratePositions[] = {{kEquipmentBayX - 1.5f, 0.0f, kBayZ + 0.3f},
                                             {kEquipmentBayX + 1.5f, 0.0f, kBayZ + 0.3f}, LabSpec::kAmmo};
 
@@ -544,32 +545,6 @@ void WorldObjects::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physic
             AddAmmoCrate(scene, meshes, physics, interactions, position, 0.0f);
         }
     }
-
-    // Loose items, laid out along both equipment benches in one row each
-    const auto layOut = [&](float centreX, float top, float z)
-    {
-        int laid = 0;
-        for (const ItemDefinition& definition : items.All())
-        {
-            laid += definition.id != kInvalidItem && definition.benchCount > 0 ? 1 : 0;
-        }
-        // Closer together as there are more of them, to stay on the bench
-        const float kSpacing = std::min(0.62f, 4.8f / static_cast<float>(std::max(laid - 1, 1)));
-        float x = centreX - kSpacing * static_cast<float>(std::max(laid - 1, 0)) * 0.5f;
-        for (const ItemDefinition& definition : items.All())
-        {
-            if (definition.id == kInvalidItem || definition.benchCount <= 0)
-            {
-                continue;
-            }
-            // Standing on the bench
-            SpawnPickup(scene, meshes, physics, interactions, items, definition.id, definition.benchCount,
-                        {x, top + definition.size.y * 0.5f + 0.005f, z}, glm::vec3(0.0f));
-            x += kSpacing;
-        }
-    };
-    layOut(kEquipmentBayX, kBenchTop, kBayZ + 1.3f);
-    layOut(LabSpec::kBench.x, LabSpec::kBenchTop, LabSpec::kBench.z);
 
     PRED_LOG_INFO(Gameplay, "World objects: {} doors, {} pickups, {} hiding spots", m_doors.size(),
                   m_pickups.size(), m_hidingSpots.size());
@@ -814,10 +789,167 @@ void WorldObjects::FollowNetworkState(PhysicsWorld& physics, float dt)
     }
 }
 
-void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions,
-                          float dt)
+float WorldObjects::Chamber::Cycling(const std::vector<Door>& doors) const
 {
-    // An airlock's warning lights, over both its doors
+    const Door& in = doors[static_cast<size_t>(inner)];
+    const Door& out = doors[static_cast<size_t>(outer)];
+    if (in.angle != in.closedYaw || out.angle != out.closedYaw)
+    {
+        return -1.0f;
+    }
+    return in.openIn > kAirlockBolts ? in.air : out.openIn > kAirlockBolts ? out.air : -1.0f;
+}
+
+bool WorldObjects::Chamber::Filling(const std::vector<Door>& doors) const
+{
+    return doors[static_cast<size_t>(inner)].openIn >= 0.0f;
+}
+
+void WorldObjects::FitAirlock(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, int index, float width)
+{
+    Door& door = m_doors[static_cast<size_t>(index)];
+    const glm::vec3 along{std::cos(door.closedYaw), 0.0f, -std::sin(door.closedYaw)};
+    const glm::vec3 normal{along.z, 0.0f, -along.x};
+    constexpr float kHigh = 1.32f;
+    int stations = 0;
+    for (int s = 0; s < 2; ++s)
+    {
+        const glm::vec3 out = normal * (s == 0 ? 1.0f : -1.0f);
+        // Beside it, away from its hinge or the wall it slides into; or the other side, where there is no wall there
+        for (const float beside : {width + 0.36f, -0.36f})
+        {
+            if (beside < 0.0f && door.slides)
+            {
+                continue;
+            }
+            const glm::vec3 middle = door.hinge + along * beside + glm::vec3(0.0f, kHigh, 0.0f);
+            // The whole of its back on one wall, and nothing in front of it
+            bool fits = true;
+            glm::vec3 face{0.0f};
+            for (const glm::vec2 corner : {glm::vec2(0.0f, 0.0f), glm::vec2(-0.15f, -0.28f), glm::vec2(0.15f, -0.28f), glm::vec2(-0.12f, 0.74f), glm::vec2(0.12f, 0.74f)})
+            {
+                const glm::vec3 at = middle + along * corner.x + glm::vec3(0.0f, corner.y, 0.0f);
+                const RayHit wall = physics.RayCastStatic(at + out * 0.75f, -out, 0.75f);
+                if (!wall || glm::dot(wall.normal, out) < 0.7f)
+                {
+                    fits = false;
+                    break;
+                }
+                if (corner == glm::vec2(0.0f))
+                {
+                    face = wall.position;
+                }
+                fits = fits && std::abs(glm::dot(wall.position - face, out)) < 0.02f;
+            }
+            if (!fits)
+            {
+                continue;
+            }
+            Station& station = door.stations[s];
+            station.rest.position = face;
+            station.rest.rotation = glm::angleAxis(std::atan2(-out.x, -out.z), glm::vec3(0.0f, 1.0f, 0.0f));
+            const std::vector<PropKit::Part>& model = PropKit::Find("airlock_station");
+            station.parts = DrawModel(scene, meshes, "airlock_station", station.rest, glm::mat4(1.0f), "airlock_station");
+            for (size_t p = 0; p < model.size() && p < station.parts.size(); ++p)
+            {
+                if (model[p].moves == "needle")
+                {
+                    station.needle = station.parts[p];
+                    station.needleAt = model[p].pivot;
+                }
+                else if (model[p].moves == "lever")
+                {
+                    station.levers.push_back(station.parts[p]);
+                    station.leverAt = model[p].pivot;
+                }
+                else if (model[p].moves == "lamp")
+                {
+                    station.lamp = station.parts[p];
+                }
+                else if (model[p].moves.empty() && !station.handle.IsValid())
+                {
+                    station.handle = station.parts[p];
+                }
+            }
+            if (!station.handle.IsValid())
+            {
+                station.handle = station.parts.front();
+            }
+            station.reads = door.outside ? 1.0f - door.air : door.air;
+            Interactable interactable;
+            interactable.entity = station.handle;
+            interactable.kind = InteractionKind::Door;
+            interactable.verb = "Open";
+            interactable.name = "";
+            interactable.payload = index;
+            interactable.range = 2.2f;
+            interactable.boxMin = {-0.17f, -0.3f, -0.22f};
+            interactable.boxMax = {0.17f, 0.3f, 0.02f};
+            interactions.Register(interactable);
+            ++stations;
+            break;
+        }
+    }
+    // Worked by its levers, not by hand, where there is one on each side
+    if (stations == 2)
+    {
+        interactions.Unregister(door.entity);
+    }
+}
+
+void WorldObjects::FitChamber(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, int inner, int outer, float width)
+{
+    const Door& in = m_doors[static_cast<size_t>(inner)];
+    const Door& out = m_doors[static_cast<size_t>(outer)];
+    const auto doorway = [&](const Door& door) { return door.hinge + glm::vec3(std::cos(door.closedYaw), 0.0f, -std::sin(door.closedYaw)) * (width * 0.5f); };
+    const glm::vec3 from = doorway(in);
+    const glm::vec3 to = doorway(out);
+    if (glm::distance(from, to) < 0.5f)
+    {
+        return;
+    }
+    Chamber chamber;
+    chamber.inner = inner;
+    chamber.outer = outer;
+    chamber.middle = (from + to) * 0.5f;
+    const glm::vec3 through = glm::normalize(glm::vec3(to.x - from.x, 0.0f, to.z - from.z));
+    chamber.across = {through.z, 0.0f, -through.x};
+    for (int s = 0; s < 2; ++s)
+    {
+        const glm::vec3 way = chamber.across * (s == 0 ? -1.0f : 1.0f);
+        const glm::vec3 low = chamber.middle + glm::vec3(0.0f, 0.44f, 0.0f);
+        const RayHit wall = physics.RayCastStatic(low, way, 6.0f);
+        chamber.vents[s] = wall ? wall.position : low + way * 1.5f;
+    }
+    // Out from the middle, where the room's own lamp hangs
+    const glm::vec3 under = chamber.middle + through * (glm::distance(from, to) * 0.22f);
+    const RayHit ceiling = physics.RayCastStatic(under + glm::vec3(0.0f, 1.0f, 0.0f), {0.0f, 1.0f, 0.0f}, 4.0f);
+    chamber.beacon = under + glm::vec3(0.0f, 2.5f, 0.0f);
+    if (ceiling)
+    {
+        chamber.beacon = ceiling.position - glm::vec3(0.0f, 0.012f, 0.0f);
+        Transform at;
+        at.position = chamber.beacon;
+        chamber.parts = DrawModel(scene, meshes, "airlock_beacon", at, glm::mat4(1.0f), "airlock_beacon");
+        const std::vector<PropKit::Part>& model = PropKit::Find("airlock_beacon");
+        for (size_t p = 0; p < model.size() && p < chamber.parts.size(); ++p)
+        {
+            if (model[p].moves == "lamp")
+            {
+                chamber.lamp = chamber.parts[p];
+            }
+            // Its own light is inside it
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(chamber.parts[p]))
+            {
+                renderer->castsShadow = false;
+            }
+        }
+    }
+    m_chambers.push_back(std::move(chamber));
+}
+
+void WorldObjects::UpdateAirlocks(Scene& scene, InteractionSystem& interactions, float dt)
+{
     m_clock += dt;
     for (Door& door : m_doors)
     {
@@ -825,31 +957,85 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
         {
             continue;
         }
-        const Door& other = m_doors[static_cast<size_t>(door.partner)];
-        const bool cycling = door.openIn >= 0.0f || other.openIn >= 0.0f;
-        const glm::vec3 colour = cycling ? glm::vec3(3.2f, 0.18f, 0.08f) * (0.25f + 0.75f * (0.5f + 0.5f * std::sin(m_clock * 9.0f)))
-                                 : door.angle != door.closedYaw ? glm::vec3(0.2f, 2.4f, 0.5f)
-                                                                : glm::vec3(0.9f, 0.5f, 0.06f);
-        for (const Entity lamp : door.lamps)
+        Door& other = m_doors[static_cast<size_t>(door.partner)];
+        if (door.openIn >= 0.0f && other.angle == other.closedYaw && door.angle == door.closedYaw)
         {
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(lamp))
-            {
-                renderer->material.emissive = colour;
-            }
-        }
-    }
-    for (Door& door : m_doors)
-    {
-        // Waiting to open, an airlock's door
-        if (door.openIn >= 0.0f)
-        {
-            const Door* other = door.partner >= 0 && static_cast<size_t>(door.partner) < m_doors.size() ? &m_doors[static_cast<size_t>(door.partner)] : nullptr;
-            door.openIn = other != nullptr && other->angle != other->closedYaw ? std::max(door.openIn, kAirlockCycle * 0.5f) : door.openIn - dt;
+            door.openIn -= dt;
+            door.air = std::max(door.air, 1.0f - std::max(door.openIn - kAirlockBolts, 0.0f) / kAirlockCycle);
+            other.air = 1.0f - door.air;
             if (door.openIn < 0.0f)
             {
+                door.air = 1.0f;
+                other.air = 0.0f;
                 door.target = door.openYaw;
             }
         }
+        const bool waiting = door.openIn >= 0.0f;
+        const bool cycling = waiting || other.openIn >= 0.0f;
+        const float beat = 0.5f + 0.5f * std::sin(m_clock * 8.0f);
+        const glm::vec3 colour = cycling ? glm::vec3(3.4f, 1.3f, 0.08f) * (0.15f + 0.85f * beat)
+                                 : door.angle != door.closedYaw || door.air > 0.999f ? glm::vec3(0.16f, 2.2f, 0.4f)
+                                                                                    : glm::vec3(2.4f, 0.1f, 0.05f);
+        const bool thrown = waiting || door.target != door.closedYaw;
+        const float inside = door.outside ? other.air : door.air;
+        for (Station& station : door.stations)
+        {
+            if (station.parts.empty())
+            {
+                continue;
+            }
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(station.lamp))
+            {
+                renderer->material.baseColor = glm::min(colour * 0.35f, glm::vec3(0.8f));
+                renderer->material.emissive = colour;
+            }
+            station.thrown += std::clamp((thrown ? 1.0f : 0.0f) - station.thrown, -5.0f * dt, 5.0f * dt);
+            station.reads += std::clamp(inside - station.reads, -1.5f * dt, 1.5f * dt);
+            const float shake = cycling && other.angle == other.closedYaw ? 1.6f * std::sin(m_clock * 41.0f) * std::sin(m_clock * 17.0f) : 0.0f;
+            const auto turned = [&](const glm::vec3& pivot, const glm::quat& turn)
+            {
+                Transform at = station.rest;
+                at.rotation = station.rest.rotation * turn;
+                at.position = station.rest.position + station.rest.rotation * (pivot - turn * pivot);
+                return at;
+            };
+            if (Transform* needle = scene.GetTransform(station.needle))
+            {
+                *needle = turned(station.needleAt, glm::angleAxis(glm::radians(glm::mix(-115.0f, 105.0f, station.reads) + shake), glm::vec3(0.0f, 0.0f, 1.0f)));
+            }
+            const float swung = glm::smoothstep(0.0f, 1.0f, station.thrown);
+            const glm::quat pull = glm::angleAxis(glm::radians(glm::mix(48.0f, -48.0f, swung)), glm::vec3(1.0f, 0.0f, 0.0f));
+            for (const Entity part : station.levers)
+            {
+                if (Transform* lever = scene.GetTransform(part))
+                {
+                    *lever = turned(station.leverAt, pull);
+                }
+            }
+            if (Interactable* interactable = interactions.Find(station.handle))
+            {
+                interactable->verb = door.IsOpen() ? "Close" : "Open";
+            }
+        }
+    }
+    for (Chamber& chamber : m_chambers)
+    {
+        const bool cycling = m_doors[static_cast<size_t>(chamber.inner)].openIn >= 0.0f || m_doors[static_cast<size_t>(chamber.outer)].openIn >= 0.0f;
+        chamber.turning += std::clamp((cycling ? 1.0f : 0.0f) - chamber.turning, -2.5f * dt, 5.0f * dt);
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(chamber.lamp))
+        {
+            renderer->material.baseColor = {0.55f, 0.2f, 0.02f};
+            renderer->material.emissive = glm::vec3(3.4f, 1.35f, 0.1f) * chamber.turning;
+        }
+    }
+}
+
+void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions,
+                          float dt)
+{
+    UpdateAirlocks(scene, interactions, dt);
+    for (Door& door : m_doors)
+    {
         if (door.IsMoving())
         {
             // A heavy door
@@ -961,7 +1147,7 @@ bool WorldObjects::ToggleDoor(int index, InteractionSystem& interactions)
     return true;
 }
 
-void WorldObjects::SetDoorOpen(int index, bool open, InteractionSystem& interactions)
+void WorldObjects::SetDoorOpen(int index, bool open, InteractionSystem& interactions, bool settled)
 {
     Door* door = GetDoor(index);
     if (door == nullptr)
@@ -976,9 +1162,22 @@ void WorldObjects::SetDoorOpen(int index, bool open, InteractionSystem& interact
         {
             other->target = other->closedYaw;
             other->openIn = -1.0f;
-            door->target = door->closedYaw;
-            door->openIn = kAirlockCycle;
             door->locked = false;
+            if (settled)
+            {
+                door->air = 1.0f;
+                other->air = 0.0f;
+                other->angle = other->closedYaw;
+                door->angle = door->target = door->openYaw;
+                return;
+            }
+            if (door->IsOpen())
+            {
+                door->target = door->openYaw;
+                return;
+            }
+            door->target = door->closedYaw;
+            door->openIn = kAirlockBolts + kAirlockCycle * (1.0f - door->air);
             return;
         }
     }
@@ -1022,7 +1221,7 @@ WorldObjects::AmmoCrate* WorldObjects::GetAmmoCrate(int index)
     return &m_ammoCrates[static_cast<size_t>(index)];
 }
 
-bool WorldObjects::DrawFromAmmoCrate(int index, int loads, InteractionSystem& interactions)
+bool WorldObjects::DrawFromAmmoCrate(int index, int loads, InteractionSystem& interactions, Scene& scene)
 {
     AmmoCrate* crate = GetAmmoCrate(index);
     if (crate == nullptr || crate->loads == 0)
@@ -1033,6 +1232,8 @@ bool WorldObjects::DrawFromAmmoCrate(int index, int loads, InteractionSystem& in
     {
         crate->loads = std::max(crate->loads - loads, 0);
     }
+
+    ShowAmmoLeft(scene, *crate);
 
     // The lid tips open and falls shut again on its own
     crate->lidTarget = glm::radians(62.0f);
@@ -1059,10 +1260,16 @@ void WorldObjects::RemoveDoorsFrom(Scene& scene, PhysicsWorld& physics, Interact
     {
         Door& door = m_doors[i];
         interactions.Unregister(door.entity);
-        for (int s = 0; s < 2; ++s)
+        for (const Station& station : door.stations)
         {
-            scene.Destroy(door.lamps[s]);
-            scene.Destroy(door.lampHousings[s]);
+            if (station.handle.IsValid())
+            {
+                interactions.Unregister(station.handle);
+            }
+            for (const Entity part : station.parts)
+            {
+                scene.Destroy(part);
+            }
         }
         physics.DestroyBody(door.body);
         for (const Entity part : door.parts)
@@ -1071,6 +1278,17 @@ void WorldObjects::RemoveDoorsFrom(Scene& scene, PhysicsWorld& physics, Interact
         }
         scene.Destroy(door.entity);
     }
+    for (const Chamber& chamber : m_chambers)
+    {
+        if (static_cast<size_t>(chamber.inner) >= first)
+        {
+            for (const Entity part : chamber.parts)
+            {
+                scene.Destroy(part);
+            }
+        }
+    }
+    std::erase_if(m_chambers, [&](const Chamber& chamber) { return static_cast<size_t>(chamber.inner) >= first; });
     m_doors.resize(std::min(first, m_doors.size()));
 }
 
@@ -1101,6 +1319,10 @@ void WorldObjects::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
     {
         interactions.Unregister(crate.entity);
         physics.DestroyBody(crate.body);
+        for (const Entity lamp : crate.lamps)
+        {
+            scene.Destroy(lamp);
+        }
         for (const std::vector<Entity>* parts : {&crate.lidParts, &crate.parts})
         {
             for (const Entity part : *parts)

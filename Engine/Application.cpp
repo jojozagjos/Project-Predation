@@ -38,6 +38,7 @@ CVar<int> cv_height{"r.height", 900, "Window height", CVarFlags::Archive};
 CVar<bool> cv_fullscreen{"r.fullscreen", false, "Fullscreen window (applied at startup)", CVarFlags::Archive};
 CVar<bool> cv_vsync{"r.vsync", true, "Vertical sync", CVarFlags::Archive};
 CVar<int> cv_msaa{"r.msaa", 0, "MSAA samples: 0, 2, 4, 8, 16", CVarFlags::Archive};
+CVar<float> cv_scale{"r.scale", 1.0f, "How big the world is drawn, as a share of the window (0.4 to 1); menus and words stay sharp", CVarFlags::Archive};
 // A cap on the frame rate, 0 for none
 CVar<int> cv_maxFps{"r.max_fps", 0, "Most frames a second, 0 for no limit", CVarFlags::Archive};
 CVar<bool> cv_muteUnfocused{"audio.mute_unfocused", false, "Silence the game while its window is behind another",
@@ -309,11 +310,15 @@ int Application::Run(Game& game, int argc, char** argv)
         {
             PRED_PROFILE_SCOPE("Render");
             // Into post-processing's target when it has one
+            const float scale = std::clamp(cv_scale.Get(), 0.4f, 1.0f);
+            const int sceneWidth = std::max(static_cast<int>(std::lround(static_cast<float>(m_renderer.Width()) * scale)), 1);
+            const int sceneHeight = std::max(static_cast<int>(std::lround(static_cast<float>(m_renderer.Height()) * scale)), 1);
             const bgfx::FrameBufferHandle sceneTarget =
-                m_postProcess.Prepare(m_renderer.Width(), m_renderer.Height(), m_renderer.Msaa());
-            m_renderer.SetSceneTarget(sceneTarget);
+                m_postProcess.Prepare(sceneWidth, sceneHeight, m_renderer.Msaa(), m_renderer.Width(), m_renderer.Height());
+            m_renderer.SetSceneTarget(sceneTarget, sceneWidth, sceneHeight);
             m_renderer.SetJitter(m_postProcess.NextJitter());
             m_sceneRenderer.SetLinearOutput(bgfx::isValid(sceneTarget));
+            m_sceneRenderer.SetOutputSize(m_renderer.SceneWidth(), m_renderer.SceneHeight());
             m_skyRenderer.SetLinearOutput(bgfx::isValid(sceneTarget));
             m_renderer.BeginFrame();
             m_sceneRenderer.SetEye(m_renderer.Eye());

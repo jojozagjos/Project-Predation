@@ -1265,7 +1265,7 @@ void PredationGame::UpdateWater()
     }
 }
 
-void PredationGame::UpdateLockouts(float dt)
+void PredationGame::UpdateLockouts()
 {
     // Each lockout as full of the sea as its doors have it (SiteMap::Lockout)
     const std::vector<SiteMap::Lockout>& lockouts = m_facility.Lockouts();
@@ -1279,41 +1279,35 @@ void PredationGame::UpdateLockouts(float dt)
         {
             continue;
         }
-        const WorldObjects::Door& in = doors[inner];
-        const WorldObjects::Door& out = doors[outer];
-        float level = lockout.level;
-        if (out.angle != out.closedYaw)
+        m_facility.SetLockoutLevel(k, doors[outer].air);
+    }
+    // No daylight into the nearest airlock but by its outer door
+    Environment& environment = m_scene.GetEnvironment();
+    environment.shutRoom = 0.0f;
+    float nearest = 30.0f;
+    for (const SiteMap::Lockout& room : m_facility.Airlocks())
+    {
+        const size_t outer = m_facilityDoorsFirst + room.outer;
+        const float away = glm::distance(m_renderEye, glm::clamp(m_renderEye, room.min, room.max));
+        if (outer >= doors.size() || away >= nearest)
         {
-            level = 1.0f;
+            continue;
         }
-        else if (in.angle != in.closedYaw)
-        {
-            level = 0.0f;
-        }
-        else if (out.openIn >= 0.0f)
-        {
-            level = std::max(level, 1.0f - out.openIn / WorldObjects::kAirlockCycle);
-        }
-        else if (in.openIn >= 0.0f)
-        {
-            level = std::min(level, in.openIn / WorldObjects::kAirlockCycle);
-        }
-        else
-        {
-            // Both shut and nothing cycling
-            level = std::max(level - dt / WorldObjects::kAirlockCycle, 0.0f);
-        }
-        m_facility.SetLockoutLevel(k, level);
+        nearest = away;
+        const WorldObjects::Door& door = doors[outer];
+        environment.shutRoomLow = room.min - glm::vec3(0.12f);
+        environment.shutRoomHigh = room.max + glm::vec3(0.12f);
+        environment.shutRoom = 1.0f - std::clamp(std::abs(door.angle - door.closedYaw) / std::max(std::abs(door.openYaw - door.closedYaw), 1e-3f), 0.0f, 1.0f);
     }
 }
 
 void PredationGame::UpdateAirlocks(float dt)
 {
-    // An airlock shuts the door behind whoever has come into it by it
-    const std::vector<SiteMap::Lockout>& airlocks = m_facility.Airlocks();
+    // An airlock shuts the door behind whoever has come in by it or gone away from it
+    const std::vector<WorldObjects::Chamber>& airlocks = m_world.Chambers();
     m_airlockHeld.resize(airlocks.size(), 0.0f);
     m_airlockOpen.resize(airlocks.size(), 0);
-    if (m_sessionMode == SessionMode::Client || !m_facility.Built())
+    if (m_sessionMode == SessionMode::Client || airlocks.empty())
     {
         return;
     }
@@ -1329,18 +1323,17 @@ void PredationGame::UpdateAirlocks(float dt)
             people.push_back(remote.position);
         }
     }
+    std::vector<glm::vec3> creatures;
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        creatures.push_back(creature->Position());
+    }
     const std::vector<WorldObjects::Door>& doors = m_world.Doors();
     for (size_t k = 0; k < airlocks.size(); ++k)
     {
-        const SiteMap::Lockout& airlock = airlocks[k];
-        const size_t inner = m_facilityDoorsFirst + airlock.inner;
-        const size_t outer = m_facilityDoorsFirst + airlock.outer;
-        if (inner >= doors.size() || outer >= doors.size())
-        {
-            continue;
-        }
-        const WorldObjects::Door& in = doors[inner];
-        const WorldObjects::Door& out = doors[outer];
+        const WorldObjects::Chamber& airlock = airlocks[k];
+        const WorldObjects::Door& in = doors[static_cast<size_t>(airlock.inner)];
+        const WorldObjects::Door& out = doors[static_cast<size_t>(airlock.outer)];
         const bool inOpen = std::abs(in.target - in.closedYaw) > 1e-3f;
         const bool outOpen = std::abs(out.target - out.closedYaw) > 1e-3f;
         // Exactly one open and nothing cycling
@@ -1351,29 +1344,43 @@ void PredationGame::UpdateAirlocks(float dt)
             continue;
         }
         const WorldObjects::Door& open = inOpen ? in : out;
+        const glm::vec3 along{std::cos(open.closedYaw), 0.0f, -std::sin(open.closedYaw)};
+        const glm::vec3 doorway = open.hinge + along * open.panelOffset.x;
+        const glm::vec2 through = glm::normalize(glm::vec2(-airlock.across.z, airlock.across.x));
+        const float halfDeep = std::abs(glm::dot(glm::vec2(doorway.x - airlock.middle.x, doorway.z - airlock.middle.z), through));
+        const float halfWide = glm::distance(airlock.vents[0], airlock.vents[1]) * 0.5f;
+        const glm::vec3 vents = (airlock.vents[0] + airlock.vents[1]) * 0.5f;
         bool inside = false;
         bool near = false;
+        bool about = false;
         for (const glm::vec3& at : people)
         {
-            const bool within = at.x > airlock.min.x + 0.2f && at.x < airlock.max.x - 0.2f && at.z > airlock.min.z + 0.2f && at.z < airlock.max.z - 0.2f &&
-                                at.y > airlock.min.y - 0.5f && at.y < airlock.max.y;
-            inside = inside || within;
-            near = near || glm::distance(glm::vec2(at.x, at.z), glm::vec2(open.hinge.x, open.hinge.z)) < 1.7f;
+            const glm::vec2 off{at.x - vents.x, at.z - vents.z};
+            inside = inside || (std::abs(glm::dot(off, through)) < halfDeep - 0.2f && std::abs(glm::dot(off, glm::vec2(airlock.across.x, airlock.across.z))) < halfWide - 0.1f &&
+                                at.y > airlock.middle.y - 0.5f && at.y < airlock.middle.y + 3.0f);
+            const float away = glm::distance(glm::vec2(at.x, at.z), glm::vec2(doorway.x, doorway.z));
+            near = near || (away < 1.35f && std::abs(at.y - doorway.y) < 2.5f);
+            about = about || (away < 5.0f && std::abs(at.y - doorway.y) < 3.0f);
+        }
+        for (const glm::vec3& at : creatures)
+        {
+            near = near || (glm::distance(glm::vec2(at.x, at.z), glm::vec2(doorway.x, doorway.z)) < 2.0f && std::abs(at.y - doorway.y) < 2.5f);
         }
         // Which way it was opened
         if (m_airlockOpen[k] == 0)
         {
             m_airlockOpen[k] = inside ? 2 : 1;
         }
-        m_airlockHeld[k] = m_airlockOpen[k] == 1 && inside && !near ? m_airlockHeld[k] + dt : 0.0f;
-        if (m_airlockHeld[k] < 2.0f)
+        const bool cameIn = m_airlockOpen[k] == 1 && inside;
+        const bool left = !inside && !about;
+        m_airlockHeld[k] = (cameIn || left) && !near ? m_airlockHeld[k] + dt : 0.0f;
+        if (m_airlockHeld[k] < (cameIn ? 1.0f : 4.0f))
         {
             continue;
         }
         m_airlockHeld[k] = 0.0f;
-        const int index = static_cast<int>(inOpen ? inner : outer);
+        const int index = inOpen ? airlock.inner : airlock.outer;
         m_world.SetDoorOpen(index, false, m_interactions);
-        PlaySound(m_sounds.door.Pick(), open.hinge, 0.8f);
         if (m_sessionMode == SessionMode::Host)
         {
             WorldEventMessage event;
@@ -1381,6 +1388,99 @@ void PredationGame::UpdateAirlocks(float dt)
             event.index = static_cast<uint16_t>(index);
             event.flag = false;
             m_host.Broadcast(event);
+        }
+    }
+}
+
+float PredationGame::AirlockEmptied(const glm::vec3& at) const
+{
+    for (const SiteMap::Lockout& airlock : m_facility.Airlocks())
+    {
+        if (glm::all(glm::greaterThan(at, airlock.min)) && glm::all(glm::lessThan(at, airlock.max)))
+        {
+            const WorldObjects::Door* outer = m_facilityDoorsFirst + airlock.outer < m_world.Doors().size() ? &m_world.Doors()[m_facilityDoorsFirst + airlock.outer] : nullptr;
+            return outer != nullptr ? outer->air : 0.0f;
+        }
+    }
+    return 0.0f;
+}
+
+void PredationGame::AirlockLights(std::vector<PunctualLight>& lights) const
+{
+    for (const WorldObjects::Chamber& airlock : m_world.Chambers())
+    {
+        if (airlock.turning < 0.01f || glm::distance(airlock.beacon, m_renderEye) > 40.0f)
+        {
+            continue;
+        }
+        // Two beams of it, turning
+        const float turn = static_cast<float>(m_lightClock) * 4.4f;
+        for (const float half : {0.0f, glm::pi<float>()})
+        {
+            PunctualLight beam;
+            beam.position = airlock.beacon - glm::vec3(0.0f, 0.13f, 0.0f);
+            beam.direction = glm::normalize(glm::vec3(std::cos(turn + half), -0.42f, std::sin(turn + half)));
+            beam.color = glm::vec3(1.0f, 0.46f, 0.07f);
+            beam.intensity = 9.0f * airlock.turning;
+            beam.range = 8.0f;
+            beam.innerAngle = 14.0f;
+            beam.outerAngle = 42.0f;
+            beam.sourceRadius = 0.06f;
+            beam.bounce = 0.15f;
+            lights.push_back(beam);
+        }
+    }
+}
+
+void PredationGame::AirlockSteam(std::vector<Sprite>& out) const
+{
+    const Environment& sky = m_scene.GetEnvironment();
+    for (const WorldObjects::Chamber& airlock : m_world.Chambers())
+    {
+        if (glm::distance(airlock.middle, m_renderEye) > 25.0f)
+        {
+            continue;
+        }
+        const float through = airlock.Cycling(m_world.Doors());
+        // Full of the sea instead
+        if (through < 0.0f || (m_facility.Built() && m_facility.Terrain().Submerged() && airlock.middle.y < m_facility.Terrain().WaterLevel()))
+        {
+            continue;
+        }
+        const bool filling = airlock.Filling(m_world.Doors());
+        const glm::vec3 lit = glm::vec3(0.3f, 0.305f, 0.31f) + sky.ambientSky * 0.1f + glm::vec3(0.3f, 0.14f, 0.02f) * airlock.turning;
+        const float at = through * WorldObjects::kAirlockCycle;
+        constexpr int kPuffs = 110;
+        for (int s = 0; s < 2; ++s)
+        {
+            const glm::vec3 way = airlock.across * (s == 0 ? 1.0f : -1.0f);
+            const glm::vec3 side = glm::vec3(-way.z, 0.0f, way.x);
+            for (int p = 0; p < kPuffs; ++p)
+            {
+                // Each let go at its own moment, most of them early
+                const float n = static_cast<float>(p) + 0.5f * static_cast<float>(s);
+                const float born = (WorldObjects::kAirlockCycle - 0.9f) * std::pow(n / static_cast<float>(kPuffs), 1.25f);
+                float age = (at - born) / (0.75f + 0.45f * std::fmod(n * 0.618f, 1.0f));
+                if (age <= 0.0f || age >= 1.0f)
+                {
+                    continue;
+                }
+                const float fade = glm::smoothstep(0.0f, 0.12f, age) * (1.0f - age) * (1.0f - age);
+                // Drawn back in as it goes out
+                const float reach = filling ? 1.0f - std::exp(-3.0f * age) : std::exp(-2.2f * age);
+                const float round = std::fmod(n * 0.7548f, 1.0f) - 0.5f;
+                const float lift = std::fmod(n * 0.5698f, 1.0f);
+                Sprite puff;
+                puff.at = airlock.vents[s] + way * (0.1f + reach * (0.9f + 0.6f * lift)) + side * (round * (0.75f + 0.5f * reach)) +
+                          glm::vec3(0.0f, -0.12f + 0.24f * lift + (filling ? 0.5f * age * age : 0.55f * reach * lift), 0.0f);
+                puff.look = Sprite::Look::Puff;
+                puff.frame = 0.1f + 0.85f * age;
+                puff.turn = n * 2.4f;
+                puff.size = 0.18f + 0.85f * reach;
+                puff.alpha = 0.32f * fade * (1.0f - 0.5f * through);
+                puff.colour = lit;
+                out.push_back(puff);
+            }
         }
     }
 }

@@ -5,6 +5,7 @@
 #include "Engine/Scene/Entity.h"
 #include "Game/Creature/CreatureAnatomy.h"
 #include "Game/Creature/CreatureSkin.h"
+#include "Game/Creature/Eyelids.h"
 #include "Game/World/LimpBody.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -94,7 +95,6 @@ public:
         Eel,
         Armoured,
         Barbed,
-        Paddled,
         Dragon,   // a sea dragon
         Starved,  // its bones showing
         Gulper,   // all head and throat, and a whip of a body after it
@@ -680,6 +680,9 @@ private:
         glm::vec3 way{0.0f, -0.5f, -0.86f};
         glm::vec3 aim{0.0f};
         glm::vec3 out{0.0f}; // the way its limb is held out
+        // The way the end of its limb went, and what was up for it, when last drawn: a dead one's stays as it was on that
+        glm::vec3 limb{0.0f};
+        glm::vec3 above{0.0f, 1.0f, 0.0f};
         bool aimed = false;
         float on = 0.0f;
         float flicker = 1.0f;
@@ -692,6 +695,7 @@ private:
     static constexpr size_t kLampsMost = 3;
     size_t LampsOf() const;
     void MoveLamps(const GiantWorld& world, float time, float dt);
+    float m_strandsStill = 0.0f; // how long a dead one's have lain still
     // What it says with them: 1 to 5 flashes, or kCall
     static constexpr int kCall = 6;
     int m_signal = 0;
@@ -738,13 +742,36 @@ private:
         size_t first = 0;
         size_t count = 0;
         glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        Eyelids::Rim rim{};  // where its lids meet its skin
+        float closed = 0.0f; // and how far they are over it
     };
     std::vector<Bead> m_beads;
     std::vector<MeshVertex> m_eyeStill;
     glm::vec3 m_gaze{0.0f};
     float m_gazeHeld = 0.0f;
     void TurnEyes(float time, float dt);
+    // Its lids, two to an eye, hung on the eye's own bones
+    MeshData m_lidRest;
+    std::vector<SkinWeights> m_lidWeights;
+    std::vector<MeshVertex> m_lidSkinned;
+    MeshHandle m_lidMesh;
+    Entity m_lidEntity;
+    uint32_t m_eyeRandom = 1u;
+    glm::vec3 m_glance{0.0f, 0.0f, -1.0f};
+    float m_glanceAt = 0.0f;
+    float m_blink = 0.0f;
+    float m_blinkAt = 0.0f;
+    float m_film = 0.0f;
+    float m_filmAt = 0.0f;
+    float m_squint = 0.0f;
+    float m_pupil = 0.13f;
+    float m_pupilDrawn = 0.13f;
+    float m_startle = 0.0f;
+    Mode m_eyeMode = Mode::Roam;
     void MakeBeads(const std::vector<glm::vec4>& beads, float sideways);
+    // Its lids laid out from its eyes to the skin about them, and one eye's as they are now
+    void MakeLids(const MeshData& skin);
+    void PoseLids(size_t eye);
     void MakeStrands(MeshLibrary& meshes);
     std::vector<glm::mat4> m_restInverse;
     std::vector<glm::mat4> m_skinning;

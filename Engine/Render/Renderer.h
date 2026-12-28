@@ -91,7 +91,10 @@ public:
     void SetMsaa(int samples);
     int Msaa() const;
     // Where the sky, the world and the debug lines are drawn
-    void SetSceneTarget(bgfx::FrameBufferHandle target);
+    void SetSceneTarget(bgfx::FrameBufferHandle target, int width = 0, int height = 0);
+    // How big the world is drawn, which may be smaller than the window
+    int SceneWidth() const;
+    int SceneHeight() const;
     void SetClearColor(uint32_t rgba);
     // The world is drawn as seen from `eye`: far from the world's origin nothing shakes
     void SetCamera(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye);

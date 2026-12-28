@@ -3,9 +3,12 @@
 Everything that can be picked up is in `Assets/Data/items.json`. The two weapons are items too, and are
 described in [WEAPONS.md](WEAPONS.md); this is about the rest.
 
-Every item is laid out on both equipment benches -- the test map's and the creature lab's -- in the
-order `items.json` gives them, as many of each as its `bench_count` says. An item added to the file is
-on both benches without anything else changing.
+The test map and the creature lab each have a loadout with every item in the file on it and no limit but the
+belt's slots. An item added to the file is there without anything else changing.
+
+Every item but the weapons has a `draw` and a `stow` of its own: how it is taken out and put away. They are written as a
+use's `motion` is, `[time 0 to 1, right, up, ahead, tipped back, turned left, rolled left]` in metres and degrees from how it
+is held, with `left` and `left_grip` for the other hand, `pieces` and `sounds`. The camera follows them.
 
 ## Using one
 
@@ -20,7 +23,7 @@ use actually does is decided by the host, like everything else that changes the 
 | **Access Keycard** | In your hand, **fire** at a locked door close enough to reach swipes it and unlocks it for good. Not looking at one, nothing happens -- not even the swipe. Not used up. A keycard in the bag does nothing: it has to be held, and a locked door says **Unlock** with the fire button only while it is. |
 | **Signal Flare** | Strikes it. It burns red in your hand for a minute, held up in front of you. Fire again throws it; it lands, rolls, and burns on where it lies, lighting the room, until it is spent. Put away still burning, it is dropped at your feet and burns there. Used up when it leaves your hand. |
 | **Sample Container** | Carried, for now. |
-| **Data Drive** | The mission's: what the terminal copies the data onto, left on its bench when the download is done. Carried to the shuttle; dropped with everything else by whoever dies carrying it. On no bench. |
+| **Data Drive** | The mission's: what the terminal copies the data onto, left on its bench when the download is done. Carried to the shuttle; dropped with everything else by whoever dies carrying it. |
 | **Multitool** | Not used from the hand: carried. Up close at a supply box, it takes the screws out of the box's cover -- without one, they stay in. One is in the shuttle's tool case on every site. |
 | **Circuit Tester** | Not used from the hand: carried. Up close at a device, it reads the part under the pointer, shown low in the middle of the view: a breaker board's circuits (a short to earth, or sound), a supply box's fuses (continuity, or blown) and its supply (live, or isolated). One is in the shuttle's tool case too. |
 

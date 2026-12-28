@@ -213,7 +213,7 @@ TEST_CASE("No prop has a part floating off it", "[kit][joined]")
     const std::vector<std::string> names = PropKit::Names();
     REQUIRE(names.size() > 50);
     // Held by what they are put on or in: a wall, a mine's sets, a pipe rack's bents, a case, a jar's glass
-    const std::vector<std::string> put = {"basin", "lift_landing", "adit_timber_bay", "adit_steel_bay", "pipe_rack_bay", "pipe_rack_end_a", "pipe_rack_end_b", "survey_battens", "item_res_biomass", "item_res_helium3"};
+    const std::vector<std::string> put = {"basin", "lift_landing", "adit_timber_bay", "adit_steel_bay", "pipe_rack_bay", "pipe_rack_end_a", "pipe_rack_end_b", "survey_battens", "airlock_pipes", "item_res_biomass", "item_res_helium3"};
     for (const std::string& name : names)
     {
         if (std::find(put.begin(), put.end(), name) != put.end())

@@ -141,7 +141,6 @@ bool SolidShape::Inside(const glm::vec3& p) const
 
 FingerClose FitFingers(const SuitAsset& suit, int hand, const glm::mat4& handToShape, const SolidShape& shape, const std::array<float, 5>& rest, float most)
 {
-    constexpr float kOpenest = -0.35f;
     constexpr float kStep = 0.04f;
     FingerClose fit{};
     for (int digit = 0; digit < 5; ++digit)
@@ -201,7 +200,7 @@ FingerClose FitFingers(const SuitAsset& suit, int hand, const glm::mat4& handToS
         };
         // All of it together until something of it meets the thing
         std::array<float, 3> now;
-        now.fill(kOpenest);
+        now.fill(kFingerOpenest);
         bool met = touches(now, 0);
         while (!met && now[0] + kStep <= most)
         {
