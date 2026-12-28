@@ -57,7 +57,9 @@ public:
         Stores,     // An outpost's stores, across its street
         Shipyard,   // Laboratory's benches aboard
         Fabricator,
-        Laboratory
+        Laboratory,
+        Marker, // A survey's markers up to MissionSpec::kMaxMarkers of them, one after another
+        ColdCase = Marker + MissionSpec::kMaxMarkers
     };
     // A survey's crate in the shuttle
     struct CrateSlot
@@ -76,6 +78,10 @@ public:
     Entity HintNote() const { return m_hintNote; }
     const std::string& HintText() const { return m_hintText; }
     Device DeviceOf(Entity entity) const;
+    // Which survey marker a close-up is of, or -1
+    static int MarkerOf(Device device);
+    // What is carried is drawn over its place there
+    bool TakesHeld(Device device) const { return (device == Device::Beacon && m_beacon.seen >= 0) || (device == Device::ColdCase && m_carriesCore); }
     // How a hand takes hold of a device's control
     WorkGrip GripOf(Entity entity) const;
     // A door, a lid or a cover: its free edge, the way out from its hinge there, and how far it has got (0 shut, 1 open)
@@ -122,11 +128,18 @@ public:
     void ShowControls(Scene& scene, Device device, float strength);
     // Colour-blind safe lamps (the setting, ui.colour_safe)
     void SetColourSafe(bool safe) { m_colourSafe = safe; }
-    // What whoever plays here carries: the core drill, a core
-    void SetCarried(bool drill, bool core)
+    // What whoever plays here carries: the core drill, a core, the beacon's next part
+    void SetCarried(bool drill, bool core, bool beaconPart)
     {
         m_carriesDrill = drill;
         m_carriesCore = core;
+        m_carriesPart = beaconPart;
+    }
+    // What whoever plays here is up close to, and whether anybody is at the cold case
+    void SetWorked(Device device, bool caseOpen)
+    {
+        m_worked = device;
+        m_caseOpen = caseOpen;
     }
 
 private:
@@ -323,6 +336,8 @@ private:
         std::array<float, MissionSpec::kMarkerLegs> reach{};
         glm::vec2 lean{0.0f};
         bool shown = false;
+        glm::vec3 stands{0.0f}; // its foot and its frame as last drawn
+        glm::quat frame{1.0f, 0.0f, 0.0f, 0.0f};
     };
     std::vector<SurveyMarker> m_survey;
     // A server rack's drive bay
@@ -388,7 +403,23 @@ private:
         glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
         Entity pin;
         Entity flag;
-        std::vector<Entity> mast;
+        // All that is on its mast, in the mast's frame from its foot
+        struct OnMast
+        {
+            Entity entity;
+            glm::vec3 local{0.0f};
+            glm::quat spin{1.0f, 0.0f, 0.0f, 0.0f};
+        };
+        std::vector<OnMast> rig;
+        std::vector<Entity> guys;
+        Entity mast;
+        Entity prop;
+        // How far home each part is, a little past one once it is; under nought before it is first drawn
+        std::array<float, MissionSpec::kBeaconParts> seat{-1.0f, -1.0f, -1.0f};
+        float up = 0.0f;
+        int fitting = -1; // the part held to its place up close
+        int seen = -1;    // and the one looked at
+        glm::quat frame{1.0f, 0.0f, 0.0f, 0.0f};
         Entity dish;
         Entity cell;
         Entity box;
@@ -446,8 +477,12 @@ private:
     struct ColdCase
     {
         glm::vec3 at{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
         Entity body;
+        Moving lid;
         std::array<Entity, MissionSpec::kSampleSites> lamps{};
+        std::array<Entity, MissionSpec::kSampleSites> cores{};
+        std::array<float, MissionSpec::kSampleSites> seat{-1.0f, -1.0f, -1.0f};
     } m_coldCase;
     // Its crate, on the shuttle's right-hand bench at the back
     std::vector<CrateSlot> m_crateSlots;
@@ -484,6 +519,9 @@ private:
     bool m_colourSafe = false;
     bool m_carriesDrill = false;
     bool m_carriesCore = false;
+    bool m_carriesPart = false;
+    Device m_worked = Device::None;
+    bool m_caseOpen = false;
     glm::vec3 Good() const;
     glm::vec3 Bad() const;
 };

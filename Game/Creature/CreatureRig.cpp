@@ -153,10 +153,44 @@ const char* RigActionName(RigAction action)
         return "take";
     case RigAction::Tend:
         return "tend";
+    case RigAction::Listen:
+        return "listen";
+    case RigAction::Cast:
+        return "cast";
+    case RigAction::Rock:
+        return "rock";
     case RigAction::Count:
         break;
     }
     return "?";
+}
+
+CreatureManner CreatureManner::FromSeed(uint32_t seed)
+{
+    uint32_t state = seed * 3266489917u + 0x2545F491u;
+    state ^= state >> 15;
+    const auto between = [&](float low, float high) { return low + (high - low) * Unit(state); };
+    CreatureManner m;
+    m.start = static_cast<Start>(static_cast<int>(Unit(state) * 3.999f));
+    m.paces = Unit(state) < 0.35f;
+    m.carriage = between(-0.42f, 0.32f);
+    m.ride = between(-0.12f, 0.03f);
+    m.cadence = between(0.84f, 1.2f);
+    m.stepLift = Unit(state) < 0.3f ? between(1.6f, 2.2f) : between(0.7f, 1.25f);
+    m.waddle = between(0.02f, 0.1f);
+    m.slink = Unit(state) < 0.45f ? between(0.05f, 0.13f) : between(0.0f, 0.03f);
+    m.nod = Unit(state) < 0.4f ? between(0.05f, 0.11f) : 0.0f;
+    m.snaps = Unit(state) < 0.4f;
+    m.glance = between(0.1f, 0.6f);
+    m.glanceRate = between(0.6f, 1.7f);
+    m.shifts = between(0.5f, 2.2f);
+    return m;
+}
+
+void CreatureRig::Startle(float strength)
+{
+    m_startled = 1.0f;
+    m_startStrength = std::clamp(strength, 0.0f, 1.0f);
 }
 
 void CreatureRig::Init(const CreatureAnatomy& anatomy, const CreatureSkin& skin, const glm::vec3& position, float yaw)
@@ -164,6 +198,7 @@ void CreatureRig::Init(const CreatureAnatomy& anatomy, const CreatureSkin& skin,
     m_anatomy = &anatomy;
     m_skin = &skin;
     m_rest = anatomy.Rest();
+    m_manner = CreatureManner::FromSeed(anatomy.seed);
     m_bones.resize(skin.bones.size());
     m_skinning.assign(skin.bones.size(), glm::mat4(1.0f));
     for (size_t b = 0; b < skin.bones.size(); ++b)
@@ -251,7 +286,7 @@ void CreatureRig::PlaceFeet(const RigInput& input, float legScale)
     // A quicker step the faster it goes, and further ahead of the hip
     const float turning = std::abs(m_turnRate);
     const float quickest = std::clamp(0.1f * std::sqrt(legScale / 0.9f), 0.04f, 0.1f);
-    const float stepTime = std::clamp(0.34f * legScale / (0.35f + speed * 0.5f + turning * 0.35f), quickest, 0.36f);
+    const float stepTime = std::clamp(0.34f * legScale / (0.35f + speed * 0.5f + turning * 0.35f) * m_manner.cadence, quickest, 0.36f);
     // How fast it goes for its size
     const float legsPerSecond = speed / std::max(legScale, 0.05f);
     const glm::quat turnAhead = glm::angleAxis(-m_turnRate * stepTime * 0.6f, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -265,11 +300,12 @@ void CreatureRig::PlaceFeet(const RigInput& input, float legScale)
     // Running flat out on four legs, the front pair and the back pair by turns
     const bool gallops = m_feet.size() == 4 && !m_anatomy->person && m_anatomy->plan != BodyPlan::Biped && m_upright < 0.1f && onFloor;
     m_galloping = gallops && m_lame < 0.5f && legsPerSecond > (m_galloping ? 3.2f : 3.9f);
+    const bool paces = m_manner.paces && m_feet.size() == 4 && !m_anatomy->person && onFloor;
     for (size_t i = 0; i < m_feet.size(); ++i)
     {
         const int side = m_rest.legs[i].side > 0.0f ? 1 : 0;
         const int pair = static_cast<int>(i / 2);
-        m_feet[i].group = m_galloping ? pair % 2 : (pair + side) % 2;
+        m_feet[i].group = m_galloping ? pair % 2 : paces ? side : (pair + side) % 2;
     }
 
     int steppingGroup[2] = {0, 0};
@@ -541,7 +577,7 @@ void CreatureRig::Update(const RigInput& input)
         if (foot.stepping)
         {
             const float s = Smooth(foot.progress);
-            const float lift = legScale * 0.13f + 0.02f;
+            const float lift = legScale * 0.13f * (surfaceUp.y > 0.95f ? m_manner.stepLift : 1.0f) + 0.02f;
             footWorld[i] = glm::mix(foot.from, foot.to, s) + surfaceUp * (lift * std::sin(glm::pi<float>() * std::clamp(foot.progress, 0.0f, 1.0f)));
             footYaw[i] = foot.fromYaw + Wrap(foot.toYaw - foot.fromYaw) * s;
         }
@@ -607,6 +643,12 @@ void CreatureRig::Update(const RigInput& input)
             }
         }
         m_standingSide += (std::clamp(side, -1.0f, 1.0f) - m_standingSide) * Ease(9.0f, dt);
+        float fore = 0.0f;
+        for (size_t i = 0; i < std::min<size_t>(m_feet.size(), 2) && i < m_rest.legs.size(); ++i)
+        {
+            fore -= m_feet[i].stepping ? (m_rest.legs[i].foot.x > 0.0f ? 1.0f : -1.0f) : 0.0f;
+        }
+        m_foreSide += (std::clamp(fore, -1.0f, 1.0f) - m_foreSide) * Ease(7.0f, dt);
     }
     // Its back leaned down first, then its knees
     const float duck = std::clamp(input.duck, 0.0f, 1.0f);
@@ -623,6 +665,39 @@ void CreatureRig::Update(const RigInput& input)
     const float held = Smooth(phase / 0.25f) * (1.0f - Smooth((phase - 0.75f) / 0.25f));
     const float shaking = input.action == RigAction::Shake ? std::sin(phase * glm::two_pi<float>() * 5.5f) * swing : 0.0f;
     float actionRoll = shaking * 0.17f;
+    // Going about its own business, it carries itself its own way
+    const float easy = std::clamp(1.0f - 2.0f * std::max({input.crouch, input.squeeze, duck, input.windup, m_feed, m_upright}), 0.0f, 1.0f) * (1.0f - sleep) *
+                       (idleAction ? 1.0f : 1.0f - held);
+    rise += m_manner.ride * a.hipHeight * easy;
+    m_startled = std::max(m_startled - dt / 1.1f, 0.0f);
+    const float start = Smooth(std::min((1.0f - m_startled) / 0.09f, 1.0f)) * Smooth(std::min(m_startled / 0.6f, 1.0f)) * m_startStrength * (1.0f - sleep) * (1.0f - duck);
+    float startHead = 0.0f;
+    float startShiver = 0.0f;
+    if (start > 0.0f)
+    {
+        switch (m_manner.start)
+        {
+        case CreatureManner::Start::Recoil:
+            forward -= 0.16f * a.length * start;
+            pitchTarget += 0.16f * start;
+            startHead = 0.35f * start;
+            break;
+        case CreatureManner::Start::Flatten:
+            rise -= 0.3f * a.hipHeight * start;
+            startHead = -0.3f * start;
+            break;
+        case CreatureManner::Start::Rise:
+            rise += 0.08f * a.hipHeight * start;
+            startHead = 0.5f * start;
+            break;
+        case CreatureManner::Start::Shiver:
+            rise -= 0.06f * a.hipHeight * start;
+            startShiver = start;
+            break;
+        case CreatureManner::Start::Count:
+            break;
+        }
+    }
     float rearing = 0.0f;
     switch (input.action)
     {
@@ -665,6 +740,18 @@ void CreatureRig::Update(const RigInput& input)
     case RigAction::Tend:
         rise -= 0.16f * a.hipHeight * held;
         pitchTarget -= 0.1f * held;
+        break;
+    case RigAction::Listen:
+        rise += 0.05f * a.hipHeight * held;
+        pitchTarget += 0.06f * held;
+        break;
+    case RigAction::Cast:
+        rise -= 0.14f * a.hipHeight * held;
+        pitchTarget -= 0.14f * held;
+        break;
+    case RigAction::Rock:
+        actionRoll += 0.11f * std::sin(phase * glm::two_pi<float>() * 3.0f) * held;
+        rise -= 0.05f * a.hipHeight * held;
         break;
     case RigAction::Stretch:
         rise -= 0.1f * a.hipHeight * held;
@@ -713,9 +800,9 @@ void CreatureRig::Update(const RigInput& input)
         m_rock += (frontUp - m_rock) * Ease(12.0f, dt);
     }
     // Standing, its weight shifting from side to side a little
-    const float weightShift = 0.03f * std::sin(t * 0.55f + static_cast<float>(a.seed % 31u)) * (1.0f - pace) * (1.0f - still) * (1.0f - sleep);
-    const float roll = m_standingSide * 0.05f * pace + 0.2f * sleepSide * sleep + weightShift + actionRoll - m_lean - (m_rest.legs.empty() ? 0.0f : m_rest.legs[static_cast<size_t>(m_lameLeg)].side) * 0.07f * m_lame * (1.0f - sleep);
-    const glm::vec3 jitter = glm::vec3(std::sin(t * 67.0f), 0.5f * std::sin(t * 53.0f), std::sin(t * 71.0f)) * (0.014f * a.hipHeight * shudder);
+    const float weightShift = 0.03f * m_manner.shifts * std::sin(t * 0.55f + static_cast<float>(a.seed % 31u)) * (1.0f - pace) * (1.0f - still) * (1.0f - sleep);
+    const float roll = m_standingSide * m_manner.waddle * pace + 0.2f * sleepSide * sleep + weightShift + actionRoll - m_lean - (m_rest.legs.empty() ? 0.0f : m_rest.legs[static_cast<size_t>(m_lameLeg)].side) * 0.07f * m_lame * (1.0f - sleep);
+    const glm::vec3 jitter = glm::vec3(std::sin(t * 67.0f), 0.5f * std::sin(t * 53.0f), std::sin(t * 71.0f)) * (0.014f * a.hipHeight * std::max(shudder, startShiver));
 
     const glm::vec3 pivot{0.0f, a.hipHeight * 0.6f, 0.0f};
     // Up on its back legs
@@ -764,7 +851,7 @@ void CreatureRig::Update(const RigInput& input)
     {
         glm::vec3 p = joints[k];
         // Curled round to one side, asleep
-        p = Apply(RotateAbout(glm::vec3(0.0f, p.y, middle), glm::angleAxis(-(m_bend + (a.person ? 0.0f : 0.42f) * sleepSide * sleep) * bendShare[k], up)), p);
+        p = Apply(RotateAbout(glm::vec3(0.0f, p.y, middle), glm::angleAxis(-(m_bend + m_manner.slink * m_foreSide * pace * easy + (a.person ? 0.0f : 0.42f) * sleepSide * sleep) * bendShare[k], up)), p);
         if (a.person && k > 1)
         {
             // Its back rounded, its chest drawn in towards its knees
@@ -806,8 +893,13 @@ void CreatureRig::Update(const RigInput& input)
     glm::vec3 chin = Apply(chestRigid, jawBone.tail);
     glm::vec3 headUp = glm::normalize(glm::vec3(chestRigid * glm::vec4(up, 0.0f)));
 
-    float yawTarget = 0.12f * std::sin(input.time * 0.37f + static_cast<float>(a.seed % 17u));
-    float pitchTarget2 = 0.05f * std::sin(input.time * 0.23f) - uprightAngle * 0.9f;
+    float about = std::sin(input.time * 0.37f * m_manner.glanceRate + static_cast<float>(a.seed % 17u));
+    if (m_manner.snaps)
+    {
+        about = std::round(about * 2.0f) * 0.5f;
+    }
+    float yawTarget = m_manner.glance * (1.0f - 0.6f * pace) * about - m_manner.slink * m_foreSide * pace;
+    float pitchTarget2 = 0.05f * std::sin(input.time * 0.23f) - uprightAngle * 0.9f + (m_manner.carriage + m_manner.nod * m_foreSide * pace) * easy;
     if (input.look)
     {
         const glm::vec3 local = Apply(rootInverse, input.lookAt) - neck[2];
@@ -828,6 +920,24 @@ void CreatureRig::Update(const RigInput& input)
         yawTarget = glm::mix(yawTarget, std::atan2(local.x, -local.z), held);
         pitchTarget2 = glm::mix(pitchTarget2, std::atan2(local.y, flat) - m_pitch - uprightAngle, held) + lap;
     }
+    if (input.action == RigAction::Listen)
+    {
+        const float way = static_cast<float>(input.actionSide) * (phase < 0.5f ? 1.0f : -1.0f);
+        yawTarget = glm::mix(yawTarget, 0.75f * way, held);
+        pitchTarget2 = glm::mix(pitchTarget2, 0.3f, held);
+        m_tilt += (0.4f * way * held - m_tilt) * Ease(6.0f, dt);
+    }
+    else if (input.action == RigAction::Cast)
+    {
+        yawTarget = glm::mix(yawTarget, 0.7f * std::sin(phase * glm::two_pi<float>() * 2.0f), held);
+        pitchTarget2 = glm::mix(pitchTarget2, -0.7f + 0.05f * std::sin(t * 9.0f), held);
+    }
+    else if (input.action == RigAction::Rock)
+    {
+        yawTarget = glm::mix(yawTarget, 0.4f * std::sin(phase * glm::two_pi<float>() * 3.0f - 0.8f), held);
+        pitchTarget2 = glm::mix(pitchTarget2, -0.45f, held);
+    }
+    pitchTarget2 += startHead;
     // Now and then, a twitch
     if (input.time >= m_twitchAt)
     {
@@ -851,7 +961,7 @@ void CreatureRig::Update(const RigInput& input)
     yawTarget = std::clamp(Wrap(yawTarget), -1.35f, 1.35f);
     pitchTarget2 = std::clamp(pitchTarget2, -0.8f - 0.65f * m_feed - uprightAngle, 0.85f);
     // Turned with weight
-    const float headRate = input.time < m_twitchUntil ? 7.0f : 4.5f;
+    const float headRate = input.time < m_twitchUntil || start > 0.0f ? 7.0f : 4.5f;
     const float swingAtMost = std::clamp(3.2f / std::sqrt(std::max(a.OverallLength() * 0.5f, 0.5f)), 1.1f, 3.6f) * dt;
     if (still > 0.0f)
     {

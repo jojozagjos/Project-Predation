@@ -272,7 +272,7 @@ void PredationGame::RegisterCommands()
                                     nearest->Reach(at);
                                 }
                             });
-    console.RegisterCommand("creature_fidget", "Have the nearest creature move a certain way for a moment: creature_fidget <stagger|rear|shake|scratch|paw|stretch|tend>",
+    console.RegisterCommand("creature_fidget", "Have the nearest creature move a certain way for a moment: creature_fidget <stagger|rear|shake|scratch|paw|stretch|tend|listen|cast|rock|start>",
                             [this](const std::vector<std::string>& args)
                             {
                                 Creature* nearest = nullptr;
@@ -282,6 +282,10 @@ void PredationGame::RegisterCommands()
                                     {
                                         nearest = creature.get();
                                     }
+                                }
+                                if (nearest != nullptr && args.size() > 1 && args[1] == "start")
+                                {
+                                    nearest->Start(m_player.State().position, 1.0f);
                                 }
                                 for (int kind = static_cast<int>(RigAction::Stagger); nearest != nullptr && args.size() > 1 && kind < static_cast<int>(RigAction::Count); ++kind)
                                 {
@@ -384,12 +388,6 @@ void PredationGame::RegisterCommands()
         },
         "camera <first|third|fly>");
 
-    console.RegisterCommand("fly", "Toggle the free-flying inspection camera",
-                            [this](const std::vector<std::string>&)
-                            {
-                                SetCameraMode(m_cameraMode == CameraMode::Fly ? CameraMode::FirstPerson
-                                                                              : CameraMode::Fly);
-                            });
 
     console.RegisterCommand(
         "cam_orbit", "Set the third-person orbit offset: cam_orbit <yaw> <pitch>",
@@ -518,29 +516,6 @@ void PredationGame::RegisterCommands()
         },
         "player_yaw <degrees>");
 
-    console.RegisterCommand(
-        "map_overlaps", "List level geometry that intersects other level geometry",
-        [this](const std::vector<std::string>& args)
-        {
-            const float minimum = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 0.01f;
-            const std::vector<PhysicsWorld::StaticOverlap> overlaps =
-                m_app->GetPhysics().FindStaticOverlaps(minimum);
-            if (overlaps.empty())
-            {
-                m_app->GetConsole().Print("No static solids overlap");
-                return;
-            }
-            for (const PhysicsWorld::StaticOverlap& overlap : overlaps)
-            {
-                char buffer[256];
-                std::snprintf(buffer, sizeof(buffer), "%s into %s, %.0f mm at %.2f %.2f %.2f",
-                              DescribeBody(overlap.a).c_str(), DescribeBody(overlap.b).c_str(),
-                              overlap.penetration * 1000.0f, overlap.position.x, overlap.position.y,
-                              overlap.position.z);
-                m_app->GetConsole().Print(buffer);
-            }
-        },
-        "map_overlaps [minimum metres]");
     console.RegisterCommand("player_reload", "Reload player.json from disk",
                             [this](const std::vector<std::string>&) { ReloadPlayerConfig(); });
 
@@ -596,12 +571,6 @@ void PredationGame::RegisterCommands()
                                 m_titleAwake = false;
                                 m_titleShownFor = 0.0f;
                                 m_titleClock = 0.0f;
-                            });
-    console.RegisterCommand("cam_reset", "Reset the fly camera",
-                            [this](const std::vector<std::string>&)
-                            {
-                                m_camera = FlyCamera{};
-                                m_camera.position = {0.0f, 3.2f, 22.0f};
                             });
 
     console.RegisterCommand(
@@ -815,18 +784,6 @@ void PredationGame::RegisterCommands()
         "jump", "Jump (or climb what is ahead) as the key does, for inspecting animation: jump",
         [this](const std::vector<std::string>&) { m_jumpLatch = true; }, "jump");
 
-    console.RegisterCommand(
-        "feet_check", "Watch the feet for a while and say how far they moved while you stood still (they should not): feet_check [seconds]",
-        [this](const std::vector<std::string>& args)
-        {
-            m_feetCheckLeft = args.size() >= 2 ? std::max(std::strtof(args[1].c_str(), nullptr), 0.1f) : 5.0f;
-            m_feetCheckMoved = 0.0f;
-            m_feetCheckRose = 0.0f;
-            m_feetCheckStill = 0.0f;
-            m_feetCheckHad = false;
-            m_feetCheckEyeJump = 0.0f;
-        },
-        "feet_check [seconds]");
 
     console.RegisterCommand(
         "move", "Drive the player from the console, for inspecting animation: move <x> <y> (-1..1)",
@@ -924,27 +881,6 @@ void PredationGame::RegisterCommands()
         [this](const std::vector<std::string>& args)
         { m_debugTriggerTicks = args.size() >= 2 ? std::atoi(args[1].c_str()) : 1; }, "fire [ticks]");
 
-    console.RegisterCommand(
-        "tracer_report", "Where the last tracer was drawn from, against the eye and the drawn barrel",
-        [this](const std::vector<std::string>&)
-        {
-            if (m_tracers.empty())
-            {
-                m_app->GetConsole().Print("No tracers");
-                return;
-            }
-            const Tracer& last = m_tracers.back();
-            const glm::vec3 eye = m_player.View().eyePosition;
-            const glm::vec3 barrel = m_body.HasWeapon() ? m_body.MuzzlePoint() : eye;
-            char line[200];
-            std::snprintf(line, sizeof(line),
-                          "tracer starts %.3f m from the eye and %.3f m from the drawn barrel; the round "
-                          "was traced from %.3f m from the eye",
-                          glm::distance(last.from, eye), glm::distance(last.from, barrel),
-                          glm::distance(last.origin, eye));
-            m_app->GetConsole().Print(line);
-            PRED_LOG_INFO(Gameplay, "{}", line);
-        });
 
     console.RegisterCommand("weapon_state", "Print the equipped weapon's simulation state",
                             [this](const std::vector<std::string>&)
@@ -1011,8 +947,6 @@ void PredationGame::RegisterCommands()
         },
         "editor_reload <reload|empty|double> [seconds]");
 
-    console.RegisterCommand("model_editor", "Open the model editor, as the title's MODEL EDITOR does: model_editor [model]",
-                            [this](const std::vector<std::string>& args) { EnterEditor(args.size() >= 2 ? args[1] : std::string()); });
     console.RegisterCommand("editor_save", "Save the model open in the editor, as its Save button does",
                             [this](const std::vector<std::string>&)
                             {
@@ -1027,35 +961,8 @@ void PredationGame::RegisterCommands()
                                 m_editorClipPlaying = false;
                             });
 
-    console.RegisterCommand(
-        "bench_weapon",
-        "Point a weapon at the model open in the editor: bench_weapon <key>",
-        [this](const std::vector<std::string>& args)
-        {
-            if (args.size() < 2)
-            {
-                m_app->GetConsole().PrintError("usage: bench_weapon <key>");
-                return;
-            }
-            AssignModelToWeapon(m_weaponData.IdOf(args[1]));
-        });
 
-    console.RegisterCommand(
-        "hold_report",
-        "Print where the weapon sits relative to the eye, in the view's own frame: hold_report [frames]",
-        [this](const std::vector<std::string>& args)
-        {
-            // Optionally after a wait
-            if (args.size() >= 2)
-            {
-                m_holdReportIn = std::max(std::atoi(args[1].c_str()), 1);
-                return;
-            }
-            ReportHold();
-        });
 
-    console.RegisterCommand("hand_probe", "Print each hand's frame as posed and drawn",
-                            [this](const std::vector<std::string>&) { PRED_LOG_INFO(Animation, "hand_probe: {}", m_body.DebugHands()); });
     console.RegisterCommand("hold_clip", "Hold the weapon's clip part of the way through, or let it go: hold_clip [name] [0-1]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1073,36 +980,6 @@ void PredationGame::RegisterCommands()
                             [this](const std::vector<std::string>& args)
                             { m_shipOrbiting = static_cast<uint16_t>(args.size() >= 2 ? std::clamp(std::atoi(args[1].c_str()), 0, 65535) : m_facility.Seed()); });
 #endif
-    console.RegisterCommand(
-        "facility",
-        "Go to the generated facility. facility <seed> builds the one planned from that seed first (1 to 65535); "
-        "facility new, a new one",
-        [this](const std::vector<std::string>& args)
-        {
-            if (m_screen == Screen::Playing && !IsAuthority())
-            {
-                m_app->GetConsole().PrintError("Only the host can change the facility.");
-                return;
-            }
-            uint16_t seed = m_facility.Seed();
-            if (args.size() >= 2)
-            {
-                if (args[1] == "new")
-                {
-                    seed = static_cast<uint16_t>(
-                        1 + ClockDraw() % 65535);
-                }
-                else
-                {
-                    seed = static_cast<uint16_t>(std::clamp(std::atoi(args[1].c_str()), 1, 65535));
-                }
-            }
-            if (seed != m_facility.Seed())
-            {
-                ChangeFacility(seed);
-            }
-            GoToMap(MapChoice::Facility);
-        });
 
     // On your own
     console.RegisterCommand("solo", "Leave the title screen and play on your own: your most recent campaign, or with none a world kept in memory only",
@@ -1544,6 +1421,10 @@ void PredationGame::RegisterCommands()
                             {
                                 const bgfx::Stats* card = bgfx::getStats();
                                 constexpr double kMb = 1024.0 * 1024.0;
+                                const HeapUse heaps = SystemInfo::QueryHeaps();
+                                PRED_LOG_INFO(Engine, "Held: {:.0f} MB private, {:.0f} MB in heaps, {:.0f} MB of it in use, {} meshes to be simplified",
+                                              static_cast<double>(SystemInfo::QueryProcessMemory().privateBytes) / kMb,
+                                              static_cast<double>(heaps.committedBytes) / kMb, static_cast<double>(heaps.heldBytes) / kMb, m_app->GetMeshes().LevelsWaiting());
                                 PRED_LOG_INFO(Engine, "Held: {:.0f} MB, {} entities, {} meshes, {} bodies, buffers {} and {}, {} textures ({:.0f} MB), {} targets",
                                               static_cast<double>(SystemInfo::QueryProcessMemory().workingSetBytes) / kMb, m_scene.EntityCount(), m_app->GetMeshes().Count(),
                                               m_app->GetPhysics().GetStats().bodyCount, card->numVertexBuffers, card->numIndexBuffers, card->numTextures,
@@ -1613,61 +1494,7 @@ void PredationGame::RegisterCommands()
                                 m_app->GetConsole().Print(std::to_string(changed) + (show ? " shown" : " left out"));
                             });
 
-    console.RegisterCommand(
-        "phys_drop",
-        "Spawn a dynamic prop in front of the view: phys_drop [sphere|box] [count] [speed]",
-        [this](const std::vector<std::string>& args)
-        {
-            const bool sphere = args.size() < 2 || args[1] != "box";
-            const int count = args.size() > 2 ? std::atoi(args[2].c_str()) : 1;
-            // Thrown by default
-            const float speed = args.size() > 3 ? std::strtof(args[3].c_str(), nullptr) : 6.0f;
-            for (int i = 0; i < std::clamp(count, 1, 64); ++i)
-            {
-                SpawnProp(sphere, speed);
-            }
-            m_app->GetConsole().Print("Props in world: " + std::to_string(m_props.size()));
-        },
-        "phys_drop [sphere|box] [count] [speed]");
 
-    console.RegisterCommand("phys_clear", "Remove every dynamic prop",
-                            [this](const std::vector<std::string>&)
-                            {
-                                const size_t removed = m_props.size();
-                                ClearProps();
-                                m_app->GetConsole().Print("Removed " + std::to_string(removed) + " props");
-                            });
-}
-
-// Where the weapon sits relative to the eye, in the view's own frame
-void PredationGame::ReportHold()
-{
-    // The same numbers from the editor and from the game
-    const bool inEditor = m_screen == Screen::Editor && m_editorBodyBuilt;
-    const PlayerBody& body = inEditor ? m_editorBody : m_body;
-    const PlayerView& view = inEditor ? m_editorView : m_player.View();
-    const glm::vec3 forward = view.Forward();
-    const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
-    const glm::vec3 up = glm::cross(right, forward);
-    const auto say = [&](const char* what, const glm::vec3& at)
-    {
-        const glm::vec3 local = at - view.eyePosition;
-        char line[160];
-        std::snprintf(line, sizeof(line), "%-8s across %+.3f  up %+.3f  out %+.3f", what,
-                      glm::dot(local, right), glm::dot(local, up), glm::dot(local, forward));
-        m_app->GetConsole().Print(line);
-        PRED_LOG_INFO(Gameplay, "{}", line);
-    };
-    m_app->GetConsole().Print(inEditor ? "The editor's body:" : "The player:");
-    say("hold", body.HoldPoint());
-    say("origin", body.WeaponOrigin());
-    say("muzzle", body.MuzzlePoint());
-    say("sight", body.SightPoint());
-    char eye[96];
-    std::snprintf(eye, sizeof(eye), "eye at %.3f m, pitch %.1f deg", view.eyeHeight,
-                  glm::degrees(view.pitch));
-    m_app->GetConsole().Print(eye);
-    PRED_LOG_INFO(Gameplay, "{}", eye);
 }
 
 void PredationGame::RegisterNetCommands()
@@ -1927,6 +1754,24 @@ void PredationGame::RegisterNetCommands()
                           m_cine.Active() ? m_cine.Playing().name.c_str() : "-", m_cine.Active() ? m_cine.Time() : 0.0f, m_mySeat, state.position.x,
                           state.position.y, state.position.z, state.alive ? "alive" : "dead", m_campaign.clock);
             std::string all = line;
+            all += fmt::format("; launch asked {} ramp shut {} over it in {:.0f} s, bay air {:.2f}", m_launchAsked ? 1 : 0, ShuttleShut(0) ? 1 : 0, Travel::SecondsToOver(m_campaign), m_ship.BayPressure());
+            all += "; loose aboard";
+            for (size_t i = 0; i < m_world.Pickups().size(); ++i)
+            {
+                const WorldObjects::Pickup& pickup = m_world.Pickups()[i];
+                const Transform* where = pickup.alive ? m_scene.GetTransform(pickup.entity) : nullptr;
+                const ItemDefinition* item = m_items.Get(pickup.item);
+                if (where != nullptr && item != nullptr && ShipMap::Aboard(where->position))
+                {
+                    all += " " + std::to_string(i) + ":" + item->key + "x" + std::to_string(pickup.count);
+                }
+            }
+            all += "; belt";
+            for (int i = 0; i < m_inventory.SlotCount(); ++i)
+            {
+                const ItemDefinition* item = m_items.Get(m_inventory.At(i).item);
+                all += m_inventory.At(i).IsEmpty() || item == nullptr ? std::string() : " " + item->key + "x" + std::to_string(m_inventory.At(i).count);
+            }
             if (m_facility.Built())
             {
                 std::map<std::string, int> kit;

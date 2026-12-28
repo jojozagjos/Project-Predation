@@ -44,6 +44,31 @@ uint16_t SiteSeed(uint32_t seed)
 
 } // namespace
 
+LoadingPlace PredationGame::PlaceToLoad()
+{
+    LoadingPlace place;
+    place.title = "Predation";
+    const StarSystem* system = m_campaignOpen ? m_universe.System(m_campaign.system) : nullptr;
+    const Body* world = system != nullptr ? system->Find(m_campaign.body) : nullptr;
+    if (system == nullptr)
+    {
+        return place;
+    }
+    if (world == nullptr)
+    {
+        place.title = system->name;
+        return place;
+    }
+    place.title = world->name;
+    place.look = LookOf(*world);
+    place.starColor = system->starColor;
+    const bool air = world->air > 0.015f;
+    const WeatherDef* weather = air ? m_universeData.Weather(world->weather) : nullptr;
+    place.under.emplace_back(m_campaign.travel.underway ? "Under way" : m_campaign.landed ? "Landed" : "In orbit");
+    place.under.push_back(std::to_string(static_cast<int>(std::round(world->temperature))) + " C, " + (!air ? std::string("no air") : weather != nullptr ? weather->name : std::string("clear")));
+    return place;
+}
+
 PlanetLook PredationGame::LookOf(const Body& body)
 {
     PlanetLook look;
@@ -1685,7 +1710,8 @@ void PredationGame::UpdateShipGround()
     }
     // Standing at a hub
     {
-        const bool down = ShipLanded() && system->Find(m_campaign.body) != nullptr;
+        // Not begun from a site
+        const bool down = ShipLanded() && (m_map == MapChoice::Ship || m_outpostGround.Built()) && system->Find(m_campaign.body) != nullptr;
         if (down)
         {
             m_groundBody = m_campaign.body;
@@ -2482,14 +2508,8 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     // Or, to look at
     if (m_debugCompanion != 0)
     {
-        const glm::vec3 first = overHere(SunOverBody(system, body));
-        const glm::vec3 side = glm::normalize(glm::cross(first, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1.0e-4f, 0.0f, 0.0f));
-        const bool close = m_debugCompanion == 1;
-        environment.secondSun = glm::vec4(glm::normalize(first + side * (close ? 0.09f : 1.4f) + glm::vec3(0.0f, close ? 0.02f : 0.3f, 0.0f)),
-                                          close ? 0.0035f : 0.0008f);
-        environment.secondSunColor = glm::vec4(1.0f, 0.62f, 0.42f, close ? 0.35f : 0.03f);
-        environment.secondSunShare = close ? glm::vec3(1.0f, 0.62f, 0.42f) * 0.5f / starLight : glm::vec3(0.0f);
-        farLight = close ? 0.0f : 0.25f;
+        PreviewCompanion(environment, overHere(SunOverBody(system, body)), starLight);
+        farLight = m_debugCompanion == 1 ? 0.0f : 0.25f;
     }
     glm::vec3 nightWay = glm::normalize(glm::vec3(0.25f, 1.0f, 0.15f));
     float nightLight = 0.05f;
@@ -2611,7 +2631,10 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     environment.stars = std::clamp((1.0f - day * (0.6f + 0.4f * thick)) * (1.0f - 0.8f * body.clouds), 0.0f, 1.0f);
     // Night not black
     const glm::vec3 night = glm::vec3(0.045f, 0.054f, 0.078f) + nightColour * nightGlow * 0.12f;
-    const glm::vec3 daySky = body.airColor * (0.3f + 0.25f * air) * glm::mix(0.55f, 1.0f, thick);
+    glm::vec3 daySky = body.airColor * (0.3f + 0.25f * air) * glm::mix(0.55f, 1.0f, thick);
+    // White ground throws the sun back up, and the shade on it is paler
+    const float white = glm::smoothstep(0.55f, 0.75f, std::min({ground.r, ground.g, ground.b}));
+    daySky = glm::mix(daySky, glm::vec3(glm::dot(daySky, glm::vec3(0.2126f, 0.7152f, 0.0722f))) * sunColour * 1.1f, 0.4f * white);
     environment.ambientSky = glm::mix(night, daySky, day);
     const glm::vec3 haze = glm::mix(body.airColor, ground, 0.2f) * glm::mix(0.6f, 0.42f, low);
     // The haze round the horizon in the low sun's light

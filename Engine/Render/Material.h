@@ -67,10 +67,14 @@ struct Material
     bool undersea = false;
     // See-through
     float glass = 0.0f;
+    // How hard the air goes back over it (0..1), it moving towards its own -z
+    float rushing = 0.0f;
     // Glass that is a glow over the world
     bool glassDepth = false;
-    // Ground cover (a cut-out card too)
+    // Ground cover (a cut-out card too): in its own colours or the grass's, and as shapes for close by or as cards
     bool cover = false;
+    bool bloom = false;
+    bool shaped = false;
     // A mark laid on a surface
     bool decal = false;
     // Ground that takes the marks of what goes over it (GroundMarks), or what grows on it
@@ -84,6 +88,8 @@ struct Material
     float soilOver = 0.0f;
     // Water standing on it and soaked into it, 0 to 1; 1 more while it is still being rained on (not on tissue)
     float drenched = 0.0f;
+    // How far up from the feet (soilFrom) that goes, metres; 2 and over all of it
+    float drenchedUp = 2.0f;
     // The outside of something large that stands over open ground: its underside takes the light that comes back up off it
     bool overGround = false;
     // Drawn this many metres nearer the eye than it is (lit where it is)

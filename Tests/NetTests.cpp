@@ -353,27 +353,50 @@ TEST_CASE("Every seat reaches the others", "[net][protocol]")
     CHECK(received.packed[1] == event.packed[1]);
 }
 
-TEST_CASE("A kit drawn at the loadout locker round-trips", "[net][protocol]")
+TEST_CASE("Something taken out of the loadout locker, or put back in it, round-trips", "[net][protocol]")
 {
-    BitWriter writer;
-    WriteMessageHeader(writer, MessageType::Loadout);
-    LoadoutMessage kit;
-    kit.picks = {{7, 1}, {2, 2}, {3, 4}, {9, 1}};
-    WriteLoadout(writer, kit);
-    const std::vector<uint8_t>& bytes = writer.Finish();
-
-    BitReader reader(bytes.data(), bytes.size());
-    MessageType type = MessageType::Count;
-    REQUIRE(ReadMessageHeader(reader, type));
-    CHECK(type == MessageType::Loadout);
-    LoadoutMessage received;
-    REQUIRE(ReadLoadout(reader, received));
-    REQUIRE(received.picks.size() == 4);
-    for (size_t i = 0; i < 4; ++i)
+    LockerMessage ask;
+    ask.item = 7;
+    ask.count = 2;
+    LockerMessage back = ask;
+    back.count = 1;
+    back.back = true;
+    back.rounds = 12;
+    back.reserve = 48;
+    back.side = 3;
+    for (const LockerMessage& sent : {ask, back})
     {
-        CHECK(received.picks[i].item == kit.picks[i].item);
-        CHECK(received.picks[i].count == kit.picks[i].count);
+        BitWriter writer;
+        WriteLocker(writer, sent);
+        const std::vector<uint8_t>& bytes = writer.Finish();
+        BitReader reader(bytes.data(), bytes.size());
+        LockerMessage received;
+        REQUIRE(ReadLocker(reader, received));
+        CHECK(received.item == sent.item);
+        CHECK(received.count == sent.count);
+        CHECK(received.back == sent.back);
+        CHECK(received.rounds == sent.rounds);
+        CHECK(received.reserve == sent.reserve);
+        CHECK(received.side == sent.side);
     }
+    WorldEventMessage gave;
+    gave.kind = WorldEventKind::LockerGave;
+    gave.item = 7;
+    gave.other = 1;
+    gave.flag = true;
+    gave.rounds = 30;
+    gave.reserve = 90;
+    BitWriter writer;
+    WriteWorldEvent(writer, gave);
+    const std::vector<uint8_t>& bytes = writer.Finish();
+    BitReader reader(bytes.data(), bytes.size());
+    WorldEventMessage received;
+    REQUIRE(ReadWorldEvent(reader, received));
+    CHECK(received.item == 7);
+    CHECK(received.other == 1);
+    CHECK(received.flag);
+    CHECK(received.rounds == 30);
+    CHECK(received.reserve == 90);
 }
 
 TEST_CASE("The shared map round-trips, and a broken one is refused", "[net][protocol]")

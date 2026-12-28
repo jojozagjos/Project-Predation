@@ -171,8 +171,30 @@ def loads():
         for x in (-0.18, 0.18):
             e.box("Steel", (x - 0.03, h - 0.21, s * (d / 2 - 0.004)), (x + 0.03, h - 0.09, s * (d / 2 + 0.018)), 0.005)
         e.tube("Steel", [(s * w / 2, 0.4, -0.12), (s * (w / 2 + 0.035), 0.4, -0.12), (s * (w / 2 + 0.035), 0.4, 0.12), (s * w / 2, 0.4, 0.12)], 0.009, 8, bend=0.015)
-    for s in (-1, 1):
-        e.card("crate", (s * 0.18, 0.33, s * (d / 2 + 0.0005)), 0.22, 0.11, yaw=0 if s < 0 else 180)
+        # Its strap hinges at the back, its catches at the front, a seal between lid and case
+        for x in (-0.18, 0.18):
+            if s > 0:
+                e.cyl("Steel", (x, h - 0.148, d / 2 + 0.02), 0.011, 0.075, "x", 14, bevel=0.002)
+            else:
+                e.box("DarkSteel", (x - 0.018, h - 0.2, -d / 2 - 0.03), (x + 0.018, h - 0.115, -d / 2 - 0.016), 0.004, 2)
+                e.tube("Steel", [(x - 0.014, h - 0.15, -d / 2 - 0.024), (x - 0.014, h - 0.096, -d / 2 - 0.028), (x + 0.014, h - 0.096, -d / 2 - 0.028), (x + 0.014, h - 0.15, -d / 2 - 0.024)], 0.003, 6, bend=0.006)
+            for y in (h - 0.195, h - 0.105):
+                e.bolt("DarkSteel", (x, y, s * (d / 2 + 0.018)), "z", 0.006, 0.006)
+        e.box("DarkPlastic", (-w / 2 + 0.03, h - 0.152, s * (d / 2 - 0.002) - 0.004), (w / 2 - 0.03, h - 0.143, s * (d / 2 - 0.002) + 0.004), 0.002)
+        e.box("DarkSteel", (s * (w / 2 - 0.002) - 0.006, 0.34, -0.17), (s * (w / 2 - 0.002) + 0.006, 0.46, 0.17), 0.005, 2)
+        for z in (-0.145, 0.145):
+            e.bolt("Steel", (s * (w / 2 + 0.005), 0.4, z), "x", 0.008, 0.006)
+        # Its label in a holder riveted on
+        z = s * (d / 2 + 0.001)
+        for lo, hi in (((0.05, 0.262), (0.31, 0.274)), ((0.05, 0.386), (0.31, 0.398)), ((0.05, 0.262), (0.062, 0.398)), ((0.298, 0.262), (0.31, 0.398))):
+            a_, b_ = sorted((s * lo[0], s * hi[0]))
+            e.box("Steel", (a_, lo[1], min(z, z + s * 0.006)), (b_, hi[1], max(z, z + s * 0.006)), 0.001)
+        for x in (0.056, 0.304):
+            for y in (0.268, 0.392):
+                e.bolt("DarkSteel", (s * x, y, z + s * 0.0065), "z", 0.004, 0.003)
+        e.card("crate", (s * 0.18, 0.33, s * (d / 2 + 0.0012)), 0.22, 0.11, yaw=0 if s < 0 else 180)
+    for x in (-0.4, -0.2, 0.0, 0.2, 0.4):
+        e.box("Plastic", (x - 0.035, h - 0.004, -d / 2 + 0.09), (x + 0.035, h + 0.008, d / 2 - 0.09), 0.006, 2, tint=GREEN)
 
     # Gas bottles stood in a cage, chained
     g = Prop("pad_gas_rack", 7)
@@ -219,6 +241,18 @@ def ground():
     carton(p, (-0.28, 0.205, 0.1), (0.14, 0.5, 0.5))
     p.box("Plastic", (-0.2, 0.205, -0.5), (0.22, 0.43, -0.1), 0.015, 2, tint=(0.4, 0.5, 0.6))
     p.box("DarkPlastic", (-0.21, 0.4, -0.51), (0.23, 0.44, -0.09), 0.01, 2)
+    # A lip round its deck, the tote's ribs and grips, grips on its handle
+    for s in (-1, 1):
+        p.box("DarkSteel", (s * (w / 2 - 0.004) - 0.004, 0.17, -d / 2 + 0.02), (s * (w / 2 - 0.004) + 0.004, 0.218, d / 2 - 0.05), 0.002)
+        p.box("DarkPlastic", (s * (w / 2 + 0.006) - 0.012, 0.172, -d / 2 + 0.05), (s * (w / 2 + 0.006) + 0.012, 0.196, d / 2 - 0.08), 0.006, 2)
+        p.tube("DarkPlastic", [(s * 0.1, 1.0, d / 2 + 0.02), (s * 0.24, 1.0, d / 2 + 0.02)], 0.021, 14)
+        for q in range(3):
+            p.box("Plastic", (0.01 + s * 0.21 - 0.004, 0.23, -0.44 + q * 0.12), (0.01 + s * 0.21 + 0.004, 0.395, -0.4 + q * 0.12), 0.003, tint=(0.4, 0.5, 0.6))
+            p.box("Plastic", (-0.12 + q * 0.11, 0.23, -0.3 + s * 0.2 - 0.004), (-0.08 + q * 0.11, 0.395, -0.3 + s * 0.2 + 0.004), 0.003, tint=(0.4, 0.5, 0.6))
+        p.handle("DarkSteel", (0.01 + s * 0.209, 0.35, -0.35), (0.01 + s * 0.209, 0.35, -0.25), (s * 0.03, 0, 0), 0.006)
+    for x in (-w / 2 + 0.05, w / 2 - 0.05):
+        p.box("DarkSteel", (x - 0.035, 0.16, d / 2 - 0.06), (x + 0.035, 0.25, d / 2 - 0.012), 0.004)
+        p.bolt("Steel", (x, 0.225, d / 2 - 0.01), "z", 0.009, 0.008)
 
     # A hose on its reel in a frame on the ground
     r = Prop("pad_hose_reel", 9)
@@ -282,7 +316,17 @@ def ground():
     c = Prop("pad_chocks", 12)
     for x, yaw in ((-0.16, 12), (0.2, -20)):
         with c.at((x, 0, 0), yaw=yaw):
-            c.prism("Paint", [(-0.13, 0.0), (-0.03, 0.13), (0.03, 0.13), (0.13, 0.0)], "x", -0.07, 0.07, 0.008, 2, tint=YELLOW)
+            c.prism("Paint", [(-0.13, 0.008), (-0.03, 0.13), (0.03, 0.13), (0.13, 0.008)], "x", -0.07, 0.07, 0.008, 2, tint=YELLOW)
+            # Rubber under it, ribs up its two faces, an eye for its rope, its number cut in
+            c.box("DarkPlastic", (-0.074, 0.0, -0.134), (0.074, 0.012, 0.134), 0.003)
+            for s in (-1, 1):
+                for k in range(5):
+                    up = 0.12 + 0.17 * k
+                    y, z = 0.008 + 0.122 * up, s * (0.13 - 0.1 * up)
+                    with c.at((0, y, z), pitch=s * -39):
+                        c.box("DarkPlastic", (-0.058, -0.002, -0.006), (0.058, 0.006, 0.006), 0.002)
+                c.cyl("DarkSteel", (s * 0.072, 0.065, 0), 0.022, 0.006, "x", 18, bevel=0.002)
+                c.tube("Steel", [(s * 0.074, 0.05, 0), (s * 0.095, 0.05, 0), (s * 0.095, 0.08, 0), (s * 0.074, 0.08, 0)], 0.004, 8, bend=0.01)
     c.tube("Fabric", [(-0.1, 0.05, 0.02), (-0.03, 0.009, 0.14), (0.06, 0.009, 0.18), (0.14, 0.05, 0.02)], 0.007, 6, bend=0.04)
 
     # A lamp low on the deck's edge
@@ -307,6 +351,25 @@ def ground():
         arc = [math.radians(k * 45 + q * 45 / 6) for q in range(7)]
         b.tube("Plastic", [(0.235 * math.cos(a), 1.1 + 0.235 * math.sin(a), 0.0) for a in arc], 0.055, 12, tint=(1.2, 0.35, 0.12) if k % 2 == 0 else (1.2, 1.2, 1.2))
     b.tube("Steel", [(0, 1.29, 0.055), (0, 1.29, -0.07), (0, 1.33, -0.075)], 0.008, 8, bend=0.012)
+    # Its grab line round it through straps, the board's frame and bolts, a hood over the lot
+    for k in range(4):
+        m = math.radians(k * 90 + 45)
+        b.tube("Fabric", [((0.235 + 0.056 * math.cos(q)) * math.cos(m), 1.1 + (0.235 + 0.056 * math.cos(q)) * math.sin(m), 0.056 * math.sin(q)) for q in [2 * math.pi * i / 14 for i in range(14)]], 0.007, 6, closed=True, tint=(0.5, 0.5, 0.5))
+        line = []
+        for q in range(9):
+            way = q / 8
+            m2 = math.radians(k * 90 + 45 + 90 * way)
+            out = 0.296 + 0.035 * math.sin(math.pi * way)
+            line.append((out * math.cos(m2), 1.1 + out * math.sin(m2), 0.0))
+        b.tube("Fabric", line, 0.006, 6, tint=(1.2, 1.1, 0.9))
+    for s in (-1, 1):
+        b.box("DarkSteel", (s * 0.3 - 0.008, 0.745, 0.044), (s * 0.3 + 0.008, 1.455, 0.068), 0.003)
+        for y in (0.8, 1.4):
+            b.bolt("Steel", (s * 0.27, y, 0.048), "z", 0.009, 0.006)
+        b.box("DarkSteel", (s * 0.15 - 0.03, 0.02, 0.05), (s * 0.15 + 0.03, 0.026, 0.11), 0.002)
+        b.bolt("Steel", (s * 0.15, 0.028, 0.08), "y", 0.01, 0.01)
+        b.prism("DarkSteel", [(0.02, 0.02), (0.02, 0.16), (s * 0.0 + 0.1, 0.02)] if s > 0 else [(-0.02, 0.02), (-0.1, 0.02), (-0.02, 0.16)], "z", 0.075, 0.085, 0.001)
+    b.prism("Plastic", [(0.075, 1.45), (-0.13, 1.44), (-0.135, 1.452), (0.075, 1.485)], "x", -0.33, 0.33, 0.004, 2, tint=(1.2, 0.35, 0.12))
     b.tube("Steel", [(0, 0.7, 0.065), (0, 0.7, -0.01), (0, 0.73, -0.015)], 0.006, 8, bend=0.01)
     for k in range(3):
         b.tube("Fabric", [(0.1 * math.cos(a), 0.6 + 0.12 * math.sin(a), 0.052 - 0.016 * k) for a in [2 * math.pi * q / 16 for q in range(16)]], 0.008, 6, closed=True, tint=(1.2, 0.8, 0.3))

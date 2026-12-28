@@ -205,6 +205,25 @@ void PredationGame::RegisterShuttleDoors(int shuttle)
         interactable.range = kControlRange;
         m_interactions.Register(interactable);
     }
+    // The site's own console is the mission's
+    if (shuttle == 0)
+    {
+        if (m_shipLaunch.IsValid())
+        {
+            m_interactions.Unregister(m_shipLaunch);
+        }
+        m_shipLaunch = prop.Part("console");
+        if (m_shipLaunch.IsValid())
+        {
+            Interactable interactable;
+            interactable.entity = m_shipLaunch;
+            interactable.kind = InteractionKind::Launch;
+            interactable.payload = 1;
+            interactable.verb = "Launch";
+            interactable.range = 2.2f;
+            m_interactions.Register(interactable);
+        }
+    }
     Entity& locker = m_shuttleLockers[static_cast<size_t>(shuttle)];
     if (locker.IsValid())
     {
@@ -463,6 +482,12 @@ void PredationGame::UpdateShuttleDoors(float dt)
                 }
             }
         }
+    }
+
+    if (Interactable* launch = m_shipLaunch.IsValid() ? m_interactions.Find(m_shipLaunch) : nullptr)
+    {
+        launch->enabled = m_map == MapChoice::Ship && !m_cine.Active();
+        launch->verb = m_launchAsked ? "Hold departure" : "Launch";
     }
 
     // On a site, the ramp opened while the launch counts down holds it

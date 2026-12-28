@@ -21,6 +21,22 @@ glm::vec3 PredationGame::HighGround() const
     const glm::vec2 pad{plan.landing.x, plan.landing.z};
     glm::vec3 best = m_missionPlan.markers.empty() ? glm::vec3(middle.x, plan.origin.y, middle.y) : m_missionPlan.markers.front();
     float highest = -1.0e9f;
+    // A rock or anything else standing where its mast lies, its cell sits or somebody works at it
+    const auto crowded = [this](const glm::vec3& at)
+    {
+        for (int k = 0; k < 25; ++k)
+        {
+            const float round = static_cast<float>(k % 12) * glm::two_pi<float>() / 12.0f;
+            const float out = k == 24 ? 0.0f : k < 12 ? 1.2f : 2.6f;
+            const glm::vec3 over = at + glm::vec3(std::cos(round) * out, 6.0f, std::sin(round) * out);
+            const float ground = m_facility.Terrain().Height(over.x, over.z);
+            if (const RayHit hit = m_app->GetPhysics().RayCastStatic(over, {0.0f, -1.0f, 0.0f}, 12.0f); hit && hit.position.y > ground + 0.25f)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
     uint32_t h = m_facility.Seed() * 2654435761u + 0x8EAC0u;
     for (int k = 0; k < 64; ++k)
     {
@@ -35,7 +51,7 @@ glm::vec3 PredationGame::HighGround() const
             continue;
         }
         const float y = m_facility.Terrain().Height(at.x, at.y);
-        if (y > highest)
+        if (y > highest && !crowded({at.x, y, at.y}))
         {
             highest = y;
             best = glm::vec3(at.x, y, at.y);
@@ -98,7 +114,7 @@ bool PredationGame::PerformSampleInteraction(int control, uint8_t player)
                       : m_sessionMode == SessionMode::Host ? m_host.CarriedCount(player, static_cast<uint16_t>(m_coreItem))
                                                          : 0;
     const MissionState before = m_mission;
-    const MissionRules::Worked worked = MissionRules::WorkSamples(m_mission, m_missionPlan, control, carrying, cores);
+    const MissionRules::Worked worked = MissionRules::WorkSamples(m_mission, m_missionPlan, control, carrying, std::min(cores, 1));
     if (worked == MissionRules::Worked::Nothing)
     {
         return false;

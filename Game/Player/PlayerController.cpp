@@ -1041,7 +1041,11 @@ void PlayerController::Step(const PlayerInput& input, float dt)
 
     if (m_state.grounded)
     {
-        const float distance = glm::length(glm::vec2(m_state.velocity.x, m_state.velocity.z)) * dt;
+        // As far as it got, not as far as it pushed
+        const glm::vec3 went = m_state.position - m_prevPosition;
+        const float pushed = glm::length(glm::vec2(m_state.velocity.x, m_state.velocity.z)) * dt;
+        const float got = glm::length(glm::vec2(went.x, went.z));
+        const float distance = got < pushed * 0.6f ? got : pushed;
         m_state.strideDistance += distance;
         // Integrated rather than derived from the total distance
         m_state.stridePhase =

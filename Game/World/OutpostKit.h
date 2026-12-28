@@ -143,7 +143,6 @@ struct Works
     // Steps up along +v from (u, v), each `wide`, to `high`, rails either side
     void Stair(float u, float v, float wide, float low, float high, bool rails = true, float way = 1.0f);
     void Rail(const glm::vec3& a, const glm::vec3& b, bool solid = true);
-    void Ladder(const glm::vec3& foot, float high, const glm::vec3& out);
 
     // One of the props that furnish the buildings (PropKit)
     void Prop(const std::string& name, const glm::vec3& at, float turn = 0.0f, bool solid = true);

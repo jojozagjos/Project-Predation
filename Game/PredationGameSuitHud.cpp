@@ -54,7 +54,6 @@ enum class Icon
 enum class Cause
 {
     None,
-    Sun,
     Water,
     Storm,
     Lava,
@@ -66,14 +65,6 @@ void DrawCause(ImDrawList* draw, Cause cause, ImVec2 c, float r, ImU32 colour)
     switch (cause)
     {
     case Cause::None:
-        break;
-    case Cause::Sun:
-        draw->AddCircleFilled(c, r * 0.42f, colour);
-        for (int i = 0; i < 8; ++i)
-        {
-            const float a = 0.7853982f * static_cast<float>(i);
-            draw->AddLine({c.x + std::cos(a) * r * 0.62f, c.y + std::sin(a) * r * 0.62f}, {c.x + std::cos(a) * r, c.y + std::sin(a) * r}, colour, line);
-        }
         break;
     case Cause::Water:
         for (const float y : {-0.45f, 0.05f, 0.55f})
@@ -290,9 +281,7 @@ void PredationGame::DrawCondition()
           strain > 0.8f ? kRed : strain > 0.6f ? kAmber : cold ? glm::vec3(0.6f, 0.78f, 1.0f) : glm::vec3(1.0f, 0.78f, 0.5f), strain > 0.8f, cold ? "COLD" : "HEAT",
           m_suitOutside.sheltered ? Cause::None : cold ? (m_suitOutside.soaked ? Cause::Water : m_suitOutside.storm ? Cause::Storm : Cause::None) : m_suitOutside.lava ? Cause::Lava : Cause::None);
     gauge(m_hudGauges[5], Icon::Dose, suit.dose > 0.1f || m_suitOutside.radiation > 0.03f, suit.dose, 5.0f, 20,
-          suit.dose > 0.6f ? kRed : suit.dose > 0.35f ? kAmber : glm::vec3(0.85f, 0.92f, 0.5f), suit.dose > 0.6f || m_suitOutside.radiation > 0.03f,
-          "DOSE",
-          m_suitOutside.radiation > 0.03f ? Cause::Sun : Cause::None);
+          suit.dose > 0.6f ? kRed : suit.dose > 0.35f ? kAmber : glm::vec3(0.85f, 0.92f, 0.5f), suit.dose > 0.6f || m_suitOutside.radiation > 0.03f, "DOSE", Cause::None);
 }
 
 void PredationGame::DrawReport()

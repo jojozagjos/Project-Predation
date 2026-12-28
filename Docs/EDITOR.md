@@ -197,7 +197,7 @@ than coordinates, is in DECISIONS.md (ADR-103); this is how to edit one. Develop
 
 ## Opening it
 
-Be somewhere first -- `facility 1` puts you at a snow site -- then type `cine_edit surface_insertion` (or just
+Be somewhere first -- `test_site frozen` puts you at a snow site -- then type `cine_edit surface_insertion` (or just
 `cine_edit` to edit whichever is playing, or to be asked which). `cine_edit` again closes it; so does Escape,
 which asks twice if there are changes not saved.
 

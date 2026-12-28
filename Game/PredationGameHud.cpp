@@ -1281,12 +1281,13 @@ void PredationGame::OnImGui()
         return;
     }
 
-    // The HUD is part of the game
-    if (m_cameraMode != CameraMode::Fly && !CinematicFilmed() && !m_mapOpen)
+    // The HUD is part of the game, and that is still behind the loading picture
+    const bool loading = m_settling > 0.0f || m_joinVeil < 0.0f || m_loadingPreview >= 0.0f;
+    if (!loading && m_cameraMode != CameraMode::Fly && !CinematicFilmed() && !m_mapOpen)
     {
         DrawHud();
     }
-    else if (CinematicFilmed())
+    else if (!loading && CinematicFilmed())
     {
         DrawSubtitle();
     }

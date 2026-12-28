@@ -509,12 +509,12 @@ void NetHost::HandlePacket(const NetPacket& packet)
     case MessageType::Loadout:
     {
         const Client* client = FindClient(packet.peer);
-        LoadoutMessage message;
-        if (client == nullptr || !client->welcomed || !ReadLoadout(reader, message))
+        LockerMessage message;
+        if (client == nullptr || !client->welcomed || !ReadLocker(reader, message))
         {
             return;
         }
-        m_loadouts.push_back({client->playerId, std::move(message)});
+        m_lockerAsks.push_back({client->playerId, message});
         break;
     }
 
@@ -643,8 +643,6 @@ bool NetHost::TakeCarried(uint8_t player, uint16_t item, int count)
         const auto found = client->carried.find(item);
         if (found == client->carried.end() || found->second < count)
         {
-            PRED_LOG_WARN(Network, "Player {} tried to put down something they never picked up",
-                          player);
             return false;
         }
         found->second -= count;
@@ -1741,7 +1739,7 @@ void NetClient::SendItemUse(const ItemUseMessage& use)
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
 }
 
-void NetClient::SendLoadout(const LoadoutMessage& kit)
+void NetClient::SendLocker(const LockerMessage& ask)
 {
     if (m_transport == nullptr || !m_welcomed)
     {
@@ -1749,7 +1747,7 @@ void NetClient::SendLoadout(const LoadoutMessage& kit)
     }
     BitWriter writer;
     WriteMessageHeader(writer, MessageType::Loadout);
-    WriteLoadout(writer, kit);
+    WriteLocker(writer, ask);
     SendPacket(*m_transport, kHostPeer, Channel::Reliable, writer);
 }
 

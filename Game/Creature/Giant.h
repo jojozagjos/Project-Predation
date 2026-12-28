@@ -258,6 +258,19 @@ public:
         }
         return all;
     }
+    // The furthest any of them has been drawn out: two links apart, in the length that is at rest
+    float StrandStrain() const
+    {
+        float most = 0.0f;
+        for (const Strand& strand : m_strands)
+        {
+            for (size_t i = 1; i < strand.points.size(); ++i)
+            {
+                most = std::max(most, glm::distance(strand.points[i], strand.points[i - 1]) / strand.length);
+            }
+        }
+        return most;
+    }
     std::vector<glm::vec3> Feet() const
     {
         std::vector<glm::vec3> feet;

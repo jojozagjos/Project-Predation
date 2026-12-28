@@ -132,6 +132,12 @@ struct Environment
     bool marked = false;
     glm::vec4 marks{0.0f};
     glm::vec4 marksTint{1.0f};
+    // Who is walking through what grows: where, and how far about them it is pushed aside
+    static constexpr size_t kMostWalkers = 12;
+    std::array<glm::vec4, kMostWalkers> walkers{};
+    size_t walkerCount = 0;
+    // Whether what grows is drawn as shapes close by
+    bool shapedCover = false;
     // The sky's clouds over a world with air
     float airHaze = 0.03f;
     float cloudCover = 0.0f;

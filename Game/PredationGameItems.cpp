@@ -34,7 +34,7 @@ ItemPose RadioRaised(float raised)
     ItemPose pose;
     pose.offset = glm::vec3(-0.08f, 0.01f, -0.12f) * raised;
     pose.turn = glm::vec3(18.0f, -18.0f, 0.0f) * raised;
-    pose.pieces.push_back({"key", glm::vec3(raised > 0.7f ? 0.003f : 0.0f, 0.0f, 0.0f), glm::vec3(0.0f), true});
+    pose.pieces.push_back({"key", glm::vec3(0.003f * glm::smoothstep(0.75f, 1.0f, raised), 0.0f, 0.0f), glm::vec3(0.0f), true});
     static const char kTalking = 0;
     pose.move = raised > 0.0f ? &kTalking : nullptr;
     return pose;
@@ -48,6 +48,24 @@ float Unit()
 } // namespace
 
 // Your own hands
+
+ItemPose PredationGame::WithRadio(ItemPose pose) const
+{
+    const ItemPose raised = RadioRaised(glm::smoothstep(0.0f, 1.0f, m_radioRaise));
+    pose.offset += raised.offset;
+    pose.turn += raised.turn;
+    pose.pieces.insert(pose.pieces.end(), raised.pieces.begin(), raised.pieces.end());
+    const auto knob = std::find_if(pose.pieces.begin(), pose.pieces.end(), [](const ItemPose::Piece& piece) { return piece.name == "knob"; });
+    if (knob != pose.pieces.end())
+    {
+        knob->turn.y += m_radioKnob;
+    }
+    else
+    {
+        pose.pieces.push_back({"knob", glm::vec3(0.0f), glm::vec3(0.0f, m_radioKnob, 0.0f), true});
+    }
+    return pose;
+}
 
 float PredationGame::TorchStrength() const
 {
@@ -159,6 +177,11 @@ void PredationGame::UpdateItemUse(float dt)
         }
     }
 
+    // The radio, brought up to the helmet while it is talked into and kept there between words
+    m_radioTalked = TalkingOnRadio() ? (m_voiceSending ? 0.7f : std::max(m_radioTalked - dt, 0.0f)) : 0.0f;
+    m_radioRaise += std::clamp((m_radioTalked > 0.0f && !m_itemUse.active ? 1.0f : 0.0f) - m_radioRaise, -dt / 0.4f, dt / 0.35f);
+    m_radioKnob += std::clamp(static_cast<float>(m_radioChannel - 1) * 45.0f - m_radioKnob, -dt * 520.0f, dt * 520.0f);
+
     if (m_itemUse.active)
     {
         const ItemDefinition* item = m_items.Get(m_itemUse.item);
@@ -171,7 +194,8 @@ void PredationGame::UpdateItemUse(float dt)
         const float before = m_itemUse.time / std::max(m_itemUse.seconds, 0.05f);
         m_itemUse.time += dt;
         const float t = m_itemUse.time / std::max(m_itemUse.seconds, 0.05f);
-        m_body.SetHeldItemPose(PoseOf(item->use, m_itemUse.second, t));
+        const ItemPose used = PoseOf(item->use, m_itemUse.second, t);
+        m_body.SetHeldItemPose(item->use.kind == ItemUseKind::Tune ? WithRadio(used) : used);
         if (!m_itemUse.second)
         {
             for (const ItemUse::Cue& cue : item->use.cues)
@@ -221,24 +245,21 @@ void PredationGame::UpdateItemUse(float dt)
         return;
     }
 
-    // The radio brought up to the helmet while it is talked into
-    const float raiseTo = TalkingOnRadio() && m_voiceSending ? 1.0f : 0.0f;
-    m_radioRaise += std::clamp(raiseTo - m_radioRaise, -dt / 0.25f, dt / 0.25f);
-    const float raised = glm::smoothstep(0.0f, 1.0f, m_radioRaise);
+    const auto posed = [&](const ItemPose& pose) { return held != nullptr && held->use.kind == ItemUseKind::Tune ? WithRadio(pose) : pose; };
     if (held != nullptr && m_holdUse >= 0.0f)
     {
         m_body.SetHeldItemPose(PoseOf(held->use, false, m_holdUse));
     }
     else if (held != nullptr && m_itemStow < 1.0f)
     {
-        m_body.SetHeldItemPose(PoseOf(held->stow, false, 1.0f - m_itemStow));
+        m_body.SetHeldItemPose(posed(PoseOf(held->stow, false, 1.0f - m_itemStow)));
     }
     else if (held != nullptr && m_itemDraw < 1.0f)
     {
         const float before = m_itemDraw;
         m_itemDraw = held->draw.motion.empty() ? 1.0f : std::min(m_itemDraw + dt / held->draw.seconds, 1.0f);
         m_radioRaise = 0.0f;
-        m_body.SetHeldItemPose(PoseOf(held->draw, false, m_itemDraw));
+        m_body.SetHeldItemPose(posed(PoseOf(held->draw, false, m_itemDraw)));
         if (PlayCues(held->draw, before, m_itemDraw, m_body.HeldItemOrigin()))
         {
             m_viewMotion.Kick(kCueNudge);
@@ -246,13 +267,13 @@ void PredationGame::UpdateItemUse(float dt)
     }
     else
     {
-        m_body.SetHeldItemPose(m_flareBurn > 0.0f && held != nullptr ? PoseOf(held->use, false, 1.0f) : RadioRaised(raised));
+        m_body.SetHeldItemPose(m_flareBurn > 0.0f && held != nullptr ? PoseOf(held->use, false, 1.0f) : posed(ItemPose{}));
     }
     // Near enough out to go straight on into being used
     const bool ready = m_itemDraw >= 0.85f && m_itemStow >= 1.0f;
     // The radio's knob goes either way
     const bool back = held != nullptr && held->use.kind == ItemUseKind::Tune && m_app->GetInput().WasActionPressed("aim");
-    const bool pressed = (back || m_app->GetInput().WasActionPressed("fire")) && !m_paused && !m_inventoryOpen && !LockerOpen() &&
+    const bool pressed = (back || m_app->GetInput().WasActionPressed("fire")) && !m_clickSpent && !m_paused && !m_inventoryOpen && !LockerOpen() &&
                          !ImGui::GetIO().WantCaptureMouse && !m_app->IsConsoleOpen() && !CinematicHoldsPlayers();
     if (pressed)
     {
@@ -727,6 +748,8 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
             talking = talking || (speaker->id == id && speaker->radioFor > 0.0f);
         }
         const bool radio = talking && static_cast<ItemId>(avatar.heldItem) == m_items.IdOf("radio");
+        avatar.radioTalked = radio ? 0.6f : std::max(avatar.radioTalked - dt, 0.0f);
+        avatar.radioRaise += std::clamp((avatar.radioTalked > 0.0f ? 1.0f : 0.0f) - avatar.radioRaise, -dt / 0.4f, dt / 0.35f);
         const ItemDefinition* carried = m_items.Get(static_cast<ItemId>(avatar.heldItem));
         if (carried != nullptr && avatar.itemStow < 1.0f)
         {
@@ -741,7 +764,7 @@ void PredationGame::UpdateRemoteItemUse(RemoteAvatar& avatar, uint8_t id, float 
             PlayCues(carried->draw, was, avatar.itemDraw, avatar.body.HeldItemOrigin());
             return;
         }
-        avatar.body.SetHeldItemPose(lit && carried != nullptr ? PoseOf(carried->use, false, 1.0f) : RadioRaised(radio ? 1.0f : 0.0f));
+        avatar.body.SetHeldItemPose(lit && carried != nullptr ? PoseOf(carried->use, false, 1.0f) : RadioRaised(glm::smoothstep(0.0f, 1.0f, avatar.radioRaise)));
         return;
     }
     RemoteUse& use = found->second;

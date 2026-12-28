@@ -237,6 +237,8 @@ public:
         // Looking through a scope, none of the body or the weapon is drawn to the camera
         bool scoped = false;
         bool visible = true;
+        // What is held is already shown where it goes
+        bool itemAway = false;
     };
 
     // The crew suit's colours (SuitLook)
@@ -302,7 +304,7 @@ public:
     // What it has picked up off the ground (Material::soil), its visor kept clear
     void SetSoiled(Scene& scene, const glm::vec4& soil, float from, float over);
     // How wet it is (Material::drenched)
-    void SetDrenched(Scene& scene, float drenched);
+    void SetDrenched(Scene& scene, float drenched, float up);
     // How much of what falls has settled on it (Material::weathering), its visor kept clear
     void SetSettled(Scene& scene, float settled);
     // Its tuning's `visible` changed
@@ -439,15 +441,8 @@ public:
                    : 0.0f;
     }
     glm::vec3 DebugSkullCentre() const;
-    // Each hand's frame as posed and as the suit draws it, and its palm, for the console
-    std::string DebugHands() const;
-    // The support hand's press point against the weapon, its wrist from the shoulder, where it pressed, and the reach
-    glm::vec3 m_debugHoldFromEye{0.0f};
-    glm::vec3 m_debugEye{0.0f};
-    glm::vec3 m_debugViewRight{1.0f, 0.0f, 0.0f};
-    glm::vec3 m_debugViewUp{0.0f, 1.0f, 0.0f};
-    glm::vec3 m_debugViewForward{0.0f, 0.0f, -1.0f};
-    glm::vec3 m_debugSupport[4]{};
+    // Where the support hand pressed
+    glm::vec3 m_debugContact{0.0f};
 
     // Which way the body is lying or facing
     float BodyYaw() const { return m_bodyYaw; }
@@ -751,6 +746,8 @@ private:
     glm::mat4 m_weaponMatrix{1.0f};
     glm::vec3 m_blockShift{0.0f};
     glm::vec3 m_carriedVelocity{0.0f};
+    glm::vec3 m_wentFrom{0.0f}; // where it was last drawn
+    float m_going = 1.0f;       // how much of its speed it is really getting
     bool m_magazineThrown = false;
     float m_flatness = 0.0f;            // 0 upright, 1 fully prone
     // How far through the crouch, 0 standing to 1 fully down

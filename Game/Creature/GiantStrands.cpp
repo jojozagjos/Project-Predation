@@ -20,6 +20,7 @@ namespace
 constexpr float kTau = glm::two_pi<float>();
 constexpr float kSeated = 1.6f;       // how deep its root is in the skin, in its own thicknesses
 constexpr float kMostStretch = 1.35f; // how far one draws out past its resting length
+constexpr float kTorn = 1.2f;         // past that, whatever has caught a link of it lets go
 constexpr size_t kCoil = 5;          // the links wound round what it holds
 
 glm::quat Yawed(float yaw)
@@ -483,6 +484,29 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
         }
         back -= std::max(far, 1.0e-3f);
     }
+    // Gone too far from the way in for it to reach, it is pulled out as fast as that takes
+    if (!inside && !m_feelTrail.empty() && m_threader >= 0 && m_threader < static_cast<int>(m_strands.size()))
+    {
+        const Strand& strand = m_strands[static_cast<size_t>(m_threader)];
+        const float left = StrandReach(static_cast<size_t>(m_threader)) * kMostStretch - LengthOf(WayToDoor(world, body + bodyTurn * strand.root));
+        if (left <= 0.0f)
+        {
+            m_feelTrail.clear();
+        }
+        else if (LengthOf(m_feelTrail) > left)
+        {
+            const glm::vec3 end = Along(m_feelTrail, left);
+            float far = 0.0f;
+            size_t keep = 1;
+            while (keep < m_feelTrail.size() && far + glm::distance(m_feelTrail[keep - 1], m_feelTrail[keep]) < left)
+            {
+                far += glm::distance(m_feelTrail[keep - 1], m_feelTrail[keep]);
+                ++keep;
+            }
+            m_feelTrail.resize(keep);
+            m_feelTrail.push_back(end);
+        }
+    }
     if (m_feelTrail.empty())
     {
         m_threader = -1;
@@ -838,6 +862,28 @@ void Giant::MoveStrands(const GiantWorld& world, float time, float dt, const glm
                 const float into = glm::dot(strand.speed[i], pushed / much);
                 strand.speed[i] -= pushed / much * std::min(into, 0.0f);
             }
+        }
+        // Caught on something it has been pulled away from, it comes free, to the side it is pulled to
+        for (size_t i = 1; i <= links && !dead; ++i)
+        {
+            const float most = strand.length * std::max(strand.stretch, 1.0f) * kTorn;
+            float far = 0.0f;
+            if (within(i, far) || glm::distance(strand.points[i], strand.points[i - 1]) <= most)
+            {
+                continue;
+            }
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                const glm::vec3 off = strand.points[i] - strand.points[i - 1];
+                const float length = glm::length(off);
+                strand.points[i] = length > most ? strand.points[i - 1] + off * (most / length) : strand.points[i];
+                if (pass == 0)
+                {
+                    keepOut(strand.points[i], i, strand.points[i - 1]);
+                }
+            }
+            const float fast = glm::length(strand.speed[i]);
+            strand.speed[i] *= fast > 6.0f ? 6.0f / fast : 1.0f;
         }
         if (strand.shown.size() != strand.points.size() || glm::distance(strand.shown[0], root) > 8.0f)
         {

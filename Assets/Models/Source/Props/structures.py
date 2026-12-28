@@ -373,6 +373,11 @@ def fence(name, high, pointed):
     for y in [0.1] + levels[1:]:
         c.box("Enamel", (0.077, y - 0.025, 0.0), (0.933, y + 0.025, 0.05), 0.0, tint=COAT)
     pales(c, 0.1, 0.91, 0.08, high, 6, pointed)
+    # A brace across it
+    y0, y1 = 0.12, levels[1]
+    n = math.hypot(0.83, y1 - y0)
+    with c.at((0.505, (y0 + y1) / 2, 0.035), roll=math.degrees(math.atan2(y1 - y0, 0.83))):
+        c.box("Enamel", (-n / 2, -0.018, -0.004), (n / 2, 0.018, 0.004), 0.001, tint=COAT)
     for y in (0.3, high - 0.3):
         c.cyl("DarkSteel", (0.012, y, 0.025), 0.018, 0.12, seg=12, bevel=0.004)
     m = high * 0.5 if high < 2.6 else 1.1

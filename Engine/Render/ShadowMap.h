@@ -27,6 +27,8 @@ class ShadowMap
 public:
     // `resolution` is the square texture's size
     bool Init(uint16_t resolution, bgfx::ProgramHandle program);
+    // The same map with another grain, empty until it is next drawn
+    bool Resize(uint16_t resolution);
     void Shutdown();
     bool IsValid() const { return bgfx::isValid(m_frameBuffer); }
 

@@ -494,6 +494,94 @@ TEST_CASE("A strider's strand goes in at an open door, feels round the room, and
     CHECK(found > 0);
 }
 
+TEST_CASE("A strider's strand caught on a building comes free of it, and is never drawn out long and thin", "[giant][strands]")
+{
+    int tried = 0;
+    for (const uint32_t seed : {7u, 8u, 14u})
+    {
+        GiantLab lab(false);
+        const glm::vec2 low{-9.0f, -34.0f};
+        const glm::vec2 high{9.0f, -20.0f};
+        const float top = 7.0f;
+        lab.world.builtUp = [=](float x, float z) { return x > low.x - 2.0f && x < high.x + 2.0f && z > low.y - 2.0f && z < high.y + 2.0f ? top : 0.0f; };
+        lab.world.roof = [=](float x, float z) { return x > low.x && x < high.x && z > low.y && z < high.y ? top : -1.0e9f; };
+        lab.world.outOf = [=](const glm::vec3& at, float pad, const glm::vec3& from)
+        {
+            glm::vec3 p = at;
+            const glm::vec2 l = low - pad;
+            const glm::vec2 h = high + pad;
+            if (p.x <= l.x || p.x >= h.x || p.z <= l.y || p.z >= h.y || p.y >= top + pad)
+            {
+                return p;
+            }
+            const float shut = 1.0e9f;
+            const bool over = from.y >= top + pad - 0.03f;
+            const bool ofWest = from.x <= l.x + 0.03f;
+            const bool ofEast = from.x >= h.x - 0.03f;
+            const bool ofNorth = from.z <= l.y + 0.03f;
+            const bool ofSouth = from.z >= h.y - 0.03f;
+            const bool in = !over && !ofWest && !ofEast && !ofNorth && !ofSouth;
+            const float ways[5] = {in || over ? top + pad - p.y : shut, in || ofWest ? p.x - l.x : shut, in || ofEast ? h.x - p.x : shut, in || ofNorth ? p.z - l.y : shut,
+                                   in || ofSouth ? h.y - p.z : shut};
+            switch (std::min_element(std::begin(ways), std::end(ways)) - std::begin(ways))
+            {
+            case 0: p.y = top + pad; break;
+            case 1: p.x = l.x; break;
+            case 2: p.x = h.x; break;
+            case 3: p.z = l.y; break;
+            default: p.z = h.y; break;
+            }
+            return p;
+        };
+        lab.world.slide = [outOf = lab.world.outOf](const glm::vec3& from, const glm::vec3& to, float thick)
+        {
+            // Stopped at the first of it that is in the way
+            glm::vec3 at = from;
+            for (int k = 1; k <= 24; ++k)
+            {
+                const glm::vec3 next = glm::mix(from, to, static_cast<float>(k) / 24.0f);
+                if (glm::distance(outOf(next, thick * 0.5f, at), next) > 1.0e-3f)
+                {
+                    return at;
+                }
+                at = next;
+            }
+            return to;
+        };
+        Giant giant(lab.scene, lab.meshes, lab.physics, GiantKind::Walker, seed, {0.0f, 0.0f, 0.0f}, 0.0f);
+        if (!giant.HasStrands())
+        {
+            continue;
+        }
+        ++tried;
+        GiantSensed person;
+        person.id = 0;
+        person.light = 1.0f;
+        const float dt = 1.0f / 30.0f;
+        float worst = 0.0f;
+        std::string worstAt;
+        giant.TakeDamage(1.0f, person.id, 0.0f);
+        for (float time = 0.0f; time < 60.0f; time += dt)
+        {
+            // Round and round the building, close in, and then all the way across to the other side of it
+            const float round = time * 0.35f;
+            const float wide = std::fmod(time, 20.0f) < 14.0f ? 14.0f : 60.0f;
+            person.feet = {std::sin(round) * wide, 0.0f, -27.0f + std::cos(round) * wide};
+            giant.Think(lab.world, {person}, time, dt);
+            (void)giant.TakeBlows();
+            giant.Animate(lab.world, time, dt);
+            if (time > 1.0f && giant.StrandStrain() > worst)
+            {
+                worst = giant.StrandStrain();
+                worstAt = std::to_string(time) + " s, " + giant.Goal();
+            }
+        }
+        INFO("seed " << seed << ": " << worst << " at " << worstAt);
+        CHECK(worst < 1.7f);
+    }
+    CHECK(tried > 0);
+}
+
 TEST_CASE("A strider's strands grow from its flanks, clear of its face and its hips", "[giant][strands]")
 {
     int strands = 0;
@@ -956,13 +1044,15 @@ TEST_CASE("Killed, a strider comes down and lies on the ground, whole, solid, an
         float moved = glm::distance(lying.at, after.at);
         float lowest = 1.0e9f;
         float highest = -1.0e9f;
+        size_t under = 0;
         for (size_t k = 0; k < after.off.size(); ++k)
         {
             moved = std::max(moved, glm::distance(lying.at + lying.off[k], after.at + after.off[k]));
+            under = after.at.y + after.off[k].y < lowest ? k : under;
             lowest = std::min(lowest, after.at.y + after.off[k].y);
             highest = std::max(highest, after.at.y + after.off[k].y);
         }
-        INFO("its head from " << standing << " to " << giant.Head().y << "; its pieces between " << lowest << " and " << highest << "; moved " << moved << " in a second");
+        INFO("its head from " << standing << " to " << giant.Head().y << "; its pieces between " << lowest << " (piece " << under << " of " << after.off.size() << ")" << " and " << highest << "; moved " << moved << " in a second");
         CHECK(giant.Head().y < standing * 0.6f);
         CHECK(lowest > -giant.Size() * 0.008f);
         CHECK(highest < giant.Size());

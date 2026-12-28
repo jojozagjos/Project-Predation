@@ -36,6 +36,9 @@ enum class RigAction : uint8_t
     Stretch, // its front down, its mouth wide
     Take,    // down to something lying there and up again, in its jaws (side 1) or its hand (-1)
     Tend,    // working at its own bad leg with its mouth
+    Listen,  // drawn up, its head cocked one way and then the other
+    Cast,    // its nose along the ground, side to side
+    Rock,    // its weight swung from side to side, its head low
     Count
 };
 
@@ -77,6 +80,33 @@ struct RigInput
     std::function<bool(const glm::vec3& from, const glm::vec3& direction, float reach, glm::vec3& hit)> headProbe;
 };
 
+// How one creature carries itself, from its seed
+struct CreatureManner
+{
+    enum class Start : uint8_t
+    {
+        Recoil,  // up and back
+        Flatten, // down to the ground
+        Rise,    // drawn up tall
+        Shiver,
+        Count
+    };
+    Start start = Start::Recoil;
+    bool paces = false;     // both legs of a side together, where most take them crosswise
+    float carriage = 0.0f;  // how high it holds its head going about, in radians
+    float ride = 0.0f;      // how high it holds its body, as a share of its hips' height
+    float cadence = 1.0f;   // how long its steps take
+    float stepLift = 1.0f;  // how high it picks its feet up
+    float waddle = 0.0f;    // over onto the feet that are down
+    float slink = 0.0f;     // its back winding with its steps
+    float nod = 0.0f;       // its head going with them
+    float glance = 0.12f;   // how far it looks about it, standing
+    float glanceRate = 1.0f;
+    bool snaps = false;     // from one thing to the next, not sweeping round
+    float shifts = 1.0f;    // how much it moves its weight about
+    static CreatureManner FromSeed(uint32_t seed);
+};
+
 // The body's procedural animation
 class CreatureRig
 {
@@ -85,6 +115,10 @@ public:
     void Update(const RigInput& input);
     // Something hit it
     void Flinch(int bone, const glm::vec3& direction, float strength);
+
+    // Taken by surprise, in its own way
+    void Startle(float strength);
+    const CreatureManner& Manner() const { return m_manner; }
 
     // The highest its hips, its shoulders and its head come, in the world
     const std::array<glm::vec3, 3>& Tops() const { return m_tops; }
@@ -179,6 +213,10 @@ private:
     float m_weightDip = 0.0f;
     float m_weightDipSpeed = 0.0f;
     float m_standingSide = 0.0f;
+    CreatureManner m_manner;
+    float m_foreSide = 0.0f; // which of its foremost feet is down
+    float m_startled = 0.0f; // 1 as it is startled, away to 0
+    float m_startStrength = 0.0f;
     float m_sleep = 0.0f;
     // Vertices on the skin of its trunk, and how far it is let down to rest on them
     std::vector<uint32_t> m_trunk;

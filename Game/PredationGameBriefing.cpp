@@ -125,12 +125,22 @@ void PredationGame::ClearOrders()
 
 void PredationGame::PrepareBriefing(uint16_t site)
 {
-    if (site == 0 || site == m_briefingFor)
+    const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
+    const Body* world = system != nullptr ? system->Find(m_campaign.body) : nullptr;
+    // The host's word on it, for a client whose campaign may not have caught up
+    const int hazard = m_sessionMode == SessionMode::Client && m_hostHazard > 0 ? m_hostHazard : world != nullptr ? RegionRisk(*system, m_campaign.body, m_campaign.travel.region) : 1;
+    const SiteTerrain::Water water = SiteLookHere().water;
+    // Made again when anything it is made from has changed
+    const std::string made = std::to_string(site) + "|" + CampaignState::RegionKey(m_campaign.system, m_campaign.body, m_campaign.travel.region) + "|" + std::to_string(hazard) + "|" +
+                             std::to_string(ComplicationBudget()) + "|" + std::to_string(SensorTier()) + "|" + std::to_string(static_cast<int>(water)) + (world != nullptr ? "|" : "");
+    if (site == 0 || (site == m_briefingFor && made == m_briefingMade))
     {
         return;
     }
+    const bool again = site == m_briefingFor;
     m_briefingFor = site;
-    m_briefingPlan = SitePlan::Generate(site, SiteLookHere().water == SiteTerrain::Water::Seabed); // On the sea's floor as it will be built
+    m_briefingMade = made;
+    m_briefingPlan = SitePlan::Generate(site, water == SiteTerrain::Water::Seabed); // On the sea's floor as it will be built
     m_briefingFacts = BriefingFacts{};
     // In a campaign, the place by its own names and weather
     if (m_campaignOpen)
@@ -150,10 +160,9 @@ void PredationGame::PrepareBriefing(uint16_t site)
     m_briefingFacts.mission = Objectives::TemplateFor(briefed.kind);
     m_briefingFacts.variant = Objectives::VariantOf(briefed);
     m_briefingFacts.kit = briefed.KitWanted();
-    const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
-    if (const Body* world = system != nullptr ? system->Find(m_campaign.body) : nullptr)
+    m_briefingFacts.hazard = hazard;
+    if (world != nullptr)
     {
-        m_briefingFacts.hazard = RegionRisk(*system, m_campaign.body, m_campaign.travel.region);
         const BiomeDef* biome = m_universeData.Biome(world->biome);
         const AtmosphereDef* air = m_universeData.Atmosphere(world->atmosphere);
         m_briefingFacts.climate = Upper((biome != nullptr ? biome->name : std::string()) + (air != nullptr ? ", " + air->name + " atmosphere" : std::string()));
@@ -163,6 +172,15 @@ void PredationGame::PrepareBriefing(uint16_t site)
                                            const SoundVariants& sound = Sounds(clip);
                                            return sound.ids.empty() ? -1.0f : m_app->GetAudio().SecondsOf(sound.ids.front());
                                        });
+    // Under way already: on from the same moment
+    if (again && m_order == OrderState::Briefing)
+    {
+        m_briefingCue = 0;
+        while (m_briefingCue < m_briefingTimeline.cues.size() && m_briefingTimeline.cues[m_briefingCue].at < m_briefingAt)
+        {
+            ++m_briefingCue;
+        }
+    }
 }
 
 void PredationGame::IssueOrder(uint16_t site)
@@ -231,6 +249,10 @@ void PredationGame::UpdateCampaignBriefing()
 
 void PredationGame::UpdateOrders(float dt)
 {
+    if (m_order != OrderState::None && std::fmod(m_orderClock, 0.5f) + dt >= 0.5f)
+    {
+        PrepareBriefing(m_orderSite);
+    }
     m_orderClock += dt;
     UpdateCampaignBriefing();
     const bool aboard = m_screen == Screen::Playing && m_map == MapChoice::Ship;
@@ -276,7 +298,16 @@ void PredationGame::UpdateOrders(float dt)
         }
         if (m_briefingAt >= m_briefingTimeline.length)
         {
-            m_order = OrderState::Ready;
+            // The host says when it is over
+            if (m_sessionMode == SessionMode::Client)
+            {
+                m_briefingAt = std::max(m_briefingTimeline.length - 0.01f, 0.0f);
+            }
+            else
+            {
+                m_order = OrderState::Ready;
+                SendShipState();
+            }
         }
     }
     // The room's lamps turned down while it plays

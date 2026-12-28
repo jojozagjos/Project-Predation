@@ -1821,18 +1821,18 @@ void Giant::BuildWalker(MeshLibrary& meshes)
         const auto thigh = [&](const glm::vec3& p)
         {
             // A haunch, thin toward the knee, the muscle under it and a tendon over the top
-            float d = Sdf::RoundCone(p, glm::vec3(-thick * 0.4f, -thick * 2.6f, 0.0f), glm::vec3(0.0f, thick * 3.2f, 0.0f), thick * 0.5f, thick * 1.75f);
-            d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::vec3(0.0f, thick * 3.2f, 0.0f), glm::vec3(0.0f, upper * 0.45f, 0.0f), thick * 1.75f, thick * 1.0f), thick * 0.3f);
+            float d = Sdf::RoundCone(p, glm::vec3(-thick * 0.4f, -thick * 2.6f, 0.0f), glm::vec3(0.0f, thick * 3.2f, 0.0f), thick * 0.5f, thick * 1.28f);
+            d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::vec3(0.0f, thick * 3.2f, 0.0f), glm::vec3(0.0f, upper * 0.45f, 0.0f), thick * 1.28f, thick * 0.95f), thick * 0.3f);
             d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::vec3(0.0f, upper * 0.4f, 0.0f), glm::vec3(0.0f, upper, 0.0f), thick * 1.05f, thick * 0.78f), thick * 0.4f);
-            d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(-thick * 0.75f, upper * 0.3f, thick * 0.25f), {thick * 1.25f, upper * 0.24f, thick * 1.15f}), thick * 0.5f);
+            d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(-thick * 0.75f, upper * 0.3f, thick * 0.25f), {thick * 1.05f, upper * 0.24f, thick * 0.95f}), thick * 0.5f);
             d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(thick * 0.45f, upper * 0.4f, -thick * 0.45f), {thick * 0.95f, upper * 0.22f, thick * 0.9f}), thick * 0.35f);
             d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::vec3(thick * 0.95f, upper * 0.3f, 0.0f), glm::vec3(thick * 0.85f, upper * 0.98f, 0.0f), thick * 0.2f, thick * 0.28f), thick * 0.35f);
             d = Sdf::SmoothUnion(d, Sdf::RoundCone(p, glm::vec3(-thick * 0.9f, upper * 0.45f, thick * 0.3f), glm::vec3(-thick * 0.75f, upper * 0.97f, thick * 0.45f), thick * 0.24f, thick * 0.2f), thick * 0.3f);
             // The two ends of its knee's hinge
-            const float knuckle = thick * (knobbed ? 1.3f : 1.12f);
+            const float knuckle = thick * (knobbed ? 1.12f : 1.0f);
             for (const float side : {-1.0f, 1.0f})
             {
-                d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, upper, side * thick * 0.62f), {knuckle, knuckle, thick * 0.72f}), thick * 0.22f);
+                d = Sdf::SmoothUnion(d, Sdf::Ellipsoid(p - glm::vec3(0.0f, upper, side * thick * 0.5f), {knuckle, knuckle, thick * 0.62f}), thick * 0.22f);
             }
             return d + (Sdf::Fbm(p * glm::vec3(1.0f, 0.3f, 1.0f) / (thick * 0.8f), legGrain, 3) - 0.5f) * thick * 0.3f;
         };
@@ -3827,6 +3827,15 @@ void Giant::PoseDeadWalker(const GiantWorld& world, float dt)
             made.radius = m_legThick;
             made.mass = mass;
             made.parent = parent;
+            if (index >= 2 && index < static_cast<int>(2 + 3 * legs))
+            {
+                // The joint itself inside it, however its skin is shared out
+                for (const glm::vec3& way : {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)})
+                {
+                    flesh[static_cast<size_t>(index)].push_back(pivot + way * (m_legThick * 0.6f));
+                    flesh[static_cast<size_t>(index)].push_back(pivot - way * (m_legThick * 0.6f));
+                }
+            }
             if (flesh[static_cast<size_t>(index)].size() >= 8)
             {
                 made.solids = {std::move(flesh[static_cast<size_t>(index)])};

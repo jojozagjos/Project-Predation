@@ -6,7 +6,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
 
 # The game's frame to Blender's
 G2B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -116,6 +116,75 @@ def cyl(name, centre, radius, length, axis, material, segments=16, bevel=0.0, ca
         sol.thickness = wall
         sol.offset = -1.0
         sol.use_even_offset = True
+    return obj
+
+def soft(name, lo, hi, material, k=6.0, cuts=6, pinch=0.0, sag=0.0, wrinkle=0.0, seed=0.0):
+    """Something stuffed between two corners in the game's frame: squarer the higher k, thinner at its ends by `pinch`, sunk in
+    its middle by `sag`, rumpled by `wrinkle`."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=2.0)
+    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=cuts, use_grid_fill=True)
+    half = [abs(h - l) / 2 for l, h in zip(lo, hi)]
+    mid = [(h + l) / 2 for l, h in zip(lo, hi)]
+    for v in bm.verts:
+        q = [math.copysign(abs(c) ** 0.8, c) for c in (v.co.x, v.co.z, -v.co.y)]
+        norm = sum(abs(c) ** k for c in q) ** (1.0 / k)
+        q = [c / norm for c in q]
+        thin = 1.0 - pinch * (abs(q[0]) ** 3 * 0.5 + abs(q[2]) ** 3 * 0.5 + (q[0] * q[2]) ** 2 * 0.6)
+        p = [q[0] * half[0], q[1] * half[1] * thin, q[2] * half[2]]
+        if q[1] > 0.0:
+            p[1] -= sag * (1.0 - q[0] ** 2) * (1.0 - q[2] ** 2)
+            p[1] += wrinkle * noise.noise(Vector((p[0] * 6.0 + seed, p[1] * 5.0, p[2] * 6.0 - seed)))
+        v.co = b([m + c for m, c in zip(mid, p)])
+    bm.to_mesh(me)
+    bm.free()
+    obj = _object(name, me, material)
+    obj.data.shade_smooth()
+    return obj
+
+def skin(name, nu, nv, fn, material, thick):
+    """A cloth: fn(u, v), u and v 0..1, a point in the game's frame."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    grid = [[bm.verts.new(b(fn(i / nu, j / nv))) for j in range(nv + 1)] for i in range(nu + 1)]
+    for i in range(nu):
+        for j in range(nv):
+            bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    obj = _object(name, me, material)
+    obj.data.shade_smooth()
+    sol = obj.modifiers.new("thick", "SOLIDIFY")
+    sol.thickness = thick
+    sol.offset = 0.0
+    return obj
+
+def ring(name, centre, radius, thick, axis, material, segments=20, sides=8):
+    """A hoop about one of the game's axes."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    loops = []
+    for i in range(segments):
+        a = 2 * math.pi * i / segments
+        loop = []
+        for j in range(sides):
+            t = 2 * math.pi * j / sides
+            r, o = radius + thick * math.cos(t), thick * math.sin(t)
+            u, w = r * math.cos(a), r * math.sin(a)
+            p = {"x": (o, u, w), "y": (u, o, w), "z": (u, w, o)}[axis]
+            loop.append(bm.verts.new(b([c + d for c, d in zip(centre, p)])))
+        loops.append(loop)
+    for i in range(segments):
+        for j in range(sides):
+            n, m = (i + 1) % segments, (j + 1) % sides
+            bm.faces.new((loops[i][j], loops[n][j], loops[n][m], loops[i][m]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    obj = _object(name, me, material)
+    obj.data.shade_smooth()
     return obj
 
 def turned_shape(name, at, profile, material, segments, flute=None):

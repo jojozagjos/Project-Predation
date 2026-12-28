@@ -232,6 +232,9 @@ private:
         OutpostProps things;
     };
     std::vector<std::unique_ptr<Yard>> m_yards;
+    // What is kept against its buildings outside (SiteStanding)
+    std::vector<Outpost::Standing> m_standing;
+    OutpostProps m_standingProps;
     WorldObjects::Placements m_placements;
     std::vector<Entity> m_entities;
     // The meshes it uploaded, given back when it is taken away (MeshLibrary::Release)
@@ -378,6 +381,55 @@ private:
     uint16_t m_seed = 0;
     // The grass round the eye (UpdateCover)
     static constexpr float kCoverTile = 32.0f;
+    // Where one tuft of it stands
+    struct Tuft
+    {
+        glm::vec3 foot{0.0f};
+        float size = 0.0f;
+        float yaw = 0.0f;
+        size_t pick = 0;
+    };
+    // The `i`th tuft of a patch two metres across, where it could grow; `spread` how wide it is drawn
+    bool TuftAt(int px, int pz, int i, float spread, Tuft& out) const;
+    struct Bloom
+    {
+        glm::vec3 foot{0.0f};
+        float size = 0.0f;
+        float turn = 0.0f;
+        float shade = 1.0f;
+        int kind = 0;
+        uint32_t pick = 0;
+    };
+    // The `k`th flower of a patch a metre across, if it has one
+    bool BloomAt(int px, int pz, uint32_t k, float detail, Bloom& out) const;
+    // The same tufts and flowers as shapes, in smaller squares close round the eye
+    static constexpr float kBladeTile = 8.0f;
+    struct BladeTile
+    {
+        glm::ivec2 key{0};
+        Entity entity;
+        MeshHandle mesh;
+        Entity blooms;
+        MeshHandle bloomMesh;
+    };
+    struct BladePiece
+    {
+        glm::ivec2 key{0};
+        MeshData mesh;
+        MeshData blooms;
+    };
+    std::vector<BladeTile> m_bladeTiles;
+    std::future<std::vector<BladePiece>> m_bladeBuild;
+    std::vector<BladePiece> m_bladeReady;
+    float m_bladeDetail = -1.0f;
+    std::vector<MeshData> m_bladeTufts;
+    std::vector<MeshData> m_flowerShapes; // Meadow::kFlowerKinds to a variant
+    Material m_bladeMaterial;
+    Material m_flowerMaterial;
+    BladePiece BladesIn(glm::ivec2 key, float detail) const;
+    void UpdateBlades(Scene& scene, MeshLibrary& meshes, const glm::vec2& here, float detail);
+    void DropBlades(Scene& scene, BladeTile& tile);
+    void ClearBlades(Scene& scene);
     struct CoverTile
     {
         glm::ivec2 key{0};

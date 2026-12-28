@@ -657,6 +657,22 @@ ShipTerminal::Words PredationGame::TerminalWords()
         const StarSystem* in = m_universe.System(system);
         return in != nullptr ? RegionRisk(*in, body, region) : 1;
     };
+    words.facts = [this](uint64_t system, int body, int region)
+    {
+        std::vector<std::pair<std::string, std::string>> facts;
+        const StarSystem* in = m_universe.System(system);
+        const Body* world = in != nullptr ? in->Find(body) : nullptr;
+        if (world == nullptr || region < 0 || region >= static_cast<int>(world->regions.size()))
+        {
+            return facts;
+        }
+        const bool air = world->air > 0.015f;
+        const WeatherDef* weather = air ? m_universeData.Weather(world->weather) : nullptr;
+        facts.emplace_back("AIR", air ? "YES" : "NONE");
+        facts.emplace_back("TEMPERATURE", std::to_string(static_cast<int>(std::round(RegionTemperature(*world, world->regions[static_cast<size_t>(region)])))) + " C");
+        facts.emplace_back("WEATHER", weather != nullptr ? weather->name : std::string("NONE"));
+        return facts;
+    };
     words.thingName = [this](const std::string& thing) { return PayName(thing); };
     words.term = [this](const std::string& term)
     {
@@ -1195,6 +1211,7 @@ void PredationGame::UpdateShuttleScreens(float dt)
                       : Travel::SecondsToOver(m_campaign) > 0.0f   ? "IN TRANSIT"
                       : !ShuttleShut(0)                            ? "RAMP OPEN"
                       : counted < everybody                        ? "CREW STANDING"
+                      : !m_launchAsked                             ? "STANDING BY"
                       : m_ship.BayPressure() < 1.0f                ? "BAY EMPTYING"
                                                                    : "READY",
             ReadyToLaunch() ? good : amber);
@@ -1211,7 +1228,9 @@ void PredationGame::DrawMissionPanel()
     static const char* const kStageNames[] = {"none", "find", "working", "carry", "over"};
     static const char* const kKindNames[] = {"download", "restore", "survey", "signal", "activate", "revive", "explore"};
     static const char* const kSiteKindNames[] = {"facility", "station", "survey", "wreck", "signal"};
-    static const char* const kDeviceNames[] = {"none", "board", "console", "transmitter", "ship terminal", "keypad", "note", "fuse box", "cabinet"};
+    static const char* const kDeviceNames[] = {"none", "board", "console", "transmitter", "ship terminal", "keypad", "note", "fuse box", "cabinet",
+                                              "rack", "donor", "filler", "pump", "valves", "beacon", "workshop", "drill", "stores", "shipyard", "fabricator", "laboratory",
+                                              "marker 1", "marker 2", "marker 3", "marker 4", "marker 5", "marker 6", "cold case"};
     const auto named = [](const char* const* names, size_t count, int index) { return index >= 0 && static_cast<size_t>(index) < count ? names[index] : "?"; };
     const auto kStages = [&](int i) { return named(kStageNames, std::size(kStageNames), i); };
     const auto kKinds = [&](int i) { return named(kKindNames, std::size(kKindNames), i); };

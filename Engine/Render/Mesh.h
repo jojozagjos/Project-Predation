@@ -102,6 +102,8 @@ public:
     void Release(MeshHandle handle);
     const Mesh* Get(MeshHandle handle) const;
     size_t Count() const { return m_meshes.size(); }
+    // Those a simpler version is still to be made of
+    size_t LevelsWaiting() const { return m_levels.Waiting(); }
     const std::vector<Mesh>& All() const { return m_meshes; }
 
     // Puts what the thread has made of them since on the card, a little a frame

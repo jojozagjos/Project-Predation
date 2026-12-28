@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -32,11 +33,11 @@ struct MeshLevels
     int count = 0;
 };
 
-MeshLevels MakeMeshLevels(const std::vector<glm::vec3>& positions, const std::vector<uint32_t>& indices);
+MeshLevels MakeMeshLevels(const std::vector<MeshVertex>& vertices, const std::vector<uint32_t>& indices);
 // Of flat cards: fewer of them, and bigger
 MeshLevels MakeCardLevels(const std::vector<MeshVertex>& vertices, const std::vector<uint32_t>& indices);
 
-// Makes them on a thread of its own
+// Makes them on threads of its own, one or as many as three with cores to spare
 class MeshLevelMaker
 {
 public:
@@ -47,8 +48,11 @@ public:
     };
 
     ~MeshLevelMaker() { Stop(); }
-    void Want(uint64_t serial, std::vector<glm::vec3> positions, std::vector<uint32_t> indices);
+    void Want(uint64_t serial, std::vector<MeshVertex> vertices, std::vector<uint32_t> indices);
     void WantCards(uint64_t serial, std::vector<MeshVertex> vertices, std::vector<uint32_t> indices);
+    // No longer wanted: its mesh is gone
+    void Drop(uint64_t serial);
+    size_t Waiting() const;
     // One that is done, if there is one
     bool Take(Made& made);
     void Stop();
@@ -57,17 +61,17 @@ private:
     struct Job
     {
         uint64_t serial = 0;
-        std::vector<glm::vec3> positions;
+        std::vector<MeshVertex> vertices;
         std::vector<uint32_t> indices;
-        std::vector<MeshVertex> cards;
+        bool cards = false;
     };
     void Queue(Job job);
     void Run();
 
-    std::thread m_thread;
-    std::mutex m_mutex;
+    std::vector<std::thread> m_threads;
+    mutable std::mutex m_mutex;
     std::condition_variable m_wake;
-    std::deque<Job> m_jobs;
+    std::map<uint64_t, Job> m_jobs; // the first asked for first
     std::deque<Made> m_made;
     bool m_stop = false;
 };

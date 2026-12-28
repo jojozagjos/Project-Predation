@@ -26,7 +26,9 @@
 #include "Game/World/MapBuilder.h"
 #include "Game/World/ShipMap.h"
 #include "Game/World/SeaFloor.h"
+#include "Game/World/Meadow.h"
 #include "Game/World/SiteScatter.h"
+#include "Game/World/SiteStanding.h"
 #include "Game/World/SiteStructures.h"
 #include "Game/World/SiteTubes.h"
 #include "Game/World/Surfaces.h"
@@ -339,38 +341,77 @@ float Hash01(uint32_t a, uint32_t b, uint32_t c)
     return static_cast<float>(Mix(Mix(a, b), c) & 0xFFFFFFu) / static_cast<float>(0x1000000u);
 }
 
-// A pebble about a unit across
-MeshData Pebble(uint32_t seed)
+// A stone about a unit across: worn round, with a broken face or two. `fine` for one big enough to look at
+MeshData Pebble(uint32_t seed, bool fine)
 {
     const auto r = [&](uint32_t n, float low, float high) { return low + (high - low) * Hash01(seed, n, 0x9EBBu); };
-    const glm::vec3 points[6] = {{r(1, 0.38f, 0.55f), r(2, -0.08f, 0.08f), 0.0f},
-                                 {-r(3, 0.38f, 0.55f), r(4, -0.08f, 0.08f), r(5, -0.1f, 0.1f)},
-                                 {r(6, -0.1f, 0.1f), r(7, -0.08f, 0.08f), r(8, 0.32f, 0.5f)},
-                                 {r(9, -0.1f, 0.1f), r(10, -0.08f, 0.08f), -r(11, 0.32f, 0.5f)},
-                                 {r(12, -0.12f, 0.12f), r(13, 0.22f, 0.36f), r(14, -0.12f, 0.12f)},
-                                 {0.0f, -r(15, 0.12f, 0.18f), 0.0f}};
-    const int faces[8][3] = {{0, 4, 2}, {2, 4, 1}, {1, 4, 3}, {3, 4, 0}, {2, 5, 0}, {1, 5, 2}, {3, 5, 1}, {0, 5, 3}};
-    MeshData mesh;
-    for (const auto& face : faces)
+    constexpr float kGolden = 1.618034f;
+    std::vector<glm::vec3> points{{-1, kGolden, 0}, {1, kGolden, 0}, {-1, -kGolden, 0}, {1, -kGolden, 0}, {0, -1, kGolden}, {0, 1, kGolden},
+                                  {0, -1, -kGolden}, {0, 1, -kGolden}, {kGolden, 0, -1}, {kGolden, 0, 1}, {-kGolden, 0, -1}, {-kGolden, 0, 1}};
+    std::vector<uint32_t> faces{0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                                3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1};
+    if (fine)
     {
-        const glm::vec3 a = points[face[0]];
-        const glm::vec3 b = points[face[1]];
-        const glm::vec3 c = points[face[2]];
-        glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
-        // Wound to face out, whichever way it came
-        const bool flip = glm::dot(n, a + b + c) < 0.0f;
-        n = flip ? -n : n;
-        const auto base = static_cast<uint32_t>(mesh.vertices.size());
-        for (const glm::vec3& at : {a, flip ? c : b, flip ? b : c})
+        std::map<std::pair<uint32_t, uint32_t>, uint32_t> halves;
+        const auto half = [&](uint32_t a, uint32_t b)
         {
-            MeshVertex vertex;
-            vertex.position = at;
-            vertex.normal = n;
-            vertex.uv = {at.x, at.z};
-            mesh.vertices.push_back(vertex);
+            const auto [found, fresh] = halves.try_emplace({std::min(a, b), std::max(a, b)}, static_cast<uint32_t>(points.size()));
+            if (fresh)
+            {
+                points.push_back(points[a] + points[b]);
+            }
+            return found->second;
+        };
+        std::vector<uint32_t> split;
+        for (size_t f = 0; f + 2 < faces.size(); f += 3)
+        {
+            const uint32_t a = faces[f];
+            const uint32_t b = faces[f + 1];
+            const uint32_t c = faces[f + 2];
+            const uint32_t ab = half(a, b);
+            const uint32_t bc = half(b, c);
+            const uint32_t ca = half(c, a);
+            split.insert(split.end(), {a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca});
         }
-        mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2});
+        faces = std::move(split);
     }
+    const glm::vec3 across{r(1, 0.42f, 0.55f), r(2, 0.22f, 0.38f), r(3, 0.32f, 0.5f)};
+    std::array<glm::vec4, 4> broken;
+    for (uint32_t k = 0; k < broken.size(); ++k)
+    {
+        const float a = r(10 + k, 0.0f, glm::two_pi<float>());
+        const float up = r(20 + k, -0.2f, 0.9f);
+        broken[k] = glm::vec4(glm::normalize(glm::vec3(std::cos(a), up, std::sin(a))), r(30 + k, 0.62f, 0.95f));
+    }
+    MeshData mesh;
+    for (uint32_t k = 0; k < points.size(); ++k)
+    {
+        glm::vec3 at = glm::normalize(points[k]) * r(40 + k, 0.92f, 1.06f);
+        for (const glm::vec4& face : broken)
+        {
+            const float past = glm::dot(at, glm::vec3(face)) - face.w;
+            at -= glm::vec3(face) * std::max(past, 0.0f);
+        }
+        MeshVertex vertex;
+        vertex.position = at * across;
+        vertex.normal = glm::vec3(0.0f);
+        vertex.uv = {vertex.position.x, vertex.position.z};
+        mesh.vertices.push_back(vertex);
+    }
+    for (size_t f = 0; f + 2 < faces.size(); f += 3)
+    {
+        const glm::vec3 a = mesh.vertices[faces[f]].position;
+        const glm::vec3 out = glm::cross(mesh.vertices[faces[f + 1]].position - a, mesh.vertices[faces[f + 2]].position - a);
+        for (size_t c = 0; c < 3; ++c)
+        {
+            mesh.vertices[faces[f + c]].normal += out;
+        }
+    }
+    for (MeshVertex& vertex : mesh.vertices)
+    {
+        vertex.normal = glm::normalize(vertex.normal);
+    }
+    mesh.indices = std::move(faces);
     return mesh;
 }
 
@@ -1970,6 +2011,15 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                           chosen.exitB, best, chosen.points.size() - 1, chosen.points.front().x, chosen.points.front().z);
         }
     }
+    m_standing.clear();
+    if (!groundOnly && !submerged)
+    {
+        m_standing = SiteStanding::About(m_plan, seed);
+        for (const Outpost::Standing& thing : m_standing)
+        {
+            m_plan.levelled.emplace_back(thing.at.x - 1.0f, thing.at.z - 1.0f, thing.at.x + 1.0f, thing.at.z + 1.0f);
+        }
+    }
     LoadingAside([&] { m_terrain.Plan(m_plan, m_look.terrain, m_look.dunes, m_look.water, stream && !submerged); });
     // On the sea's floor, the pad stands in the sea on its legs
     if (submerged)
@@ -2896,6 +2946,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                              block.kind == Kind::PipeX || block.kind == Kind::PipeZ || block.kind == Kind::Support || block.kind == Kind::Elbow ||
                              block.kind == Kind::Collar || block.kind == Kind::Debris;
         builder.SetStructure(terrain ? ground : 0);
+        // Pipes in the air are no roof to the ground under them
+        builder.SetBlocksSky(block.kind != Kind::PipeX && block.kind != Kind::PipeZ && block.kind != Kind::Elbow && block.kind != Kind::Support && block.kind != Kind::Collar);
         if (SiteStructures::Is(block.kind))
         {
             builder.SetStructure(ground);
@@ -3291,6 +3343,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             break;
         }
     }
+    builder.SetBlocksSky(true);
     builder.SetStructure(ground);
 
     // Over open ground, in larger cells and not split by height
@@ -3927,10 +3980,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         mark("leaf litter");
         // Pebbles
         {
-            std::array<MeshData, 6> stones;
+            // The last half of them the big ones
+            std::array<MeshData, 12> stones;
             for (size_t i = 0; i < stones.size(); ++i)
             {
-                stones[i] = Pebble(Mix(seed, static_cast<uint32_t>(i) + 0x5EB1u));
+                stones[i] = Pebble(Mix(seed, static_cast<uint32_t>(i) + 0x5EB1u), i >= stones.size() / 2);
             }
             constexpr float kCell = 1.5f;
             constexpr int kBlockCells = 24;
@@ -3979,7 +4033,8 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                                     const float yaw = Hash01(seed, ux + k, uz * 5u + 1u) * glm::two_pi<float>();
                                     const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
                                     const glm::vec3 foot{x, m_terrain.Height(x, z) - size * sunk, z};
-                                    const MeshData& stone = stones[static_cast<size_t>(ux * 5u + uz * 3u + static_cast<uint32_t>(p)) % stones.size()];
+                                    const size_t half = stones.size() / 2;
+                                    const MeshData& stone = stones[(pick > 0.9f ? half : 0) + static_cast<size_t>(ux * 5u + uz * 3u + static_cast<uint32_t>(p)) % half];
                                     const uint32_t shade = PaintVertex(glm::vec3(0.7f + 0.5f * Hash01(seed, ux + k, uz * 5u + 2u)));
                                     const auto base = static_cast<uint32_t>(block.vertices.size());
                                     for (MeshVertex vertex : stone.vertices)
@@ -4044,6 +4099,10 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             for (const SitePlan::Signpost& sign : m_plan.signposts)
             {
                 standing.emplace_back(glm::vec2(sign.foot.x, sign.foot.z), 0.6f);
+            }
+            for (const Outpost::Standing& thing : m_standing)
+            {
+                standing.emplace_back(glm::vec2(thing.at.x, thing.at.z), 1.0f);
             }
             for (size_t b = 0; b < m_plan.buildings.size(); ++b)
             {
@@ -4308,6 +4367,30 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         m_bloomMaterial = leaves;
         m_bloomMaterial.baseColor = glm::vec3(1.0f);
         m_bloomMaterial.baseColorTexture = Surfaces::Card("flowers");
+        m_bloomMaterial.cover = true;
+        m_bloomMaterial.bloom = true;
+        m_bloomMaterial.soft = true;
+        m_bladeMaterial = m_coverMaterial;
+        m_bladeMaterial.baseColorTexture = TextureHandle{};
+        m_bladeMaterial.baseColor = grassColour * glm::vec3(0.95f, 1.02f, 0.8f);
+        m_bladeMaterial.shaped = true;
+        m_flowerMaterial = m_bladeMaterial;
+        m_flowerMaterial.baseColor = glm::vec3(1.0f);
+        m_flowerMaterial.bloom = true;
+        m_bladeTufts.clear();
+        m_flowerShapes.clear();
+        for (uint32_t variant = 0; variant < 8; ++variant)
+        {
+            m_bladeTufts.push_back(Meadow::Tuft(variant + 1u));
+        }
+        for (uint32_t variant = 0; variant < 4; ++variant)
+        {
+            for (int kind = 0; kind < Meadow::kFlowerKinds; ++kind)
+            {
+                m_flowerShapes.push_back(Meadow::Flower(kind, variant + 1u));
+            }
+        }
+        m_bladeDetail = -1.0f;
         PRED_LOG_INFO(Gameplay, "Site scatter: {} things on the ground ({})", scattered.size(), m_look.biome);
     }
 
@@ -4618,6 +4701,29 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         PRED_LOG_INFO(Gameplay, "Site yard {} at {:.0f} {:.0f}, turned {:.0f}", OutpostAreas::NameOf(kind), place.at.x, place.at.y, place.yaw);
         LoadingRest();
     }
+    // What is kept against its buildings, where the ground is as it was made
+    std::erase_if(m_standing,
+                  [&](Outpost::Standing& thing)
+                  {
+                      float low = m_terrain.Height(thing.at.x, thing.at.z);
+                      float high = low;
+                      for (const glm::vec2& off : {glm::vec2(0.6f, 0.6f), glm::vec2(-0.6f, 0.6f), glm::vec2(0.6f, -0.6f), glm::vec2(-0.6f, -0.6f)})
+                      {
+                          const float here = m_terrain.Height(thing.at.x + off.x, thing.at.z + off.y);
+                          low = std::min(low, here);
+                          high = std::max(high, here);
+                      }
+                      thing.at.y = low;
+                      return high - low > 0.12f || std::abs(low - m_plan.origin.y) > 0.5f || !m_terrain.Dry(thing.at.x, thing.at.z);
+                  });
+    if (!m_standing.empty())
+    {
+        m_standingProps.Build(scene, meshes, &physics, m_standing, glm::vec3(0.2f, 0.29f, 0.12f), Outpost::Trees::None, glm::vec3(0.0f), ground);
+        for (const Outpost::Standing& thing : m_standing)
+        {
+            PRED_LOG_INFO(Gameplay, "Kept by a wall: {} at {:.1f} {:.1f}, turned {:.0f}", thing.name, thing.at.x, thing.at.z, thing.yaw);
+        }
+    }
     // What stands out on the land round it (an outpost's)
     if (!m_plan.outlying.empty())
     {
@@ -4809,6 +4915,7 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
         m_coverBuild.wait();
         m_coverBuild = {};
     }
+    ClearBlades(scene);
     m_coverOff.clear();
     m_shuttle.Clear(scene, &physics);
     m_shuttleLamp = -1;
@@ -4821,6 +4928,7 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
         yard->things.Clear(scene, &physics);
     }
     m_yards.clear();
+    m_standingProps.Clear(scene, &physics);
     for (CoverTile& tile : m_coverTiles)
     {
         DropCoverTile(scene, tile);
@@ -5172,6 +5280,7 @@ void SiteMap::UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& ey
     PRED_PROFILE_SCOPE("Update: grass");
     constexpr float kReach = 128.0f;
     const glm::vec2 here{eye.x, eye.z};
+    UpdateBlades(scene, meshes, here, detail);
     if (detail == m_coverDetail && glm::distance(here, m_coverSettledAt) < 1.0f)
     {
         return;
@@ -5342,6 +5451,13 @@ void SiteMap::KeepCoverOff(std::vector<glm::vec3> places)
         m_coverBuild = {};
     }
     m_coverReady.clear();
+    if (m_bladeBuild.valid())
+    {
+        m_bladeBuild.wait();
+        m_bladeBuild = {};
+    }
+    m_bladeReady.clear();
+    m_bladeDetail = -1.0f; // Every square of it made anew
     m_coverOff = std::move(places);
     m_coverSettledAt = glm::vec2(1.0e9f);
     for (CoverTile& tile : m_coverTiles)
@@ -5355,10 +5471,9 @@ bool SiteMap::CoverOff(float x, float z, float reach) const
     return std::any_of(m_coverOff.begin(), m_coverOff.end(), [&](const glm::vec3& at) { return glm::distance(glm::vec2(at.x, at.z), glm::vec2(x, z)) < reach; });
 }
 
-MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const
+bool SiteMap::TuftAt(int px, int pz, int i, float spread, Tuft& out) const
 {
     constexpr float kPatch = 2.0f;
-    constexpr float kReach = 128.0f;
     const auto hash = [](int x, int z, uint32_t n)
     {
         uint32_t h = static_cast<uint32_t>(x) * 0x8DA6B343u ^ static_cast<uint32_t>(z) * 0xD8163841u ^ n * 0xCB1AB31Fu;
@@ -5367,6 +5482,43 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
         h ^= h >> 15;
         return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0x1000000u);
     };
+    const float x = (static_cast<float>(px) + hash(px, pz, static_cast<uint32_t>(i * 4))) * kPatch;
+    const float z = (static_cast<float>(pz) + hash(px, pz, static_cast<uint32_t>(i * 4 + 1))) * kPatch;
+    // On the site, on ground it could grow on (not too steep)
+    if (m_terrain.WaterDepth(x, z) > -0.1f || m_terrain.BedAt(x, z) > 0.4f || m_terrain.NearOpening(x, z, 2.0f) || m_terrain.InRock(x, z) ||
+        m_terrain.Daylight(x, z) < 0.25f + 0.5f * hash(px, pz, static_cast<uint32_t>(i * 4 + 902)))
+    {
+        return false;
+    }
+    const float wild = m_terrain.Wildness(x, z);
+    const float cut = 0.15f + 0.45f * hash(px, pz, static_cast<uint32_t>(i * 4 + 900));
+    // Nor on a trail worn bare
+    if (!m_terrain.OnField(x, z) || wild < cut || m_terrain.Normal(x, z).y < 0.85f || m_terrain.Worn(x, z) > cut + 0.25f)
+    {
+        return false;
+    }
+    if (hash(px, pz, static_cast<uint32_t>(i * 4 + 901)) < SiteScatter::Woodland(m_seed, m_look.biome, x, z) * 0.6f)
+    {
+        return false;
+    }
+    if (!m_look.blend.empty() && Surfaces::StepName(Surfaces::StepOfSet(m_look.blend, false)) != std::string_view("grass") &&
+        Surfaces::BlendAt(x, z, m_terrain.Height(x, z), m_look.blendShare, m_terrain.WaterLevel(), m_terrain.HasWater() ? m_look.blendShore : 0.0f,
+                          m_terrain.SecondLean(x, z)))
+    {
+        return false;
+    }
+    out.size = (0.3f + 0.35f * hash(px, pz, static_cast<uint32_t>(i * 4 + 2))) * glm::mix(0.4f, 1.0f, glm::smoothstep(cut, cut + 0.3f, wild));
+    out.yaw = hash(px, pz, static_cast<uint32_t>(i * 4 + 3)) * 6.2831853f;
+    out.pick = static_cast<size_t>(px * 7 + pz * 13 + i);
+    out.foot = {x, m_terrain.Height(x, z) - 0.04f, z};
+    // None standing into a building's wall
+    return !CoverOff(x, z, 0.5f + out.size * 0.5f) && !m_plan.Indoors(out.foot + glm::vec3(0.0f, 0.34f, 0.0f), out.size * 1.15f * spread * 0.5f + 0.1f);
+}
+
+MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const
+{
+    constexpr float kPatch = 2.0f;
+    constexpr float kReach = 128.0f;
     MeshData mesh;
     const int across = static_cast<int>(kCoverTile / kPatch);
     const int x0 = key.x * across;
@@ -5395,43 +5547,17 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
                 {
                     break;
                 }
-                const float x = (static_cast<float>(px) + hash(px, pz, static_cast<uint32_t>(i * 4))) * kPatch;
-                const float z = (static_cast<float>(pz) + hash(px, pz, static_cast<uint32_t>(i * 4 + 1))) * kPatch;
-                // On the site, on ground it could grow on (not too steep)
-                if (m_terrain.WaterDepth(x, z) > -0.1f || m_terrain.BedAt(x, z) > 0.4f || m_terrain.NearOpening(x, z, 2.0f) || m_terrain.InRock(x, z) ||
-                    m_terrain.Daylight(x, z) < 0.25f + 0.5f * hash(px, pz, static_cast<uint32_t>(i * 4 + 902)))
-                {
-                    continue;
-                }
-                const float wild = m_terrain.Wildness(x, z);
-                const float cut = 0.15f + 0.45f * hash(px, pz, static_cast<uint32_t>(i * 4 + 900));
-                // Nor on a trail worn bare
-                if (!m_terrain.OnField(x, z) || wild < cut || m_terrain.Normal(x, z).y < 0.85f || m_terrain.Worn(x, z) > cut + 0.25f)
-                {
-                    continue;
-                }
-                if (hash(px, pz, static_cast<uint32_t>(i * 4 + 901)) < SiteScatter::Woodland(m_seed, m_look.biome, x, z) * 0.6f)
-                {
-                    continue;
-                }
-                if (!m_look.blend.empty() && Surfaces::StepName(Surfaces::StepOfSet(m_look.blend, false)) != std::string_view("grass") &&
-                    Surfaces::BlendAt(x, z, m_terrain.Height(x, z), m_look.blendShare, m_terrain.WaterLevel(),
-                                      m_terrain.HasWater() ? m_look.blendShore : 0.0f, m_terrain.SecondLean(x, z)))
-                {
-                    continue;
-                }
                 const float spread = std::clamp(std::sqrt(std::max(distance, 30.0f) / 30.0f), 1.0f, 2.0f);
                 const float rise = std::sqrt(spread);
-                const float size = (0.3f + 0.35f * hash(px, pz, static_cast<uint32_t>(i * 4 + 2))) * glm::mix(0.4f, 1.0f, glm::smoothstep(cut, cut + 0.3f, wild));
-                const float yaw = hash(px, pz, static_cast<uint32_t>(i * 4 + 3)) * 6.2831853f;
-                // None standing into a building's wall
-                if (CoverOff(x, z, 0.5f + size * 0.5f) || m_plan.Indoors(glm::vec3(x, m_terrain.Height(x, z) + 0.3f, z), size * 1.15f * spread * 0.5f + 0.1f))
+                Tuft grows;
+                if (!TuftAt(px, pz, i, spread, grows))
                 {
                     continue;
                 }
-                const MeshData& tuft = m_tufts[static_cast<size_t>(px * 7 + pz * 13 + i) % m_tufts.size()];
-                const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-                const glm::vec3 foot{x, m_terrain.Height(x, z) - 0.04f, z};
+                const float size = grows.size;
+                const MeshData& tuft = m_tufts[grows.pick % m_tufts.size()];
+                const glm::quat turn = glm::angleAxis(grows.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                const glm::vec3 foot = grows.foot;
                 const auto base = static_cast<uint32_t>(mesh.vertices.size());
                 const auto channel = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
                 // Two of its four crossed cards are enough further off, a little wider
@@ -5464,16 +5590,8 @@ MeshData SiteMap::CoverTileAround(glm::ivec2 key, const glm::vec2& eye, float ma
     return mesh;
 }
 
-MeshData SiteMap::BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const
+bool SiteMap::BloomAt(int px, int pz, uint32_t k, float detail, Bloom& out) const
 {
-    constexpr float kReach = 46.0f;
-    constexpr float kPatch = 1.0f;
-    MeshData mesh;
-    const glm::vec2 low = glm::vec2(key) * kCoverTile;
-    if (glm::distance(eye, glm::clamp(eye, low, low + kCoverTile)) - margin > kReach)
-    {
-        return mesh;
-    }
     const auto unit = [this](int x, int z, uint32_t n)
     { return static_cast<float>(Mix(Mix(m_seed ^ n, static_cast<uint32_t>(x) * 0x8DA6B343u), static_cast<uint32_t>(z) * 0xD8163841u) & 0xFFFFFFu) / static_cast<float>(0x1000000u); };
     // Drifts of each kind, some metres across
@@ -5486,52 +5604,271 @@ MeshData SiteMap::BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margi
         const int z = static_cast<int>(cell.y);
         return glm::mix(glm::mix(unit(x, z, n), unit(x + 1, z, n), f.x), glm::mix(unit(x, z + 1, n), unit(x + 1, z + 1, n), f.x), f.y);
     };
+    const glm::vec2 at{static_cast<float>(px) + unit(px, pz, 0x11u + k), static_cast<float>(pz) + unit(px, pz, 0x21u + k)};
+    const float here = glm::smoothstep(0.6f, 0.85f, drift(at, 0x31u + k)) * 0.42f + 0.01f;
+    if (unit(px, pz, 0x41u + k) > here * detail)
+    {
+        return false;
+    }
+    const float y = m_terrain.Height(at.x, at.y);
+    if (!m_terrain.OnField(at.x, at.y) || m_terrain.WaterDepth(at.x, at.y) > -0.15f || m_terrain.BedAt(at.x, at.y) > 0.3f || m_terrain.NearOpening(at.x, at.y, 2.0f) ||
+        m_terrain.Wildness(at.x, at.y) < 0.45f || m_terrain.Worn(at.x, at.y) > 0.3f || m_terrain.Normal(at.x, at.y).y < 0.88f ||
+        m_terrain.InRock(at.x, at.y) || m_terrain.Daylight(at.x, at.y) < 0.6f || CoverOff(at.x, at.y, 0.7f) || m_plan.Indoors(glm::vec3(at.x, y + 0.3f, at.y), 0.4f))
+    {
+        return false;
+    }
+    // Two kinds to a world
     const int first = static_cast<int>(Mix(m_seed, 0xF10AE5u) % 4u);
-    const int kinds[2] = {first, (first + 1 + static_cast<int>(Mix(m_seed, 0xF10AE6u) % 3u)) % 4};
-    const int across = static_cast<int>(kCoverTile / kPatch);
+    out.kind = k == 0 ? first : (first + 1 + static_cast<int>(Mix(m_seed, 0xF10AE6u) % 3u)) % 4;
+    out.foot = {at.x, y - 0.03f, at.y};
+    out.size = 0.34f + 0.2f * unit(px, pz, 0x51u + k);
+    out.turn = unit(px, pz, 0x61u + k) * glm::two_pi<float>();
+    out.shade = 0.78f + 0.22f * unit(px, pz, 0x71u + k);
+    out.pick = static_cast<uint32_t>(px * 5 + pz * 11);
+    return true;
+}
+
+MeshData SiteMap::BloomsAround(glm::ivec2 key, const glm::vec2& eye, float margin, float detail) const
+{
+    constexpr float kReach = 46.0f;
+    MeshData mesh;
+    const glm::vec2 low = glm::vec2(key) * kCoverTile;
+    if (glm::distance(eye, glm::clamp(eye, low, low + kCoverTile)) - margin > kReach)
+    {
+        return mesh;
+    }
+    const int across = static_cast<int>(kCoverTile);
     for (int pz = key.y * across; pz < (key.y + 1) * across; ++pz)
     {
         for (int px = key.x * across; px < (key.x + 1) * across; ++px)
         {
             for (uint32_t k = 0; k < 2; ++k)
             {
-                const glm::vec2 at{(static_cast<float>(px) + unit(px, pz, 0x11u + k)) * kPatch, (static_cast<float>(pz) + unit(px, pz, 0x21u + k)) * kPatch};
-                const float here = glm::smoothstep(0.6f, 0.85f, drift(at, 0x31u + k)) * 0.42f + 0.01f;
-                if (unit(px, pz, 0x41u + k) > here * detail || glm::distance(at, eye) - margin > kReach)
+                Bloom bloom;
+                if (glm::distance(glm::vec2(px, pz), eye) - margin > kReach + 1.5f || !BloomAt(px, pz, k, detail, bloom))
                 {
                     continue;
                 }
-                const float y = m_terrain.Height(at.x, at.y);
-                if (!m_terrain.OnField(at.x, at.y) || m_terrain.WaterDepth(at.x, at.y) > -0.15f || m_terrain.BedAt(at.x, at.y) > 0.3f || m_terrain.NearOpening(at.x, at.y, 2.0f) ||
-                    m_terrain.Wildness(at.x, at.y) < 0.45f || m_terrain.Worn(at.x, at.y) > 0.3f || m_terrain.Normal(at.x, at.y).y < 0.88f ||
-                    m_terrain.InRock(at.x, at.y) || m_terrain.Daylight(at.x, at.y) < 0.6f || CoverOff(at.x, at.y, 0.7f) || m_plan.Indoors(glm::vec3(at.x, y + 0.3f, at.y), 0.4f))
-                {
-                    continue;
-                }
-                const float size = 0.34f + 0.2f * unit(px, pz, 0x51u + k);
-                const float turn = unit(px, pz, 0x61u + k) * glm::two_pi<float>();
-                const auto shade = static_cast<uint32_t>(200.0f + 55.0f * unit(px, pz, 0x71u + k));
+                const auto shade = static_cast<uint32_t>(bloom.shade * 255.0f);
                 const uint32_t colour = shade | (shade << 8) | (shade << 16) | 0xFF000000u;
-                const glm::vec2 corner{static_cast<float>(kinds[k] % 2) * 0.5f, static_cast<float>(kinds[k] / 2) * 0.5f};
+                const glm::vec2 corner{static_cast<float>(bloom.kind % 2) * 0.5f, static_cast<float>(bloom.kind / 2) * 0.5f};
                 for (int card = 0; card < 2; ++card)
                 {
-                    const float a = turn + static_cast<float>(card) * glm::half_pi<float>();
-                    const glm::vec3 side = glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (size * 0.5f);
-                    const glm::vec3 foot{at.x, y - 0.03f, at.y};
-                    const glm::vec3 up{0.0f, size, 0.0f};
+                    const float a = bloom.turn + static_cast<float>(card) * glm::half_pi<float>();
+                    const glm::vec3 side = glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (bloom.size * 0.5f);
+                    const glm::vec3 up{0.0f, bloom.size, 0.0f};
                     const auto base = static_cast<uint32_t>(mesh.vertices.size());
                     const glm::vec3 normal = glm::normalize(glm::vec3(-std::sin(a) * 0.35f, 1.0f, std::cos(a) * 0.35f));
                     constexpr float kIn = 0.004f;
-                    mesh.vertices.push_back(MeshVertex{foot - side, normal, corner + glm::vec2(kIn, 0.5f - kIn), colour});
-                    mesh.vertices.push_back(MeshVertex{foot + side, normal, corner + glm::vec2(0.5f - kIn, 0.5f - kIn), colour});
-                    mesh.vertices.push_back(MeshVertex{foot + side + up, normal, corner + glm::vec2(0.5f - kIn, kIn), colour});
-                    mesh.vertices.push_back(MeshVertex{foot - side + up, normal, corner + glm::vec2(kIn, kIn), colour});
+                    mesh.vertices.push_back(MeshVertex{bloom.foot - side, normal, corner + glm::vec2(kIn, 0.5f - kIn), colour});
+                    mesh.vertices.push_back(MeshVertex{bloom.foot + side, normal, corner + glm::vec2(0.5f - kIn, 0.5f - kIn), colour});
+                    mesh.vertices.push_back(MeshVertex{bloom.foot + side + up, normal, corner + glm::vec2(0.5f - kIn, kIn), colour});
+                    mesh.vertices.push_back(MeshVertex{bloom.foot - side + up, normal, corner + glm::vec2(kIn, kIn), colour});
                     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
                 }
             }
         }
     }
     return mesh;
+}
+
+SiteMap::BladePiece SiteMap::BladesIn(glm::ivec2 key, float detail) const
+{
+    BladePiece piece;
+    piece.key = key;
+    const auto lay = [](MeshData& into, const MeshData& shape, const glm::vec3& foot, float turn, const glm::vec3& size, auto&& colour)
+    {
+        const auto base = static_cast<uint32_t>(into.vertices.size());
+        const float c = std::cos(turn);
+        const float s = std::sin(turn);
+        const auto turned = [&](const glm::vec3& v) { return glm::vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s); };
+        for (const MeshVertex& from : shape.vertices)
+        {
+            MeshVertex vertex = from;
+            vertex.position = foot + turned(from.position) * size;
+            vertex.normal = turned(from.normal);
+            vertex.color = colour(from.color);
+            into.vertices.push_back(vertex);
+        }
+        for (const uint32_t index : shape.indices)
+        {
+            into.indices.push_back(base + index);
+        }
+    };
+    constexpr float kPatch = 2.0f;
+    const int across = static_cast<int>(kBladeTile / kPatch);
+    const int most = static_cast<int>(std::ceil(m_coverDensity * detail * kPatch * kPatch));
+    for (int pz = key.y * across; pz < (key.y + 1) * across; ++pz)
+    {
+        for (int px = key.x * across; px < (key.x + 1) * across; ++px)
+        {
+            for (int i = 0; i < most; ++i)
+            {
+                Tuft tuft;
+                if (TuftAt(px, pz, i, 1.0f, tuft))
+                {
+                    lay(piece.mesh, m_bladeTufts[tuft.pick % m_bladeTufts.size()], tuft.foot - glm::vec3(0.0f, 0.03f, 0.0f), tuft.yaw,
+                        glm::vec3(tuft.size * 1.3f, tuft.size * 0.9f, tuft.size * 1.3f), [](uint32_t colour) { return colour; });
+                }
+            }
+        }
+    }
+    const int metres = static_cast<int>(kBladeTile);
+    for (int pz = key.y * metres; pz < (key.y + 1) * metres; ++pz)
+    {
+        for (int px = key.x * metres; px < (key.x + 1) * metres; ++px)
+        {
+            for (uint32_t k = 0; k < 2; ++k)
+            {
+                Bloom bloom;
+                if (BloomAt(px, pz, k, detail, bloom))
+                {
+                    const size_t shape = static_cast<size_t>(bloom.pick % 4u) * Meadow::kFlowerKinds + static_cast<size_t>(bloom.kind);
+                    lay(piece.blooms, m_flowerShapes[shape], bloom.foot - glm::vec3(0.0f, 0.02f, 0.0f), bloom.turn, glm::vec3(bloom.size), [&](uint32_t colour)
+                    {
+                        const auto channel = [&](int shift) { return static_cast<uint32_t>(static_cast<float>((colour >> shift) & 0xFFu) * bloom.shade) << shift; };
+                        return channel(0) | channel(8) | channel(16) | 0xFF000000u;
+                    });
+                }
+            }
+        }
+    }
+    return piece;
+}
+
+void SiteMap::DropBlades(Scene& scene, BladeTile& tile)
+{
+    for (Entity* entity : {&tile.entity, &tile.blooms})
+    {
+        if (entity->IsValid())
+        {
+            scene.Destroy(*entity);
+            *entity = Entity{};
+        }
+    }
+    for (MeshHandle* mesh : {&tile.mesh, &tile.bloomMesh})
+    {
+        if (mesh->IsValid() && m_meshLibrary != nullptr)
+        {
+            m_meshLibrary->Release(*mesh);
+        }
+        *mesh = MeshHandle{};
+    }
+}
+
+void SiteMap::ClearBlades(Scene& scene)
+{
+    if (m_bladeBuild.valid())
+    {
+        m_bladeBuild.wait();
+        m_bladeBuild = {};
+    }
+    m_bladeReady.clear();
+    for (BladeTile& tile : m_bladeTiles)
+    {
+        DropBlades(scene, tile);
+    }
+    m_bladeTiles.clear();
+}
+
+void SiteMap::UpdateBlades(Scene& scene, MeshLibrary& meshes, const glm::vec2& here, float detail)
+{
+    constexpr float kReach = 15.0f; // as far as vs_mesh.sc draws them
+    if (detail != m_bladeDetail)
+    {
+        ClearBlades(scene);
+        m_bladeDetail = detail;
+    }
+    if (detail <= 0.0f)
+    {
+        return;
+    }
+    const auto nearest = [&here](glm::ivec2 key)
+    {
+        const glm::vec2 low = glm::vec2(key) * kBladeTile;
+        return glm::distance(here, glm::clamp(here, low, low + kBladeTile));
+    };
+    if (m_bladeBuild.valid() && m_bladeBuild.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    {
+        m_bladeReady = m_bladeBuild.get();
+    }
+    if (!m_bladeReady.empty())
+    {
+        const BladePiece piece = std::move(m_bladeReady.back());
+        m_bladeReady.pop_back();
+        const auto found = std::find_if(m_bladeTiles.begin(), m_bladeTiles.end(), [&](const BladeTile& tile) { return tile.key == piece.key; });
+        if (found != m_bladeTiles.end())
+        {
+            const std::string name = std::to_string(piece.key.x) + "_" + std::to_string(piece.key.y);
+            const auto show = [&](const MeshData& data, const char* what, const Material& material, MeshHandle& mesh, Entity& entity)
+            {
+                if (data.vertices.empty())
+                {
+                    return;
+                }
+                mesh = meshes.Upload(data, m_tag + what + name);
+                entity = scene.CreateMeshEntity(what, Transform{}, mesh, material);
+                if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+                {
+                    renderer->castsShadow = false;
+                    renderer->blocksSky = false;
+                }
+            };
+            show(piece.mesh, "site_blades_", m_bladeMaterial, found->mesh, found->entity);
+            show(piece.blooms, "site_blooms_", m_flowerMaterial, found->bloomMesh, found->blooms);
+        }
+    }
+    for (size_t t = 0; t < m_bladeTiles.size();)
+    {
+        if (nearest(m_bladeTiles[t].key) > kReach + kBladeTile * 0.75f)
+        {
+            DropBlades(scene, m_bladeTiles[t]);
+            m_bladeTiles[t] = m_bladeTiles.back();
+            m_bladeTiles.pop_back();
+            continue;
+        }
+        ++t;
+    }
+    if (m_bladeBuild.valid() || !m_bladeReady.empty())
+    {
+        return;
+    }
+    // A little ahead of where they are drawn
+    std::vector<std::pair<float, glm::ivec2>> wanted;
+    const glm::ivec2 middle{static_cast<int>(std::floor(here.x / kBladeTile)), static_cast<int>(std::floor(here.y / kBladeTile))};
+    for (int z = middle.y - 3; z <= middle.y + 3; ++z)
+    {
+        for (int x = middle.x - 3; x <= middle.x + 3; ++x)
+        {
+            const glm::ivec2 key{x, z};
+            const float away = nearest(key);
+            if (away < kReach + 3.0f && std::none_of(m_bladeTiles.begin(), m_bladeTiles.end(), [&](const BladeTile& tile) { return tile.key == key; }))
+            {
+                wanted.emplace_back(away, key);
+            }
+        }
+    }
+    if (wanted.empty())
+    {
+        return;
+    }
+    std::sort(wanted.begin(), wanted.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    wanted.erase(wanted.begin(), wanted.end() - static_cast<std::ptrdiff_t>(std::min<size_t>(wanted.size(), 6)));
+    for (const auto& [away, key] : wanted)
+    {
+        BladeTile tile;
+        tile.key = key;
+        m_bladeTiles.push_back(tile);
+    }
+    m_bladeBuild = std::async(std::launch::async, [this, wanted, detail]
+    {
+        std::vector<BladePiece> made;
+        for (const auto& [away, key] : wanted)
+        {
+            made.push_back(BladesIn(key, detail));
+        }
+        return made;
+    });
 }
 
 float SiteMap::WindAngle(uint32_t seed)

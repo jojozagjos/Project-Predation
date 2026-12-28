@@ -1882,3 +1882,71 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1823 | (Your note) Rain on the suit | Rain and wading wet the suit: it darkens in patches, with beads on it and runs down it. It stays wet indoors and takes about a minute to dry. A roof at an outpost or the shuttle keeps the rain off. |
 | 1824 | (Your note) What you take out stays in the hand | As the arm came up, the circuit tester and others were a hand away from it for a moment. An item now goes with the hand all the way; a two-handed one comes up from below between both. |
 | 1825 | The wide tracker's distances ran into each other | With more than two objectives the numbers across the top overlapped. The nearest three are told now, sized to fit. |
+| 1826 | (Your note) Creatures' hips were too big | The tops of the legs swelled out past the body. They are slimmer and run into it. |
+| 1827 | (Your note) A giant's tentacles caught and stretched | One could catch on something and be pulled out long. It lets go and comes away before it stretches. |
+| 1828 | (Your note) Items vanished, floated or could not be picked up aboard | What is dropped on the ship is the host's to place and everybody sees it where it lies. The locker counts are the same for the whole crew while its screen is open. |
+| 1829 | (Your note) Loadout screen | What you already carry is in the belt, items are dragged in and out, and what others take is seen at once. |
+| 1830 | (Your note) DONE fired the gun | A click on a menu is not passed on to what is in the hand. |
+| 1831 | (Your note) A reload threw away a full magazine | Loading and the count are kept together, so rounds are never lost by it. |
+| 1832 | (Your note) Leaving the ship | The launch button has to be pressed, with everybody in and the door shut. |
+| 1833 | (Your note) Briefing the same for everyone | Hazard class and every page come from the host. The last page and the captions no longer show for a moment at the start. |
+| 1834 | (Your note) Contracts page | Nothing overlaps, more is told, and the hazard class says what it is a measure of. |
+| 1835 | (Your note) The view went wild at a terminal in third person | The camera goes to the screen and back without turning over. |
+| 1836 | (Your note) No view movement on plain things | Doors, buttons and the like no longer move the camera. |
+| 1837 | (Your note) Rain on the shuttle's windows | It runs back along the glass as the shuttle moves. |
+| 1838 | (Your note) Walking against something | The legs stop when the way is blocked, standing, crouched and crawling. |
+| 1839 | (Your note) Shot creatures walked away | One that is hit always runs. |
+| 1840 | (Your note) Map and tracker reason | They read the site's network. While it is down both say so, and the briefing tells you before you pack them. The site terminal brings it back. |
+| 1841 | (Your note) The sun is not radioactive | Some things are: a salvaged reactor cell, and yellow marked drums, which harm anybody near them with nothing in the way. |
+| 1842 | (Your note) Mirrors | Lamps show in them, and they no longer give out at a few metres. |
+| 1843 | (Your note) Window bars | One left in a broken window is solid. |
+| 1844 | (Your note) Frost on windows | Ice crystals growing in from the edges and patches, thinning to needles. |
+| 1845 | (Your note) Glass easier to see | Panes carry a thin film: hazy patches, old water runs and spots. |
+| 1846 | (Your note) 3D grass and flowers | Blades, daisies, lupins, cow parsley and poppies are shapes near you, veined and shaded, and go over to flat cards further off. They bend away from anyone, creature or giant going through. |
+| 1847 | (Your note) Flowers lit wrong from far | Their light was turned upside down seen from low down. |
+| 1848 | (Your note) Snow, sand and wet on the suit | It comes off slowly as you move and never all of it while more falls, and does not shift as the arms swing. Out of water you are wet only as far up as you were in, and it runs and drips off. |
+| 1849 | (Your note) Suit armour too clean | A film of grime, thicker low down, and plates rubbed at their edges. |
+| 1850 | (Your note) Shadows on the ship flickered at takeoff | The shadow maps are drawn in turn, so a moving ship was shaded by where it had been. Every one is drawn each frame in a cutscene. |
+| 1851 | (Your note) No snow under the pipes | Raised pipes counted as a roof over the ground beneath them. |
+| 1852 | (Your note) Little rocks | Rounded stones with a broken face or two instead of pyramids. |
+| 1853 | (Your note) Dust could not be seen | Its grains were as small and the same colour as the ground behind. Larger, and some catch the light. |
+| 1854 | (Your note) Radio | Talking and changing channel run into each other: it stays up between words, and the knob turns to the channel it is on. |
+| 1855 | (Your note) Item movements | Every item is taken out and put away in one movement by its weight, with no spins, shakes or wrists bent back. |
+| 1856 | (Your note) Gun movements | Reloads, drawing and working the action go through their steps without stopping at each. |
+| 1857 | (Your note) Handles nobody held | The five trackers are held by the case, so their handles are gone and the case has a ribbed underside. |
+| 1858 | (Your note) Loading screens | The world you are at, turning, with a ship going round it as far as the loading has come, and what is known of the place. |
+| 1859 | No outpost made from a site | One could be built far off while a site was up, for nothing. |
+| 1860 | Commands removed | Fifteen console commands with no use left, and what only they used. |
+| 1861 | (Your note) The arm went into the drive coil | Fat round things were held in a fist as a pole is. They are carried with the palm against the side. |
+| 1862 | (Your note) Snow, ash and dust too thin | Many more flakes and grains, the drifting sheets of dust lighter than the ground, and the smoothing of the picture no longer averages them away. |
+| 1863 | The objective showed over the loading picture | What is on the visor waits until the picture is gone. |
+| 1864 | (Your note) Shadows changed and went while walking away | Past about 55 m the shadows came from a map eleven times coarser: a pipe's posts lost theirs and a building's went soft. The fine map reaches half as far again and the far one has twice the grain (short shadow distances keep the small one). |
+| 1865 | The ground changed as it got further off | A simpler mesh was judged by its shape alone. How it is lit and what is painted on it count too, so neither jumps where one takes over from the other. |
+| 1866 | (Your note) site_fog did not always clear the fog | At 0 the planet's own haze, the gloom under cloud and the storm's dust and snow in the air go too. It works on test_site as well, where it did nothing. |
+| 1867 | (Your note) Fog and weather came at once through a door | The storm's air stood off past the cabin and then was against the face in one frame, and the fog was in within half a second. Both come on over two or three seconds, from the shuttle, buildings, locks and tunnels, and go the same way. |
+| 1868 | (Your note) Snow, sand and ash on the suit stay where they landed | The clumps of weather on a suit are laid out on the suit as it stands still and carried with it, so nothing slides or swims over it while you walk, crouch or aim, and it no longer falls off the moment you move. |
+| 1869 | (Your note) The loading screen made again | It is the world you are going to, seen from low over its night side, with its own colours, air, clouds and rings. Its star comes up over the edge as the loading goes on. Its name is in the corner with whether you are landed or in orbit, how warm it is and its weather. Joining a crew shows the same. |
+| 1870 | (Your list) A survey marker is set up close to | Press F on a planted marker and the camera comes over it: its bubble, its three legs, their clamps and its switch, each clicked. It lets go by itself once the marker reads. The legs were in the way of two of their own clamps, found by the new test. |
+| 1871 | (Your list) A beacon is put together close to | The mast goes on its pin leaning on a prop, the dish goes on it at chest height, the mast stands up by itself with its guy wires, and then the power cell is set down and wired in. The part you carry is shown over its place, a click sends it home, and it is not in your hands as well. |
+| 1872 | (Your list) A core goes in the cold case close to | The lid opens on its hinge, the core is shown over its groove and a click puts it in, one at a time, a lamp for each. The lid shuts when you leave it. |
+| 1873 | A beacon never stands among boulders | Its place on the high ground is kept clear for its mast, its cell and whoever builds it. |
+| 1874 | A beacon's aim is told apart from where it points | What it has to be aimed at is printed on a plate, and where it points now is on its screen. |
+| 1875 | (Your list) Nine close-up models made again | The air scrubber, the keypad, the beacon's control box, the survey marker, the changeover cabinet's panel, the core drill's base and motor, the coolant pump, the breaker board and the cold case: seams, bolts, hinges, wiring, gauges and plates where there were plain boxes. |
+| 1876 | (Your note) No more static | The wall lamps' sparks, gas leaks, suit leaks, airlock hiss and drone wheels were recordings of nearly pure white noise. Each is replaced. |
+| 1877 | (Your list) The ships' door control | Made again: a box with a lamp, two buttons and its cable. |
+| 1878 | (Your list) Outposts' small things | The three stands, pad cases, trolleys, chocks, life rings, fences and gates are proper models. So are the stairs and rails. |
+| 1879 | (Your list) Outposts' buildings | Rain pipes, louvres, coolers and hoods on the walls, hatches and ducts on the roofs, and steel columns along the big halls. |
+| 1880 | (Your list) The first ship's rooms | Bunks, galley, contract desk, gear bench, air plant and engine room are modelled now, in the same places as before. |
+| 1881 | (Your list) Facility rooms | Walls are painted to waist height, a colour for each building, with a dark foot. Stores, workshops and pump rooms have steel frames. Sites' buildings have the same outside pieces as outposts. |
+| 1882 | Offices are no longer empty | Desks planned in front of a window were left out without a word. They go to a clear wall now, and less has gone missing from abandoned buildings. |
+| 1883 | (Your list) Creatures move less alike | Each has two habits of its own, its own way of standing and its own startle. New: listening, nosing the ground, rocking and rearing up. |
+| 1884 | (Your list) Snow is white | White in daylight and grey under cloud. Only a low sun leaves it blue. |
+| 1885 | (Your list) Light through cloud | Shafts show when the cloud is broken, fanning out from the sun. |
+| 1886 | The first ship's door sill | It flickered against the edge of the hull. |
+| 1887 | (Your list) More kinds of thing at a site | Pallets, sacks, drums, gas bottles, fuel, bins, water tanks and cases are kept against the outside walls, picked by what the building is for. Each facility has two yards and sometimes three. |
+| 1888 | (Your list) Regions and the shuttle with two players | Checked with two copies of the game: either player can pick the landing region, and the trip down and back plays the same on both. The `region` command picks one. |
+| 1889 | (Your list) Weaker PCs | New "Detail far off" slider, and the lower quality settings turn it down. Very low takes about two thirds of the graphics card time High does. |
+| 1890 | (Your list) Shin plates and boots | The top suit has smooth shin plates that follow the leg, round ankle guards and a level sole with a heel. |
+| 1891 | (Your list) Long sessions | Meshes of places you had left were kept waiting to be simplified, so memory climbed with every trip. They are dropped now and it stays level. The simpler versions are also made sooner after a load. |
+| 1892 | Pictures keep coming while an outpost is planned | Planning one no longer holds the screen up. |
+| 1893 | Commands to look at things | `suit tier <0-3>` shows a whole suit at a tier, `site_slope` finds leaning ground, `sky_companion` works in space, `held` says where the memory is. |

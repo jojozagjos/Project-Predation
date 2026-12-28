@@ -136,6 +136,19 @@ ParticleLook Particles::BloodDrops()
     return look;
 }
 
+ParticleLook Particles::WaterDrops()
+{
+    ParticleLook look = BloodDrops();
+    look.colour = {0.5f, 0.56f, 0.6f};
+    look.endColour = look.colour;
+    look.alpha = 0.55f;
+    look.size = 0.008f;
+    look.endSize = 0.007f;
+    look.speed = 0.35f;
+    look.stains = false;
+    return look;
+}
+
 ParticleLook Particles::BloodMist()
 {
     ParticleLook look = Dust({0.2f, 0.014f, 0.011f}, 0.6f);

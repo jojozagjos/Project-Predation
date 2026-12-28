@@ -259,6 +259,7 @@ void PredationGame::RegisterShipCommands()
                                             const int seat = std::clamp(args.size() >= 2 ? std::atoi(args[1].c_str()) : 0, -1, kChairs + static_cast<int>(m_chairs.size()) - 1);
                                             if (IsAuthority())
                                             {
+                                                m_launchAsked = m_launchAsked || (m_map == MapChoice::Ship && seat >= 0 && seat < kSeats);
                                                 SeatPlayer(LocalPlayerId(), seat);
                                                 return;
                                             }
@@ -507,6 +508,7 @@ void PredationGame::SendShipState(int player)
     event.other = static_cast<uint8_t>(m_order);
     event.rounds = m_orderSite;
     event.direction.y = m_briefingAt;
+    event.direction.z = static_cast<float>(std::clamp(m_order != OrderState::None ? m_briefingFacts.hazard : 0, 0, 7) + (m_launchAsked ? 8 : 0));
     event.quiet = true;
     if (player >= 0)
     {
@@ -626,7 +628,8 @@ std::vector<PredationGame::ObjectiveNote> PredationGame::ShipNotes()
             say(m_order == OrderState::Briefing ? "Briefing in progress." : "Orders received.");
         }
         say(m_bayLaunching                                                      ? "Depressurising the bay."
-            : m_seatLaunchIn >= 0.0f || (seated >= everybody && everybody > 0) ? "Launching."
+            : m_launchAsked && seated >= everybody && everybody > 0            ? "Launching."
+            : seated >= everybody && everybody > 0                             ? "Launch the shuttle."
                                                                                : "Board the shuttle.");
         say(std::to_string(seated) + " of " + std::to_string(everybody) + " seated", Look::Small);
     }

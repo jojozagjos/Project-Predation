@@ -488,7 +488,7 @@ void DrawWorld(ScreenCanvas& canvas, bool left, const Moment& moment)
     Fact(canvas, 60, 60, 936, "SITE", moment.site.substr(0, comma), moment.since - 0.2f, kText, 5);
     Fact(canvas, 60, 160, 936, "REGION", comma == std::string::npos ? std::string("NOT NAMED") : moment.site.substr(comma + 2), moment.since - 1.0f);
     Fact(canvas, 60, 244, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
-    Fact(canvas, 556, 244, 440, "HAZARD CLASS", std::to_string(moment.hazard), moment.since - 2.4f, moment.hazard >= 4 ? kWarn : kText);
+    Fact(canvas, 556, 244, 440, "HAZARD CLASS", std::to_string(moment.hazard) + " OF 5", moment.since - 2.4f, moment.hazard >= 4 ? kWarn : kText);
 }
 
 void DrawConditions(ScreenCanvas& canvas, bool left, const Moment& moment)
@@ -594,6 +594,8 @@ void DrawMap(ScreenCanvas& canvas, bool left, const Moment& moment)
     if (!given)
     {
         Fact(canvas, 60, 60, 936, "SITE MAP", "NOT ON FILE", moment.since - 0.2f, kWarn, 5);
+        Fact(canvas, 60, 160, 936, "SITE NETWORK", "DOWN", moment.since - 1.0f, kWarn, 4);
+        Fact(canvas, 60, 232, 936, "MAP AND TRACKER", "NO DATA UNTIL THE SITE TERMINAL IS FOUND", moment.since - 1.8f, kWarn, 3);
         return;
     }
     int above = 0;
@@ -691,7 +693,7 @@ void DrawEnd(ScreenCanvas& canvas, bool left, const Moment& moment)
         }
         Fact(canvas, 60, 122, 936, "PAYMENT", pay + " CREDITS", moment.since - 0.7f, kAccent, 6);
     }
-    Fact(canvas, 60, 226, 440, "HAZARD CLASS", std::to_string(moment.hazard), moment.since - 1.4f, moment.hazard >= 4 ? kWarn : kText);
+    Fact(canvas, 60, 226, 440, "HAZARD CLASS", std::to_string(moment.hazard) + " OF 5", moment.since - 1.4f, moment.hazard >= 4 ? kWarn : kText);
     Fact(canvas, 556, 226, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
 }
 

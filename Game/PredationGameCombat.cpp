@@ -708,7 +708,7 @@ int PredationGame::RoundsInCrate(int crateIndex, const WeaponDefinition& weapon,
     }
     if (crate->loads >= 0)
     {
-        return std::min(asked, crate->loads * weapon.magazineSize);
+        return std::min(asked, static_cast<int>((static_cast<float>(crate->loads) - crate->used) * static_cast<float>(weapon.magazineSize) + 0.01f));
     }
     return FromStock(crate->loads) ? std::min(asked, std::max(Stock()[Armoury::AmmoKey(weapon.item)], 0)) : asked;
 }
@@ -725,13 +725,26 @@ bool PredationGame::ServeAmmunition(int crateIndex, uint8_t player, int asked, I
         }
         return false;
     }
-    const WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
+    WorldObjects::AmmoCrate* crate = m_world.GetAmmoCrate(crateIndex);
     if (FromStock(crate->loads))
     {
         Stock()[Armoury::AmmoKey(weapon->item)] -= rounds;
         CampaignChanged();
     }
-    const int loads = (rounds + weapon->magazineSize - 1) / std::max(weapon->magazineSize, 1);
+    // A magazine is gone once all of it is, not with the first round out of it
+    int loads = 0;
+    if (crate->loads > 0)
+    {
+        const float magazine = static_cast<float>(std::max(weapon->magazineSize, 1));
+        const float gone = crate->used + static_cast<float>(rounds) / magazine;
+        loads = static_cast<int>(gone + 0.001f);
+        crate->used = std::max(gone - static_cast<float>(loads), 0.0f);
+        if ((1.0f - crate->used) * magazine < 0.99f)
+        {
+            ++loads;
+            crate->used = 0.0f;
+        }
+    }
     m_world.DrawFromAmmoCrate(crateIndex, loads, m_interactions, m_scene);
     if (player == LocalPlayerId())
     {

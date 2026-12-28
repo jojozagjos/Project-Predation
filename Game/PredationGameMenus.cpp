@@ -111,15 +111,16 @@ struct QualityPreset
     int msaa;
     float ambientOcclusion;
     bool clouds; // whether they are drawn in three dimensions (r.clouds)
+    float detail; // how much things further off keep of theirs (r.detail)
 };
 
 // What each word means, in the settings it sets
 constexpr QualityPreset kPresets[] = {
-    {"Very low", 0.6f, 24.0f, 0.2f, 0.3f, false, 10.0f, 0, 0.0f, false},
-    {"Low", 0.8f, 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f, false},
-    {"Medium", 1.0f, 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f, true},
-    {"High", 1.0f, 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f, true},
-    {"Ultra", 1.0f, 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f, true},
+    {"Very low", 0.6f, 24.0f, 0.2f, 0.3f, false, 10.0f, 0, 0.0f, false, 0.5f},
+    {"Low", 0.8f, 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f, false, 0.65f},
+    {"Medium", 1.0f, 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f, true, 0.8f},
+    {"High", 1.0f, 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f, true, 1.0f},
+    {"Ultra", 1.0f, 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f, true, 1.0f},
 };
 
 int GetSettingInt(const char* name, int fallback)
@@ -716,6 +717,7 @@ void PredationGame::DrawSettings()
         const int msaa = GetSettingInt("r.msaa", 0);
         const float ambientOcclusion = GetSettingFloat("r.ao", 0.7f);
         const bool clouds = GetSettingBool("r.clouds", true);
+        const float detail = GetSettingFloat("r.detail", 1.0f);
 
         // The preset the settings amount to right now, or Custom
         const char* presetName = "Custom";
@@ -724,7 +726,7 @@ void PredationGame::DrawSettings()
             if (std::abs(preset.scale - scale) < 0.005f && std::abs(preset.shadowDistance - shadowDistance) < 0.5f && std::abs(preset.grass - grass) < 0.01f &&
                 std::abs(preset.weather - weather) < 0.01f && preset.reflections == reflections &&
                 std::abs(preset.reflectionDistance - reflectionDistance) < 0.5f && preset.msaa == msaa && std::abs(preset.ambientOcclusion - ambientOcclusion) < 0.01f &&
-                preset.clouds == clouds)
+                preset.clouds == clouds && std::abs(preset.detail - detail) < 0.01f)
             {
                 presetName = preset.name;
             }
@@ -748,6 +750,7 @@ void PredationGame::DrawSettings()
                         SetSetting("r.msaa", std::to_string(preset.msaa));
                         SetSetting("r.ao", std::to_string(preset.ambientOcclusion));
                         SetSetting("r.clouds", preset.clouds ? "1" : "0");
+                        SetSetting("r.detail", std::to_string(preset.detail));
                     }
                 }
                 ImGui::EndCombo();
@@ -794,6 +797,17 @@ void PredationGame::DrawSettings()
                 if (ImGui::SliderFloat("##v", &value, 0.0f, 1.5f, "%.2f"))
                 {
                     SetSetting("r.grass", std::to_string(value));
+                }
+            }
+            ImGui::PopID();
+
+            ImGui::PushID("detail");
+            SettingsRow("Detail far off", "r.detail");
+            {
+                float value = detail;
+                if (ImGui::SliderFloat("##v", &value, 0.5f, 1.0f, "%.2f"))
+                {
+                    SetSetting("r.detail", std::to_string(value));
                 }
             }
             ImGui::PopID();

@@ -40,10 +40,10 @@ constexpr float kFarBox = 2.3f;
 
 const KindLook& LookOf(Weather::Kind kind)
 {
-    static const KindLook kSnow{4600, 1700, 300, 26, 0.8f, 1.7f, 0.012f, 0.03f, 1.0f, 1.0f, 4.5f, 0.3f, false, 0.0f, 0.0f, {0.92f, 0.94f, 0.97f}, 0.06f, 0.55f};
+    static const KindLook kSnow{8200, 3000, 500, 26, 0.8f, 1.7f, 0.012f, 0.03f, 1.0f, 1.0f, 4.5f, 0.3f, false, 0.0f, 0.0f, {0.92f, 0.94f, 0.97f}, 0.06f, 0.55f};
     static const KindLook kRain{2200, 900, 0, 0, 8.0f, 11.0f, 0.012f, 0.02f, 0.45f, 1.6f, 3.0f, 0.0f, true, 0.06f, 0.0f, {0.72f, 0.76f, 0.82f}, 0.012f, 0.55f};
-    static const KindLook kDust{2600, 900, 900, 46, -0.15f, 0.35f, 0.003f, 0.008f, 0.6f, 2.0f, 9.0f, 0.8f, true, 0.02f, 0.0f, {0.6f, 0.5f, 0.38f}, 0.06f, 0.55f};
-    static const KindLook kAsh{1100, 420, 140, 0, 0.3f, 0.8f, 0.015f, 0.05f, 0.85f, 0.8f, 2.0f, 0.6f, false, 0.0f, 0.06f, {0.16f, 0.16f, 0.17f}, 0.04f, 0.6f};
+    static const KindLook kDust{6200, 1500, 2400, 46, -0.15f, 0.35f, 0.005f, 0.015f, 1.0f, 2.0f, 9.0f, 0.8f, true, 0.013f, 0.0f, {0.6f, 0.5f, 0.38f}, 0.06f, 0.55f};
+    static const KindLook kAsh{4800, 1500, 500, 0, 0.3f, 0.8f, 0.012f, 0.034f, 0.95f, 0.8f, 2.0f, 0.6f, false, 0.0f, 0.06f, {0.16f, 0.16f, 0.17f}, 0.04f, 0.6f};
     switch (kind)
     {
     case Weather::Kind::Rain:
@@ -363,10 +363,10 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
             const glm::vec3 velocity = piece.low ? blowing : glm::vec3(blowing.x, -piece.fall, blowing.z);
             sprite.length = std::min(glm::length(velocity) * look.streakTime, fromEye * 0.12f);
             // Never finer than a pixel, only fainter
-            const float least = fromEye * 0.0014f;
+            const float least = fromEye * (kind == Kind::Dust ? 0.0024f : 0.0014f);
             if (sprite.size < least)
             {
-                sprite.alpha *= std::max(sprite.size / least, 0.35f);
+                sprite.alpha *= std::max(sprite.size / least, kind == Kind::Dust ? 0.6f : 0.35f);
                 sprite.size = least;
             }
             sprite.length = std::max(sprite.length, sprite.size);
@@ -405,10 +405,17 @@ void Weather::Update(const glm::vec3& eye, float ground, float dt, Kind kind, fl
                     sprite.along = velocity / speed;
                 }
             }
+            else if (kind == Kind::Ash)
+            {
+                const float least = fromEye * 0.002f;
+                sprite.alpha *= std::clamp(sprite.size / least, 0.5f, 1.0f);
+                sprite.size = std::max(sprite.size, least);
+            }
             else if (look.streak)
             {
-                // Each grain its own
-                lit *= 0.65f + 0.1f * std::fmod(piece.sway * 7.3f, 3.0f);
+                // Each grain its own: dust some in shade and some catching the light, or none would show against the ground it came from
+                const float one = std::fmod(piece.sway * 7.3f, 3.0f);
+                lit *= kind != Kind::Dust ? 0.65f + 0.1f * one : one < 1.2f ? 0.45f : one < 2.2f ? 1.0f : 1.7f;
                 lit += own * glm::min(lampOnto(piece.at) * 0.35f, glm::vec3(0.5f));
             }
             sprite.colour = fogged(lit, piece.at);
@@ -497,13 +504,13 @@ void Weather::Wisps(const glm::vec3& eye, const glm::vec3& blowing, float amount
         sprite.look = Sprite::Look::Puff;
         sprite.frame = std::min(wisp.frame + 0.45f * t, 1.0f);
         sprite.turn = wisp.turn + wisp.turns * wisp.age;
-        sprite.alpha = 0.34f * hard * std::sin(std::min(t, 1.0f) * 3.14159265f) * glm::smoothstep(sprite.size * 0.5f, sprite.size * 1.6f, away) *
+        sprite.alpha = (m_kind == Kind::Dust ? 0.5f : 0.38f) * hard * std::sin(std::min(t, 1.0f) * 3.14159265f) * glm::smoothstep(sprite.size * 0.5f, sprite.size * 1.6f, away) *
                        (1.0f - glm::smoothstep(24.0f, 34.0f, away));
         if (sprite.alpha < 0.01f || indoors(sprite.at, sprite.size * 0.5f))
         {
             continue;
         }
-        sprite.colour = fogged(colour * 0.8f, sprite.at);
+        sprite.colour = fogged(colour * (m_kind == Kind::Dust ? 1.25f : 0.95f), sprite.at);
         m_sprites.push_back(sprite);
     }
     m_wisps.resize(kept);

@@ -2011,6 +2011,140 @@ TEST_CASE("A feeder cabinet's door, feeds and changeover are each picked out fro
     site.Clear(scene, physics, nullptr);
 }
 
+TEST_CASE("A survey's marker, a beacon's parts and the cold case are each worked from where the camera comes to", "[mission][site][interaction]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 2;
+    REQUIRE(physics.Init(settings));
+    Scene scene;
+    MeshLibrary meshes;
+    meshes.SetHeadless(true);
+    InteractionSystem interactions;
+    SiteMap site;
+    int seen = 0;
+    for (uint16_t base = 1; base < 60 && seen != 7; ++base)
+    {
+        const uint16_t seed = SitePlan::SeedFor(base, SitePlan::SiteKind::Survey);
+        MissionPlan plan = MissionPlan::Generate(SitePlan::Generate(seed), seed);
+        const int which = plan.kind == MissionPlan::Kind::Survey ? 1 : plan.kind == MissionPlan::Kind::Beacon ? 2 : plan.kind == MissionPlan::Kind::Samples ? 4 : 0;
+        if (which == 0 || (seen & which) != 0)
+        {
+            continue;
+        }
+        INFO("seed " << seed);
+        seen |= which;
+        site.Build(seed, scene, meshes, physics, nullptr);
+        for (glm::vec3& marker : plan.markers)
+        {
+            marker.y = site.Terrain().Height(marker.x, marker.z);
+        }
+        MissionProps props;
+        props.Build(scene, meshes, nullptr, physics, interactions, site.Plan(), plan, site.Shuttle());
+        physics.OptimizeBroadPhase();
+        MissionState state = MissionRules::Start(plan);
+        float time = 0.0f;
+        const auto show = [&]
+        {
+            for (int i = 0; i < 60; ++i)
+            {
+                time += 0.1f;
+                props.Show(scene, interactions, nullptr, state, time);
+            }
+        };
+        const auto pickable = [&](MissionProps::Device device, int payload)
+        {
+            glm::vec3 eye;
+            glm::vec3 target;
+            REQUIRE(props.View(device, eye, target));
+            for (const auto& [entity, at] : props.Controls(device, scene, interactions, true))
+            {
+                const Interactable* thing = interactions.Find(entity);
+                if (thing == nullptr || thing->payload != payload || !thing->enabled)
+                {
+                    continue;
+                }
+                CHECK(thing->closeUp);
+                const InteractionSystem::Focus& found = interactions.UpdateFocus(scene, physics, eye, at - eye, 5.0f, true);
+                INFO("found " << found.valid << " " << found.payload << " at " << at.x - eye.x << " " << at.y - eye.y << " " << at.z - eye.z);
+                CHECK(found.payload == payload);
+                return found.valid && found.payload == payload;
+            }
+            return false;
+        };
+        if (which == 1)
+        {
+            const auto device = static_cast<MissionProps::Device>(static_cast<int>(MissionProps::Device::Marker) + 1);
+            show();
+            CHECK_FALSE(props.Workable(device, state));
+            REQUIRE(MissionRules::PlantMarker(state, plan, 1, 0) == MissionRules::Worked::Opened);
+            show();
+            CHECK(props.Workable(device, state));
+            props.SetWorked(device, false);
+            for (int leg = 0; leg < MissionSpec::kMarkerLegs; ++leg)
+            {
+                INFO("leg " << leg);
+                CHECK(pickable(device, MissionRules::kMarkerControls + MissionRules::kMarkerLeg + leg));
+                REQUIRE(MissionRules::WorkMarker(state, plan, 1, MissionRules::kMarkerLeg + leg, 0) == MissionRules::Worked::Opened);
+            }
+            show();
+            for (int leg = 0; leg < MissionSpec::kMarkerLegs; ++leg)
+            {
+                INFO("clamp " << leg);
+                CHECK(pickable(device, MissionRules::kMarkerControls + MissionRules::kMarkerClamp + leg));
+            }
+            CHECK(pickable(device, MissionRules::kMarkerControls + MissionRules::kMarkerSwitch));
+        }
+        else if (which == 2)
+        {
+            const auto device = MissionProps::Device::Beacon;
+            show();
+            CHECK_FALSE(props.Workable(device, state));
+            for (int part = 0; part < MissionSpec::kBeaconParts; ++part)
+            {
+                INFO("part " << part);
+                props.SetCarried(false, false, true);
+                props.SetWorked(device, false);
+                show();
+                CHECK(props.Workable(device, state));
+                CHECK(props.TakesHeld(device));
+                CHECK(pickable(device, MissionRules::kBeaconPayload + MissionRules::kBeaconFit));
+                REQUIRE(MissionRules::WorkBeacon(state, plan, MissionRules::kBeaconFit, true) != MissionRules::Worked::Nothing);
+                props.SetCarried(false, false, false);
+            }
+            show();
+            CHECK(props.Workable(device, state));
+            CHECK_FALSE(props.TakesHeld(device));
+            for (const int control : {MissionRules::kBeaconBearing, MissionRules::kBeaconTilt, MissionRules::kBeaconSwitch})
+            {
+                INFO("control " << control);
+                CHECK(pickable(device, MissionRules::kBeaconPayload + control));
+            }
+        }
+        else
+        {
+            const auto device = MissionProps::Device::ColdCase;
+            show();
+            CHECK_FALSE(props.Workable(device, state));
+            for (int core = 0; core < MissionSpec::kSampleSites; ++core)
+            {
+                INFO("core " << core);
+                state.cored = static_cast<uint8_t>(state.cored | (1u << core));
+                props.SetCarried(false, true, false);
+                props.SetWorked(device, true);
+                show();
+                CHECK(props.Workable(device, state));
+                CHECK(pickable(device, MissionRules::kSamplePayload + MissionRules::kColdCase));
+                REQUIRE(MissionRules::WorkSamples(state, plan, MissionRules::kColdCase, false, 1) != MissionRules::Worked::Nothing);
+            }
+            CHECK(state.stage == MissionState::Stage::Carry);
+        }
+        props.Clear(scene, physics, interactions);
+        site.Clear(scene, physics, nullptr);
+    }
+    CHECK(seen == 7);
+}
+
 TEST_CASE("Something to be got running is only ever in a building that could still run: not burnt out, not half fallen in", "[mission]")
 {
     int checked = 0;

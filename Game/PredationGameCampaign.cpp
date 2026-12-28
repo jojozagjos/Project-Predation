@@ -852,7 +852,7 @@ void PredationGame::RegisterCampaignCommands()
                                                                                                       : std::numeric_limits<float>::quiet_NaN();
                                 }
                             });
-    console.RegisterCommand("site_fog", "How foggy the site is, over its weather and the hour: site_fog <0 to 1> | site_fog world",
+    console.RegisterCommand("site_fog", "How foggy the site is, over its weather and the hour, 0 for clear air whatever it is doing: site_fog <0 to 1> | site_fog world",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 2)
@@ -1436,19 +1436,6 @@ void PredationGame::RegisterCampaignCommands()
                                 m_campaign.doorOpen = false;
                                 CampaignChanged();
                             });
-    console.RegisterCommand("day_skip", "Move the campaign's clock on by part of the day where the ship is (the host): day_skip <fraction>",
-                            [this](const std::vector<std::string>& args)
-                            {
-                                const StarSystem* system = CurrentSystem();
-                                const Body* body = system != nullptr ? system->Find(m_campaign.body) : nullptr;
-                                if (!m_campaignOpen || m_sessionMode == SessionMode::Client || args.size() < 2 || body == nullptr)
-                                {
-                                    m_app->GetConsole().PrintError("Usage, on the host at a body: day_skip <fraction of its day>");
-                                    return;
-                                }
-                                m_campaign.clock += static_cast<double>(body->day) * std::stod(args[1]);
-                                CampaignChanged();
-                            });
     console.RegisterCommand("day_hour", "Move the campaign's clock on to an hour of the day where the ship is (the host): day_hour <0 to 24>",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1528,6 +1515,14 @@ void PredationGame::RegisterCampaignCommands()
                             });
     console.RegisterCommand("depart", "Set out on the course plotted, as the helm does: depart",
                             [this](const std::vector<std::string>&) { AskCampaign(CampaignAction::Depart); });
+    console.RegisterCommand("region", "Choose where to go down on the world the ship is at, as the map does: region <area>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (args.size() >= 2)
+                                {
+                                    AskCampaign(CampaignAction::SetRegion, std::atoi(args[1].c_str()));
+                                }
+                            });
     console.RegisterCommand("course_system", "Set a course for another system, the nth nearest the ship, and a world there to fly on to: course_system [n] [body]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1585,26 +1580,6 @@ void PredationGame::RegisterCampaignCommands()
                                     AskCampaign(CampaignAction::SetCourse, std::atoi(args[1].c_str()), args.size() >= 3 ? std::atoi(args[2].c_str()) : -1);
                                 }
                             });
-    // Most of the way there at once, for trying arriving
-    console.RegisterCommand("travel_skip", "Under way, put the ship almost at its destination (the host)",
-                            [this](const std::vector<std::string>&)
-                            {
-                                const StarSystem* system = CurrentSystem();
-                                if (system != nullptr && IsAuthority() && m_campaign.travel.interstellar)
-                                {
-                                    // A crossing
-                                    m_campaign.travel.departed = m_campaign.clock - std::max(m_campaign.travel.duration - 3.0f, 0.0f);
-                                    return;
-                                }
-                                if (system == nullptr || !IsAuthority() || !m_campaign.travel.underway || m_campaign.travel.target < 0)
-                                {
-                                    return;
-                                }
-                                const glm::vec3 there = system->Position(m_campaign.travel.target, m_campaign.clock);
-                                m_campaign.travel.position =
-                                    glm::dvec3(there) + glm::dvec3(glm::normalize(glm::vec3(m_campaign.travel.position - glm::dvec3(there)) + glm::vec3(1e-4f)) * 0.004f);
-                                m_campaign.travel.velocity = glm::vec3(0.0f);
-                            });
     console.RegisterCommand("travel_now", "Under way, arrive at once: in orbit of where it is going, or at the end of a crossing; or over the site it is going round to (the host)",
                             [this](const std::vector<std::string>&)
                             {
@@ -1658,9 +1633,14 @@ void PredationGame::RegisterCampaignCommands()
                                 CampaignChanged();
                             });
     // A campaign to try things in, without the title
-    console.RegisterCommand("suit", "Your suit on, or off into work clothes; its air, tear, warmth and dose set: suit on|off, suit <air> <breach> <warmth> <dose>; how it stands",
+    console.RegisterCommand("suit", "Your suit on, or off into work clothes; its air, tear, warmth and dose set; every part at a tier to look at: suit on|off, suit tier <0-3, -1 for your own>, suit <air> <breach> <warmth> <dose>; how it stands",
                             [this](const std::vector<std::string>& args)
                             {
+                                if (args.size() == 3 && args[1] == "tier")
+                                {
+                                    m_suitTierPreview = std::clamp(std::atoi(args[2].c_str()), -1, 3);
+                                    return;
+                                }
                                 if (args.size() == 2)
                                 {
                                     PutSuitOn(args[1] != "off");

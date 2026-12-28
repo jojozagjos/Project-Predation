@@ -100,6 +100,11 @@ public:
     void SetShadows(bool cast) { m_shadows = cast; }
     // Whether it counts as a roof over what is under it
     void SetBlocksSky(bool blocks) { m_blocksSky = blocks; }
+    // What boxes are painted, up to so high over each floor (floors `storey` apart, the first at `floor`), and the line over it, dark along the foot; high 0: none
+    void SetPaint(float floor = 0.0f, float storey = 1.0f, float high = 0.0f, const glm::vec3& below = glm::vec3(1.0f), const glm::vec3& line = glm::vec3(1.0f))
+    {
+        m_paint = {floor, storey, high, glm::packUnorm4x8(glm::vec4(below, 1.0f)), glm::packUnorm4x8(glm::vec4(line, 1.0f))};
+    }
     // How far off it is still drawn, when batched
     void SetDrawDistance(float distance) { m_drawDistance = distance; }
     // And from out of doors, for what stands inside
@@ -114,7 +119,7 @@ public:
         // The mesh gets a name of its own, numbered in the order the map is built
         if (m_batchCell > 0.0f)
         {
-            AddToBatch(name, Primitives::Box(size), transform.Matrix(), transform.position, material);
+            AddToBatch(name, m_paint.high > 0.0f ? PaintedBox(size, transform.position.y) : Primitives::Box(size), transform.Matrix(), transform.position, material);
             if (m_physics != nullptr)
             {
                 Keep(m_physics->CreateBox(size * 0.5f, transform, BodyMotion::Static), material);
@@ -229,6 +234,65 @@ public:
     }
 
 private:
+    struct Paint
+    {
+        float floor = 0.0f;
+        float storey = 1.0f;
+        float high = 0.0f;
+        uint32_t below = 0xffffffffu;
+        uint32_t line = 0xffffffffu;
+    };
+
+    // A box in bands, one over the other
+    MeshData PaintedBox(const glm::vec3& size, float middle) const
+    {
+        constexpr float kLine = 0.035f;
+        constexpr float kFoot = 0.1f;
+        constexpr uint32_t kDark = 0xff1a1817u;
+        const float foot = middle - size.y * 0.5f;
+        const float top = middle + size.y * 0.5f;
+        std::vector<std::pair<float, uint32_t>> bands; // each up to here, in this colour
+        for (int f = static_cast<int>(std::floor((foot - m_paint.floor) / m_paint.storey)); m_paint.floor + static_cast<float>(f) * m_paint.storey < top; ++f)
+        {
+            const float base = m_paint.floor + static_cast<float>(f) * m_paint.storey;
+            bands.emplace_back(base + kFoot, kDark);
+            bands.emplace_back(base + m_paint.high, m_paint.below);
+            bands.emplace_back(base + m_paint.high + kLine, m_paint.line);
+            bands.emplace_back(base + m_paint.storey - 0.1f, 0xffffffffu);
+        }
+        bands.back().first = std::max(bands.back().first, top);
+        MeshData made;
+        float from = foot;
+        for (const auto& [to, colour] : bands)
+        {
+            const float up = std::min(to, top);
+            if (up <= from + 1.0e-4f)
+            {
+                continue;
+            }
+            MeshData band = Primitives::Box({size.x, up - from, size.z});
+            for (MeshVertex& vertex : band.vertices)
+            {
+                vertex.color = colour;
+            }
+            // Its top and its underside only at the ends of the box
+            std::vector<uint32_t> kept;
+            for (size_t i = 0; i + 2 < band.indices.size(); i += 3)
+            {
+                const float ny = band.vertices[band.indices[i]].normal.y;
+                if ((ny > 0.5f && up < top - 1.0e-4f) || (ny < -0.5f && from > foot + 1.0e-4f))
+                {
+                    continue;
+                }
+                kept.insert(kept.end(), {band.indices[i], band.indices[i + 1], band.indices[i + 2]});
+            }
+            band.indices = std::move(kept);
+            made.Append(band, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, (from + up) * 0.5f - middle, 0.0f)));
+            from = up;
+        }
+        return made;
+    }
+
     // Its shape made on another thread where it is big, the game kept going meanwhile
     BodyHandle SolidBody(const MeshData& data, const Transform& transform)
     {
@@ -395,6 +459,7 @@ private:
     std::string m_prefix;
     float m_batchCell = 0.0f;
     bool m_batchFlat = false;
+    Paint m_paint;
     uint32_t m_overlapGroup = 0;
     bool m_shadows = true;
     bool m_blocksSky = true;

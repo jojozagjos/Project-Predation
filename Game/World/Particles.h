@@ -64,6 +64,7 @@ public:
     static ParticleLook GlassGrains(float speed);
     static ParticleLook Blood();
     static ParticleLook BloodDrops();
+    static ParticleLook WaterDrops();
     static ParticleLook BloodMist();
     static ParticleLook Feathers(const glm::vec3& colour, float size);
     static ParticleLook GunSmoke();

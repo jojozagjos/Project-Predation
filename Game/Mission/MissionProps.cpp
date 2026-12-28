@@ -1366,6 +1366,18 @@ void MissionProps::ShowTransmitter(Scene& scene, InteractionSystem& interactions
     Offer(interactions, m_transmitter.body, workable || openable, "Use", "transmitter");
 }
 
+namespace
+{
+// A beacon's parts, from its foot
+constexpr float kDishHigh = 3.3f;
+constexpr float kMastLean = 1.1f; // Leaning on its prop, until its dish is on
+constexpr float kSeated = 1.35f;  // A part home, and looked at a moment longer
+constexpr glm::vec3 kCellAt{0.35f, 0.17f, 0.15f};
+// The cold case's grooves
+constexpr float kCoreApart = 0.11f;
+constexpr float kCoreLies = -0.045f;
+} // namespace
+
 bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
 {
     // Each from where somebody working it would have their head
@@ -1451,6 +1463,26 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         {
             return false;
         }
+        // The part being fitted
+        if (m_beacon.seen == 0)
+        {
+            target = m_beacon.at + m_beacon.turn * glm::vec3(0.25f, 0.45f, 0.0f);
+            eye = m_beacon.at + m_beacon.turn * glm::vec3(0.1f, 1.45f, -1.25f);
+            return true;
+        }
+        if (m_beacon.seen == 1)
+        {
+            const glm::vec3 head = m_beacon.at + m_beacon.frame * glm::vec3(0.0f, kDishHigh, 0.0f);
+            target = head;
+            eye = head + m_beacon.turn * glm::vec3(-0.35f, 0.4f, -1.35f);
+            return true;
+        }
+        if (m_beacon.seen == 2)
+        {
+            target = m_beacon.at + m_beacon.turn * (kCellAt + glm::vec3(0.0f, 0.1f, 0.0f));
+            eye = m_beacon.at + m_beacon.turn * (kCellAt + glm::vec3(-0.12f, 1.05f, -0.95f));
+            return true;
+        }
         // In front of its box on the mast, its dish up over it in sight
         target = m_beacon.at + m_beacon.turn * glm::vec3(0.0f, 1.55f, 0.0f);
         eye = m_beacon.at + m_beacon.turn * glm::vec3(0.12f, 1.72f, -0.88f);
@@ -1498,10 +1530,33 @@ bool MissionProps::View(Device device, glm::vec3& eye, glm::vec3& target) const
         eye = at + turn * glm::vec3(0.2f, 1.6f - m_drill.shownDrop * 0.25f, -0.72f);
         return true;
     }
-    case Device::None:
-    case Device::ShipTerminal: break;
+    case Device::ColdCase:
+        if (!m_coldCase.body.IsValid())
+        {
+            return false;
+        }
+        // Over its open side, down into it
+        target = m_coldCase.at + m_coldCase.turn * glm::vec3(0.0f, 0.06f, 0.0f);
+        eye = m_coldCase.at + m_coldCase.turn * glm::vec3(-0.36f, 0.72f, 0.0f);
+        return true;
+    default:
+        // A survey's marker: over its bubble, its legs' clamps in sight
+        if (const int marker = MarkerOf(device); marker >= 0 && marker < static_cast<int>(m_survey.size()) && m_survey[static_cast<size_t>(marker)].shown)
+        {
+            const SurveyMarker& one = m_survey[static_cast<size_t>(marker)];
+            target = one.stands + one.frame * glm::vec3(0.0f, 0.8f, 0.0f);
+            eye = one.stands + one.turn * glm::vec3(0.05f, 1.56f, -0.58f);
+            return true;
+        }
+        break;
     }
     return false;
+}
+
+int MissionProps::MarkerOf(Device device)
+{
+    const int marker = static_cast<int>(device) - static_cast<int>(Device::Marker);
+    return marker >= 0 && marker < MissionSpec::kMaxMarkers ? marker : -1;
 }
 
 std::vector<std::pair<Entity, glm::vec3>> MissionProps::Controls(Device device, const Scene& scene, const InteractionSystem& interactions, bool workableOnly) const
@@ -1528,6 +1583,11 @@ std::vector<glm::vec3> MissionProps::ControlPoints(Device device, const Scene& s
         const std::optional<Slab> slab = SlabOf(scene, entity);
         const MeshRenderer* renderer = scene.GetMeshRenderer(entity);
         if ((slab.has_value() && slab->cover->t > 0.5f) || renderer == nullptr || !renderer->visible)
+        {
+            continue;
+        }
+        // A beacon's part being fitted, or else its box
+        if (device == Device::Beacon && (m_beacon.seen >= 0 || entity == m_beacon.mast || entity == m_beacon.dish || entity == m_beacon.cell))
         {
             continue;
         }
@@ -1731,13 +1791,17 @@ WorkGrip MissionProps::GripOf(Entity entity) const
     }
     switch (DeviceOf(entity))
     {
-    case Device::Valves: return WorkGrip::Fist;
+    case Device::Valves:
+    case Device::ColdCase: return WorkGrip::Fist;
     // Buttons
     case Device::Console:
     case Device::Keypad: return WorkGrip::Point;
     // Switches, knobs, fuses, screws and plugs
-    default: return WorkGrip::Pinch;
+    default: break;
     }
+    // A marker's legs
+    const int marker = MarkerOf(DeviceOf(entity));
+    return entity == m_beacon.mast || (marker >= 0 && entity != m_survey[static_cast<size_t>(marker)].switchBase) ? WorkGrip::Fist : WorkGrip::Pinch;
 }
 
 MissionProps::Device MissionProps::DeviceOf(Entity entity) const
@@ -1782,9 +1846,23 @@ MissionProps::Device MissionProps::DeviceOf(Entity entity) const
     {
         return Device::Drill;
     }
-    if (m_beacon.built && (entity == m_beacon.bearingKnob || entity == m_beacon.tiltKnob || entity == m_beacon.switchBase))
+    if (m_beacon.built && (entity == m_beacon.bearingKnob || entity == m_beacon.tiltKnob || entity == m_beacon.switchBase || entity == m_beacon.mast ||
+                           entity == m_beacon.dish || entity == m_beacon.cell))
     {
         return Device::Beacon;
+    }
+    if (m_coldCase.body.IsValid() && std::find(m_coldCase.cores.begin(), m_coldCase.cores.end(), entity) != m_coldCase.cores.end())
+    {
+        return Device::ColdCase;
+    }
+    for (size_t m = 0; m < m_survey.size(); ++m)
+    {
+        const SurveyMarker& one = m_survey[m];
+        if (entity == one.switchBase || std::find(one.sleeves.begin(), one.sleeves.end(), entity) != one.sleeves.end() ||
+            std::find(one.clamps.begin(), one.clamps.end(), entity) != one.clamps.end())
+        {
+            return static_cast<Device>(static_cast<size_t>(Device::Marker) + m);
+        }
     }
     if (m_plant.built)
     {
@@ -1831,14 +1909,23 @@ bool MissionProps::Workable(Device device, const MissionState& state) const
     case Device::Note: return m_note.paper.IsValid() && state.stage != MissionState::Stage::None && state.stage != MissionState::Stage::Over;
     case Device::Rack:
         return m_rack.built && (state.stage == MissionState::Stage::Find || ((state.rack & MissionState::kRackUnit) != 0u && state.stage == MissionState::Stage::Carry));
-    case Device::Beacon: return m_beacon.built && state.stage == MissionState::Stage::Find && MissionRules::NextBeaconPart(state) >= 2;
+    case Device::Beacon: return m_beacon.built && state.stage == MissionState::Stage::Find && (MissionRules::NextBeaconPart(state) >= 2 || m_carriesPart || m_beacon.seen >= 0);
     case Device::Drill: return m_drill.built && state.stage == MissionState::Stage::Find && state.drillAt != 0;
     case Device::Filler: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading) && (state.plant & MissionState::kFueled) == 0u;
     case Device::Pump: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading) && state.primed < MissionSpec::kPrimeStrokes;
     case Device::Valves: return m_plant.built && (state.stage == MissionState::Stage::Find || state.stage == MissionState::Stage::Downloading);
     case Device::Donor: return m_donor.built && state.stage == MissionState::Stage::Find && (state.rack & MissionState::kDonorTaken) == 0u;
-    case Device::None:
-    case Device::ShipTerminal: break;
+    case Device::ColdCase: return m_coldCase.body.IsValid() && state.stage == MissionState::Stage::Find && m_carriesCore;
+    default:
+        if (const int marker = MarkerOf(device); marker >= 0 && marker < static_cast<int>(m_survey.size()))
+        {
+            // Not once it is reading, nor once it is ready to be packed up
+            const MissionState::Marker& one = state.survey[static_cast<size_t>(marker)];
+            const bool taken = ((state.readings >> marker) & 1u) != 0u;
+            return state.stage != MissionState::Stage::None && state.stage != MissionState::Stage::Over && (one.setup & MissionState::kPlanted) != 0u &&
+                   (one.setup & MissionState::kFallen) == 0u && (taken ? !MissionRules::MarkerPackable(state, marker) : !MissionRules::MarkerWorking(one));
+        }
+        break;
     }
     return false;
 }
@@ -1972,14 +2059,20 @@ void MissionProps::BuildMarkers(Scene& scene, MeshLibrary& meshes, InteractionSy
             one.clamps[l] = Model(scene, "survey_clamp", one.foot, one.turn, glm::vec3(0.0f));
             one.slides[l] = Model(scene, "survey_slide", one.foot, one.turn, glm::vec3(0.0f));
             Control(scene, interactions, one.sleeves[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerLeg + leg,
-                    glm::vec3(0.0f), 2.2f, false);
+                    {0.0f, 0.05f, 0.0f}, 2.2f, true);
+            // By its upper part: looked down along, the rest of it is over its clamp
+            if (Interactable* sleeve = interactions.Find(one.sleeves[l]); sleeve != nullptr)
+            {
+                sleeve->boxMin.y = glm::mix(sleeve->boxMin.y, sleeve->boxMax.y, 0.45f);
+            }
             Control(scene, interactions, one.clamps[l], InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerClamp + leg,
-                    glm::vec3(0.0f), 2.2f, false);
+                    glm::vec3(0.0f), 2.2f, true);
         }
         Control(scene, interactions, one.stake, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerStake,
                 {0.0f, -0.15f, 0.0f}, 2.2f, false);
         Control(scene, interactions, one.switchBase, InteractionKind::Terminal, static_cast<int>(m) * MissionRules::kMarkerControls + MissionRules::kMarkerSwitch,
-                glm::vec3(0.0f), 2.2f, false);
+                glm::vec3(0.0f), 2.2f, true);
+        Control(scene, interactions, one.head, InteractionKind::Device, static_cast<int>(Device::Marker) + static_cast<int>(m), glm::vec3(0.0f), 2.4f);
         for (const Entity part : {one.stake, one.collar, one.head, one.lamp, one.switchBase, one.lever, one.vial, one.ring, one.bubble})
         {
             SetVisible(scene, part, false);
@@ -2134,7 +2227,7 @@ void MissionProps::ShowMarkers(Scene& scene, InteractionSystem& interactions, co
         }
         if (!planted)
         {
-            for (const Entity part : {one.stake, one.switchBase, one.sleeves[0], one.sleeves[1], one.sleeves[2], one.clamps[0], one.clamps[1], one.clamps[2]})
+            for (const Entity part : {one.stake, one.head, one.switchBase, one.sleeves[0], one.sleeves[1], one.sleeves[2], one.clamps[0], one.clamps[1], one.clamps[2]})
             {
                 interactions.SetEnabled(part, false);
             }
@@ -2167,6 +2260,8 @@ void MissionProps::ShowMarkers(Scene& scene, InteractionSystem& interactions, co
         const glm::quat frame = one.turn * glm::slerp(tilt, glm::angleAxis(1.5f, glm::vec3(1.0f, 0.0f, 0.0f)), fall);
         const glm::vec3 foot = one.foot + glm::vec3(0.0f, (1.0f - one.plant) * 0.25f + fall * (0.04f - kStakeLow * 0.0f), 0.0f) +
                                one.turn * glm::vec3(0.0f, 0.0f, fall * -kStakeLow);
+        one.stands = foot;
+        one.frame = frame;
         const glm::quat none{1.0f, 0.0f, 0.0f, 0.0f};
         PlaceOn(scene, one.stake, foot, frame, {0.0f, (kStakeLow + kStakeHigh) * 0.5f, 0.0f}, none);
         PlaceOn(scene, one.collar, foot, frame, {0.0f, kCollarHeight, 0.0f}, none);
@@ -2208,6 +2303,7 @@ void MissionProps::ShowMarkers(Scene& scene, InteractionSystem& interactions, co
         }
         Offer(interactions, one.stake, live && (fallen || MissionRules::MarkerPackable(state, index)), fallen ? "Stand up" : "Pack up", "marker");
         Offer(interactions, one.switchBase, live && !fallen, on ? "Switch off" : "Switch on", "marker");
+        Offer(interactions, one.head, Workable(static_cast<Device>(static_cast<int>(Device::Marker) + index), state), "Set up", "marker");
 
         // Its lamp: dark while off
         glm::vec3 glow{0.0f};
@@ -2547,16 +2643,19 @@ namespace
 {
 constexpr float kMastHigh = 3.2f;
 constexpr float kBoxHigh = 1.45f;
+constexpr float kPropHigh = 2.4f; // Where the mast's prop hangs from
 
-void DrawAim(ScreenCanvas& canvas, const char* heading, int bearing, int tilt)
+// On its screen, or printed on the plate over it
+void DrawAim(ScreenCanvas& canvas, const char* heading, int bearing, int tilt, bool printed = false)
 {
-    canvas.Clear({18, 22, 26});
+    const Rgb ink = printed ? Rgb{24, 26, 28} : Rgb{120, 235, 150};
+    canvas.Clear(printed ? Rgb{206, 204, 194} : Rgb{18, 22, 26});
     char line[32];
-    Centred(canvas, canvas.width / 2, 6, heading, {200, 210, 200}, 2);
+    Centred(canvas, canvas.width / 2, 6, heading, printed ? ink : Rgb{200, 210, 200}, 2);
     std::snprintf(line, sizeof(line), "%03d DEG", bearing * 360 / MissionSpec::kAimSteps);
-    Centred(canvas, canvas.width / 2, 30, line, {120, 235, 150}, 3);
+    Centred(canvas, canvas.width / 2, 30, line, ink, 3);
     std::snprintf(line, sizeof(line), "UP %02d DEG", tilt * 10);
-    Centred(canvas, canvas.width / 2, 64, line, {120, 235, 150}, 3);
+    Centred(canvas, canvas.width / 2, 64, line, ink, 3);
 }
 
 } // namespace
@@ -2570,14 +2669,19 @@ void MissionProps::BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary
     m_beacon.turn = ThingTurn(static_cast<float>((plan.seed * 2654435761u) >> 20) * 0.0015f);
     const glm::vec3& at = m_beacon.at;
     const glm::quat& turn = m_beacon.turn;
+    m_beacon.frame = turn;
+    const size_t first = m_parts.size();
     // Its place: a flag on a pin, until its mast goes up there
     m_beacon.pin = Model(scene, "survey_pin", at, turn, {0.0f, 0.26f, 0.0f});
     m_beacon.flag = Model(scene, "survey_flag", Material::Diffuse({0.95f, 0.35f, 0.05f}, 0.85f), at,
                          turn, {0.1f, 0.5f, 0.0f});
-    Control(scene, interactions, m_beacon.pin, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconFit, {0.0f, 0.1f, 0.0f}, 2.6f);
+    Control(scene, interactions, m_beacon.pin, InteractionKind::Device, static_cast<int>(Device::Beacon), {0.0f, 0.1f, 0.0f}, 2.6f);
     // The mast, and three guys from near its top down to the ground round it
-    m_beacon.mast.push_back(Model(scene, "beacon_mast", at, turn,
-                                 {0.0f, kMastHigh * 0.5f, 0.0f}));
+    m_beacon.mast = Model(scene, "beacon_mast", at, turn, {0.0f, kMastHigh * 0.5f, 0.0f});
+    Control(scene, interactions, m_beacon.mast, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconFit, {0.0f, 0.6f - kMastHigh * 0.5f, 0.0f},
+            2.6f, true);
+    m_beacon.prop = Model(scene, "beacon_prop", at, turn, {0.0f, kPropHigh, 0.0f});
+    Control(scene, interactions, m_beacon.prop, InteractionKind::Device, static_cast<int>(Device::Beacon), glm::vec3(0.0f), 2.6f);
     for (int g = 0; g < 3; ++g)
     {
         const float a = static_cast<float>(g) * glm::two_pi<float>() / 3.0f + 0.4f;
@@ -2590,12 +2694,15 @@ void MissionProps::BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary
         {
             transform->rotation = turn * glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(along));
         }
-        m_beacon.mast.push_back(guy);
+        m_beacon.guys.push_back(guy);
     }
     // The dish, and its feed out in front of it
-    m_beacon.dish = Model(scene, "beacon_dish", at, turn, {0.0f, kMastHigh + 0.1f, 0.0f});
-    m_beacon.cell = Model(scene, "beacon_cell", at,
-                         turn, {0.35f, 0.17f, 0.15f});
+    m_beacon.dish = Model(scene, "beacon_dish", at, turn, {0.0f, kDishHigh, 0.0f});
+    m_beacon.cell = Model(scene, "beacon_cell", at, turn, kCellAt);
+    for (const Entity part : {m_beacon.dish, m_beacon.cell})
+    {
+        Control(scene, interactions, part, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconFit, glm::vec3(0.0f), 2.6f, true);
+    }
     // Its control box on the mast, facing whoever stands at it
     m_beacon.box = Model(scene, "beacon_box", at, turn, {0.0f, kBoxHigh, -0.11f});
     Control(scene, interactions, m_beacon.box, InteractionKind::Device, static_cast<int>(Device::Beacon), {0.0f, 0.0f, -0.06f}, 2.4f);
@@ -2610,16 +2717,15 @@ void MissionProps::BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary
             m_beaconReadout = textures->CreateDynamic(192, 96, "beacon_readout");
         }
         ScreenCanvas canvas(192, 96);
-        DrawAim(canvas, "AIM", plan.aimBearing, plan.aimTilt);
+        DrawAim(canvas, "AIM", plan.aimBearing, plan.aimTilt, true);
         textures->Update(m_beaconPlate, canvas.image);
     }
     Material plate = Pictured(m_beaconPlate, 0.0f);
     plate.emissiveTextured = false;
-    m_beacon.mast.push_back(Part(scene, "beacon_plate", meshes.Upload(FrontQuad(0.26f, 0.13f), "beacon_plate"), plate, at, turn, {0.0f, kBoxHigh + 0.24f, -0.172f}, false));
-    m_beacon.mast.push_back(Model(scene, "beacon_plate_back", at, turn,
-                                 {0.0f, kBoxHigh + 0.24f, -0.165f}));
+    m_beacon.rig.push_back({Part(scene, "beacon_plate", meshes.Upload(FrontQuad(0.26f, 0.13f), "beacon_plate"), plate, at, turn, {0.0f, kBoxHigh + 0.24f, -0.172f}, false)});
+    m_beacon.rig.push_back({Model(scene, "beacon_plate_back", at, turn, {0.0f, kBoxHigh + 0.24f, -0.165f})});
     m_beacon.readout = Part(scene, "beacon_readout", meshes.Upload(FrontQuad(0.18f, 0.09f), "beacon_readout"), Pictured(m_beaconReadout, 0.8f), at, turn,
-                            {-0.06f, kBoxHigh + 0.07f, -0.172f}, false);
+                            {-0.06f, kBoxHigh + 0.07f, -0.1735f}, false);
     const glm::quat facing = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
     m_beacon.bearingKnob = Model(scene, "beacon_knob", at, turn * facing, glm::vec3(0.0f));
     m_beacon.tiltKnob = Model(scene, "beacon_knob", at, turn * facing, glm::vec3(0.0f));
@@ -2640,37 +2746,78 @@ void MissionProps::BuildBeacon(Scene& scene, MeshLibrary& meshes, TextureLibrary
     Control(scene, interactions, m_beacon.switchBase, InteractionKind::Terminal, MissionRules::kBeaconPayload + MissionRules::kBeaconSwitch, glm::vec3(0.0f), 1.9f, true);
     m_beacon.lamp = Model(scene, "beacon_lamp", kGlassMaterial, at, turn,
                          {0.0f, kBoxHigh - 0.1f, -0.172f}, false);
+    for (const Entity part : {m_beacon.mast, m_beacon.box, m_beacon.bearingKnob, m_beacon.tiltKnob, m_beacon.switchBase, m_beacon.lamp, m_beacon.readout})
+    {
+        m_beacon.rig.push_back({part});
+    }
+    for (BeaconRig::OnMast& part : m_beacon.rig)
+    {
+        const Transform* transform = scene.GetTransform(part.entity);
+        part.local = glm::inverse(turn) * (transform->position - at);
+        part.spin = glm::inverse(turn) * transform->rotation;
+    }
+    for (size_t i = first; i < m_parts.size(); ++i)
+    {
+        SetVisible(scene, m_parts[i], false);
+    }
 }
 
 void MissionProps::ShowBeacon(Scene& scene, InteractionSystem& interactions, TextureLibrary* textures, const MissionState& state, float time, float dt)
 {
     const bool find = state.stage == MissionState::Stage::Find;
     const int next = MissionRules::NextBeaconPart(state);
-    const bool mast = next > 0;
     const bool dish = next > 1;
     const bool cell = next > 2;
     const bool on = (state.beacon & MissionState::kBeaconOn) != 0u;
-    SetVisible(scene, m_beacon.pin, !mast);
-    SetVisible(scene, m_beacon.flag, !mast);
-    for (const Entity part : m_beacon.mast)
+    // The part held to its place up close, and each going home as it is let go of
+    m_beacon.fitting = find && m_carriesPart && m_worked == Device::Beacon && next < MissionSpec::kBeaconParts ? next : -1;
+    m_beacon.seen = m_beacon.fitting;
+    for (int part = 0; part < MissionSpec::kBeaconParts; ++part)
     {
-        SetVisible(scene, part, mast);
-    }
-    for (const Entity part : {m_beacon.box, m_beacon.bearingKnob, m_beacon.tiltKnob, m_beacon.switchBase, m_beacon.lever.entity, m_beacon.lamp, m_beacon.readout})
-    {
-        SetVisible(scene, part, mast);
-    }
-    SetVisible(scene, m_beacon.dish, dish);
-    SetVisible(scene, m_beacon.cell, cell);
-    static const char* const kFit[] = {"Fit mast", "Fit dish", "Fit power cell"};
-    Offer(interactions, m_beacon.pin, find && next < MissionSpec::kBeaconParts, next < MissionSpec::kBeaconParts ? kFit[next] : "", "");
-    if (mast)
-    {
-        if (Interactable* interactable = interactions.Find(m_beacon.pin))
+        float& seat = m_beacon.seat[static_cast<size_t>(part)];
+        const bool fitted = part < next;
+        seat = seat < 0.0f ? (fitted ? kSeated : 0.0f) : fitted ? std::min(seat + dt * 1.8f, kSeated) : 0.0f;
+        if (fitted && seat < kSeated)
         {
-            interactable->focusOffset = glm::vec3(0.0f, 0.9f, 0.0f);
+            m_beacon.seen = part;
         }
     }
+    const auto away = [&](int part) { return 1.0f - glm::smoothstep(0.0f, 1.0f, m_beacon.seat[static_cast<size_t>(part)]); };
+    const auto shown = [&](int part) { return part < next || part == m_beacon.fitting; };
+    // Stood up once its dish is on
+    const float up = dish && m_beacon.seat[1] >= kSeated ? 1.0f : 0.0f;
+    m_beacon.up = dt <= 0.0f ? up : std::clamp(m_beacon.up + (up > 0.5f ? dt / 1.8f : -dt / 1.8f), 0.0f, 1.0f);
+    const float risen = glm::smoothstep(0.0f, 1.0f, m_beacon.up);
+    m_beacon.frame = m_beacon.turn * glm::angleAxis(glm::mix(-kMastLean, 0.0f, risen), glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::vec3 foot = m_beacon.at + glm::vec3(0.0f, away(0) * 0.3f, 0.0f);
+    SetVisible(scene, m_beacon.pin, next == 0);
+    SetVisible(scene, m_beacon.flag, next == 0);
+    for (const BeaconRig::OnMast& part : m_beacon.rig)
+    {
+        PlaceOn(scene, part.entity, foot, m_beacon.frame, part.local, part.spin);
+        SetVisible(scene, part.entity, shown(0));
+    }
+    // Its prop hangs straight down from it, and so along it once it is up
+    PlaceOn(scene, m_beacon.prop, foot + m_beacon.frame * glm::vec3(0.0f, kPropHigh, 0.05f), m_beacon.turn, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    SetVisible(scene, m_beacon.prop, shown(0));
+    SetVisible(scene, m_beacon.lever.entity, shown(0));
+    for (const Entity guy : m_beacon.guys)
+    {
+        SetVisible(scene, guy, m_beacon.up >= 1.0f);
+    }
+    PlaceOn(scene, m_beacon.dish, m_beacon.at + m_beacon.frame * glm::vec3(0.0f, kDishHigh + away(1) * 0.28f, 0.0f), m_beacon.frame, glm::vec3(0.0f),
+            glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    SetVisible(scene, m_beacon.dish, shown(1));
+    PlaceOn(scene, m_beacon.cell, m_beacon.at, m_beacon.turn, kCellAt + glm::vec3(0.0f, away(2) * 0.3f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    SetVisible(scene, m_beacon.cell, shown(2));
+    // To each part's place with it
+    static const char* const kPart[] = {"mast", "dish", "power cell", ""};
+    const bool fits = find && m_carriesPart && next < MissionSpec::kBeaconParts;
+    Offer(interactions, m_beacon.pin, fits && next == 0, "Fit", kPart[0]);
+    Offer(interactions, m_beacon.prop, fits && next == 1, "Fit", kPart[1]);
+    interactions.SetEnabled(m_beacon.mast, m_beacon.fitting == 0);
+    interactions.SetEnabled(m_beacon.dish, m_beacon.fitting == 1);
+    interactions.SetEnabled(m_beacon.cell, m_beacon.fitting == 2);
     const float bearing = static_cast<float>(state.bearing) * glm::two_pi<float>() / static_cast<float>(MissionSpec::kAimSteps);
     const float tilt = glm::radians(10.0f * static_cast<float>(state.tilt));
     const auto ease = [&](float& shown, float wanted)
@@ -2682,9 +2829,12 @@ void MissionProps::ShowBeacon(Scene& scene, InteractionSystem& interactions, Tex
     ease(m_beacon.shownTilt, tilt);
     if (Transform* transform = scene.GetTransform(m_beacon.dish))
     {
-        transform->rotation = glm::angleAxis(-m_beacon.shownBearing, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(m_beacon.shownTilt, glm::vec3(1.0f, 0.0f, 0.0f));
+        const glm::quat aimed = glm::angleAxis(-m_beacon.shownBearing, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(m_beacon.shownTilt, glm::vec3(1.0f, 0.0f, 0.0f));
+        transform->rotation = glm::slerp(m_beacon.frame, aimed, risen);
     }
     Swing(scene, m_beacon.lever, on, dt);
+    PlaceOn(scene, m_beacon.lever.entity, foot, m_beacon.frame, m_beacon.lever.pivot,
+            glm::angleAxis(glm::mix(m_beacon.lever.off, m_beacon.lever.on, glm::smoothstep(0.0f, 1.0f, m_beacon.lever.t)), m_beacon.lever.axis));
     // Its readout
     const int now = state.bearing * 16 + state.tilt;
     if (now != m_beacon.drawn && textures != nullptr && m_beaconReadout.IsValid())
@@ -2697,10 +2847,11 @@ void MissionProps::ShowBeacon(Scene& scene, InteractionSystem& interactions, Tex
     // Its lamp: dark off
     const bool aimed = state.bearing == m_beacon.aimBearing && state.tilt == m_beacon.aimTilt;
     SetGlow(scene, m_beacon.lamp, !on ? glm::vec3(0.0f) : aimed ? Good() * (0.6f + 0.4f * std::sin(time * 4.0f)) : glm::vec3(0.9f, 0.55f, 0.08f));
-    interactions.SetEnabled(m_beacon.bearingKnob, find && dish);
-    interactions.SetEnabled(m_beacon.tiltKnob, find && dish);
-    interactions.SetEnabled(m_beacon.switchBase, find && cell);
-    Offer(interactions, m_beacon.box, find && dish, "Use", "beacon");
+    const bool box = find && m_beacon.seen < 0 && m_beacon.up >= 1.0f;
+    interactions.SetEnabled(m_beacon.bearingKnob, box && dish);
+    interactions.SetEnabled(m_beacon.tiltKnob, box && dish);
+    interactions.SetEnabled(m_beacon.switchBase, box && cell);
+    Offer(interactions, m_beacon.box, find && dish, fits ? "Fit" : "Use", fits ? kPart[2] : "beacon");
 }
 
 void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const MissionPlan& plan,
@@ -2784,18 +2935,25 @@ void MissionProps::BuildOutcrops(Scene& scene, MeshLibrary& meshes, PhysicsWorld
     {
         const CinePose& home = shuttle.Home();
         const glm::vec3 size{0.4f, 0.26f, 0.5f};
-        const glm::vec3 middle{1.68f, 0.7f + size.y * 0.5f, 2.12f};
+        const glm::vec3 middle{1.62f, 0.7f + size.y * 0.5f, 2.12f};
         m_coldCase.at = home.Apply(middle);
-        m_coldCase.body = Model(scene, "cold_case",
-                               m_coldCase.at, home.rotation, glm::vec3(0.0f));
-        Model(scene, "cold_case_lid", m_coldCase.at, home.rotation, {0.0f, size.y * 0.5f, 0.0f});
+        m_coldCase.turn = home.rotation;
+        m_coldCase.body = Model(scene, "cold_case", m_coldCase.at, home.rotation, glm::vec3(0.0f));
+        // Hinged at its back
+        m_coldCase.lid = Mover(scene, "cold_case_lid", m_coldCase.at, home.rotation, {size.x * 0.5f + 0.004f, size.y * 0.5f - 0.014f, 0.0f}, {0.0f, 0.0f, 1.0f}, 0.0f, -1.6f, 2.4f);
         for (int l = 0; l < MissionSpec::kSampleSites; ++l)
         {
             m_coldCase.lamps[static_cast<size_t>(l)] = Model(scene, "cold_case_lamp",
                                                             kGlassMaterial, m_coldCase.at, home.rotation, {-size.x * 0.5f - 0.004f, 0.05f, -0.08f + 0.08f * static_cast<float>(l)}, false);
         }
         Collider(physics, size, m_coldCase.at, home.rotation);
-        Control(scene, interactions, m_coldCase.body, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kColdCase, {-size.x * 0.5f, 0.0f, 0.0f}, 2.2f);
+        Control(scene, interactions, m_coldCase.body, InteractionKind::Device, static_cast<int>(Device::ColdCase), {-size.x * 0.5f, 0.0f, 0.0f}, 2.2f);
+        for (Entity& core : m_coldCase.cores)
+        {
+            core = Model(scene, "item_rock_core", m_coldCase.at, home.rotation, glm::vec3(0.0f));
+            SetVisible(scene, core, false);
+            Control(scene, interactions, core, InteractionKind::Terminal, MissionRules::kSamplePayload + MissionRules::kColdCase, glm::vec3(0.0f), 2.2f, true);
+        }
     }
 }
 
@@ -2819,7 +2977,22 @@ void MissionProps::ShowOutcrops(Scene& scene, InteractionSystem& interactions, c
     }
     if (m_coldCase.body.IsValid())
     {
-        Offer(interactions, m_coldCase.body, find && m_carriesCore, "Put core in", "cold case");
+        Offer(interactions, m_coldCase.body, find && m_carriesCore, "Open", "cold case");
+        Swing(scene, m_coldCase.lid, m_caseOpen || m_worked == Device::ColdCase, dt);
+        // Each lying in its groove, the next one held over its own
+        const int next = std::countr_one(static_cast<unsigned>(state.cased));
+        for (size_t c = 0; c < m_coldCase.cores.size(); ++c)
+        {
+            float& seat = m_coldCase.seat[c];
+            const bool in = ((state.cased >> c) & 1u) != 0u;
+            seat = seat < 0.0f ? (in ? 1.0f : 0.0f) : in ? std::min(seat + dt * 2.4f, 1.0f) : 0.0f;
+            const bool held = find && m_carriesCore && m_worked == Device::ColdCase && static_cast<int>(c) == next && m_coldCase.lid.t >= 1.0f;
+            PlaceOn(scene, m_coldCase.cores[c], m_coldCase.at, m_coldCase.turn,
+                    {(static_cast<float>(MissionSpec::kSampleSites - 1) * 0.5f - static_cast<float>(c)) * kCoreApart, kCoreLies + (1.0f - glm::smoothstep(0.0f, 1.0f, seat)) * 0.17f, 0.0f},
+                    glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)));
+            SetVisible(scene, m_coldCase.cores[c], held || (in && m_coldCase.lid.t > 0.0f));
+            interactions.SetEnabled(m_coldCase.cores[c], held);
+        }
     }
     if (!m_drill.built)
     {

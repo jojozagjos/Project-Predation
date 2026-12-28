@@ -621,6 +621,15 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBool(message.quiet);
         break;
 
+    case WorldEventKind::LockerGave:
+        writer.WriteBits(message.item, 10);
+        writer.WriteBits(message.other, 6);
+        writer.WriteBool(message.flag);
+        writer.WriteBits(std::min<uint32_t>(message.rounds, kDefaultLoad), 9);
+        writer.WriteBits(std::min<uint32_t>(message.reserve, kDefaultLoad), 9);
+        writer.WriteBits(std::min<uint32_t>(message.side, 15), 4);
+        break;
+
     case WorldEventKind::Reached:
         writer.WriteBits(message.player & 0xFu, 4);
         writer.WriteBits(message.item & 0x3u, 2);
@@ -788,7 +797,7 @@ void WriteWorldEvent(BitWriter& writer, const WorldEventMessage& message)
         writer.WriteBits(message.other & 0x3u, 2);
         writer.WriteBits(message.rounds, 16);
         writer.WriteQuantised(message.direction.y, 0.0f, 600.0f, 14);
-        writer.WriteBits(static_cast<uint32_t>(std::clamp(message.direction.z, 0.0f, 255.0f)), 8); // The votes to skip the briefing
+        writer.WriteBits(static_cast<uint32_t>(std::clamp(message.direction.z, 0.0f, 255.0f)), 8); // The hazard class of the orders, and the launch button
         break;
 
     case WorldEventKind::Count:
@@ -926,6 +935,15 @@ bool ReadWorldEvent(BitReader& reader, WorldEventMessage& out)
         out.index = static_cast<uint16_t>(reader.ReadBits(6));
         out.flag = reader.ReadBool();
         out.quiet = reader.ReadBool();
+        break;
+
+    case WorldEventKind::LockerGave:
+        out.item = static_cast<uint16_t>(reader.ReadBits(10));
+        out.other = static_cast<uint8_t>(reader.ReadBits(6));
+        out.flag = reader.ReadBool();
+        out.rounds = static_cast<uint16_t>(reader.ReadBits(9));
+        out.reserve = static_cast<uint16_t>(reader.ReadBits(9));
+        out.side = static_cast<uint8_t>(reader.ReadBits(4));
         break;
 
     case WorldEventKind::Reached:
@@ -1129,21 +1147,16 @@ bool ReadItemUse(BitReader& reader, ItemUseMessage& out)
 static_assert(static_cast<int>(InteractionKind::Loadout) < 32, "an interaction kind is sent in five bits");
 static_assert(static_cast<int>(WorldEventKind::Count) <= 64, "a world event kind is sent in six bits");
 
-void WriteLoadout(BitWriter& writer, const LoadoutMessage& message)
+void WriteLocker(BitWriter& writer, const LockerMessage& message)
 {
-    const size_t count = std::min(message.picks.size(), LoadoutMessage::kMaxPicks);
-    writer.WriteBits(static_cast<uint32_t>(count), 4);
-    for (size_t i = 0; i < count; ++i)
+    writer.WriteBits(message.item, 10);
+    writer.WriteBits(std::min<uint32_t>(message.count, 63), 6);
+    writer.WriteBool(message.back);
+    if (message.back)
     {
-        writer.WriteBits(message.picks[i].item, 10);
-        writer.WriteBits(std::min<uint32_t>(message.picks[i].count, 63), 6);
-    }
-    const size_t back = std::min(message.back.size(), LoadoutMessage::kMaxBack);
-    writer.WriteBits(static_cast<uint32_t>(back), 3);
-    for (size_t i = 0; i < back; ++i)
-    {
-        writer.WriteBits(message.back[i].item, 10);
-        writer.WriteBits(std::min<uint32_t>(message.back[i].rounds, 1023), 10);
+        writer.WriteBits(std::min<uint32_t>(message.rounds, kDefaultLoad), 9);
+        writer.WriteBits(std::min<uint32_t>(message.reserve, kDefaultLoad), 9);
+        writer.WriteBits(std::min<uint32_t>(message.side, 15), 4);
     }
 }
 
@@ -1427,27 +1440,19 @@ bool ReadTravel(BitReader& reader, TravelMessage& out)
     return !reader.Overran();
 }
 
-bool ReadLoadout(BitReader& reader, LoadoutMessage& out)
+bool ReadLocker(BitReader& reader, LockerMessage& out)
 {
-    const uint32_t count = reader.ReadBits(4);
-    out.picks.clear();
-    for (uint32_t i = 0; i < count; ++i)
+    out = LockerMessage{};
+    out.item = static_cast<uint16_t>(reader.ReadBits(10));
+    out.count = static_cast<uint8_t>(reader.ReadBits(6));
+    out.back = reader.ReadBool();
+    if (out.back)
     {
-        LoadoutMessage::Pick pick;
-        pick.item = static_cast<uint16_t>(reader.ReadBits(10));
-        pick.count = static_cast<uint8_t>(reader.ReadBits(6));
-        out.picks.push_back(pick);
+        out.rounds = static_cast<uint16_t>(reader.ReadBits(9));
+        out.reserve = static_cast<uint16_t>(reader.ReadBits(9));
+        out.side = static_cast<uint8_t>(reader.ReadBits(4));
     }
-    const uint32_t back = reader.ReadBits(3);
-    out.back.clear();
-    for (uint32_t i = 0; i < back && i < LoadoutMessage::kMaxBack; ++i)
-    {
-        LoadoutMessage::Back handed;
-        handed.item = static_cast<uint16_t>(reader.ReadBits(10));
-        handed.rounds = static_cast<uint16_t>(reader.ReadBits(10));
-        out.back.push_back(handed);
-    }
-    return !reader.Overran();
+    return !reader.Overran() && out.count > 0;
 }
 
 void WriteInteract(BitWriter& writer, const InteractMessage& message)

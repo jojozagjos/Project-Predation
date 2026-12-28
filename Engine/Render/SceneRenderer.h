@@ -163,12 +163,16 @@ public:
 
     const Stats& LastStats() const { return m_stats; }
     void SetWireframe(bool enabled) { m_wireframe = enabled; }
+    // How much of their detail things keep further off, 1 all that would show
+    void SetDetail(float detail) { m_detail = std::clamp(detail, 0.5f, 1.0f); }
     // Where the textures materials name actually live
     void SetTextures(const TextureLibrary& textures) { m_textures = &textures; }
 
     ShadowSettings& Shadows() { return m_shadowSettings; }
     // What the eye is being carried in, as it moves
     void SetShadowAnchor(const glm::vec3& anchor) { m_shadowAnchor = anchor; }
+    // Something as big as a ship is moving in view: every map every frame, so it is never shaded by where it was
+    void SetShadowsMoving(bool moving) { m_shadowsMoving = moving; }
     const ShadowSettings& Shadows() const { return m_shadowSettings; }
 
     // The lamps' own shadows (see LampShadows)
@@ -340,9 +344,11 @@ private:
     bgfx::UniformHandle m_uSurfaceWeather = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uShelter = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMarks = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uWalkers = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uGroundParams = BGFX_INVALID_HANDLE; // x = 1 with anything pressed into the ground
     bgfx::TextureHandle m_marksTexture = BGFX_INVALID_HANDLE;
     std::array<glm::vec4, 3> m_marksNow{};
+    std::array<glm::vec4, 1 + Environment::kMostWalkers> m_walkersNow{};
     glm::vec4 m_groundParamsNow{0.0f};
     const TextureLibrary* m_textures = nullptr;
 
@@ -399,6 +405,7 @@ private:
     MapDrawn m_skyDrawn;
     uint32_t m_shadowTurn = 0;
     glm::vec3 m_shadowAnchor{0.0f};
+    bool m_shadowsMoving = false;
 
     // Every light that could reach something this pass, packed as the shader wants it
     static constexpr size_t kLightStride = 24;
@@ -425,6 +432,7 @@ private:
     glm::vec2 m_ownLow{-1.0e9f};
     glm::vec2 m_ownHigh{1.0e9f};
     float m_pixelsARadian = 0.0f; // of the picture, up its middle
+    float m_detail = 1.0f;
     bool TooFarIndoors(const MeshRenderer& renderer, const glm::vec3& centre, float radius, const glm::vec3& eye) const;
     // Where each entity is as a sphere, worked out again when it moves or its mesh changes
     struct Placed

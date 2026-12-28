@@ -207,10 +207,68 @@ TrackSample SampleTrack(const AnimationTrack& track, float time)
         }
         const float span = std::max(b.time - a.time, 1e-5f);
         const float raw = std::clamp((time - a.time) / span, 0.0f, 1.0f);
+        if (a.ease == KeyEase::Smooth)
+        {
+            // Straight on through the keys on its way, at rest only where it stops or turns back
+            const auto passing = [&](size_t k)
+            {
+                return k > 0 && k + 1 < keys.size() && keys[k - 1].ease == KeyEase::Smooth && keys[k].ease == KeyEase::Smooth &&
+                       keys[k - 1].holder == keys[k].holder && keys[k + 1].holder == keys[k].holder && keys[k - 1].visible == keys[k].visible;
+            };
+            const auto slope = [&](size_t k, const auto& step)
+            {
+                glm::vec3 out(0.0f);
+                if (!passing(k))
+                {
+                    return out;
+                }
+                const float h0 = std::max(keys[k].time - keys[k - 1].time, 1e-4f);
+                const float h1 = std::max(keys[k + 1].time - keys[k].time, 1e-4f);
+                const glm::vec3 d0 = step(k - 1) / h0;
+                const glm::vec3 d1 = step(k) / h1;
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    if (d0[axis] * d1[axis] > 1e-12f)
+                    {
+                        const float w0 = 2.0f * h1 + h0;
+                        const float w1 = h1 + 2.0f * h0;
+                        out[axis] = (w0 + w1) / (w0 / d0[axis] + w1 / d1[axis]);
+                    }
+                }
+                return out;
+            };
+            const auto moved = [&](size_t k) { return keys[k + 1].position - keys[k].position; };
+            const float u2 = raw * raw;
+            const float u3 = u2 * raw;
+            sample.position = a.position * (2.0f * u3 - 3.0f * u2 + 1.0f) + slope(i - 1, moved) * (span * (u3 - 2.0f * u2 + raw)) + b.position * (3.0f * u2 - 2.0f * u3) +
+                              slope(i, moved) * (span * (u3 - u2));
+            const auto turned = [&](size_t k) { return glm::quat(glm::radians(keys[k].rotation)); };
+            // As a turn about an axis, the short way
+            const auto spun = [&](size_t k)
+            {
+                glm::quat by = glm::inverse(turned(k)) * turned(k + 1);
+                by = by.w < 0.0f ? -by : by;
+                const glm::vec3 axis{by.x, by.y, by.z};
+                const float sine = glm::length(axis);
+                return sine < 1e-6f ? glm::vec3(0.0f) : axis * (2.0f * std::atan2(sine, by.w) / sine);
+            };
+            const auto spin = [](const glm::vec3& by)
+            {
+                const float angle = glm::length(by);
+                return angle < 1e-6f ? glm::quat(1.0f, 0.0f, 0.0f, 0.0f) : glm::angleAxis(angle, by / angle);
+            };
+            const glm::quat q0 = turned(i - 1);
+            const glm::quat q3 = turned(i);
+            const glm::quat q1 = q0 * spin(slope(i - 1, spun) * (span / 3.0f));
+            const glm::quat q2 = q3 * spin(slope(i, spun) * (-span / 3.0f));
+            const glm::quat q12 = glm::slerp(q1, q2, raw);
+            sample.rotation = glm::slerp(glm::slerp(glm::slerp(q0, q1, raw), q12, raw), glm::slerp(q12, glm::slerp(q2, q3, raw), raw), raw);
+            sample.euler = glm::degrees(glm::eulerAngles(sample.rotation));
+            sample.visible = a.visible;
+            return sample;
+        }
         // How the gap is crossed is a property of the key being left
-        const float t = a.ease == KeyEase::Step      ? 0.0f
-                        : a.ease == KeyEase::Linear ? raw
-                                                    : raw * raw * (3.0f - 2.0f * raw);
+        const float t = a.ease == KeyEase::Step ? 0.0f : raw;
         sample.position = glm::mix(a.position, b.position, t);
 
         const glm::quat from = glm::quat(glm::radians(a.rotation));

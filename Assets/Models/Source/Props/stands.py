@@ -30,6 +30,60 @@ def housing(p):
         p.box("DarkPlastic", (-0.24, y, 0.088), (0.24, y + 0.012, 0.096), 0.002)
     p.tube("DarkPlastic", [(0.2, 1.06, 0.09), (0.2, 1.04, 0.2), (0.2, TOP - 0.03, 0.22)], 0.011, 8, bend=0.05)
 
+def fittings(p, front, tint, bays):
+    """What makes a counter's front and its screen's case more than sheets: folded edges, vents, corner guards, wiring, a reader and keys."""
+    wide = (R - L - 0.09) / bays
+    for i in range(bays):
+        x0, x1 = L + 0.045 + i * wide, L + 0.045 + (i + 1) * wide
+        # A pressed frame round each panel, screwed at its corners
+        for lo, hi in (((x0 + 0.045, 0.155), (x0 + 0.06, TOP - 0.125)), ((x1 - 0.06, 0.155), (x1 - 0.045, TOP - 0.125)),
+                       ((x0 + 0.045, 0.155), (x1 - 0.045, 0.17)), ((x0 + 0.045, TOP - 0.14), (x1 - 0.045, TOP - 0.125))):
+            p.box("Enamel", (lo[0], lo[1], front + 0.0015), (hi[0], hi[1], front + 0.0135), 0.003, 2, tint=[c * 0.8 for c in tint])
+        for x in (x0 + 0.028, x1 - 0.028):
+            for y in (0.125, TOP - 0.09):
+                p.lathe("Steel", [(0.0, -0.003), (0.004, -0.003), (0.0075, 0.0), (0.0, 0.0)], (x, y, front + 0.012), "z", 14)
+                p.box("DarkSteel", (x - 0.005, y - 0.0008, front + 0.0086), (x + 0.005, y + 0.0008, front + 0.0092), 0)
+        # The end panels breathe, for what runs behind them
+        if i in (0, bays - 1):
+            for k in range(6):
+                y = 0.27 + k * 0.034
+                with p.at(((x0 + x1) / 2, y, front + 0.005), pitch=-30):
+                    p.box("DarkSteel", (-wide / 2 + 0.11, -0.012, -0.0015), (wide / 2 - 0.11, 0.012, 0.0015), 0.0008)
+    # Angle guards up its corners, and a nosing along its top's front
+    for x, s in ((L, 1), (R, -1)):
+        p.box("Steel", (min(x, x + s * 0.05), 0.02, front + 0.0005), (max(x, x + s * 0.05), 0.62, front + 0.0095), 0.002)
+        p.box("Steel", (min(x - s * 0.003, x + s * 0.005), 0.02, front + 0.0005), (max(x - s * 0.003, x + s * 0.005), 0.62, front + 0.09), 0.002)
+        for y in (0.08, 0.32, 0.56):
+            p.bolt("DarkSteel", (x + s * 0.026, y, front - 0.002), "z", 0.006, 0.005)
+    p.tube("DarkPlastic", [(L - 0.012, TOP - 0.026, front - 0.032), (R + 0.012, TOP - 0.026, front - 0.032)], 0.017, 12)
+    for x in (L + 0.3, (L + R) / 2, R - 0.3):
+        p.box("Steel", (x - 0.02, TOP - 0.05, front - 0.052), (x + 0.02, TOP - 0.002, front - 0.044), 0.002)
+        p.bolt("DarkSteel", (x, TOP - 0.026, front - 0.053), "z", 0.006, 0.004)
+    # Brackets under the foot rail
+    for x in (L + 0.45, (L + R) / 2, R - 0.45):
+        p.prism("DarkSteel", [(front + 0.012, 0.14), (front + 0.012, 0.23), (front - 0.045, 0.215), (front - 0.06, 0.18)], "x", x - 0.005, x + 0.005, 0.001)
+    # The screen's case: a hood, its bolts, cheeks, and a strip of keys and a card reader under it
+    p.prism("DarkSteel", [(-0.012, 1.632), (-0.075, 1.62), (-0.079, 1.628), (-0.012, 1.655)], "x", -0.512, 0.512, 0.0015, 2)
+    for s in (-1, 1):
+        p.prism("DarkSteel", [(-0.012, 1.42), (-0.012, 1.634), (-0.075, 1.622)], "x", s * 0.508 - 0.004, s * 0.508 + 0.004, 0.001)
+        for y in (1.06, 1.32, 1.58):
+            p.bolt("Steel", (s * 0.486, y, -0.016), "z", 0.008, 0.006)
+        for y in (1.7, 1.81):
+            p.bolt("Steel", (s * 0.495, y, 0.0), "z", 0.006, 0.005)
+        p.cyl("DarkSteel", (s * 0.516, 1.32, 0.045), 0.026, 0.02, "x", 18, bevel=0.004)
+        p.cyl("Steel", (s * 0.53, 1.32, 0.045), 0.011, 0.014, "x", 6, bevel=0.002)
+    for k in range(5):
+        x = -0.4 + k * 0.05
+        p.box("DarkPlastic", (x - 0.018, 1.012, -0.021), (x + 0.018, 1.034, -0.012), 0.003, 2)
+    p.box("DarkPlastic", (0.27, 0.995, -0.05), (0.42, 1.043, -0.012), 0.006, 2)
+    p.box("Steel", (0.285, 1.018, -0.0515), (0.405, 1.0215, -0.049), 0)
+    p.cyl("Plastic", (0.4, 1.033, -0.05), 0.0045, 0.004, "z", 12, tint=(0.3, 1.0, 0.4))
+    # Its cable down in clips and through the top in a grommet
+    p.lathe("DarkPlastic", [(0.012, 0.0), (0.028, 0.0), (0.028, 0.006), (0.02, 0.012), (0.012, 0.012), (0.012, 0.0)], (0.2, TOP, 0.21), seg=20)
+    for s in (-1, 1):
+        p.tube("DarkPlastic", [(s * 0.36, 1.12, 0.112), (s * 0.36, TOP + 0.06, 0.118), (s * 0.3, TOP + 0.012, 0.16)], 0.006, 8, bend=0.04)
+        p.box("Steel", (s * 0.36 - 0.013, 1.07, 0.109), (s * 0.36 + 0.013, 1.08, 0.121), 0.002)
+
 def carcase(p, deep, front, tint, bays):
     """A counter of pressed panels on a plinth, open at the back."""
     p.box("DarkPlastic", (L + 0.04, 0.0, front + 0.05), (R - 0.04, 0.09, front + 0.09), 0.003)
@@ -42,6 +96,7 @@ def carcase(p, deep, front, tint, bays):
         p.box("Enamel", (x + 0.06, 0.17, front + 0.006), (x + wide - 0.06, TOP - 0.14, front + 0.014), 0.004, tint=[c * 0.88 for c in tint])
     p.box("DarkSteel", (L + 0.045, 0.42, front + 0.036), (R - 0.045, 0.445, deep - 0.02), 0.003)
     p.box("DarkSteel", (L + 0.02, 0.12, front + 0.036), (R - 0.02, 0.14, deep - 0.02), 0.003)
+    fittings(p, front, tint, bays)
     # A rail along its foot, knocked by trolleys
     p.tube("Steel", [(L + 0.06, 0.2, front + 0.01), (L + 0.06, 0.2, front - 0.06), (R - 0.06, 0.2, front - 0.06), (R - 0.06, 0.2, front + 0.01)], 0.018, 10, bend=0.05)
 

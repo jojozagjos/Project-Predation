@@ -327,7 +327,7 @@ void Neglect(FacilityLayout& building, uint32_t seed, int index)
         const float lampRoll = random.Unit();
         lamp.mood = lampRoll < dead ? Mood::Dead : lampRoll < dead + failing ? (random.Chance(0.5f) ? Mood::Flicker : Mood::Failing) : lamp.mood;
     }
-    const float taken = building.condition == Condition::Abandoned ? 0.4f : building.condition == Condition::Burnt ? 0.25f : 0.0f;
+    const float taken = building.condition == Condition::Abandoned ? 0.3f : building.condition == Condition::Burnt ? 0.25f : 0.0f;
     if (taken > 0.0f)
     {
         std::vector<FacilityLayout::Fitted> kept;
@@ -2552,7 +2552,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             put(Kind::WeatherStation, at, {1.0f, 6.0f, 1.0f}, built.Range(0.0f, 6.28f), 1.5f);
             plan.blocks.push_back({Kind::Fence, glm::vec3(at.x, O.y + 0.6f, at.y), {5.0f, 1.2f, 5.0f}, facing(-towards)});
         }
-        // A yard or two of what is done there
+        // Two or three yards of what is done there
         if (!submerged && !caverned && !underground)
         {
             using Area = OutpostAreas::Kind;
@@ -2569,7 +2569,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             case FacilityType::SurveyCamp: kinds = {Area::Wells, Area::Drill, Area::Tanks}; break;
             case FacilityType::None: break;
             }
-            for (int wanted = built.Chance(0.4f) ? 2 : 1; wanted > 0 && !kinds.empty(); --wanted)
+            for (int wanted = built.Chance(0.35f) ? 3 : 2; wanted > 0 && !kinds.empty(); --wanted)
             {
                 const auto pick = kinds.begin() + built.Int(0, static_cast<int>(kinds.size()) - 1);
                 const Area area = *pick;

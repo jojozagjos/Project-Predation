@@ -135,12 +135,6 @@ public:
     void OnImGui() override;
 
 private:
-    struct DynamicProp
-    {
-        Entity entity;
-        BodyHandle body;
-    };
-
     void RegisterCommands();
     void DrawDebugOverlays();
     // What F3 adds in the public build
@@ -334,6 +328,8 @@ private:
     // Somebody gone: what of theirs is left on the ground
     std::vector<std::pair<uint16_t, int>> KeepLeaver(const NetHost::Departure& departure);
     void BringBack(uint8_t player);
+    // Whether they last told the host they had that many on them
+    bool ToldToHave(uint8_t player, ItemId item, int count) const;
     void PutPlayer(uint8_t player, const glm::vec3& at);
     void CrewBackAboard();
     bool SafeToStand(const glm::vec3& at) const;
@@ -573,9 +569,6 @@ private:
     void RegisterMissionCommands();
     // perf_report
     void UpdatePerfReport();
-    void SyncDynamicProps();
-    void SpawnProp(bool sphere, float impulse);
-    void ClearProps();
     // Magazines thrown out of weapons, lying where they fell
     struct FallenMagazine
     {
@@ -812,7 +805,6 @@ private:
     std::vector<std::string> ChangedActions() const;
     void DrawPauseMenu();
     // Where the weapon sits relative to the eye, for comparing the editor with the game
-    void ReportHold();
     // How far through a reload the local player is, 0 to 1
     float ReloadProgress() const;
     void DrawTitleScreen();
@@ -1160,6 +1152,9 @@ private:
     void UpdateSeats(float dt);
     // Everybody alive seated in the shuttle, with the ship over a site and the briefing seen
     bool ReadyToLaunch() const;
+    // The launch button on the ship's own shuttle, pressed and not taken back
+    bool PressShipLaunch(uint8_t player);
+    bool m_launchAsked = false;
     // On every machine alike, from the seats everybody shares
     void UpdateBayLaunch(float dt);
     void SeatLook(const glm::vec2& delta, float sensitivity, float vertical);
@@ -1178,6 +1173,9 @@ private:
     };
     std::array<ShuttleDoors, 2> m_shuttleDoors;
     std::array<Entity, 2> m_shuttleLockers{};
+    Entity m_shipLaunch; // the launch button of the ship's shuttle
+    glm::vec3 m_shuttleWasAt{0.0f}; // the site's, last frame
+    float m_shuttleRushing = 0.0f;  // the air going back over its glass
     VehicleProp& DoorShuttle(int shuttle) { return shuttle == 0 ? m_ship.Shuttle() : m_facility.Shuttle(); }
     void RegisterShuttleDoors(int shuttle);
     void RampSteam(std::vector<Sprite>& out) const;
@@ -1217,9 +1215,19 @@ private:
     void DrawAttachments(ImDrawList* list, glm::vec2 min, glm::vec2 max, float s, const std::vector<ItemId>& guns);
     void RenderAttachmentGun();
     void DrawKit(const Loadout& kit);
+    // One thing at a time out of the locker, onto the belt at `slot` where that is free, and back into it
+    bool TakeFromLocker(ItemId item, int count, int slot = -1);
+    bool PutInLocker(int slot, int count);
+    // The host or somebody alone: what the locker gives this player, and what it has back from them
+    Inventory::Slot IssueFromLocker(uint8_t player, ItemId item, int count);
+    void ReturnToLocker(uint8_t player, const Inventory::Slot& what);
+    // Whether the locker has any to do with it, and how many more of it there are to take
+    bool LockerTakes(ItemId item) const;
+    int LockerHas(ItemId item);
+    void PutOnBelt(const Inventory::Slot& what, int slot);
     glm::vec3 LockerBy(const glm::vec3& from) const;
-    // The armoury's things put down aboard taken back into it
-    void UpdateStowing(float dt);
+    // The armoury's things lying about aboard, into `stock`
+    void StowLoose(std::map<std::string, int>& stock) const;
     // Whether the briefing says to take it
     bool KitWanted(ItemId item) const;
     // The briefing in a campaign
@@ -1228,8 +1236,7 @@ private:
     std::string NoRoomFor(ItemId item) const;
     // The belt as long as the Webbing upgrade makes it
     void FitBelt();
-    // The host: a client's kit, drawn
-    void ServeLoadout(uint8_t player, const LoadoutMessage& kit);
+    void ServeLocker(uint8_t player, const LockerMessage& ask);
 
     enum class OrderState : uint8_t
     {
@@ -1245,6 +1252,8 @@ private:
     void StartBriefing(int part = 0);
     void JumpBriefing(float to);
     void PrepareBriefing(uint16_t site);
+    std::string m_briefingMade; // what the briefing was last made from
+    int m_hostHazard = 0;       // the hazard class the host has for it
     void UpdateOrders(float dt);
     void DrawBriefingScreens();
     // The ship's lesser screens (ShipMap::Panels), drawn from its state (PredationGameShipPanels)
@@ -1335,6 +1344,8 @@ private:
     std::string TesterReading(InteractionKind kind, int payload) const;
     // The shuttle's tool case
     void PutToolsInShuttle();
+    // One set down on the tool shelf, lying straight on it
+    void LayAlongShelf(int pickup);
     void TakeBackTools();
     // The optional goal's records drive, on its bench in another building (MissionPlan::extra)
     void PutRecordsOnSite();
@@ -1588,7 +1599,7 @@ private:
     // Every ladder there is to climb
     std::vector<Ladder> m_ladders; // the site's, the ship's, then the outpost's
     // What can be used up
-    void RebuildWorldObjects();
+    void RebuildWorldObjects(bool keepLoose = false);
     // The helm, in the cockpit
     void BuildHelm();
     Entity m_helm;
@@ -1735,6 +1746,8 @@ private:
     SiteTitle PlaceTitle();
     SiteConditions PlaceConditions(float fogEnd);
     static PlanetLook LookOf(const Body& body);
+    // Where the crew are, for the loading screen
+    LoadingPlace PlaceToLoad();
     // And with the weather over each of its landing regions just now
     PlanetLook LookNow(const Body& body) const;
     // Space out of the windows in a campaign
@@ -2143,6 +2156,10 @@ private:
     bool TalkingOnRadio() const;
     // How far up to the helmet the radio has been brought, and where that is from where it is carried
     float m_radioRaise = 0.0f;
+    float m_radioTalked = 0.0f; // seconds yet that it stays up between words
+    float m_radioKnob = 0.0f;   // how far round its knob is, degrees
+    // The radio in the hand: its knob at the channel, and up at the helmet as far as it has been brought
+    ItemPose WithRadio(ItemPose pose) const;
     // A voice is heard by the creatures only raised
     static float VoiceReach(float peak);
     // One clip from the given surface, and that surface's loudness folded into `gain`
@@ -2175,6 +2192,9 @@ private:
     glm::vec3 m_renderForward{0.0f, 0.0f, -1.0f};
     // How far out in the open air that eye is, 0 under a roof to 1 outside
     float m_eyeOutdoors = 1.0f;
+    float m_outdoorsShare = 1.0f; // the same before it is eased, 0 to 1 at an even pace
+    float m_stormShown = 1.0f;    // how much of the storm's air is seen, and how near it comes
+    float m_stormNear = 1.0f;
     glm::vec3 m_cavernSky{0.0f}; // the sky's light over the cave a site stands in
     float m_zoneCave = 0.0f; // the ears in the cave a site stands in
     glm::vec3 m_eyeOutdoorsAt{0.0f};
@@ -2454,18 +2474,11 @@ private:
     // Debug stance override
     glm::vec2 m_debugMove{0.0f};
     // feet_check
-    float m_feetCheckLeft = 0.0f;
-    float m_feetCheckMoved = 0.0f;
-    float m_feetCheckRose = 0.0f;
-    float m_feetCheckStill = 0.0f;
-    bool m_feetCheckHad = false;
-    float m_feetCheckEye = 0.0f;
-    float m_feetCheckEyeJump = 0.0f;
-    glm::vec3 m_feetCheckLast[2]{};
     // A reload request holds for a moment
     int m_reloadLatch = 0;
     // A fire press seen by the frame, held until the next fixed tick has used it
     bool m_firePressLatch = false;
+    bool m_clickSpent = false; // on a menu, until it is let go of
     // Console-driven trigger
     int m_debugTriggerTicks = 0;
     // The camera going with the hands
@@ -2516,6 +2529,8 @@ private:
         glm::vec3 deathPush{0.0f};
         uint8_t heldItem = 0xFF;
         float itemDraw = 1.0f;
+        float radioRaise = 0.0f;
+        float radioTalked = 0.0f;
         float itemStow = 1.0f;
         // Firing is an event
         float weaponKick = 0.0f;
@@ -2586,7 +2601,6 @@ private:
     // What was pasted into the join box
     char m_joinInput[1400] = "";
     // Frames left before a deferred hold report
-    int m_holdReportIn = 0;
     float m_titleClock = 0.0f;
     float m_titleStep = 0.0f;
     float m_titleShownFor = 0.0f;
@@ -2644,6 +2658,7 @@ private:
     std::vector<float> m_airlockHeld;
     std::vector<uint8_t> m_airlockOpen; // how each airlock's open door was opened
     int m_debugCompanion = 0; // sky_companion
+    void PreviewCompanion(Environment& environment, const glm::vec3& first, const glm::vec3& starLight) const;
     void SiteWaterLook(glm::vec3& tint, float& clarity) const;
     // How far the day reaches down through the site's water (Environment::waterReach)
     float SiteLightReach() const;
@@ -2708,6 +2723,11 @@ private:
     float m_drillCoolIn = 0.0f;
     ItemId m_boardItem = kInvalidItem;
     ItemId m_copyItem = kInvalidItem;
+    ItemId m_hotItem = kInvalidItem; // the one that gives off radiation
+    std::vector<glm::vec3> m_hotDrums;
+    // Where each of the crew has just been, for what grows to stand up again behind them
+    std::unordered_map<int, glm::vec3> m_brushed;
+    void BrushCover(float deltaSeconds);
     uint8_t DealGround();
     // How many of something are aboard the shuttle
     int CountAboard(ItemId item, uint8_t aboard) const;
@@ -2739,6 +2759,7 @@ private:
     void FollowDevice(float dt);
     Entity m_deviceWorked;
     WorkGrip m_deviceGrip = WorkGrip::Point;
+    float m_loadingPreview = -1.0f; // loading_preview
     // mission_hand
     int m_deviceTry = -1;
     bool m_deviceTryPress = false;
@@ -2854,19 +2875,26 @@ private:
     std::string m_loadoutFrontKey; // what the locker's front last showed
     void DrawLoadoutFront();
     bool m_loadoutOpen = false;
-    Loadout m_loadoutChoice;
-    int m_loadoutShown = -1; // the one last pointed at, among the choices
+    ItemId m_loadoutShown = kInvalidItem; // the one last pointed at
+    ItemId m_loadoutHeld = kInvalidItem;  // pressed on, and dragged once the pointer has moved
+    // Everything there has been to take since it was opened, how many there were last, and how lately that changed
+    struct LoadoutCard
+    {
+        int had = 0;
+        float glow = 0.0f;
+        float changed = 0.0f;
+    };
+    std::map<ItemId, LoadoutCard> m_loadoutCards;
+    std::vector<int> m_lockerSlots; // where what a client has asked for goes, in order
     float m_loadoutScroll = 0.0f;
     float m_loadoutScrolled = 0.0f; // as drawn, following it
     bool m_loadoutScrolling = false; // the bar is held
-    std::vector<float> m_loadoutGlow;
     bool m_loadoutGuns = false; // on the attachments' tab
     ItemId m_gunShown = kInvalidItem;
     std::string m_gunPicture; // which picture of it (ItemIcons::Turning)
     bool m_gunPictured = false;
     float m_gunTurn = 0.6f;
     bool m_gunDragged = false;
-    std::map<int, float> m_stowSince; // a pickup's index
     // Orders: how they stand, for which site, and (the host's) when the next come in
     OrderState m_order = OrderState::None;
     uint16_t m_orderSite = 0;
@@ -2951,6 +2979,9 @@ private:
         float up = 0.0f;
         float over = 0.0f;
         float wet = 0.0f;
+        float wetUp = 0.0f;  // how far up from the feet, metres
+        float pours = 0.0f;  // the water still running off it, 0 to 1
+        float dripIn = 0.0f;
     };
     std::unordered_map<uint8_t, Soiled> m_soiled;
     void UpdateSoil(PlayerBody& body, uint8_t player, const PlayerState& state, float dt);
@@ -3099,6 +3130,8 @@ private:
     };
     std::vector<Gas> m_gas;
     void BuildGas();
+    // Whether the site's plan and positions are out of reach, its network down and nobody at its terminal yet
+    bool SiteOffline() const;
     void ClearGas();
     void UpdateGas(float dt);
     // Something hot enough to light it, at `at`
@@ -3457,9 +3490,6 @@ private:
     bool m_localCollapsed = false;
     NetConditions m_simulatedConditions;
 
-    std::vector<DynamicProp> m_props;
-    MeshHandle m_propSphereMesh;
-    MeshHandle m_propBoxMesh;
     double m_time = 0.0;
     // When the player was last told they were at the edge of how far round a site they may go
     double m_roamToldAt = -100.0;
@@ -3499,9 +3529,9 @@ private:
     void BroadcastSuits(int player = -1);
     void ApplySuitsEvent(const WorldEventMessage& event);
     // The suit against the world
-    SuitConditions SuitConditionsAt(const glm::vec3& at) const;
-    // How hard the sun flares over the site, 0 to 1
-    float SunFlare() const;
+    SuitConditions SuitConditionsAt(const glm::vec3& at, bool carryingHot) const;
+    // How much radiation falls there from the things that give it off, for one carrying one or not, 0 to 1
+    float RadiationAt(const glm::vec3& chest, bool carrying) const;
     SuitRatings SuitRatingsOf(uint8_t player) const;
     void UpdateSuits(float dt);
     void UpdateSuitSounds(float dt);
@@ -3520,6 +3550,7 @@ private:
     float m_suitLockerBlend = 0.0f; // the camera's way to it, nought to one
     float m_suitLockerFov = 90.0f;
     float m_suitTurn = 0.0f;
+    int m_suitTierPreview = -1; // every part of every suit at this tier, to look at
     bool m_suitTurning = false; // turning by itself to the part being chosen
     int m_suitPart = -1;        // the one open in the list, the visor after the rest
     float m_suitLookHigh = 1.12f;

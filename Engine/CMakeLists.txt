@@ -13,6 +13,7 @@ find_path(STB_INCLUDE_DIRS "stb_image_write.h" REQUIRED)
 set(PRED_ENGINE_SOURCES
     Application.h
     Application.cpp
+    LoadingPicture.cpp
 
     Core/BuildInfo.h
     Core/Log.h

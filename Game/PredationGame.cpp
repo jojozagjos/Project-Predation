@@ -131,6 +131,18 @@ bool PredationGame::OnInit(Application& app)
     // The surface texture sets, for the maps to lay on as they are built
     Surfaces::SetLibrary(&app.GetTextures());
     Surfaces::PrefetchRemembered(Paths::UserDataDir() / "Cache" / "surfaces.txt");
+    {
+        LoadingPlace start;
+        start.title = "Predation";
+        start.look.groundA = {0.3f, 0.29f, 0.27f};
+        start.look.groundB = {0.13f, 0.14f, 0.15f};
+        start.look.ocean = {0.02f, 0.045f, 0.07f};
+        start.look.oceanAmount = 0.45f;
+        start.look.ice = 0.12f;
+        start.look.air = 0.6f;
+        start.look.clouds = 0.5f;
+        app.SetLoadingPlace(std::move(start));
+    }
     app.ShowLoading("Loading", 0.05f);
     BuildTestMap(m_scene, app.GetMeshes(), &app.GetPhysics());
     // The creature lab, far off to the east in the same world
@@ -142,8 +154,6 @@ bool PredationGame::OnInit(Application& app)
     m_facility.Build(SiteSpec::kDefaultSeed, m_scene, app.GetMeshes(), app.GetPhysics(), &m_levelLights);
     app.ShowLoading("Loading", 0.6f);
 
-    m_propSphereMesh = app.GetMeshes().Upload(Primitives::Sphere(kPropRadius, 20, 14), "prop_sphere");
-    m_propBoxMesh = app.GetMeshes().Upload(Primitives::Box(glm::vec3(kPropSize)), "prop_box");
 
     PlayerConfig config;
     config.LoadFromFile(PlayerConfigPath());
@@ -1039,7 +1049,7 @@ void PredationGame::FinishSite()
 void PredationGame::SiteObjects()
 {
     // Its doors, lockers, crates and items went with it
-    RebuildWorldObjects();
+    RebuildWorldObjects(true);
     m_siteHalfMade = true;
 }
 
@@ -1085,7 +1095,7 @@ void PredationGame::SiteMade()
     }
 }
 
-void PredationGame::RebuildWorldObjects()
+void PredationGame::RebuildWorldObjects(bool keepLoose)
 {
     m_hidingSpot = -1;
     m_lockerStep.t = -1.0f;
@@ -1095,7 +1105,25 @@ void PredationGame::RebuildWorldObjects()
     }
     {
         PRED_PROFILE_SCOPE("Objects: clear");
-        m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions);
+        std::vector<bool> lay;
+        for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+        {
+            lay.push_back(pickup.alive);
+        }
+        m_world.Clear(m_scene, m_app->GetPhysics(), m_interactions, keepLoose ? [](const glm::vec3& at) { return ShipMap::Aboard(at); } : std::function<bool(const glm::vec3&)>{});
+        // Loose things left outside her are gone for everybody
+        for (size_t i = WorldObjects::kLooseFrom; keepLoose && m_sessionMode == SessionMode::Host && i < lay.size(); ++i)
+        {
+            if (lay[i] && (i >= m_world.Pickups().size() || !m_world.Pickups()[i].alive))
+            {
+                WorldEventMessage event;
+                event.kind = WorldEventKind::PickupTaken;
+                event.index = static_cast<uint16_t>(i);
+                event.player = kNobody;
+                event.quiet = true;
+                m_host.Broadcast(event);
+            }
+        }
     }
     PRED_PROFILE_SCOPE("Objects: made");
     m_world.Build(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, &m_weaponData);
@@ -1147,6 +1175,10 @@ void PredationGame::ApplyShipKind(const std::string& id)
     }
     const bool landed = m_map == MapChoice::Ship && ShipLanded();
     const bool aboard = ShipMap::Aboard(m_player.State().position) || m_ship.InHangar(m_player.State().position);
+    if (m_campaignOpen && IsAuthority())
+    {
+        StowLoose(Stock());
+    }
     ClearShipControls();
     m_ship.SetKind(m_scene, m_app->GetMeshes(), kind->id);
     BuildShipControls();
@@ -1373,7 +1405,6 @@ void PredationGame::OnShutdown()
         m_editorBodyBuilt = false;
     }
     m_itemIcons.Shutdown();
-    ClearProps();
     ClearFallenMagazines();
     // Here, while the scene still exists
     ClearWindowAir();
@@ -1775,11 +1806,10 @@ void PredationGame::UpdateViewMotion(float dt)
 
 void PredationGame::TryInteract()
 {
-    // A nod to it as the hand goes out
-    if (const InteractionSystem::Focus& at = m_interactions.CurrentFocus(); m_hidingSpot < 0 && at.valid && at.kind != InteractionKind::Device)
+    // A nod to what is picked up
+    if (const InteractionSystem::Focus& at = m_interactions.CurrentFocus(); m_hidingSpot < 0 && at.valid && at.kind == InteractionKind::Pickup)
     {
-        const bool door = at.kind == InteractionKind::Door || at.kind == InteractionKind::ShuttleDoor;
-        m_viewMotion.Kick(door ? glm::vec3(-6.0f, 5.0f, 13.0f) : at.kind == InteractionKind::Pickup ? glm::vec3(-20.0f, 0.0f, 6.0f) : glm::vec3(-13.0f, 0.0f, 5.0f));
+        m_viewMotion.Kick(glm::vec3(-20.0f, 0.0f, 6.0f));
     }
     const InteractionSystem::Focus& focus = m_interactions.CurrentFocus();
     if (m_hidingSpot >= 0)
@@ -2273,14 +2303,14 @@ void PredationGame::OnFixedUpdate(double fixedDt)
         // Held, or pressed since the last tick
         // Not until the weapon is out
         const bool drawn = m_weaponDraw >= 1.0f && m_weaponHolster >= 1.0f;
-        weaponInput.trigger = drawn && (raw.IsActionDown("fire") || m_firePressLatch || m_debugTriggerTicks > 0);
+        weaponInput.trigger = drawn && ((raw.IsActionDown("fire") && !m_clickSpent) || m_firePressLatch || m_debugTriggerTicks > 0);
         // A burner will not burn under water
         if (const WeaponDefinition* burner = EquippedWeapon(); burner != nullptr && burner->flame && Drowned(DrawnMuzzle()))
         {
             weaponInput.trigger = false;
         }
         // Only where the sights would mean anything
-        weaponInput.aim = drawn && (raw.IsActionDown("aim") || m_debugAim) && m_body.AimHasRoom();
+        weaponInput.aim = drawn && ((raw.IsActionDown("aim") && !m_clickSpent) || m_debugAim) && m_body.AimHasRoom();
         // The press itself is noticed in OnUpdate, once per frame, and held here
         weaponInput.reload = m_reloadLatch > 0;
     }
@@ -2739,6 +2769,15 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_wantMouseCaptured = !m_wantMouseCaptured;
     }
 #endif
+    // A click begun on a menu does nothing in the world, the button still down as the menu goes
+    if (m_screen != Screen::Playing || m_paused || m_inventoryOpen || LockerOpen() || m_mapOpen || app.IsConsoleOpen() || !m_wantMouseCaptured)
+    {
+        m_clickSpent = true;
+    }
+    else if (!input.IsActionDownRaw("fire") && !input.IsActionDownRaw("aim"))
+    {
+        m_clickSpent = false;
+    }
     if (!app.IsConsoleOpen() && m_screen == Screen::Playing && !dead && !m_paused && !CinematicHoldsPlayers())
     {
         if (input.WasActionPressed("jump"))
@@ -2751,7 +2790,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             m_reloadLatch = 30;
         }
         // Not a click that was aimed at a menu
-        if (input.WasActionPressed("fire") && !m_paused && !m_inventoryOpen && !LockerOpen() && !m_mapOpen && !DeviceOpen() && !CinematicHoldsPlayers() &&
+        if (input.WasActionPressed("fire") && !m_clickSpent && !m_paused && !m_inventoryOpen && !LockerOpen() && !m_mapOpen && !DeviceOpen() && !CinematicHoldsPlayers() &&
             !ImGui::GetIO().WantCaptureMouse)
         {
             m_firePressLatch = true;
@@ -2938,7 +2977,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         PRED_PROFILE_SCOPE("Update: orders");
         UpdateOrders(deltaSeconds);
-        UpdateStowing(deltaSeconds);
     }
     laps.Mark(nullptr);
     UpdateParticles(WorldSeconds(deltaSeconds));
@@ -3172,6 +3210,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         UpdateOutpostLife(deltaSeconds);
         m_scene.GetEnvironment().wind = glm::vec2(std::cos(windAngle), std::sin(windAngle)) * plantWind;
         m_scene.GetEnvironment().windClock = m_windClock;
+        BrushCover(deltaSeconds);
         // What the weather leaves on things
         {
             const Weather::Kind kind = Weather::KindOf(look.weather);
@@ -3253,6 +3292,16 @@ void PredationGame::OnUpdate(double dt, double alpha)
             {
                 // Wet soon and snowed on slowly as it has been out longer
                 shuttle.SetWeathering(m_scene, std::min(m_shuttleOut * kSnowing, 0.99f));
+                if (const Transform* now = m_scene.GetTransform(shuttle.Part("console")); now != nullptr && deltaSeconds > 1.0e-4f)
+                {
+                    const float speed = glm::distance(now->position, m_shuttleWasAt) / deltaSeconds;
+                    m_shuttleWasAt = now->position;
+                    if (speed < 2000.0f)
+                    {
+                        m_shuttleRushing += (glm::smoothstep(5.0f, 35.0f, speed) - m_shuttleRushing) * (1.0f - std::exp(-2.0f * deltaSeconds));
+                    }
+                    shuttle.SetRushing(m_scene, m_shuttleRushing < 0.01f ? 0.0f : m_shuttleRushing);
+                }
                 const glm::vec3 middle = shuttle.Middle();
                 surface.shelter = {middle.x, middle.z, shuttle.Reach()};
                 surface.shelterWet = std::min(m_shelterWet, 1.0f);
@@ -3543,15 +3592,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
         m_weaponDraw = std::min(m_weaponDraw + deltaSeconds / (equipSeconds > 0.05f ? equipSeconds : 0.31f), 1.0f);
     }
     m_lastFrameSeconds = deltaSeconds;
-    if (m_holdReportIn > 0 && --m_holdReportIn == 0)
-    {
-        ReportHold();
-    }
 
     // The body follows the simulation every frame
     const bool cameraAway = (CinematicFilmed() && !(Seated(LocalPlayerId()) && m_cameraMode == CameraMode::FirstPerson)) || m_cineHandBack > m_cineHandBackTotal * 0.1f;
-    m_body.Tuning().hideHead = m_cameraMode == CameraMode::FirstPerson && m_player.State().alive && !cameraAway;
+    m_body.Tuning().hideHead = (m_cameraMode == CameraMode::FirstPerson || (DeviceOpen() && m_deviceBlend > 0.5f)) && m_player.State().alive && !cameraAway;
     // Nor any of it in the way of what it is working on
+    m_body.Tuning().itemAway = m_deviceBlend > 0.4f && !m_deviceLeaving && m_missionProps.TakesHeld(m_device);
     m_body.Tuning().scoped = (ScopeView() > 0.0f || (DeviceOpen() && m_deviceBlend > 0.0f && m_mySeat >= 0)) && !cameraAway;
 
     // Death hands the body over to the ragdoll, once
@@ -3581,7 +3627,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     // Up close to a device, the body comes with the eye
     PlayerState posed = m_player.State();
     PlayerView bodyView = m_player.View();
-    if (DeviceOpen() && m_deviceBlend > 0.0f && m_mySeat < 0 && posed.alive)
+    if (DeviceOpen() && m_deviceBlend > 0.0f && m_mySeat < 0 && posed.alive && m_cameraMode == CameraMode::FirstPerson)
     {
         // Within an arm's length of it, which the eye may not be
         const float closer = std::clamp(glm::distance(m_deviceEye, m_deviceTarget) - 0.6f, 0.0f, 0.5f) * DeviceEase();
@@ -3609,40 +3655,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
     m_body.Update(m_scene, posed, bodyView, m_player.Config(), app.GetPhysics(), deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;
     laps.Mark("Update: own body");
-    // feet_check
-    if (m_feetCheckLeft > 0.0f)
-    {
-        const glm::vec3 velocity = m_player.State().velocity;
-        const bool still = glm::length(glm::vec2(velocity.x, velocity.z)) < 0.05f;
-        for (int side = 0; side < 2; ++side)
-        {
-            const glm::vec3 foot = m_body.GetPose().GlobalPosition(m_body.Rig().foot[side]);
-            if (still && m_feetCheckHad)
-            {
-                m_feetCheckMoved += glm::length(foot - m_feetCheckLast[side]);
-                m_feetCheckRose += std::abs(foot.y - m_feetCheckLast[side].y);
-            }
-            m_feetCheckLast[side] = foot;
-        }
-        // The eye
-        const float eye = m_player.View().eyePosition.y;
-        if (m_feetCheckHad)
-        {
-            m_feetCheckEyeJump = std::max(m_feetCheckEyeJump, std::abs(eye - m_feetCheckEye));
-        }
-        m_feetCheckEye = eye;
-        m_feetCheckHad = true;
-        m_feetCheckStill += still ? deltaSeconds : 0.0f;
-        m_feetCheckLeft -= deltaSeconds;
-        if (m_feetCheckLeft <= 0.0f)
-        {
-            char line[200];
-            std::snprintf(line, sizeof(line), "feet_check: %.3f m moved (%.3f m up and down) over %.1f s standing still; the eye's biggest move in a frame %.3f m",
-                          m_feetCheckMoved, m_feetCheckRose, m_feetCheckStill, m_feetCheckEyeJump);
-            app.GetConsole().Print(line);
-            PRED_LOG_INFO(Gameplay, "{}", line);
-        }
-    }
 
     UpdateSpectating();
 
@@ -3697,6 +3709,27 @@ void PredationGame::OnUpdate(double dt, double alpha)
 
     laps.Mark("Update: others, camera");
     Environment& environment = m_scene.GetEnvironment();
+    // Fog laid over what the sky and the weather make of the air
+    const auto thicken = [](Environment& in, float foggy)
+    {
+        if (foggy <= 0.01f)
+        {
+            return;
+        }
+        // Down to sixty or seventy metres at its thickest
+        const float thick = glm::smoothstep(0.05f, 0.65f, foggy);
+        const float clearTo = std::max(in.fogEnd, 66.0f);
+        in.fogEnd = std::exp(glm::mix(std::log(clearTo), std::log(65.0f), thick));
+        in.fogStart = std::min(in.fogStart, glm::mix(in.fogStart, 2.0f, thick));
+        const glm::vec3 lit = glm::clamp(in.ambientSky * 1.6f + in.sunColor * in.sunIntensity * 0.12f, glm::vec3(0.0f),
+                                         glm::vec3(1.0f));
+        in.fogColor = glm::mix(in.fogColor, glm::mix(lit, glm::vec3(glm::dot(lit, glm::vec3(0.333f))), 0.6f), thick * 0.8f);
+        in.skyHaze = std::max(in.skyHaze, thick);
+        in.sunIntensity *= glm::mix(1.0f, 0.45f, thick);
+        // A bank of it lying on the land, a hundred metres or so deep
+        const float bank = glm::mix(500.0f, 90.0f, thick);
+        in.fogHeight = in.fogHeight > 1.0f ? std::min(in.fogHeight, bank) : bank;
+    };
     environment.skySunDirection = glm::vec3(0.0f);
     environment.skySun = 1.0f;
     environment.skyAir = 0.0f;
@@ -3727,7 +3760,19 @@ void PredationGame::OnUpdate(double dt, double alpha)
                                        ? 0.0f
                                        : 1.0f;
             const bool cut = glm::distance(m_renderEye, m_eyeOutdoorsAt) > 3.0f;
-            m_eyeOutdoors = cut ? outdoors : m_eyeOutdoors + (outdoors - m_eyeOutdoors) * std::min(m_lastFrameSeconds * 5.0f, 1.0f);
+            // Over a moment through a door, and at once where the eye was put somewhere else
+            constexpr float kThroughSeconds = 1.8f;
+            constexpr float kStormSeconds = 3.0f;
+            const auto go = [&](float& share, float to, float seconds)
+            {
+                const float most = cut ? 1.0f : m_lastFrameSeconds / seconds;
+                share += std::clamp(to - share, -most, most);
+            };
+            const bool cabin = atSite && m_facility.Shuttle().Aboard(m_renderEye);
+            go(m_outdoorsShare, outdoors, kThroughSeconds);
+            go(m_stormShown, cabin ? 1.0f : outdoors, kStormSeconds);
+            go(m_stormNear, cabin ? 0.0f : outdoors, kStormSeconds);
+            m_eyeOutdoors = glm::smoothstep(0.0f, 1.0f, m_outdoorsShare);
             m_eyeOutdoorsAt = m_renderEye;
             environment.eyeOutdoors = m_eyeOutdoors;
         }
@@ -3956,6 +4001,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 // Under a heavy, dark sky the whole of the day is dimmer and greyer
                 const float overcast = std::max(environment.deckCover, environment.cloudCover);
                 const float gloom = overcast * glm::mix(0.6f, 1.0f, environment.cloudDark);
+                // Through cloud the sky's light is grey, whatever colour its air is
+                const float skyGrey = glm::dot(environment.ambientSky, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+                environment.ambientSky = glm::mix(environment.ambientSky, glm::vec3(skyGrey) * glm::vec3(0.98f, 1.0f, 1.04f), 0.8f * std::max(gloom, 0.7f * overcast));
                 environment.ambientSky *= glm::mix(1.0f, 0.38f, gloom);
                 environment.ambientGround *= glm::mix(1.0f, 0.42f, gloom);
                 environment.sunIntensity *= glm::mix(1.0f, 0.06f, gloom * overcast);
@@ -4002,22 +4050,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                     {
                         foggy = std::clamp(cv_siteFog.Get(), 0.0f, 1.0f);
                     }
-                    if (foggy > 0.01f)
-                    {
-                        // Down to sixty or seventy metres at its thickest
-                        const float thick = glm::smoothstep(0.05f, 0.65f, foggy);
-                        const float clearTo = std::max(environment.fogEnd, 66.0f);
-                        environment.fogEnd = std::exp(glm::mix(std::log(clearTo), std::log(65.0f), thick));
-                        environment.fogStart = std::min(environment.fogStart, glm::mix(environment.fogStart, 2.0f, thick));
-                        const glm::vec3 lit = glm::clamp(environment.ambientSky * 1.6f + environment.sunColor * environment.sunIntensity * 0.12f, glm::vec3(0.0f),
-                                                         glm::vec3(1.0f));
-                        environment.fogColor = glm::mix(environment.fogColor, glm::mix(lit, glm::vec3(glm::dot(lit, glm::vec3(0.333f))), 0.6f), thick * 0.8f);
-                        environment.skyHaze = std::max(environment.skyHaze, thick);
-                        environment.sunIntensity *= glm::mix(1.0f, 0.45f, thick);
-                        // A bank of it lying on the land, a hundred metres or so deep
-                        const float bank = glm::mix(500.0f, 90.0f, thick);
-                        environment.fogHeight = environment.fogHeight > 1.0f ? std::min(environment.fogHeight, bank) : bank;
-                    }
+                    thicken(environment, foggy);
                     m_fogginess = foggy;
                 }
                 // Amber glass, seen through
@@ -4117,6 +4150,18 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // The fog as asked for, last, over everything above
         if (atSite)
         {
+            if (const float asked = cv_siteFog.Get(); asked >= 0.0f)
+            {
+                if (!m_campaignOpen || siteBody == nullptr)
+                {
+                    thicken(environment, std::min(asked, 1.0f));
+                }
+                // None at all: nor the planet's own haze, nor the cloud's gloom
+                const float clear = 1.0f - glm::smoothstep(0.0f, 0.1f, asked);
+                environment.fogEnd = glm::mix(environment.fogEnd, std::max(environment.fogEnd, 20000.0f), clear);
+                environment.fogStart = glm::mix(environment.fogStart, std::max(environment.fogStart, 4000.0f), clear);
+                environment.skyHaze *= 1.0f - clear;
+            }
             const float scale = std::max(cv_siteFogScale.Get(), 0.01f);
             environment.fogStart *= scale;
             environment.fogEnd *= scale;
@@ -4134,15 +4179,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
     }
     m_openDaylight = glm::smoothstep(0.01f, 0.16f, glm::dot(environment.ambientSky, glm::vec3(0.2126f, 0.7152f, 0.0722f)) +
                                                        environment.sunIntensity * std::max(-environment.sunDirection.y, 0.0f) * 0.5f);
-    // Flaring, it beats down hard and unsteady: seen on everything it falls on
-    if (const float flare = m_map == MapChoice::Facility ? SunFlare() : 0.0f; flare > 0.0f)
-    {
-        const float t = static_cast<float>(std::fmod(m_campaign.clock, 3600.0));
-        const float surge = 0.5f + 0.3f * std::sin(t * 1.9f) + 0.2f * std::sin(t * 4.7f + 1.3f);
-        environment.sunIntensity *= 1.0f + flare * (0.35f + 0.55f * surge);
-        environment.sunColor = glm::mix(environment.sunColor, glm::vec3(1.0f, 0.97f, 0.9f), 0.5f * flare);
-        environment.sunDisc *= 1.0f + 0.5f * flare;
-    }
     // Turned up or down by hand (F3's Light tab), last
     environment.sunIntensity *= std::max(cv_sunScale.Get(), 0.0f);
     environment.ambientSky *= std::max(cv_skyLightScale.Get(), 0.0f);
@@ -4282,9 +4318,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
         // The air thick with the weather out there
         {
             const Weather::Air& air = m_weather.AirNow();
-            const bool cabin = m_screen == Screen::Playing && m_facility.Built() && m_facility.Shuttle().Aboard(m_renderEye);
-            post.air = air.thickness * std::max(cv_weatherAir.Get(), 0.0f) * (cabin ? 1.0f : std::clamp(m_eyeOutdoors, 0.0f, 1.0f)) * (1.0f - m_viewUnder);
-            post.airFrom = cabin ? 9.5f : 0.0f; // Past the cabin
+            post.air = air.thickness * std::max(cv_weatherAir.Get(), 0.0f) * (cv_siteFog.Get() < 0.0f ? 1.0f : glm::smoothstep(0.0f, 0.1f, cv_siteFog.Get())) * glm::smoothstep(0.0f, 1.0f, m_stormShown) * (1.0f - m_viewUnder);
+            post.airFrom = 9.5f * (1.0f - glm::smoothstep(0.0f, 1.0f, m_stormNear)); // Past the cabin
             post.underwater = m_viewUnder;
             // Water on the visor
             {
@@ -4300,7 +4335,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 if (const SiteMap* ground = m_screen == Screen::Playing ? GroundHere(m_renderEye) : nullptr)
                 {
                     const SiteMap::Look& look = ground->GetLook();
-                    rain = Weather::KindOf(look.weather) == Weather::Kind::Rain && !cabin ? std::clamp(look.weatherAmount, 0.0f, 1.0f) * std::clamp(m_eyeOutdoors, 0.0f, 1.0f) : 0.0f;
+                    rain = Weather::KindOf(look.weather) == Weather::Kind::Rain ? std::clamp(look.weatherAmount, 0.0f, 1.0f) * m_stormNear : 0.0f;
                 }
                 post.wetLens = m_viewUnder > 0.5f || CinematicFilmed() ? 0.0f : std::max(m_wetLens, rain * 0.2f);
             }
@@ -4370,7 +4405,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         {
             const glm::vec4 clip = projection * view * glm::vec4(-m_scene.GetEnvironment().sunDirection, 0.0f);
             post.sunAhead = clip.w > 1.0e-4f ? glm::vec3(clip.x / clip.w, clip.y / clip.w, 1.0f) : glm::vec3(0.0f);
-            post.lensFlare = std::max(cv_lensFlare.Get(), 0.0f) * (1.0f + (m_map == MapChoice::Facility ? 1.8f * SunFlare() : 0.0f));
+            post.lensFlare = std::max(cv_lensFlare.Get(), 0.0f);
         }
         // Editing a cinematic, the picture is in the editor's preview
         glm::vec2 previewMin;
@@ -4820,7 +4855,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
     UpdateMicrophoneTest(deltaSeconds);
     UpdateSounds(deltaSeconds);
     laps.Mark("Update: net, sound");
-    SyncDynamicProps();
     TakeThrownMagazines(m_body);
     UpdateFallenMagazines(deltaSeconds);
     UpdateCreatureVisuals(deltaSeconds);
@@ -4828,6 +4862,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     UpdateFire(deltaSeconds);
     laps.Mark("Update: creatures, props");
     app.GetSceneRenderer().SetWireframe(cv_wireframe.Get());
+    app.GetSceneRenderer().SetDetail(cv_detail.Get());
 
     // Occlusion settings, pushed every frame
     ShadowSettings& shadows = app.GetSceneRenderer().Shadows();
@@ -4853,50 +4888,6 @@ void PredationGame::OnUpdate(double dt, double alpha)
     shadows.spotEnabled = cv_spotShadows.Get();
     shadows.debugView = std::clamp(cv_occlusionDebug.Get(), 0, 4);
     app.SetEntityCount(m_scene.EntityCount());
-}
-
-void PredationGame::SpawnProp(bool sphere, float impulse)
-{
-    PhysicsWorld& physics = m_app->GetPhysics();
-
-    const glm::vec3 origin = m_cameraMode == CameraMode::Fly ? m_camera.position : m_player.View().eyePosition;
-    const glm::vec3 forward = m_cameraMode == CameraMode::Fly ? m_camera.Forward() : m_player.View().Forward();
-
-    Transform transform;
-    // Spread successive props over a small grid
-    const int index = static_cast<int>(m_props.size());
-    const int cell = (index + 4) % 9;
-    constexpr float spread = 0.9f;
-    const glm::vec3 jitter{static_cast<float>(cell % 3 - 1) * spread,
-                           static_cast<float>(index / 9) * spread,
-                           static_cast<float>(cell / 3 - 1) * spread};
-    transform.position = origin + forward * 2.5f + jitter;
-
-    const BodyHandle body = sphere
-                                ? physics.CreateSphere(kPropRadius, transform, BodyMotion::Dynamic, 400.0f)
-                                : physics.CreateBox(glm::vec3(kPropSize * 0.5f), transform,
-                                                    BodyMotion::Dynamic, 400.0f);
-    if (!body.IsValid())
-    {
-        m_app->GetConsole().PrintError("Could not create a physics body for the prop");
-        return;
-    }
-    physics.SetLinearVelocity(body, forward * impulse);
-
-    const Entity entity = m_scene.CreateMeshEntity("prop", transform,
-                                                   sphere ? m_propSphereMesh : m_propBoxMesh, kPropMaterial);
-    m_props.push_back(DynamicProp{entity, body});
-}
-
-void PredationGame::ClearProps()
-{
-    PhysicsWorld& physics = m_app->GetPhysics();
-    for (const DynamicProp& prop : m_props)
-    {
-        physics.DestroyBody(prop.body);
-        m_scene.Destroy(prop.entity);
-    }
-    m_props.clear();
 }
 
 void PredationGame::TakeThrownMagazines(PlayerBody& body)
@@ -4987,19 +4978,6 @@ void PredationGame::ClearFallenMagazines()
     UpdateFallenMagazines(0.0f);
 }
 
-void PredationGame::SyncDynamicProps()
-{
-    PhysicsWorld& physics = m_app->GetPhysics();
-    for (const DynamicProp& prop : m_props)
-    {
-        Transform* transform = m_scene.GetTransform(prop.entity);
-        if (transform != nullptr && physics.IsValid(prop.body))
-        {
-            *transform = physics.GetTransform(prop.body);
-        }
-    }
-}
-
 void PredationGame::OnRender()
 {
     Application& app = *m_app;
@@ -5039,6 +5017,7 @@ void PredationGame::OnRender()
     PRED_PROFILE_SCOPE("Render: submit");
     // Flying in the shuttle
     const bool carried = m_cine.Active() && m_mySeat >= 0 && m_cameraMode == CameraMode::FirstPerson && SeatShuttle().Built();
+    app.GetSceneRenderer().SetShadowsMoving(m_cine.Active() && m_cineFilm);
     app.GetSceneRenderer().SetShadowAnchor(carried ? SeatShuttle().Shown().position : glm::vec3(0.0f));
     app.GetSceneRenderer().RenderShadows(Renderer::kViewSunShadow, Renderer::kViewSunNearShadow, Renderer::kViewSunFarShadow, Renderer::kViewSkyShadow,
                                          Renderer::kViewSpotShadow, m_scene, app.GetMeshes(),
@@ -5057,7 +5036,7 @@ void PredationGame::OnRender()
     if (cv_reflections.Get() && !mirrors.empty() && m_screen == Screen::Playing)
     {
         const glm::vec3 forward = -glm::vec3(glm::inverse(app.GetRenderer().ViewMatrix())[2]);
-        const float reach = std::min(cv_reflectionDistance.Get(), 16.0f);
+        const float reach = std::min(cv_reflectionDistance.Get(), 26.0f);
         float best = 1.0e9f;
         for (const auto& [centre, axis] : mirrors)
         {

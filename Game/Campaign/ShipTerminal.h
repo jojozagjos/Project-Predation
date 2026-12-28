@@ -93,6 +93,8 @@ public:
         std::function<std::string(const std::string&)> term;
         // Its hazard class (Difficulty::Rate)
         std::function<int(uint64_t, int, int)> risk;
+        // What the place is like, a few words each
+        std::function<std::vector<std::pair<std::string, std::string>>(uint64_t, int, int)> facts;
         std::function<std::string(const std::string&, bool)> result;
         std::function<std::string(int)> player;
         // How many contracts may be taken on at once now

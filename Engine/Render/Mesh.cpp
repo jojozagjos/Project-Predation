@@ -191,18 +191,14 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool card
     {
         size_t fingerprint = 0;
         AABB bounds;
-        std::vector<glm::vec3> positions;
+        std::vector<MeshVertex> vertices;
     };
     const auto know = [&data, cards, headless = m_headless]
     {
         Known known{MeshFingerprintImpl(data), data.ComputeBounds(), {}};
         if (!cards && !headless && data.indices.size() / 3 >= MeshLevels::kFewestTriangles)
         {
-            known.positions.reserve(data.vertices.size());
-            for (const MeshVertex& vertex : data.vertices)
-            {
-                known.positions.push_back(vertex.position);
-            }
+            known.vertices = data.vertices;
         }
         return known;
     };
@@ -232,7 +228,10 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool card
         {
             bgfx::destroy(existing.levelVertices);
         }
-        m_wanted.erase(existing.serial);
+        if (m_wanted.erase(existing.serial) > 0)
+        {
+            m_levels.Drop(existing.serial);
+        }
         existing = Mesh{};
     }
 
@@ -311,7 +310,7 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool card
             m_levels.WantCards(serial, data.vertices, data.indices);
             return;
         }
-        m_levels.Want(serial, std::move(known.positions), data.indices);
+        m_levels.Want(serial, std::move(known.vertices), data.indices);
     };
     PRED_LOG_DEBUG(Render, "Uploaded mesh '{}': {} vertices, {} triangles", mesh.name, mesh.vertexCount,
                    mesh.indexCount / 3);
@@ -517,7 +516,10 @@ void MeshLibrary::Free(uint16_t index)
     {
         bgfx::destroy(mesh.levelVertices);
     }
-    m_wanted.erase(mesh.serial);
+    if (m_wanted.erase(mesh.serial) > 0)
+    {
+        m_levels.Drop(mesh.serial);
+    }
     if (const auto found = m_byName.find(mesh.name); found != m_byName.end() && found->second == index)
     {
         m_byName.erase(found);

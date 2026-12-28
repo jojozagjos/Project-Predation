@@ -82,7 +82,7 @@ TEST_CASE("The ship, and the lockers and crates put aboard it, are inside nothin
     }
     CHECK(overlaps.empty());
     CHECK(aboard.ship.Placements().lockers.size() == 1);
-    CHECK(aboard.ship.Placements().ammoCrates.size() == 2);
+    CHECK(aboard.ship.Placements().ammoCrates.size() == 1);
     // Nothing is laid out on the benches
     CHECK(aboard.ship.Placements().items.empty());
 }

@@ -139,12 +139,131 @@ vec3 GlassRain(vec2 at, float rain, float time)
 	return water;
 }
 
+// Rain driven back over a pane going fast: x the way it is driven, y across that, in metres
+vec3 GlassDriven(vec2 at, float rain, float time)
+{
+	float pixel = max(length(fwidth(at)), 1.0e-5);
+	vec3 water = vec3_splat(0.0);
+	for (int i = 0; i < 2; ++i)
+	{
+		float many = i == 0 ? 34.0 : 61.0;
+		float lane = floor(at.y * many);
+		float h = SurfaceHash(vec2(mod(lane, 512.0), 3.0 + float(i) * 9.0));
+		float g = fract(h * 37.7);
+		// Each lane its own pace and spacing, in fits and starts
+		float along = at.x * mix(1.6, 2.6, g) - time * mix(1.4, 3.2, h) - 0.12 * sin(time * mix(3.0, 7.0, g) + h * 40.0) + h * 17.0;
+		float id = floor(along);
+		float here = SurfaceHash(vec2(mod(id, 512.0), mod(lane, 512.0) + float(i) * 31.0));
+		float f = fract(along);
+		float r = mix(0.0016, 0.0034, fract(here * 7.3)) * (i == 0 ? 1.0 : 0.7);
+		float y = (fract(at.y * many) - 0.5) / many + 0.0012 * sin(at.x * 23.0 + h * 50.0);
+		// The bead at its front, and the line of water drawn out behind it
+		float tail = smoothstep(0.25, 0.97, f) * (1.0 - smoothstep(0.97, 1.0, f));
+		float wide = r * mix(0.25, 1.0, tail);
+		float body = tail * (1.0 - smoothstep(wide - pixel * 0.5, wide + pixel * 0.5, abs(y))) * step(1.0 - 0.75 * smoothstep(0.1, 0.8, rain), here);
+		body *= mix(0.35, 1.0, smoothstep(0.86, 0.95, f));
+		water = body > water.z ? vec3(clamp(y / max(wide, 1.0e-4), -1.0, 1.0), 0.15, body) : water;
+	}
+	water.z *= 1.0 - smoothstep(0.004, 0.02, pixel);
+	return water;
+}
+
 // The same, without the squares it is made on showing
 float SurfaceClouds(vec2 p)
 {
 	float a = SurfacePatches(p);
 	float b = SurfacePatches(mul(mat2(0.6, -0.8, 0.8, 0.6), p) * 1.7 + vec2(5.2, 1.3));
 	return clamp((a * 0.6 + b * 0.4 - 0.5) * 1.6 + 0.5, 0.0, 1.0);
+}
+
+// Ice crystals packed together, each fanned out in needles from its own middle
+float IceCrystals(vec2 p)
+{
+	vec2 cell = floor(p);
+	float first = 9.0;
+	vec2 from = vec2_splat(0.0);
+	float own = 0.0;
+	for (int j = -1; j <= 1; ++j)
+	{
+		for (int i = -1; i <= 1; ++i)
+		{
+			vec2 at = cell + vec2(float(i), float(j));
+			vec2 middle = vec2(SurfaceHash(at + vec2(3.0, 7.0)), SurfaceHash(at + vec2(31.0, 13.0)));
+			vec2 away = p - at - middle;
+			float d = dot(away, away);
+			if (d < first)
+			{
+				first = d;
+				from = away;
+				own = middle.x;
+			}
+		}
+	}
+	float r = sqrt(first);
+	vec2 way = from / max(r, 1.0e-4);
+	return SurfacePatches(way * 6.0 + vec2(own * 50.0 + 20.0, r * 2.2 + 20.0)) * 0.6 + SurfacePatches(way * 15.0 + vec2(own * 20.0 + 40.0, r * 5.0 + 40.0)) * 0.4;
+}
+
+// Ice grown over glass in feathers, each a stem with barbs slanting off it and finer ones off those, the thickest here
+float IceFerns(vec2 p)
+{
+	vec2 cell = floor(p);
+	float most = 0.0;
+	for (int j = -1; j <= 1; ++j)
+	{
+		for (int i = -1; i <= 1; ++i)
+		{
+			vec2 at = cell + vec2(float(i), float(j));
+			float own = SurfaceHash(at + vec2(3.0, 7.0));
+			vec2 away = p - at - vec2(own, SurfaceHash(at + vec2(31.0, 13.0)));
+			// Next to each other they grow much the same way
+			float turn = SurfacePatches(at * 0.31 + vec2(17.0, 5.0)) * 9.0 + (own - 0.5) * 1.6;
+			float c = cos(turn);
+			float s = sin(turn);
+			vec2 q = vec2(away.x * c + away.y * s, away.y * c - away.x * s);
+			// Curling over to one side as it goes
+			q.x += (own - 0.5) * 0.7 * q.y * q.y;
+			float along = q.y * 0.55 + 0.5;
+			float off = abs(q.x);
+			float wide = (0.16 + 0.3 * own) * smoothstep(0.0, 0.3, along) * (1.0 - smoothstep(0.35, 1.0, along));
+			float body = 1.0 - smoothstep(wide * 0.1, wide + 0.02, off + 0.12 * (SurfacePatches(p * 9.0) - 0.5));
+			float barbs = 0.5 + 0.5 * cos((q.y - off * 0.75) * 76.0 + own * 9.0);
+			float finer = 0.5 + 0.5 * cos((q.y * 0.6 + off) * 170.0);
+			float stem = 1.0 - smoothstep(0.01, 0.05, off);
+			most = max(most, body * (0.22 + 0.4 * barbs + 0.2 * finer * barbs + 0.45 * stem) * (0.8 + 0.2 * own));
+		}
+	}
+	return clamp(most, 0.0, 1.0);
+}
+
+// Frost on a pane, in metres across it: x how much of it is here, y how white
+vec2 PaneFrost(vec2 at, float amount)
+{
+	float pixel = max(length(fwidth(at)), 1.0e-5);
+	float grown = smoothstep(0.2, 0.7, SurfaceClouds(at * 2.3) + amount * 0.3);
+	if (grown * amount < 0.002)
+	{
+		return vec2_splat(0.0);
+	}
+	vec2 bent = at + 0.015 * vec2(SurfacePatches(at * 14.0) - 0.5, SurfacePatches(at * 14.0 + vec2(9.0, 4.0)) - 0.5);
+	// Too far off to tell one from the next
+	float large = 1.0 - smoothstep(0.004, 0.014, pixel);
+	float small = 1.0 - smoothstep(0.0015, 0.005, pixel);
+	float feathers = small > 0.0 ? mix(0.35, max(IceFerns(bent * 7.0), 0.85 * IceFerns(bent * 15.0 + vec2(4.0, 2.0))), small) : 0.35;
+	float crystals = (large > 0.0 ? mix(0.5, IceCrystals(bent * 16.0), large) : 0.5) * 0.55 + (small > 0.0 ? mix(0.5, IceCrystals(bent * 55.0 + vec2(4.0, 2.0)), small) : 0.5) * 0.45;
+	float ice = crystals * 0.62 + feathers * 0.38;
+	// Thick where it is well grown, thinning out to the last feathers
+	float cover = smoothstep(0.95 - grown, 1.3 - grown, ice + 0.12);
+	return vec2(clamp(cover * mix(0.35, 1.25, ice), 0.0, 1.0) * amount, clamp(ice * 1.5 - 0.15, 0.0, 1.0));
+}
+
+// What is left on a pane nobody has washed: hazy patches, and the runs of old water down it
+float PaneFilm(vec2 at)
+{
+	float haze = smoothstep(0.35, 0.85, SurfaceClouds(at * 1.1 + vec2(3.0, 8.0)));
+	float runs = smoothstep(0.52, 0.8, SurfaceClouds(vec2(at.x * 17.0, at.y * 0.9)));
+	float spots = smoothstep(0.62, 0.8, SurfacePatches(at * 26.0)) * (1.0 - smoothstep(0.003, 0.012, length(fwidth(at))));
+	return haze * 0.13 + runs * (0.05 + 0.1 * haze) + spots * 0.09 * haze + 0.025;
 }
 
 // The planar reflection
@@ -1138,6 +1257,33 @@ void main()
 	vec3 textured = sampled.rgb;
 	// Downloads arrive with textures authored in gamma space
 	textured = pow(textured, vec3_splat(2.2));
+	// A blade of grass or a petal close up: dark at its root, a rib along it and fine veins, some gone dry at the tip
+	if (abs(u_materialParams.w - 3.0) < 0.1 || u_materialParams.w > 4.5)
+	{
+		bool blade = u_materialParams.w < 3.5;
+		float x = v_texcoord0.x * 2.0 - 1.0;
+		float up = 1.0 - fract(v_texcoord0.y * 2.0);
+		float fine = 1.0 - smoothstep(0.12, 0.45, fwidth(v_texcoord0.x));
+		float veins = mix(0.5, 0.5 + 0.5 * cos(x * 22.0), fine);
+		float rib = (1.0 - smoothstep(0.03, 0.2, abs(x))) * fine;
+		float patchy = SurfacePatches(vec2(v_worldPos.x * 23.0 + x * 0.6, up * 7.0 + v_worldPos.z * 19.0));
+		if (blade)
+		{
+			textured *= mix(0.66, 1.12, smoothstep(0.0, 0.7, up)) * mix(0.74, 1.08, veins) * mix(0.72, 1.24, patchy) * (1.0 + 0.4 * rib) * mix(1.0, 0.8, smoothstep(0.55, 1.0, abs(x)) * fine);
+			textured *= mix(vec3_splat(1.0), vec3(1.6, 1.12, 0.62), smoothstep(0.55, 0.95, up) * smoothstep(0.48, 0.72, patchy));
+		}
+		else
+		{
+			// Leaves and stalks by their green: side veins slanting off the rib. Petals: long veins, deeper towards the middle of the flower
+			float green = smoothstep(0.0, 0.08, v_color0.g - max(v_color0.r, v_color0.b));
+			float slant = mix(0.5, 0.5 + 0.5 * cos(up * 95.0 - abs(x) * 9.0), fine);
+			float leaf = mix(0.62, 1.12, slant) * mix(0.72, 1.2, patchy) * (1.0 + 0.45 * rib) * mix(0.6, 1.0, smoothstep(0.0, 0.3, up));
+			float long_ = mix(0.5, 0.5 + 0.5 * cos(x * 15.0 + 2.0 * patchy), fine);
+			float petal = mix(0.7, 1.06, long_) * mix(0.78, 1.12, patchy) * mix(1.0, 0.82, rib);
+			textured *= mix(petal, leaf, green);
+			textured *= mix(vec3_splat(1.0), vec3(1.35, 1.05, 0.7), green * smoothstep(0.62, 0.8, patchy));
+		}
+	}
 	// The colour painted on each vertex, white for nearly everything
 	vec3 albedo = u_baseColor.rgb * textured * v_color0.rgb * surfaceAlbedo;
 	float metallic = clamp(u_materialParams.x, 0.0, 1.0);
@@ -1171,6 +1317,10 @@ void main()
 		skyReaches = (skyReaches + skyReaching(v_worldPos + out_ * 1.2, N, skySlack) + skyReaching(v_worldPos + out_ * 2.6, N, skySlack)) / 3.0;
 		skyReaches = smoothstep(0.0, 1.0, skyReaches);
 	}
+	// Somebody's suit, all that lies on it placed by how it hangs on them at rest: its height up from their feet, and which way it faces
+	bool onBody = u_surfaceParams.w > 1.1;
+	float bodyUp = u_surfaceParams.w > 1.5 ? v_localPos.z : v_localPos.y;
+	float bodyFacing = u_surfaceParams.w > 1.5 ? normalize(v_localNormal).z : normalize(v_localNormal).y;
 	// Rained on (u_surfaceWeather.x)
 	float puddle = 0.0;
 	// The foam of a wave washing up a shore, laid over after the wet
@@ -1185,7 +1335,7 @@ void main()
 			? (1.0 - smoothstep(u_shelter.z * 0.8, u_shelter.z, length(v_worldPos.xz - u_shelter.xy))) * (1.0 - open) : 0.0;
 		// Soaked evenly while it rains
 		float soaked = u_surfaceWeather.x * open * smoothstep(0.0, 0.15, exposed);
-		float drying = SurfaceClouds(v_worldPos.xz * 0.21 + vec2(5.1, 1.7));
+		float drying = SurfaceClouds((onBody ? v_localPos.xz : v_worldPos.xz * 0.21) + vec2(5.1, 1.7));
 		float wet = max(smoothstep(drying * 0.6, drying * 0.6 + 0.4, soaked), u_surfaceWeather.z * under) * mix(0.55, 1.0, max(N.y, 0.0));
 		// Only out under the sky
 		if (byWater && exposed > 0.995 && u_groundParams.z > 0.5 && (open > 0.3 || u_groundParams.z > 2.5))
@@ -1214,7 +1364,7 @@ void main()
 			}
 		}
 		// Puddles: only once it is soaked, a few metres across and few, on what is truly flat
-		if (!cutout)
+		if (!cutout && !onBody)
 		{
 			vec3 shape = normalize(v_normal);
 			// None under open water, nor on the shore it washes over
@@ -1243,10 +1393,37 @@ void main()
 		albedo = mix(albedo, vec3(0.8, 0.83, 0.85), foam * 0.85);
 		roughness = mix(roughness, 0.6, foam);
 		float facing = cutout ? 0.45 : smoothstep(0.4, 0.75, max(N.y, level0));
+		// A person's suit, and what is carried or lies about
+		bool worn = u_surfaceParams.w > 0.5 && exposed < 0.995;
 		float lies = max(u_surfaceWeather.y * exposed * open, u_surfaceWeather.w * under) * facing;
 		// Its patches where they lie on the thing itself, and drifts only on what is kept clear
 		float patches = 1.0 - u_surfaceWeather.y * smoothstep(0.2, 0.7, exposed);
 		float snow = smoothstep(0.0, 0.25, lies - 0.35 * SurfaceClouds(v_localPos.xz * 0.6 + vec2_splat(4.0)) * patches);
+		// On somebody it stays where it came down as they move: caked on what looks up as they stand, in clumps down the sides
+		if (worn)
+		{
+			vec2 lain = vec2(v_localPos.x + v_localPos.y * 0.5, v_localPos.z + v_localPos.y * 0.8);
+			float fine = 1.0 - smoothstep(0.0015, 0.005, length(fwidth(lain)));
+			float clumps = 0.5 * SurfaceClouds(lain * 8.0 + vec2_splat(4.0)) + 0.3 * SurfaceClouds(lain * 27.0) + 0.2 * mix(0.5, SurfaceClouds(lain * 95.0), fine);
+			float reach = smoothstep(-0.3, 0.75, onBody ? bodyFacing : N.y);
+			float over = reach * u_surfaceWeather.y * exposed * (onBody ? 1.0 : open) * 1.7 - 0.9 * clumps;
+			snow = smoothstep(0.0, 0.07, over);
+			// Thicker in from its edge
+			float thick = 0.007 * smoothstep(0.0, 0.3, over) + 0.0008 * fine * snow * SurfaceClouds(lain * 210.0);
+			vec3 stepX = dFdx(v_worldPos);
+			vec3 stepY = dFdy(v_worldPos);
+			vec3 besideX = cross(stepY, N);
+			vec3 besideY = cross(N, stepX);
+			float across = dot(stepX, besideX);
+			vec3 slope = (besideX * dFdx(thick) + besideY * dFdy(thick)) * sign(across);
+			vec3 raised = max(abs(across), 1.0e-9) * N - slope;
+			N = normalize(mix(N, normalize(raised), 0.8));
+			H = normalize(L + V);
+			NoL = max(dot(N, L), 0.0);
+			NoV = max(dot(N, V), 1e-4);
+			NoH = max(dot(N, H), 0.0);
+			VoH = max(dot(V, H), 0.0);
+		}
 		// Trodden thin, the ground shows through it
 		snow *= 1.0 - 0.7 * printed * (1.0 - smoothstep(0.3, 0.9, u_surfaceWeather.y));
 		// Sand and ash lie thinner, and not on ground that is that already
@@ -1255,11 +1432,26 @@ void main()
 		roughness = mix(roughness, mix(0.92, 0.75, u_marks[2].w), snow);
 		metallic = mix(metallic, 0.0, snow);
 	}
-	// Picked up walking and crawling, thickest at the feet
-	if (u_organic.x < 0.5 && u_organicBeat.x + u_organicBeat.z > 0.001)
+	// A suit that has been worked in: a film of grime, thicker low down, and its plates rubbed at their edges
+	if (u_surfaceParams.w > 1.5 && u_organic.x < 0.5 && !pane && !cutout)
 	{
-		float up = v_worldPos.y - u_organicBeat.y;
-		float loose = SurfaceClouds(v_texcoord0 * 9.0);
+		vec2 at = vec2(v_localPos.x + v_localPos.y * 0.7, v_localPos.z + v_localPos.y * 0.3);
+		float smear = smoothstep(0.38, 0.8, SurfaceClouds(at * 6.0));
+		float rub = smoothstep(0.45, 0.8, SurfaceClouds(at * 19.0 + vec2(6.0, 2.0)));
+		float low = 1.0 - smoothstep(0.05, 1.25, v_localPos.z);
+		float grime = clamp((0.2 + 0.4 * low) * smear + 0.12 * rub + 0.1 * low, 0.0, 0.7);
+		float fine = length(fwidth(v_localPos));
+		float bend = length(fwidth(normalize(v_localNormal))) / max(fine, 1.0e-5);
+		float edge = smoothstep(55.0, 150.0, bend) * (1.0 - smoothstep(0.55, 0.75, roughness)) * (0.3 + 0.7 * rub) * (1.0 - smoothstep(0.0015, 0.004, fine));
+		albedo = mix(albedo, vec3(0.15, 0.135, 0.115), grime * 0.6);
+		albedo = mix(albedo, vec3(0.4, 0.4, 0.39), edge * 0.5);
+		roughness = mix(roughness, 0.85, grime);
+	}
+	// Picked up walking and crawling, thickest at the feet
+	if (u_organic.x < 0.5 && !pane && u_organicBeat.x + u_organicBeat.z > 0.001)
+	{
+		float up = onBody ? bodyUp : v_worldPos.y - u_organicBeat.y;
+		float loose = SurfaceClouds(onBody ? vec2(v_localPos.x + v_localPos.y * 0.5, v_localPos.z + v_localPos.y * 0.8) * 9.0 : v_texcoord0 * 9.0);
 		float low = u_organicBeat.x * (1.0 - smoothstep(0.05, 0.12 + 1.0 * u_organicBeat.x, up + 0.22 * (loose - 0.5)));
 		float soil = 0.85 * clamp(max(low, u_organicBeat.z * mix(0.45, 1.0, loose)), 0.0, 1.0);
 		albedo = mix(albedo, u_organic.yzw, soil);
@@ -1269,8 +1461,17 @@ void main()
 	// Wet through on the thing itself, beads of it standing there and running down
 	if (u_organic.x < -0.001 && !pane)
 	{
-		bool falling = u_organic.x < -1.0;
-		float soaked = falling ? -u_organic.x - 1.0 : -u_organic.x;
+		// How far up it goes is packed with it (SceneRenderer::LookOf)
+		float wetUp = floor(-u_organic.x * 0.5 + 1.0e-4);
+		float soaked = -u_organic.x - wetUp * 2.0;
+		bool falling = soaked > 1.0;
+		soaked -= falling ? 1.0 : 0.0;
+		if (wetUp < 99.5)
+		{
+			vec3 on = onBody ? v_localPos : v_worldPos;
+			float edge = (onBody ? bodyUp : v_worldPos.y - u_organicBeat.y) - wetUp * 0.02 - 0.05 * SurfaceClouds(on.xz * 9.0 + on.yy * 3.0);
+			soaked *= 1.0 - smoothstep(-0.06, 0.03, edge);
+		}
 		vec3 spot = u_surfaceParams.w > 1.5 ? vec3(v_localPos.x, v_localPos.z, -v_localPos.y) : u_surfaceParams.w > 0.5 ? v_localPos : v_worldPos;
 		vec3 face = u_surfaceParams.w > 1.5 ? vec3(v_localNormal.x, v_localNormal.z, -v_localNormal.y) : u_surfaceParams.w > 0.5 ? v_localNormal : v_normal;
 		vec3 n = abs(face);
@@ -1306,28 +1507,59 @@ void main()
 	}
 	// Glass out in the weather (not the panes indoors): beads and runs of rain on it, frost in the cold
 	float paneFrost = 0.0;
+	float paneIce = 0.0;
 	if (u_materialParams.w < -0.5 && (u_surfaceWeather.x > 0.001 || u_surfaceWeather.y > 0.001))
 	{
 		float outside = step(0.001, u_baseColor.w);
 		vec3 n = abs(normalize(v_normal));
 		vec2 across = n.y > 0.7 ? v_worldPos.xz : (n.x > n.z ? v_worldPos.zy : v_worldPos.xy);
 		float rain = u_surfaceWeather.x * outside;
+		// Laid out across the pane and up it, on the thing itself where it moves
+		bool riding = u_surfaceParams.w > 0.5;
+		vec3 face = normalize(riding ? v_localNormal : v_normal);
+		vec3 spot = riding ? v_localPos : v_worldPos;
+		if (riding)
+		{
+			n = abs(face);
+			across = n.y > 0.7 ? spot.xz : (n.x > n.z ? spot.zy : spot.xy);
+		}
 		if (rain > 0.001)
 		{
-			// Laid out across the pane and up it, on the thing itself where it moves
-			bool riding = u_surfaceParams.w > 0.5;
-			vec3 face = normalize(riding ? v_localNormal : v_normal);
-			vec3 spot = riding ? v_localPos : v_worldPos;
 			vec3 side = abs(face.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), face));
-			glassWater = GlassRain(vec2(dot(spot, side), dot(spot, cross(face, side))), rain, u_groundParams.y);
+			float driven = u_organicBeat.z;
+			glassWater = driven < 0.99 ? GlassRain(vec2(dot(spot, side), dot(spot, cross(face, side))), rain * (1.0 - driven), u_groundParams.y) : vec3_splat(0.0);
+			glassWater.z *= 1.0 - smoothstep(0.5, 1.0, driven);
+			if (driven > 0.01)
+			{
+				// Back along it, and over the top where it faces the way it goes
+				vec3 back = vec3(0.0, 0.25, 1.0) - face * dot(vec3(0.0, 0.25, 1.0), face);
+				back = normalize(back + vec3(0.0, 1.0e-4, 0.0));
+				vec3 beside = cross(face, back);
+				vec3 run = GlassDriven(vec2(dot(spot, back), dot(spot, beside)), rain, u_groundParams.y);
+				run.z *= smoothstep(0.0, 0.5, driven);
+				vec3 bent = beside * run.x + back * run.y;
+				glassWater = run.z > glassWater.z ? vec3(dot(bent, side), dot(bent, cross(face, side)), run.z) : glassWater;
+			}
 			glassAlpha = mix(glassAlpha, 0.85, glassWater.z);
 		}
 		// Frost, thickest where the pane's patches catch it
-		float frost = u_surfaceWeather.y * u_marks[2].w * outside * smoothstep(0.25, 0.75, SurfaceClouds(across * 3.0) + u_surfaceWeather.y * 0.35);
-		glassAlpha = mix(glassAlpha, 0.7, frost);
-		paneFrost = frost;
-		albedo = mix(albedo, vec3(0.86, 0.9, 0.94), frost);
-		roughness = mix(roughness, 0.7, frost);
+		vec2 ice = PaneFrost(across, clamp(u_surfaceWeather.y * u_marks[2].w * outside, 0.0, 1.0));
+		float frost = ice.x;
+		paneFrost = smoothstep(0.0, 0.3, frost);
+		paneIce = paneFrost;
+		glassAlpha = mix(glassAlpha, 0.9, frost);
+		albedo = mix(albedo, vec3(0.88, 0.92, 0.96) * mix(0.62, 1.05, ice.y), smoothstep(0.0, 0.3, frost));
+		roughness = mix(roughness, mix(0.75, 0.35, ice.y), smoothstep(0.0, 0.3, frost));
+	}
+	if (pane && u_surfaceParams.w < 1.5)
+	{
+		vec3 spot = u_surfaceParams.w > 0.5 ? v_localPos : v_worldPos;
+		vec3 n = abs(u_surfaceParams.w > 0.5 ? v_localNormal : v_normal);
+		float film = PaneFilm(n.y > max(n.x, n.z) ? spot.xz : (n.x > n.z ? spot.zy : spot.xy)) * (1.0 - paneFrost);
+		albedo = mix(albedo, vec3(0.6, 0.6, 0.57), film);
+		roughness = mix(roughness, 0.6, film);
+		glassAlpha = glassAlpha + (1.0 - glassAlpha) * film * 0.8;
+		paneFrost = max(paneFrost, film);
 	}
 	if (u_organic.x > 0.5)
 	{
@@ -1441,6 +1673,8 @@ void main()
 	ambient *= mix(u_grade.z, 1.0, cutout ? 0.35 + 0.65 * skyReaches : skyReaches);
 
 	color += diffuseColor * ambient;
+	// The daylight outside coming through it, whichever side it is looked at from
+	color += diffuseColor * u_ambientSky.rgb * (paneIce * (1.0 - skyReaches) * 0.7);
 	// The underside of something large, lit off the open ground round it
 	BRANCH if (u_steepParams.w < -0.5 && N.y < 0.3)
 	{

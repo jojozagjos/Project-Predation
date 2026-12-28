@@ -131,7 +131,9 @@ void PredationGame::RegisterSiteCommands()
                                         {
                                             const FacilityLayout::Room& one = buildings[i]->rooms[k];
                                             const glm::ivec2 cells = one.max - one.min + glm::ivec2(1);
-                                            PRED_LOG_INFO(Gameplay, "site_room {} {}: {}, floor {}, {} by {} m", i, k, FacilityMap::RoomName(one), one.floor, cells.x * 3, cells.y * 3);
+                                            const auto in = [&](const FacilityLayout::Fitted& each) { return each.floor == one.floor && buildings[i]->RoomAt(each.floor, static_cast<int>(each.at.x), static_cast<int>(each.at.y)) == static_cast<int>(k); };
+                                            PRED_LOG_INFO(Gameplay, "site_room {} {}: {}, floor {}, {} by {} m, {} fittings", i, k, FacilityMap::RoomName(one), one.floor, cells.x * 3, cells.y * 3,
+                                                          std::count_if(buildings[i]->fittings.begin(), buildings[i]->fittings.end(), in));
                                         }
                                     }
                                     return;
@@ -169,6 +171,14 @@ void PredationGame::RegisterSiteCommands()
                                 m_app->GetConsole().Print("Room " + std::to_string(r) + " of building " + std::to_string(b) + ", floor " +
                                                           std::to_string(room.floor) + (room.dark ? ", dark" : "") + corners);
                                 PRED_LOG_INFO(Gameplay, "site_room: building {} room {} floor {}{}", b, r, room.floor, corners);
+                                for (const FacilityLayout::Fitted& fitted : building.fittings)
+                                {
+                                    if (fitted.floor == room.floor && building.RoomAt(fitted.floor, static_cast<int>(fitted.at.x), static_cast<int>(fitted.at.y)) == static_cast<int>(r))
+                                    {
+                                        const glm::vec3 stands = FacilityMap::ToWorld(building, fitted.floor, fitted.at);
+                                        PRED_LOG_INFO(Gameplay, "  fitting {} at {:.1f} {:.1f}, turned {:.0f}{}", static_cast<int>(fitted.kind), stands.x, stands.z, glm::degrees(fitted.yaw), fitted.wall ? ", against a wall" : "");
+                                    }
+                                }
                             });
     console.RegisterCommand("site_door", "Put the free camera before a door, the n-th of its kind, and open or shut it: site_door <swing|slide|roll|airlock|stall|shower> [n] [open|shut] [back]",
                             [this](const std::vector<std::string>& args)
@@ -348,6 +358,42 @@ void PredationGame::RegisterSiteCommands()
                                     return;
                                 }
                                 m_app->GetConsole().PrintError("No flooded building here (site_flood on, then test_site, builds one).");
+                            });
+    console.RegisterCommand("site_slope", "Stand on open ground here that leans about this much, looking up it: site_slope [degrees] [n]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (m_map != MapChoice::Facility || !m_facility.Built())
+                                {
+                                    return;
+                                }
+                                const float wanted = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 20.0f;
+                                int left = args.size() >= 3 ? std::max(std::atoi(args[2].c_str()), 1) : 1;
+                                const auto high = [this](float x, float z) { return m_facility.Terrain().Height(x, z); };
+                                constexpr float kReach = 6.0f; // even over a big creature's length
+                                const glm::vec3 middle = m_facility.Plan().landing;
+                                for (float out = 40.0f; out < 220.0f; out += 6.0f)
+                                {
+                                    for (float turn = 0.0f; turn < 6.28f; turn += 6.0f / out)
+                                    {
+                                        const float x = middle.x + out * std::cos(turn);
+                                        const float z = middle.z + out * std::sin(turn);
+                                        const glm::vec2 near{high(x + 1.5f, z) - high(x - 1.5f, z), high(x, z + 1.5f) - high(x, z - 1.5f)};
+                                        const glm::vec2 far{high(x + kReach, z) - high(x - kReach, z), high(x, z + kReach) - high(x, z - kReach)};
+                                        const float nearLean = glm::degrees(std::atan(glm::length(near) / 3.0f));
+                                        const float farLean = glm::degrees(std::atan(glm::length(far) / (kReach * 2.0f)));
+                                        if (std::abs(nearLean - wanted) > 3.0f || std::abs(farLean - wanted) > 4.0f || --left > 0)
+                                        {
+                                            continue;
+                                        }
+                                        const glm::vec3 at{x, high(x, z) + 0.05f, z};
+                                        m_player.Teleport(at);
+                                        m_lookYaw = std::atan2(far.x, -far.y);
+                                        m_lookPitch = 0.0f;
+                                        PRED_LOG_INFO(Gameplay, "site_slope: {:.0f} degrees at {:.1f} {:.1f} {:.1f}, up it is {:.0f}", farLean, at.x, at.y, at.z, glm::degrees(m_lookYaw));
+                                        return;
+                                    }
+                                }
+                                m_app->GetConsole().PrintError("No open ground that leans that much here.");
                             });
     console.RegisterCommand("sky_companion", "See a second sun in the sky here, as a binary system has one: sky_companion <close|far|none>",
                             [this](const std::vector<std::string>& args)

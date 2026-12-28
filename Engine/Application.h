@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Engine/LoadingPicture.h"
 #include "Engine/Assets/FileWatcher.h"
 #include "Engine/Core/Time.h"
 #include "Engine/Debug/Console.h"
@@ -82,8 +83,10 @@ public:
     // While the game is getting ready, before its first frame
     // From 0 again for another
     void ShowLoading(const std::string& what, float progress);
-    // How it looks, over whatever is drawn
-    void PaintLoading(ImDrawList* draw);
+    // Where it says it is going, from the next one on
+    void SetLoadingPlace(LoadingPlace place) { m_loadingPicture.Set(std::move(place)); }
+    // How it looks, over whatever is drawn; `doing` instead of what it last said
+    void PaintLoading(ImDrawList* draw, const char* doing = nullptr, float progress = -1.0f);
     // Run once this frame is done with, before the next
     void BetweenFrames(std::function<void()> work) { m_between = std::move(work); }
 
@@ -150,11 +153,13 @@ private:
     // The loading screen (ShowLoading)
     void DrawLoading();
     std::function<void()> m_between;
+    LoadingPicture m_loadingPicture;
     std::string m_loadingWhat;
     float m_loadingAt = 0.0f;
     float m_loadingShown = 0.0f;
     double m_loadingSince = 0.0;
     double m_loadingDrawn = 0.0;
+    double m_loadingPainted = 0.0;
     FixedStepAccumulator m_fixedStep;
     CommandLine m_commandLine;
     std::vector<std::string> m_execQueue;

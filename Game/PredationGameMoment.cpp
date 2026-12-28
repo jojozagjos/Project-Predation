@@ -125,6 +125,19 @@ bool PredationGame::FromLocker(ItemId item) const
     return def != nullptr && def->loadoutMax > 0;
 }
 
+bool PredationGame::ToldToHave(uint8_t player, ItemId item, int count) const
+{
+    const auto told = m_crewKits.find(player);
+    const Json* slots = told != m_crewKits.end() ? List(told->second, "slots") : nullptr;
+    int has = 0;
+    for (size_t i = 0; slots != nullptr && i < slots->size(); ++i)
+    {
+        const Json& slot = (*slots)[i];
+        has += slot.is_array() && slot.size() >= 3 && slot[1].is_string() && m_items.IdOf(slot[1].get<std::string>()) == item ? Whole(slot, 2, 0) : 0;
+    }
+    return has >= count;
+}
+
 bool PredationGame::WorkingAtSite() const
 {
     return m_map == MapChoice::Facility && m_facility.Built() && m_mission.stage != MissionState::Stage::Over && !ShuttleFlying();
@@ -255,7 +268,9 @@ nlohmann::json PredationGame::KeepWork() const
     for (const WorldObjects::Pickup& pickup : m_world.Pickups())
     {
         const ItemDefinition* def = pickup.alive ? m_items.Get(pickup.item) : nullptr;
-        if (def == nullptr)
+        // What lies aboard the ship is in the armoury's count
+        const Transform* drawn = def != nullptr ? m_scene.GetTransform(pickup.entity) : nullptr;
+        if (def == nullptr || (def->loadoutMax > 0 && drawn != nullptr && ShipMap::Aboard(drawn->position)))
         {
             continue;
         }
@@ -439,6 +454,7 @@ nlohmann::json PredationGame::KeepMoment(std::map<std::string, int>& stock)
             players[CrewKey(remote.id)] = std::move(one);
         }
     }
+    StowLoose(stock);
     Json moment = {{"map", working ? "site" : "ship"}, {"players", std::move(players)}};
     if (working)
     {

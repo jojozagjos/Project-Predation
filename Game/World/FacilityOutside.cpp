@@ -430,7 +430,7 @@ struct Builder
         for (const FacilityOutside::Window& window : Plan())
         {
             const Face face = FaceOf(window.side, window.line, window.bay, window.bay + 1, window.floor, window.floor + 1);
-            Window(face, window.a, window.b, window.low, window.high, window.tall ? std::vector<float>{0.68f} : std::vector<float>{});
+            Window(face, window.a, window.b, window.low, window.high, window.tall ? std::vector<float>{FacilityOutside::kWindowBar} : std::vector<float>{});
         }
     }
 
@@ -718,6 +718,117 @@ struct Builder
         }
     }
 
+    // One of the models that go on a wall (roof.py), its back on the wall at `a` along the face
+    void Hang(const Face& face, const char* name, float a, float y, const glm::vec3& size = glm::vec3(1.0f))
+    {
+        const glm::vec3 facing = face.alongX ? glm::vec3(0.0f, 0.0f, face.outward) : glm::vec3(face.outward, 0.0f, 0.0f);
+        FacilityMap::Dressing dressing;
+        dressing.form = Form::Model;
+        dressing.text = name;
+        dressing.centre = OnFacePoint(face, a, y, 0.0f);
+        dressing.size = size;
+        dressing.rotation = glm::angleAxis(std::atan2(-facing.x, -facing.z), glm::vec3(0.0f, 1.0f, 0.0f));
+        dressing.seen = 130.0f;
+        out.dressing.push_back(dressing);
+    }
+
+    // The rain's pipes down its walls, hoods over its windows, and its vents and coolers between them
+    void Fixtures(Random& random)
+    {
+        const FacilityLayout::Outside& look = layout.outside;
+        if (look.subsea)
+        {
+            return;
+        }
+        const std::vector<FacilityOutside::Window> windows = Plan();
+        const bool hooded = look.windows == Windows::Punched && random.Unit() < 0.6f;
+        const float ground = Base(layout.ground);
+        for (const FacilityLayout::OuterWall& wall : layout.OuterWalls())
+        {
+            const Face face = FaceOf(wall.side, wall.line, wall.from, wall.to, wall.low, wall.high);
+            const bool drifted = look.drifted[static_cast<size_t>(std::clamp(face.side, 0, 3))] > 0.0f;
+            // An outpost's front has its sign, its porch and its lights
+            const bool front = look.outpost && !layout.exits.empty() && face.side == layout.exits.front().side;
+            if (face.high <= layout.ground || face.low > layout.ground || front || drifted)
+            {
+                continue;
+            }
+            const std::vector<float> exits = ExitsOn(face);
+            const std::vector<int> ribs = Ribs(face);
+            std::vector<glm::vec2> hung;
+            const auto clear = [&](float a, float half, float low, float high)
+            {
+                if (a - half < face.from + 0.35f || a + half > face.to - 0.35f)
+                {
+                    return false;
+                }
+                const int bay = static_cast<int>(std::floor((a - face.cellsFrom) / kCell));
+                const auto over = [&](float from, float to) { return a + half > from && a - half < to; };
+                return FellPast(face, bay) == 0 && !HallBehind(face, bay) &&
+                       std::none_of(exits.begin(), exits.end(), [&](float at) { return over(at - 3.2f, at + 3.2f); }) &&
+                       std::none_of(ribs.begin(), ribs.end(), [&](int k) { const float at = face.cellsFrom + static_cast<float>(k) * kCell; return over(at - 0.2f, at + 0.2f); }) &&
+                       std::none_of(hung.begin(), hung.end(), [&](const glm::vec2& other) { return over(other.x, other.y); }) &&
+                       std::none_of(windows.begin(), windows.end(), [&](const FacilityOutside::Window& w)
+                                    { return w.side == face.side && w.line == face.line && over(w.a - 0.25f, w.b + 0.25f) && w.high + 0.3f > low && w.low - 0.1f < high; });
+            };
+            const float roof = Base(face.high);
+            const float head = roof - 0.1f;
+            // A pipe near each end of a wall, and every so far along a long one
+            if (face.to - face.from > 5.0f)
+            {
+                const int pipes = 1 + static_cast<int>((face.to - face.from) / 16.0f);
+                for (int i = 0; i <= pipes; ++i)
+                {
+                    const float wanted = glm::mix(face.from + 0.7f, face.to - 0.7f, static_cast<float>(i) / static_cast<float>(pipes));
+                    for (int step = 0; step < 14; ++step)
+                    {
+                        const float a = wanted + (step % 2 == 0 ? 0.25f : -0.25f) * static_cast<float>((step + 1) / 2);
+                        if (!clear(a, 0.2f, ground, roof))
+                        {
+                            continue;
+                        }
+                        Hang(face, "wall_pipe_head", a, head);
+                        const int lengths = std::max(face.high - layout.ground, 1);
+                        const float each = (head - ground - 0.38f) / static_cast<float>(lengths);
+                        for (int k = 0; k < lengths; ++k)
+                        {
+                            Hang(face, "wall_pipe", a, ground + 0.38f + each * static_cast<float>(k), {1.0f, each / kStorey, 1.0f});
+                        }
+                        Hang(face, "wall_pipe_shoe", a, ground);
+                        hung.emplace_back(a - 0.35f, a + 0.35f);
+                        break;
+                    }
+                }
+            }
+            for (int f = layout.ground; f < face.high; ++f)
+            {
+                const int things = static_cast<int>((face.to - face.from) / 14.0f + random.Unit());
+                for (int i = 0; i < things; ++i)
+                {
+                    const float a = random.Range(face.from + 1.0f, std::max(face.to - 1.0f, face.from + 1.0f));
+                    const bool cooler = random.Unit() < 0.45f;
+                    const float y = Base(f) + (cooler ? 2.5f : 2.42f);
+                    if (clear(a, cooler ? 0.62f : 0.6f, y - 0.4f, y + 0.72f))
+                    {
+                        Hang(face, cooler ? "wall_cooler" : "wall_louvre", a, y);
+                        hung.emplace_back(a - 0.75f, a + 0.75f);
+                    }
+                }
+            }
+        }
+        if (hooded)
+        {
+            for (const FacilityOutside::Window& window : windows)
+            {
+                if (!window.tall)
+                {
+                    const Face face = FaceOf(window.side, window.line, window.bay, window.bay + 1, window.floor, window.floor + 1);
+                    Hang(face, "wall_hood", (window.a + window.b) * 0.5f, window.high + 0.008f, {window.b - window.a, 1.0f, 1.0f});
+                }
+            }
+        }
+    }
+
     // On the roofs
     void Roof(Random& random)
     {
@@ -853,6 +964,27 @@ struct Builder
             Felt(middle + glm::vec3(0.0f, wide ? 0.82f : 0.77f, 0.0f), wide ? glm::vec3(4.4f, 1.64f, 1.7f) : glm::vec3(2.2f, 1.54f, 1.5f));
             taken(at.x - 1, at.y - 1, at.x + (wide ? 2 : 1), at.y + 1);
         }
+        // The way up onto it, and ducts from one part of it to another
+        if (glm::ivec2 at; look.roofing && !look.dome && find(1, 1, at))
+        {
+            const glm::vec3 foot = middleOf(at, 1, 1);
+            model("roof_hatch", foot, quarter());
+            Felt(foot + glm::vec3(0.0f, 0.24f, 0.0f), {1.25f, 0.48f, 1.25f});
+            taken(at.x - 1, at.y - 1, at.x + 1, at.y + 1);
+        }
+        for (int i = 0; i < (look.units + 1) / 2; ++i)
+        {
+            const bool turned = random.Unit() < 0.5f;
+            glm::ivec2 at;
+            if (!find(turned ? 1 : 3, turned ? 3 : 1, at))
+            {
+                break;
+            }
+            const glm::vec3 middle = middleOf(at, turned ? 1 : 3, turned ? 3 : 1);
+            model("roof_duct", middle, turned ? glm::half_pi<float>() : 0.0f);
+            Felt(middle + glm::vec3(0.0f, 0.5f, 0.0f), turned ? glm::vec3(0.6f, 1.0f, 4.5f) : glm::vec3(4.5f, 1.0f, 0.6f));
+            taken(at.x - 1, at.y - 1, at.x + (turned ? 1 : 3), at.y + (turned ? 3 : 1));
+        }
         // Vents, each building's of a kind or two
         for (int i = 0; i < look.vents; ++i)
         {
@@ -967,6 +1099,8 @@ void Dress(const FacilityLayout& layout, FacilityMap::Blueprint& out)
     builder.Entrances();
     Random random((static_cast<uint64_t>(layout.seed) << 20) ^ 0x0D7051DEull);
     builder.Roof(random);
+    Random hung((static_cast<uint64_t>(layout.seed) << 20) ^ 0x41F1C5ull);
+    builder.Fixtures(hung);
     Random worn((static_cast<uint64_t>(layout.seed) << 20) ^ 0x3EA7E2ull);
     builder.Wear(worn);
     if (layout.outside.subsea)

@@ -206,6 +206,8 @@ set(PRED_GAME_SOURCES
     World/SitePrints.cpp
     World/SeaFloor.cpp
     World/SiteScatter.cpp
+    World/Meadow.cpp
+    World/SiteStanding.cpp
     World/SiteStructures.cpp
     World/SitePads.cpp
     World/Landmark.h

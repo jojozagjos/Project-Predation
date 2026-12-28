@@ -102,6 +102,8 @@ public:
     void SetFarShadow(Scene& scene, bool cast);
     // How much it has been out in the weather (Material::weathering), on every part of it
     void SetWeathering(Scene& scene, float weathering);
+    // How hard the air goes back over its glass (Material::rushing)
+    void SetRushing(Scene& scene, float rushing);
     // Every part the model has in one colour, in another
     void Repaint(Scene& scene, const glm::vec3& from, const glm::vec3& to);
     // Its box, where it rests

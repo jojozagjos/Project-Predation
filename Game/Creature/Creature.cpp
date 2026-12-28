@@ -1621,6 +1621,7 @@ void Creature::Start(const glm::vec3& from, float strength)
     away.y = 0.0f;
     away = glm::length(away) > 1e-3f ? glm::normalize(away) : -Forward();
     m_rig.Flinch(m_skin->chest, away, 0.4f * strength);
+    m_rig.Startle(strength);
     m_startle = std::max(m_startle, std::min(0.4f + strength, 1.0f));
 }
 
@@ -1630,6 +1631,17 @@ void Creature::Show(RigAction action)
     m_fidget = action;
     m_fidgetFrom = m_time;
     m_fidgetUntil = m_time + (action == RigAction::Stagger ? 0.55f : 2.4f);
+}
+
+RigAction Creature::Habit(uint32_t pick) const
+{
+    // Two it is given to, and any of them now and then
+    static constexpr std::array<RigAction, 6> kAll{RigAction::Scratch, RigAction::Shake, RigAction::Stretch, RigAction::Listen, RigAction::Cast, RigAction::Rock};
+    const uint32_t own = m_anatomy.seed * 2246822519u >> 16;
+    const uint32_t first = own % 6u;
+    const uint32_t second = (first + 1u + (own / 6u) % 5u) % 6u;
+    const uint32_t roll = (pick >> 4) % 10u;
+    return kAll[roll < 5u ? first : roll < 8u ? second : (pick >> 12) % 6u];
 }
 
 RigAction Creature::Fidget(const CreatureIntent& intent, float time)
@@ -1663,9 +1675,9 @@ RigAction Creature::Fidget(const CreatureIntent& intent, float time)
     ++m_fidgets;
     uint32_t h = (m_anatomy.seed + m_fidgets * 7919u) * 2654435761u;
     h ^= h >> 15;
-    m_fidget = warning ? RigAction::Paw : nursing && !(calm && h % 3u == 0u) ? RigAction::Tend : woke ? RigAction::Stretch : h % 5u < 2u ? RigAction::Scratch : h % 5u < 4u ? RigAction::Shake : RigAction::Stretch;
+    m_fidget = warning ? RigAction::Paw : nursing && !(calm && h % 3u == 0u) ? RigAction::Tend : woke ? RigAction::Stretch : Habit(h);
     m_fidgetFrom = time;
-    m_fidgetUntil = time + (m_fidget == RigAction::Paw ? 2.1f : m_fidget == RigAction::Tend ? 5.5f : m_fidget == RigAction::Shake ? 1.2f : m_fidget == RigAction::Scratch ? 2.4f : 2.9f);
+    m_fidgetUntil = time + (m_fidget == RigAction::Paw ? 2.1f : m_fidget == RigAction::Tend ? 5.5f : m_fidget == RigAction::Shake ? 1.2f : m_fidget == RigAction::Listen ? 3.4f : m_fidget == RigAction::Cast ? 4.6f : m_fidget == RigAction::Rock ? 6.0f : m_fidget == RigAction::Scratch ? 2.4f : 2.9f);
     m_nextFidget = m_fidgetUntil + (warning ? 1.5f : nursing ? 3.0f : 9.0f) + static_cast<float>((h >> 8) % 100u) * (warning ? 0.03f : 0.2f);
     return m_fidget;
 }
@@ -1974,7 +1986,7 @@ void Creature::Move(const CreatureIntent& asked, const std::vector<glm::vec3>& o
     }
 
     m_burst *= std::exp(-dt * 0.9f);
-    wanted *= (1.0f - m_lame) * (m_time < m_staggerUntil ? (m_brain.MindMadeUp(m_time) ? 0.55f : 0.12f) : 1.0f);
+    wanted *= (1.0f - m_lame) * (m_time < m_staggerUntil ? (m_brain.MindMadeUp(m_time) || wanted > m_caps.walkSpeed * 1.5f ? 0.7f : 0.12f) : 1.0f);
     // Getting up to speed and stopping take a moment, longer the heavier it is
     const float heft = std::clamp(std::pow(80.0f / std::max(m_caps.mass, 1.0f), 0.3f), 0.5f, 1.15f);
     const float heftNow = heft * (m_brain.MindMadeUp(m_time) ? 1.6f : 1.0f);

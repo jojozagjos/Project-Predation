@@ -364,6 +364,25 @@ struct Fitter
         }
     }
 
+    // Where the beams of a room where work is done go over it, in cells along its longer way
+    std::vector<float> Beams(const FacilityLayout::Room& room) const
+    {
+        using P = FacilityLayout::Purpose;
+        const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
+        const int length = std::max(size.x, size.y);
+        const bool work = room.purpose == P::Store || room.purpose == P::Workshop || room.purpose == P::Warehouse || room.purpose == P::PumpRoom || room.purpose == P::Servers;
+        std::vector<float> lines;
+        if (work && !room.tall && !layout.outside.outpost && length >= 3)
+        {
+            const int bays = std::max(2, length / 2);
+            for (int i = 1; i < bays; ++i)
+            {
+                lines.push_back(std::round(static_cast<float>(i * length) / static_cast<float>(bays)));
+            }
+        }
+        return lines;
+    }
+
     void Rooms()
     {
         for (const FacilityLayout::Room& room : layout.rooms)
@@ -371,11 +390,17 @@ struct Fitter
             const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
             glm::vec2 spot = glm::vec2(room.min) + glm::vec2(0.5f);
             float clearest = -1.0f;
+            const std::vector<float> beams = Beams(room);
             for (int i = 1; i < size.x * 2; ++i)
             {
                 for (int k = 1; k < size.y * 2; ++k)
                 {
                     const glm::vec2 here = glm::vec2(room.min) + glm::vec2(static_cast<float>(i), static_cast<float>(k)) * 0.5f;
+                    const float down = static_cast<float>(size.x >= size.y ? i : k) * 0.5f;
+                    if (std::any_of(beams.begin(), beams.end(), [&](float line) { return std::abs(line - down) < 0.3f; }))
+                    {
+                        continue;
+                    }
                     float nearest = 1.0e9f;
                     for (const FacilityLayout::Lamp& lamp : layout.lamps)
                     {
@@ -420,6 +445,127 @@ struct Fitter
                     const glm::vec3 hang = middle + (alongX ? glm::vec3(t, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, t));
                     Rod(Kind::DarkSteel, hang, 0.33f, 0.05f, alongX);
                     Box(Kind::DarkSteel, hang + glm::vec3(-0.012f, 0.16f, -0.012f), hang + glm::vec3(0.012f, kClear - kOver + 0.1f, 0.012f));
+                }
+            }
+        }
+    }
+
+    // Whether anything is where something `lo` to `hi` is to go, over the heads of all that stands in the room or not
+    bool Taken(const glm::vec3& lo, const glm::vec3& hi, bool over = false) const
+    {
+        const auto meets = [&](const glm::vec3& centre, const glm::vec3& size, float yaw)
+        {
+            const float c = std::abs(std::cos(yaw));
+            const float s = std::abs(std::sin(yaw));
+            const glm::vec3 half = glm::vec3(size.x * c + size.z * s, size.y, size.x * s + size.z * c) * 0.5f;
+            return glm::all(glm::lessThan(centre - half, hi)) && glm::all(glm::greaterThan(centre + half, lo));
+        };
+        for (const FacilityMap::Piece& piece : out.pieces)
+        {
+            if (!(over && piece.kind == Kind::Pillar) && meets(piece.centre, piece.kind == Kind::Furniture ? piece.size : piece.size - 0.01f, piece.yaw))
+            {
+                return true;
+            }
+        }
+        for (const FacilityMap::Dressing& thing : out.furnishing)
+        {
+            // Not the skirting
+            if (thing.centre.y + thing.size.y * 0.5f < lo.y + 0.2f && thing.form == Form::Box)
+            {
+                continue;
+            }
+            const float yaw = 2.0f * std::atan2(thing.rotation.y, thing.rotation.w);
+            if (meets(thing.centre, thing.form == Form::Model ? glm::vec3(0.8f, over ? 1.0f : 4.0f, 0.8f) : thing.size, yaw))
+            {
+                return true;
+            }
+        }
+        for (const FacilityLayout::Fitted& fitted : layout.fittings)
+        {
+            const glm::vec3 size = FacilityLayout::FittingSize(fitted.kind);
+            if (meets(World(fitted.floor, fitted.at) + glm::vec3(0.0f, 1.2f, 0.0f), {size.x + 0.1f, 2.4f, size.y + 0.7f}, fitted.yaw))
+            {
+                return true;
+            }
+        }
+        return std::any_of(layout.things.begin(), layout.things.end(), [&](const FacilityLayout::Placed& thing)
+                           { return meets(World(thing.floor, thing.at) + glm::vec3(0.0f, 1.2f, 0.0f), glm::vec3(1.6f, 2.4f, 1.6f), 0.0f); });
+    }
+
+    // Whether there is wall all the way up at a point
+    bool Walled(const glm::vec3& at) const
+    {
+        return std::all_of(std::begin(kUps), std::end(kUps), [&](float up)
+                           { return std::any_of(out.pieces.begin(), out.pieces.end(), [&](const FacilityMap::Piece& piece)
+                                                { return piece.kind == Kind::Wall && glm::all(glm::lessThan(glm::abs(at + glm::vec3(0.0f, up, 0.0f) - piece.centre), piece.size * 0.5f + 0.002f)); }); });
+    }
+    static constexpr float kUps[] = {0.3f, 1.2f, 1.9f, 2.6f};
+
+    // Steel holding up the ceilings of the rooms where work is done: a beam over every other cell, a post under each end where there is wall for one
+    void Frames()
+    {
+        for (const FacilityLayout::Room& room : layout.rooms)
+        {
+            const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
+            const bool alongX = size.x >= size.y;
+            const glm::vec3 across = alongX ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 along = alongX ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
+            for (const float line : Beams(room))
+            {
+                const glm::vec2 from = glm::vec2(room.min) + (alongX ? glm::vec2(line, 0.0f) : glm::vec2(0.0f, line));
+                const glm::vec2 to = from + (alongX ? glm::vec2(0.0f, static_cast<float>(size.y)) : glm::vec2(static_cast<float>(size.x), 0.0f));
+                const glm::vec3 a = World(room.floor, from) + across * kHalfWall;
+                const glm::vec3 b = World(room.floor, to) - across * kHalfWall;
+                // Only of a whole room, and clear of its lamps and what else is on its ceiling
+                bool clear = true;
+                for (float t = 0.5f; t < static_cast<float>(alongX ? size.y : size.x); t += 1.0f)
+                {
+                    const glm::ivec2 here(glm::floor(from + (alongX ? glm::vec2(0.0f, t) : glm::vec2(t, 0.0f))));
+                    const glm::ivec2 other = here - (alongX ? glm::ivec2(1, 0) : glm::ivec2(0, 1));
+                    for (const glm::ivec2& cell : {here, other})
+                    {
+                        clear = clear && layout.At(room.floor, cell.x, cell.y) == FacilityLayout::Cell::Room &&
+                                std::none_of(layout.ruin.fallen.begin(), layout.ruin.fallen.end(), [&](const glm::ivec3& hole) { return hole.x == cell.x && hole.z == cell.y && (hole.y == room.floor || hole.y == room.floor + 1); });
+                    }
+                }
+                for (const FacilityLayout::Lamp& lamp : layout.lamps)
+                {
+                    clear = clear && !(lamp.floor == room.floor && std::abs((alongX ? lamp.at.x - from.x : lamp.at.y - from.y)) * kCell < 0.75f &&
+                                       (alongX ? lamp.at.y > from.y && lamp.at.y < to.y : lamp.at.x > from.x && lamp.at.x < to.x));
+                }
+                const glm::vec3 up{0.0f, kClear, 0.0f};
+                if (!clear || !Walled(a - across * 0.05f) || !Walled(b + across * 0.05f) ||
+                    Taken(a - along * 0.1f + up - glm::vec3(0.0f, 0.24f, 0.0f), b + along * 0.1f + up, true))
+                {
+                    continue;
+                }
+                const auto put = [&](const char* name, const glm::vec3& at, const glm::vec3& scale, float yaw)
+                {
+                    FacilityMap::Dressing steel;
+                    steel.form = Form::Model;
+                    steel.text = name;
+                    steel.centre = at;
+                    steel.size = scale;
+                    steel.rotation = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                    steel.seen = 60.0f;
+                    out.furnishing.push_back(steel);
+                };
+                put("hall_beam", (a + b) * 0.5f + up, {glm::distance(a, b), 1.0f, 1.0f}, alongX ? glm::half_pi<float>() : 0.0f);
+                for (const auto& [foot, in] : {std::pair(a, across), std::pair(b, -across)})
+                {
+                    const glm::vec3 far = foot + in * 0.26f;
+                    const glm::vec3 lo = glm::min(foot, far) - along * 0.15f;
+                    const glm::vec3 hi = glm::max(foot, far) + along * 0.15f + glm::vec3(0.0f, 2.7f, 0.0f);
+                    if (Taken(lo, hi))
+                    {
+                        continue;
+                    }
+                    put("hall_post", foot, glm::vec3(1.0f), std::atan2(-in.x, -in.z));
+                    FacilityMap::Piece felt;
+                    felt.kind = Kind::Furniture;
+                    felt.centre = foot + in * 0.1f + glm::vec3(0.0f, 1.39f, 0.0f);
+                    felt.size = alongX ? glm::vec3(0.18f, 2.78f, 0.2f) : glm::vec3(0.2f, 2.78f, 0.18f);
+                    out.pieces.push_back(felt);
                 }
             }
         }
@@ -493,6 +639,7 @@ void Fit(const FacilityLayout& layout, FacilityMap::Blueprint& out)
     Fitter fitter{layout, out};
     fitter.Corridors();
     fitter.Rooms();
+    fitter.Frames();
     fitter.Vents();
 }
 

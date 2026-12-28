@@ -113,6 +113,7 @@ struct Round
     bool wall = true;   // stands against a wall
     bool inner = true;
     bool afloat = false; // in the water, whatever is loose washed away
+    bool hot = false;    // a drum that gives off radiation
 };
 
 // What is kept on shelves, from `x0` to `x1` at `y`, in a run of cartons
@@ -624,7 +625,9 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
     case Fitting::Drum:
     {
         static constexpr const char* kDrums[] = {"drum_a", "drum_b", "drum_c"};
-        m.Model(kDrums[draw.Of(3)], glm::vec3(0.0f), draw.Unit() * glm::two_pi<float>());
+        const char* drum = kDrums[draw.Of(3)];
+        const float turn = draw.Unit() * glm::two_pi<float>();
+        m.Model(round.hot ? "drum_hot" : drum, glm::vec3(0.0f), round.hot ? (draw.Unit() - 0.5f) * 0.6f : turn);
         break;
     }
     case Fitting::Generator: m.Model("generator"); break;
@@ -958,6 +961,12 @@ std::vector<std::pair<glm::vec3, glm::vec3>> Solids(Fitting kind)
     }
 }
 
+bool HotDrum(const FacilityLayout& layout, size_t fitting)
+{
+    const FacilityLayout::Fitted& fitted = layout.fittings[fitting];
+    return fitted.kind == Fitting::Drum && layout.flooded < fitted.floor && Mix(layout.seed, static_cast<uint32_t>(fitting) ^ 0x4AD0u) % 100u < 20u;
+}
+
 void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out, std::vector<WorldObjects::PlacedDoor>& doors)
 {
     const std::vector<FacilityMap::WindowSpan> windows = FacilityMap::WindowSpans(layout);
@@ -1004,6 +1013,7 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out, std::vec
         }
         Round round = RoundOf(layout, fitted);
         round.fitting = static_cast<int>(i);
+        round.hot = HotDrum(layout, i);
         // In the water standing in a flooded building (FacilityLayout::flooded)
         const float draft = Draft(fitted.kind);
         if (layout.flooded >= fitted.floor && draft >= 0.0f)

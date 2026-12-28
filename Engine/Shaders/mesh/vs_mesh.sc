@@ -11,6 +11,7 @@ uniform vec4 u_viewOrigin;     // where the view is drawn from; u_model is from 
 uniform vec4 u_surfaceWeather;
 uniform vec4 u_groundParams;   // x = 1 with anything pressed into the ground
 uniform vec4 u_marks[3];
+uniform vec4 u_walkers[13];    // [0] x = how many, y = 1 with shapes close by; then each one's place, w = how far about it things are pushed
 SAMPLER2D(s_reflection, 4);    // on soft ground, what is pressed into it
 uniform vec4 u_surfaceParams;  // w = 2 laid on a body as it is at rest (Material::surfaceOnRest)
 
@@ -62,13 +63,22 @@ void main()
 		// Flushed where it is full
 		colour.rgb *= mix(vec3_splat(1.0), vec3(1.22, 0.86, 0.84), clamp(flushed * 1.4, 0.0, 1.0));
 	}
-	// Ground cover (Material::cover, materialParams.w 2)
+	// Ground cover (Material::cover): 2 grass on cards, 3 as blades, 4 flowers on cards, 5 as shapes
 	if (u_materialParams.w > 1.5)
 	{
 		float far = length(from.xz - eyeFrom.xz);
 		// Each tuft comes in over a short way as the eye nears where its share is reached
+		bool bloom = u_materialParams.w > 3.5;
+		bool shaped = abs(u_materialParams.w - 3.0) < 0.1 || u_materialParams.w > 4.5;
 		float comesIn = 30.0 / sqrt(max(a_color0.r, 1.0e-4));
 		float grown = clamp((comesIn - far) / (0.06 * comesIn), 0.0, 1.0) * (1.0 - smoothstep(105.0, 120.0, far));
+		if (bloom)
+		{
+			grown = 1.0 - smoothstep(38.0, 46.0, far);
+		}
+		// The shapes close by going over to the cards further off
+		float close = 1.0 - smoothstep(10.0, 14.5, far);
+		grown = shaped ? close : grown * (1.0 - close * u_walkers[0].y);
 		// A little sunk where snow lies, the snow round its foot
 		worldPosition.y -= u_surfaceWeather.y * 0.1;
 		float up = 1.0 - fract(a_texcoord0.y * 2.0);
@@ -82,7 +92,17 @@ void main()
 		}
 		// Further off, all of a shade
 		float shade = mix(mix(0.7, 1.5, up) * (0.65 + 0.7 * a_color0.b), 1.15, smoothstep(25.0, 70.0, far));
-		colour = vec4(vec3_splat(shade), grown);
+		colour = vec4(bloom ? a_color0.rgb : vec3_splat(shade), grown);
+		// Out of the way of whoever goes through it
+		for (int i = 1; i <= int(u_walkers[0].x + 0.5); i++)
+		{
+			vec4 walker = u_walkers[i];
+			vec2 off = worldPosition.xz - walker.xz;
+			float away = length(off);
+			float push = (1.0 - smoothstep(walker.w * 0.3, walker.w, away)) * up * (1.0 - smoothstep(0.8, 1.6, abs(worldPosition.y - walker.y)));
+			worldPosition.xz += off / max(away, 0.05) * push * walker.w * 0.5;
+			worldPosition.y -= push * walker.w * 0.32;
+		}
 	}
 	// A plant's card
 	if (abs(u_materialParams.w - 1.4) < 0.05)

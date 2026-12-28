@@ -627,13 +627,14 @@ void PlayerBody::SetSoiled(Scene& scene, const glm::vec4& soil, float from, floa
     }
 }
 
-void PlayerBody::SetDrenched(Scene& scene, float drenched)
+void PlayerBody::SetDrenched(Scene& scene, float drenched, float up)
 {
     const auto lay = [&](Entity entity)
     {
         if (MeshRenderer* renderer = scene.GetMeshRenderer(entity); renderer != nullptr && renderer->material.glass <= 0.0f)
         {
             renderer->material.drenched = drenched;
+            renderer->material.drenchedUp = up;
         }
     };
     for (const Part& part : m_parts)
@@ -1021,49 +1022,6 @@ glm::mat4 PlayerBody::SegmentFrame(BoneIndex bone, const glm::vec3& a, const glm
         return glm::translate(glm::mat4(1.0f), a);
     }
     return SegmentMatrix(a, b, RollFront(bone, delta / length, hinge));
-}
-
-std::string PlayerBody::DebugHands() const
-{
-    std::string out;
-    const auto v = [](const glm::vec3& a)
-    {
-        char text[64];
-        std::snprintf(text, sizeof(text), "(%.2f %.2f %.2f)", a.x, a.y, a.z);
-        return std::string(text);
-    };
-    for (int side = 0; side < 2; ++side)
-    {
-        const glm::mat4 pose = m_pose.Global(m_rig.hand[side]);
-        out += side == kLeft ? "left: pose x" : " | right: pose x";
-        out += v(glm::vec3(pose[0])) + " y" + v(glm::vec3(pose[1])) + " at" + v(glm::vec3(pose[3]));
-        if (static_cast<size_t>(m_rig.hand[side]) < m_suitFrames.size())
-        {
-            const glm::mat4& suit = m_suitFrames[static_cast<size_t>(m_rig.hand[side])];
-            out += " suit x" + v(glm::vec3(suit[0])) + " y" + v(glm::vec3(suit[1]));
-        }
-        out += " palm" + v(m_palmFace[static_cast<size_t>(side)]) + " grip " + std::to_string(m_grip[static_cast<size_t>(side)]) + " index " + std::to_string(m_gripIndex[static_cast<size_t>(side)]) + " thumb " + std::to_string(m_gripThumb[static_cast<size_t>(side)]) + " wide " + std::to_string(side == 0 ? m_weaponVisual.supportWide : m_weaponVisual.gripWide);
-    }
-    {
-        out += " | pelvis" + v(m_pose.GlobalPosition(m_rig.pelvis)) + " contact-gun" + v(m_debugSupport[0]) + " wanted-shoulder" + v(m_debugSupport[1]) +
-               " span/needed" + v(m_debugSupport[3]) + " under" + v(m_weaponVisual.supportUnder) + " sgrip" + v(m_weaponVisual.supportGrip) +
-               " tgrip" + v(m_weaponVisual.triggerGrip) + " muzzle" + v(m_weaponVisual.muzzle) +
-               " barrel" + v(m_weaponTransform.rotation * glm::vec3(0.0f, 0.0f, 1.0f)) + " tip " + std::to_string(m_holdTrace.tipDeg) +
-               " lift " + std::to_string(m_holdTrace.groundLiftM) + " holdpitch " + std::to_string(m_holdTrace.holdPitchDeg) +
-               " carrypitch " + std::to_string(m_holdTrace.carryPitchDeg) + " hold-eye" + v(m_debugHoldFromEye) + " aim " + std::to_string(m_weaponPose.aim);
-        // Right, up and forward of the eye
-        const auto seen = [&](const glm::vec3& local)
-        {
-            const glm::vec3 d = m_weaponTransform.position + m_weaponTransform.rotation * local - m_debugEye;
-            return v(glm::vec3(glm::dot(d, m_debugViewRight), glm::dot(d, m_debugViewUp), glm::dot(d, m_debugViewForward)));
-        };
-        out += " | from eye: butt" + seen(m_weaponVisual.rearPoint) + " grip" + seen(m_weaponVisual.triggerGrip) + " support" + seen(m_weaponVisual.supportGrip) +
-               " muzzle" + seen(m_weaponVisual.muzzle) + " lhand" + seen(glm::inverse(m_weaponTransform.rotation) * (m_pose.GlobalPosition(m_rig.hand[kLeft]) - m_weaponTransform.position)) +
-               " rhand-gun" + v(glm::inverse(m_weaponTransform.rotation) * (m_pose.GlobalPosition(m_rig.hand[kRight]) - m_weaponTransform.position)) +
-               " lhand-gun" + v(glm::inverse(m_weaponTransform.rotation) * (m_pose.GlobalPosition(m_rig.hand[kLeft]) - m_weaponTransform.position)) +
-               " rshoulder" + seen(glm::inverse(m_weaponTransform.rotation) * (m_pose.GlobalPosition(m_rig.shoulder[kRight]) - m_weaponTransform.position));
-    }
-    return out;
 }
 
 glm::vec3 PlayerBody::DebugSkullCentre() const
@@ -2015,11 +1973,6 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
 
     m_weaponHold = m_weaponTransform.position + m_weaponTransform.rotation * holdPoint;
     m_holdTrace.holdAboveEyeM = m_weaponHold.y - view.eyePosition.y;
-    m_debugHoldFromEye = glm::inverse(m_weaponTransform.rotation) * (m_weaponHold - view.eyePosition);
-    m_debugEye = view.eyePosition;
-    m_debugViewRight = holdRight;
-    m_debugViewUp = holdUp;
-    m_debugViewForward = holdForward;
 
     // Every part rides the weapon's frame
     const AnimationClip* clip = nullptr;
@@ -2516,10 +2469,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
             wanted = wristAt(contact);
             if (side == kLeft)
             {
-                m_debugSupport[0] = glm::inverse(rotation) * (contact - m_weaponTransform.position);
-                m_debugSupport[2] = contact;
-                m_debugSupport[1] = wanted - shoulder;
-                m_debugSupport[3] = glm::vec3(armSpan, glm::length(wanted - shoulder), 0.0f);
+                m_debugContact = contact;
             }
         }
         if (side == kLeft && m_supportRejoin < 1.0f)
@@ -3115,6 +3065,10 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
     // Wherever the item has the hand held, and wherever a use has taken it
     target += yawRight * m_itemHold.hand.x + up * m_itemHold.hand.y + forward * m_itemHold.hand.z;
     target += yawRight * m_itemPose.offset.x + up * m_itemPose.offset.y + forward * m_itemPose.offset.z;
+    if (m_config.itemAway)
+    {
+        target -= up * 0.4f;
+    }
     // Lagging the view, heavier things more
     // What is read off is held steady, whatever the legs are doing
     const bool read = m_itemHold.grip == HoldGrip::Edge;
@@ -4121,7 +4075,7 @@ void PlayerBody::PushToScene(Scene& scene)
         }
         if (MeshRenderer* renderer = scene.GetMeshRenderer(m_heldItemParts[i]))
         {
-            renderer->visible = shown && m_config.visible && m_shown && !m_ragdoll.Active();
+            renderer->visible = shown && m_config.visible && m_shown && !m_config.itemAway && !m_ragdoll.Active();
         }
     }
 
@@ -4205,12 +4159,24 @@ void PlayerBody::PushToScene(Scene& scene)
     PushSuit(scene);
 }
 
-void PlayerBody::Update(Scene& scene, const PlayerState& state, const PlayerView& view,
+void PlayerBody::Update(Scene& scene, const PlayerState& given, const PlayerView& view,
                         const PlayerConfig& playerConfig, PhysicsWorld& physics, float dt)
 {
     if (!m_built || dt <= 0.0f)
     {
         return;
+    }
+    PlayerState state = given;
+    {
+        // Pushing against something it does not get past, it does not walk
+        const glm::vec3 went = view.renderPosition - m_wentFrom;
+        m_wentFrom = view.renderPosition;
+        const float wanted = glm::length(glm::vec2(state.velocity.x, state.velocity.z));
+        const float got = glm::length(glm::vec2(went.x, went.z)) / dt;
+        const float share = wanted > 0.2f ? glm::smoothstep(0.1f, 0.35f, got / wanted) : 1.0f;
+        m_going = SmoothTowards(m_going, share, share < m_going ? 9.0f : 25.0f, dt);
+        state.velocity.x *= m_going;
+        state.velocity.z *= m_going;
     }
     m_carriedVelocity = state.velocity;
     m_frameSeconds = dt;
@@ -5671,7 +5637,7 @@ void PlayerBody::DebugDraw(class DebugDraw& draw) const
     {
         const glm::mat4 hand = m_pose.Global(m_rig.hand[kLeft]);
         const glm::vec3 wrist = glm::vec3(hand[3]);
-        draw.Sphere(m_debugSupport[2], 0.012f, Color::kYellow, 8);
+        draw.Sphere(m_debugContact, 0.012f, Color::kYellow, 8);
         draw.Line(wrist, wrist + glm::vec3(hand[0]) * 0.08f, Color::kRed);
         draw.Line(wrist, wrist + glm::vec3(hand[1]) * 0.08f, Color::kGreen);
         const glm::quat rotation = m_weaponTransform.rotation;

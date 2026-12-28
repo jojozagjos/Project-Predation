@@ -813,6 +813,17 @@ void VehicleProp::SetWeathering(Scene& scene, float weathering)
     }
 }
 
+void VehicleProp::SetRushing(Scene& scene, float rushing)
+{
+    for (const Entity part : m_parts)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part); renderer != nullptr && renderer->material.glass > 0.0f)
+        {
+            renderer->material.rushing = rushing;
+        }
+    }
+}
+
 bool VehicleProp::WithinHome(const glm::vec3& point, float margin) const
 {
     if (m_model == nullptr)

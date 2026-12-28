@@ -30,7 +30,11 @@ constexpr uint16_t kSkyShadowSize = 512;
 // The near sun map
 constexpr uint16_t kSunNearShadowSize = 2048;
 // Over a whole site
-constexpr uint16_t kSunFarShadowSize = 2048;
+constexpr uint16_t kSunFarShadowSize = 4096;
+constexpr uint16_t kSunFarShadowSmall = 2048;
+constexpr float kSunFarSmallUnder = 50.0f; // a shorter shadow distance than this has the small one
+// The main sun map's reach beside the shadow distance
+constexpr float kSunReach = 1.5f;
 constexpr float kSunFarDistance = 360.0f;
 constexpr float kSunFarDepthRange = 1500.0f;
 constexpr float kSunFarSmallest = 0.75f;
@@ -55,7 +59,7 @@ constexpr float kDepthFirstRatio = 0.03f;
 // How the shaders are told a material is cut out (u_materialParams.w)
 float CutoutKind(const Material& material)
 {
-    return !material.cutout ? 0.0f : material.cover ? 2.0f : material.undersea ? 1.4f : material.still ? 1.25f : 1.0f;
+    return !material.cutout ? 0.0f : material.cover ? 2.0f + (material.shaped ? 1.0f : 0.0f) + (material.bloom ? 2.0f : 0.0f) : material.undersea ? 1.4f : material.still ? 1.25f : 1.0f;
 }
 
 // A mesh as a sphere in the world
@@ -166,6 +170,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uSurfaceWeather = bgfx::createUniform("u_surfaceWeather", bgfx::UniformType::Vec4);
     m_uShelter = bgfx::createUniform("u_shelter", bgfx::UniformType::Vec4);
     m_uMarks = bgfx::createUniform("u_marks", bgfx::UniformType::Vec4, 3);
+    m_uWalkers = bgfx::createUniform("u_walkers", bgfx::UniformType::Vec4, static_cast<uint16_t>(m_walkersNow.size()));
     m_uGroundParams = bgfx::createUniform("u_groundParams", bgfx::UniformType::Vec4);
     m_sSunShadow = bgfx::createUniform("s_sunShadow", bgfx::UniformType::Sampler);
     m_uSunNearShadowMtx = bgfx::createUniform("u_sunNearShadowMtx", bgfx::UniformType::Mat4);
@@ -292,7 +297,7 @@ void SceneRenderer::Shutdown()
         m_uSpotShadowMtx,  m_uSpotShadowAxis,  m_uSpotShadowParams, m_sSpotShadow,
         m_uShadowTexelWorld, m_uSunNearShadowMtx, m_uSunNearShadowAxis, m_uSunNearShadowParams,
         m_sSunNearShadow, m_sNormalMap, m_sBlendColor, m_uSurfaceParams,
-        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
+        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uWalkers, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
         m_uSunFarShadowParams, m_uSunFarShadowTexel, m_sSunFarShadow};
     for (const bgfx::UniformHandle handle : uniforms)
     {
@@ -319,7 +324,7 @@ void SceneRenderer::Shutdown()
     m_uSunNearShadowMtx = m_uSunNearShadowAxis = m_uSunNearShadowParams = m_sSunNearShadow = BGFX_INVALID_HANDLE;
     m_uSunFarShadowMtx = m_uSunFarShadowAxis = m_uSunFarShadowParams = m_uSunFarShadowTexel = m_sSunFarShadow = BGFX_INVALID_HANDLE;
     m_sNormalMap = m_sBlendColor = m_uSurfaceParams = BGFX_INVALID_HANDLE;
-    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uGroundParams = BGFX_INVALID_HANDLE;
+    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uWalkers = m_uGroundParams = BGFX_INVALID_HANDLE;
 
     if (bgfx::isValid(m_reflectionTarget))
     {
@@ -404,6 +409,9 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
     m_groundParamsNow = glm::make_vec4(groundParams);
     m_marksNow = {environment.marks, environment.marksTint, environment.cover};
     bgfx::setUniform(m_uMarks, m_marksNow.data(), 3);
+    m_walkersNow[0] = {static_cast<float>(environment.walkerCount), environment.shapedCover ? 1.0f : 0.0f, 0.0f, 0.0f};
+    std::copy(environment.walkers.begin(), environment.walkers.end(), m_walkersNow.begin() + 1);
+    bgfx::setUniform(m_uWalkers, m_walkersNow.data(), static_cast<uint16_t>(m_walkersNow.size()));
     bgfx::setUniform(m_uSurfaceWeather, surfaceWeather);
     m_surfaceWeatherNow = glm::make_vec4(surfaceWeather);
 
@@ -525,6 +533,7 @@ void SceneRenderer::SubmitDepthFirst(const Mesh& mesh, const Material& material,
         // What bends it and cuts it out, set with each
         bgfx::setTexture(0, m_sBaseColor, m_textures->Get(material.baseColorTexture));
         bgfx::setUniform(m_uWind, glm::value_ptr(m_windNow));
+        bgfx::setUniform(m_uWalkers, m_walkersNow.data(), static_cast<uint16_t>(m_walkersNow.size()));
         bgfx::setUniform(m_uSurfaceWeather, glm::value_ptr(m_surfaceWeatherNow));
         bgfx::setUniform(m_uCameraPosition, glm::value_ptr(m_cameraNow));
         bgfx::setUniform(m_uGroundParams, glm::value_ptr(m_groundParamsNow));
@@ -568,11 +577,12 @@ SceneRenderer::Look SceneRenderer::LookOf(const Mesh& mesh, const Material& mate
     look.values[3] = soiled ? glm::vec4(0.0f, glm::vec3(material.soil)) : material.organic;
     if (material.organic.x <= 0.5f && material.drenched > 0.0f)
     {
-        look.values[3].x = -material.drenched;
+        look.values[3].x = -std::min(material.drenched, 1.998f) - 2.0f * std::round(std::clamp(material.drenchedUp, 0.0f, 2.0f) * 50.0f);
     }
-    look.values[4] = {soiled ? glm::vec3(material.soil.w, material.soilFrom, material.soilOver) : glm::vec3(material.organicBeat), material.drawnNearer};
+    look.values[4] = {soiled ? glm::vec3(material.soil.w, material.soilFrom, material.soilOver) : material.glass > 0.0f ? glm::vec3(0.0f, 0.0f, material.rushing)
+                      : material.drenched > 0.0f ? glm::vec3(0.0f, material.soilFrom, 0.0f) : glm::vec3(material.organicBeat), material.drawnNearer};
     look.values[5] = {material.surfaceScale > 0.0f ? 1.0f / material.surfaceScale : 0.0f, std::clamp(material.surfaceKeep, 0.0f, 1.0f),
-                      material.surfaceNatural ? 1.0f : 0.0f, material.surfaceOnRest && bgfx::isValid(mesh.restBuffer) ? 2.0f : material.surfaceOnThing ? 1.0f : 0.0f};
+                      material.surfaceNatural ? 1.0f : 0.0f, material.surfaceOnRest && bgfx::isValid(mesh.restBuffer) ? 2.0f : material.surfaceOnThing ? (material.surfaceOnRest ? 1.25f : 1.0f) : 0.0f};
     // The steep set
     const bool steep = material.surfaceScale > 0.0f && material.steepScale > 0.0f && material.steepColorTexture.IsValid();
     look.values[6] = {material.steepTint, steep ? 1.0f / material.steepScale : material.overGround ? -1.0f : 0.0f};
@@ -802,7 +812,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const auto due = [&](MapDrawn& map, bool turn, const glm::vec3& direction, float moved)
     {
         const bool carried = glm::distance(map.anchor, m_shadowAnchor) > 0.001f;
-        if (!turn && !carried && map.drawn && map.distance == settings.distance && glm::distance(map.focus, focus) < moved &&
+        if (!turn && !carried && !m_shadowsMoving && map.drawn && map.distance == settings.distance && glm::distance(map.focus, focus) < moved &&
             glm::dot(map.direction, direction) > 0.999999f * glm::length(map.direction) * glm::length(direction))
         {
             return false;
@@ -816,12 +826,22 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const bool sunDue = sunFar && due(m_sunDrawn, turn % 6 == 1 || turn % 6 == 3, environment.sunDirection, 1.5f);
     const bool sunNearDue = settings.sunEnabled && due(m_sunNearDrawn, turn % (m_outOfDoors ? 2 : 4) == 0, environment.sunDirection, 0.5f);
     const bool skyDue = settings.skyEnabled && due(m_skyDrawn, turn == 5, down, 1.5f);
-    const bool sunFarDue = sunFar && due(m_sunFarDrawn, turn == 11, environment.sunDirection, 12.0f);
+    bool sunFarDue = sunFar && due(m_sunFarDrawn, turn == 11, environment.sunDirection, 12.0f);
+
+    if (const uint16_t size = settings.distance < kSunFarSmallUnder ? kSunFarShadowSmall : kSunFarShadowSize; m_sunFarShadow.Resolution() != size)
+    {
+        if (!m_sunFarShadow.Resize(size))
+        {
+            m_shadowsReady = false;
+            return;
+        }
+        sunFarDue = sunFar;
+    }
 
     // Both maps are fitted around the player
     if (sunDue)
     {
-        m_sunShadow.Fit(focus, environment.sunDirection, settings.distance, kShadowDepthRange, m_shadowAnchor);
+        m_sunShadow.Fit(focus, environment.sunDirection, settings.distance * kSunReach, kShadowDepthRange, m_shadowAnchor);
         m_sunShadow.Begin(sunView);
     }
     if (sunNearDue)
@@ -1036,7 +1056,10 @@ void SceneRenderer::RenderReflection(bgfx::ViewId skyView, bgfx::ViewId worldVie
     bgfx::setViewTransform(worldView, glm::value_ptr(reflectedView), glm::value_ptr(projection));
     bgfx::touch(worldView);
 
+    // It shows what is behind the eye, so the lamps there light it too
+    const bool culled = std::exchange(m_cullEnabled, false);
     SetEnvironmentUniforms(scene.GetEnvironment(), reflectedEye, true);
+    m_cullEnabled = culled;
     const float noReflection[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     bgfx::setUniform(m_uReflectParams, noReflection);
     bgfx::setUniform(m_uClipPlane, glm::value_ptr(plane));
@@ -1345,7 +1368,7 @@ void SceneRenderer::Find(const Scene& scene, const MeshLibrary& meshes, const gl
             // Out of the picture, or too small at its distance to be seen in it
             if ((still && !InView(centre, radius)) || (!renderer.ignoresHiddenRegions && InHiddenRegion(centre)) || OutOfReach(centre) ||
                 (still && TooFarIndoors(renderer, centre, radius, eye)) ||
-                (radius > 0.0f && !renderer.keepSmall && radius < kTinyCullRadius && radius < apart * kTinyCullRatio) ||
+                (radius > 0.0f && !renderer.keepSmall && radius < kTinyCullRadius && radius < apart * kTinyCullRatio / m_detail) ||
                 (radius > 0.0f && renderer.drawDistance > 0.0f && apart - radius > renderer.drawDistance) ||
                 (m_regionEnabled && !renderer.farVisible && placed.sized && glm::distance(centre, m_regionCentre) - placed.radius > m_regionRadius))
             {
@@ -1382,7 +1405,7 @@ void SceneRenderer::Find(const Scene& scene, const MeshLibrary& meshes, const gl
             seen.material = &renderer.material;
             seen.model = model;
             seen.away = away;
-            seen.level = radius > 0.0f && mesh->levelCount > 0 ? mesh->LevelWithin(away * kPixelsOut / std::max(m_pixelsARadian, 1.0f) / scale) : 0;
+            seen.level = radius > 0.0f && mesh->levelCount > 0 ? mesh->LevelWithin(away * kPixelsOut / (std::max(m_pixelsARadian, 1.0f) * m_detail) / scale) : 0;
             seen.depthFirst = main && DepthFirst(renderer.material, radius > 0.0f && radius < away * kDepthFirstRatio);
             seen.look = LookOf(*mesh, renderer.material);
             seen.key = seen.look.Key();

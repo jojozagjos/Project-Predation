@@ -54,6 +54,7 @@ struct Planner
     FacilityLayout& plan;
     Random random;
     std::set<std::tuple<int, int, int>> furnished;
+    bool housed = false; // one of an outpost's
     static constexpr float kUnfit = 100.0f;
 
     bool InBounds(int x, int z) const { return x >= 0 && z >= 0 && x < plan.width && z < plan.depth; }
@@ -1585,6 +1586,7 @@ struct Planner
 
     void FinishHouse(const FacilityLayout::Options& options)
     {
+        housed = true;
         const Front front{options.exitSide, plan.width, plan.depth};
         Light(true);
         HangDoors();
@@ -3923,7 +3925,7 @@ struct Planner
     bool OnStairs(int floor, glm::vec<2, int> c) { return CellAt(floor, c.x, c.y) == FacilityLayout::Cell::Stair; }
 
     // Spots against a room's walls
-    std::vector<std::pair<glm::ivec2, glm::ivec2>> WallSpots(const FacilityLayout::Room& room, bool tall, bool flat, float depth, bool bare)
+    std::vector<std::pair<glm::ivec2, glm::ivec2>> WallSpots(const FacilityLayout::Room& room, bool tall, bool flat, float depth, bool bare, bool inner = false)
     {
         std::vector<std::pair<glm::ivec2, glm::ivec2>> spots;
         const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
@@ -3961,7 +3963,7 @@ struct Planner
                         continue; // not an edge that way
                     }
                     const bool outer = !InBounds(out.x, out.y) || CellAt(room.floor, out.x, out.y) == FacilityLayout::Cell::Outside;
-                    if (((tall || flat || bare) && Glazed(room.floor, c, step)) || (tall && outer) || (flat && Through(room.floor, c, step)) || (narrow && step != keep && (step == across || step == -across)))
+                    if (((tall || flat || bare || inner) && Glazed(room.floor, c, step)) || (tall && outer) || (flat && Through(room.floor, c, step)) || (narrow && step != keep && (step == across || step == -across)))
                     {
                         continue;
                     }
@@ -3973,7 +3975,8 @@ struct Planner
         {
             std::swap(spots[i - 1], spots[static_cast<size_t>(random.Int(0, static_cast<int>(i) - 1))]);
         }
-        if (bare)
+        // At a site what is not low goes where no window outside can be behind it
+        if (bare || inner)
         {
             // The building's outside walls last
             std::stable_partition(spots.begin(), spots.end(), [&](const std::pair<glm::ivec2, glm::ivec2>& spot)
@@ -4009,7 +4012,7 @@ struct Planner
         const glm::vec3 size = FacilityLayout::FittingSize(kind);
         const bool tall = size.z > 1.15f;
         // A mission's bench, with its wall bare over it
-        const auto spots = WallSpots(room, tall, size.y < 0.1f, size.y, kind == FacilityLayout::Fitting::Terminal);
+        const auto spots = WallSpots(room, tall, size.y < 0.1f, size.y, kind == FacilityLayout::Fitting::Terminal, size.z > 0.6f && !housed);
         if (spots.empty())
         {
             return false;

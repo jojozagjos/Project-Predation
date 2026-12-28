@@ -490,7 +490,7 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
             continue;
         }
         SpawnPickup(scene, meshes, physics, interactions, items, id, item.count,
-                    item.position + glm::vec3(0.0f, definition->size.y * 0.5f + 0.005f, 0.0f), glm::vec3(0.0f));
+                    item.position + glm::vec3(0.0f, definition->size.y * 0.5f + 0.005f, 0.0f), glm::vec3(0.0f), -1, -1, m_placed++);
     }
     PRED_LOG_INFO(Gameplay, "Facility objects: {} doors, {} lockers, {} ammunition crates, {} items", placements.doors.size(),
                   placements.lockers.size(), placements.ammoCrates.size(), placements.items.size());
@@ -548,22 +548,6 @@ void WorldObjects::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physic
 
     PRED_LOG_INFO(Gameplay, "World objects: {} doors, {} pickups, {} hiding spots", m_doors.size(),
                   m_pickups.size(), m_hidingSpots.size());
-}
-
-int WorldObjects::ChooseSlot(const std::vector<Pickup>& existing, int requested)
-{
-    if (requested >= 0)
-    {
-        return requested;
-    }
-    for (size_t i = 0; i < existing.size(); ++i)
-    {
-        if (!existing[i].alive)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return static_cast<int>(existing.size());
 }
 
 void WorldObjects::ShowPickup(Scene& scene, int index, const Transform& at) const
@@ -666,7 +650,15 @@ int WorldObjects::SpawnPickup(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
     }
 
     // The index is the name everyone uses for this thing afterwards
-    const int index = ChooseSlot(m_pickups, atIndex);
+    int index = atIndex;
+    if (index < 0)
+    {
+        index = std::max(kLooseFrom, m_placed);
+        while (static_cast<size_t>(index) < m_pickups.size() && m_pickups[static_cast<size_t>(index)].alive)
+        {
+            ++index;
+        }
+    }
     if (static_cast<size_t>(index) >= m_pickups.size())
     {
         Pickup empty;
@@ -1292,17 +1284,26 @@ void WorldObjects::RemoveDoorsFrom(Scene& scene, PhysicsWorld& physics, Interact
     m_doors.resize(std::min(first, m_doors.size()));
 }
 
-void WorldObjects::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions)
+void WorldObjects::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions, const std::function<bool(const glm::vec3&)>& keep)
 {
     RemoveDoorsFrom(scene, physics, interactions, 0);
     // Through the same teardown a single pickup goes through
-    for (Pickup& pickup : m_pickups)
+    bool kept = false;
+    for (size_t i = 0; i < m_pickups.size(); ++i)
     {
-        if (pickup.alive)
+        Pickup& pickup = m_pickups[i];
+        const Transform* at = pickup.alive && keep && i >= static_cast<size_t>(kLooseFrom) ? scene.GetTransform(pickup.entity) : nullptr;
+        if (at != nullptr && keep(at->position))
+        {
+            kept = true;
+        }
+        else if (pickup.alive)
         {
             Despawn(pickup, scene, physics, interactions);
+            pickup.alive = false;
         }
     }
+    m_placed = 0;
     for (HidingSpot& spot : m_hidingSpots)
     {
         interactions.Unregister(spot.entity);
@@ -1332,7 +1333,10 @@ void WorldObjects::Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem&
         }
     }
     m_doors.clear();
-    m_pickups.clear();
+    if (!kept)
+    {
+        m_pickups.clear();
+    }
     m_hidingSpots.clear();
     m_ammoCrates.clear();
     m_itemMeshes.clear();

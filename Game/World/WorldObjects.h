@@ -11,6 +11,7 @@
 #include <glm/vec3.hpp>
 
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -126,6 +127,7 @@ public:
         std::array<Entity, 3> lamps; // on its front, one lit for each magazine's worth left
         glm::vec3 lidRest{0.0f}; // where the lid sits closed
         int loads = -1;          // magazines' worth left in it, for whatever gun; -1 for the ship's, out of its armoury
+        float used = 0.0f;       // of the magazine that is open
         float lidAngle = 0.0f;
         float lidTarget = 0.0f;
         float yaw = 0.0f;
@@ -149,7 +151,8 @@ public:
     // `weapons` is optional and only affects appearance
     void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
                const ItemDatabase& items, const WeaponDatabase* weapons = nullptr);
-    void Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
+    // Loose things `keep` says yes to, by where they are, stay as they lie and keep their index
+    void Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions, const std::function<bool(const glm::vec3&)>& keep = {});
     size_t DoorCount() const { return m_doors.size(); }
     void RemoveDoorsFrom(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions, size_t first);
 
@@ -218,6 +221,7 @@ public:
 
     Door* GetDoor(int index);
     Pickup* GetPickup(int index);
+    const Pickup* GetPickup(int index) const { return const_cast<WorldObjects*>(this)->GetPickup(index); }
     HidingSpot* GetHidingSpot(int index);
     AmmoCrate* GetAmmoCrate(int index);
     // Takes rounds out of it
@@ -238,7 +242,8 @@ public:
     static constexpr float kSlideSeconds = 1.3f;
     void SlideOut(int index, PhysicsWorld& physics, const glm::vec3& from, const glm::vec3& to, const glm::quat& turn, bool already);
 
-    static int ChooseSlot(const std::vector<Pickup>& existing, int requested);
+    // What was dropped is numbered from here on, what a place came with below it
+    static constexpr int kLooseFrom = 512;
 
     void FollowNetworkState(PhysicsWorld& physics, float dt);
     void SetNetworkState(int index, const glm::vec3& position, const glm::quat& rotation);
@@ -272,6 +277,7 @@ private:
     float m_clock = 0.0f; // For the airlocks' lights
     bool m_haveKeycard = false;
     std::vector<Pickup> m_pickups;
+    int m_placed = 0; // how many of them a place came with
     // Every pickup ever spawned, counted
     uint32_t m_dropSerial = 0;
     std::vector<HidingSpot> m_hidingSpots;

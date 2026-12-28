@@ -151,13 +151,13 @@ public:
         ItemUseMessage use;
     };
     std::vector<ItemUseRequest> TakeItemUses() { return std::exchange(m_itemUses, {}); }
-    // Kits drawn at the loadout locker, with who drew them filled in by the host
-    struct LoadoutRequest
+    // What was asked for at, or put back in, the loadout locker, with who drew them filled in by the host
+    struct LockerRequest
     {
         uint8_t player = 0;
-        LoadoutMessage kit;
+        LockerMessage ask;
     };
-    std::vector<LoadoutRequest> TakeLoadouts() { return std::exchange(m_loadouts, {}); }
+    std::vector<LockerRequest> TakeLockerAsks() { return std::exchange(m_lockerAsks, {}); }
     // Console commands a client has asked the world to run (developer builds), with who asked
     struct CommandRequest
     {
@@ -291,7 +291,7 @@ private:
     std::vector<DropRequest> m_dropRequests;
     std::vector<VoiceHeard> m_voiceHeard;
     std::vector<ItemUseRequest> m_itemUses;
-    std::vector<LoadoutRequest> m_loadouts;
+    std::vector<LockerRequest> m_lockerAsks;
     std::vector<CommandRequest> m_commands;
     std::vector<CampaignAsk> m_campaignRequests;
     std::vector<MapViewMessage> m_mapViews;
@@ -421,7 +421,7 @@ public:
     void SendReady();
     void SendDrop(const DropMessage& drop);
     void SendItemUse(const ItemUseMessage& use);
-    void SendLoadout(const LoadoutMessage& kit);
+    void SendLocker(const LockerMessage& ask);
     void SendCommand(const std::string& line);
     void SendCampaignRequest(const CampaignRequest& request);
     // The shared map, as this player has just moved it

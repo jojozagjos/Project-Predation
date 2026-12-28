@@ -53,7 +53,7 @@ Built-in commands:
 | `reload_config` | Reload `defaults.json` and user settings |
 | `screenshot [name]` | Save a PNG |
 | `paths`, `sysinfo` | Print directories and machine info |
-| `cam_reset`, `cam_pos [x y z]` | Fly camera helpers (game) |
+| `cam_pos [x y z]` | Where the free camera is, or put it there (game) |
 | `yard [part of a name] [n]` | On the test map: stand before a model in the rows of every model there is |
 | `site_room [<building> <room> [corner]]` | Go to a room of a site's or an outpost's building; `corner` puts the free camera in it, and with nothing it lists them |
 | `outpost_find [name] [n]` | Stand before something at an outpost (the square, the freight yard, a windmill), or list what there is |
@@ -80,7 +80,6 @@ The creature (developer builds only):
 | `creature_pose` | Where each creature is, whether it is up, lying still or dead, how far it has fallen, and where its torso is drawn |
 | `creature_mind` | The inspected creature's whole timeline and what it is weighing now, to the console and the log -- the brain window without a window |
 | `hide [locker]` | Get into a locker, or out of the one you are in, through the real interaction (door, sound, the noise it hears) |
-| `tracer_report` | How far the last tracer started from the eye and from the drawn barrel, and where the round was traced from |
 
 Multiplayer, from the console or `--exec`:
 
@@ -205,7 +204,6 @@ person looking at the window.
 | `campaign_new [name] [seed]` | Begin a campaign here (then `solo`) |
 | `map_open [galaxy [distance] \| <body> \| body <body> [area]]` | Open the navigation map, at a scale |
 | `course <body> [area]`, `course_system [n]` | Set a course in the system, or for the nth nearest other system |
-| `travel_skip` | Put the ship nearly there (a crossing: nearly through it) |
 
 `wait` counts frames, and a screenshot is taken at the end of the frame, after every command given in that frame:
 
@@ -325,15 +323,3 @@ the process goes. The log is at `%APPDATA%/CIRRA/ProjectPredation/Logs/predation
 before it is kept beside it as `predation.prev.log`, which is the one to look at after a restart.
 Search for `critical`.
 
-### When the editor and the game disagree
-
-`hold_report [frames]` prints where the weapon sits relative to the eye, in the view's own frame:
-across, up and out. It reports the editor's body when the editor is open and the player's when it is
-not, so the two can be compared as numbers rather than argued about from screenshots. The frame
-count defers it, because commands from `--exec` all run before the first frame, when nothing has been
-equipped and no body has been posed.
-
-```
-ProjectPredation.exe --frames 300 --exec "solo" --exec "give carbine" --exec "slot 1" --exec "hold_report 200"
-ProjectPredation.exe --frames 300 --exec "editor riveter_carbine" --exec "hold_report 200"
-```

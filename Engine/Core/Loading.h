@@ -16,6 +16,8 @@ void LoadingPulse();
 // scene's or the meshes' may be held on to over it
 void LoadingRest(bool waiting = false, std::source_location where = std::source_location::current());
 bool LoadingSliced();
+// On the game's own thread, with nothing else keeping the picture going
+bool LoadingHeld();
 
 // What another thread is making, the game kept going meanwhile
 template <typename T>

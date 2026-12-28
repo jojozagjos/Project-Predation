@@ -199,7 +199,7 @@ vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 		// Shafts of it down through the gaps, looking towards it from under them
 		if (eye.y < u_cloud.x && u_cloudSun.y > 0.06 && u_cloud.z > 0.15)
 		{
-			float facing = pow(max(dot(way, u_cloudSun.xyz), 0.0), 5.0);
+			float facing = pow(max(dot(way, u_cloudSun.xyz), 0.0), 3.0);
 			if (facing > 0.02)
 			{
 				float reach = min(far, 3600.0);
@@ -214,7 +214,11 @@ vec3 InAir(vec2 uv, vec3 color, vec4 pixel, float over)
 				}
 				// None under a clear sky or a whole lid of it
 				float broken = smoothstep(0.15, 0.4, u_cloud.z) * (1.0 - smoothstep(0.8, 0.97, u_cloud.z));
-				color += u_cloudLight.rgb * u_cloudSun.w * facing * broken * (lit / 4.9) * 0.16 * (1.0 - exp(-reach / 1600.0));
+				// Brighter down a shaft and darker between two
+				float share = clamp(lit / 4.9, 0.0, 1.0);
+				float air = facing * broken * (1.0 - exp(-reach / 1600.0));
+				color *= 1.0 - 0.3 * air * (1.0 - share);
+				color += u_cloudLight.rgb * u_cloudSun.w * air * share * share * 0.34;
 			}
 		}
 		color = mix(cloudless, color, curve * u_cloudRing.x * (u_stormOn.x > 0.5 ? texture2DLod(s_storm, uv, 0.0).a : 1.0));

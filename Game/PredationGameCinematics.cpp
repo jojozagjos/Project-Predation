@@ -1022,20 +1022,24 @@ void PredationGame::DrawCinematicOverlay()
         layer.Draw()->AddRectFilled(view->Pos, {view->Pos.x + view->Size.x, view->Pos.y + view->Size.y},
                                                        IM_COL32(0, 0, 0, static_cast<int>(255 * m_cineFadeIn)));
     }
-    if (m_settling > 0.0f && m_screen == Screen::Playing)
+    if (m_loadingPreview >= 0.0f)
+    {
+        m_app->PaintLoading(layer.Draw(), "Shaping the ground", m_loadingPreview);
+    }
+    else if (m_settling > 0.0f && m_screen == Screen::Playing)
     {
         m_app->PaintLoading(layer.Draw());
     }
     else if (m_joinVeil != 0.0f)
     {
-        const ImGuiViewport* view = ImGui::GetMainViewport();
-        const float cover = m_joinVeil < 0.0f ? 1.0f : std::min(m_joinVeil, 1.0f);
-        layer.Draw()->AddRectFilled(view->Pos, {view->Pos.x + view->Size.x, view->Pos.y + view->Size.y}, IM_COL32(0, 0, 0, static_cast<int>(255 * cover)));
         if (m_joinVeil < 0.0f)
         {
-            const char* text = "Joining the crew...";
-            const ImVec2 wide = ImGui::CalcTextSize(text);
-            layer.Draw()->AddText({view->Pos.x + (view->Size.x - wide.x) * 0.5f, view->Pos.y + view->Size.y * 0.5f}, IM_COL32(200, 200, 200, 220), text);
+            m_app->PaintLoading(layer.Draw(), "Joining the crew");
+        }
+        else
+        {
+            const ImGuiViewport* view = ImGui::GetMainViewport();
+            layer.Draw()->AddRectFilled(view->Pos, {view->Pos.x + view->Size.x, view->Pos.y + view->Size.y}, IM_COL32(0, 0, 0, static_cast<int>(255 * std::min(m_joinVeil, 1.0f))));
         }
     }
     // A place's card (ShowPlaceCard)

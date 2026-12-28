@@ -1131,7 +1131,7 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         // The boarding door's opening lined, the skin to the wall
         const float doorFrom = KestrelStation::kAirlockFrom - 0.02f;
         const float doorTo = KestrelStation::kAirlockTo + 0.02f;
-        HullBox(model, name("door_sill"), {skinX - 0.012f, kStairSlotTop, doorFrom}, {-outer, -0.02f, doorTo}, dark, 0.6f, 0.6f);
+        HullBox(model, name("door_sill"), {skinX - 0.012f, kStairSlotTop, doorFrom}, {-outer, -0.014f, doorTo}, dark, 0.6f, 0.6f);
         HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotTop, kStairSlotFrom + 0.005f}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, doorFrom},
                 dark, 0.8f, 0.3f);
         HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotTop, doorTo}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, kStairSlotTo - 0.005f},
@@ -2243,7 +2243,6 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     {
         m_placements.lockers.push_back({ToWorld({kHalf - 0.47f, kDeck, 0.75f}), glm::radians(90.0f)});
         m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, -2.45f}), glm::radians(-90.0f), true});
-        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, 0.35f}), glm::radians(-90.0f), true});
     }
     else
     {
@@ -2256,7 +2255,7 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
             {
                 m_placements.lockers.push_back({kOrigin + socket.position, yaw});
             }
-            else if (socket.name.rfind("ammo_", 0) == 0)
+            else if (socket.name.rfind("ammo_", 0) == 0 && m_placements.ammoCrates.empty())
             {
                 m_placements.ammoCrates.push_back({kOrigin + socket.position, yaw, true});
             }

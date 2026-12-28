@@ -1,5 +1,7 @@
 #include "Engine/Core/SystemInfo.h"
 
+#include <algorithm>
+#include <array>
 #include <thread>
 
 #ifdef _WIN32
@@ -29,6 +31,26 @@ void SystemInfo::PreferThisThread()
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 #endif
+}
+
+HeapUse SystemInfo::QueryHeaps()
+{
+    HeapUse use;
+#ifdef _WIN32
+    std::array<HANDLE, 128> heaps{};
+    const DWORD count = GetProcessHeaps(static_cast<DWORD>(heaps.size()), heaps.data());
+    for (DWORD i = 0; i < std::min<DWORD>(count, static_cast<DWORD>(heaps.size())); ++i)
+    {
+        HEAP_SUMMARY summary{};
+        summary.cb = sizeof(summary);
+        if (HeapSummary(heaps[i], 0, &summary))
+        {
+            use.heldBytes += summary.cbAllocated;
+            use.committedBytes += summary.cbCommitted;
+        }
+    }
+#endif
+    return use;
 }
 
 ProcessMemoryInfo SystemInfo::QueryProcessMemory()

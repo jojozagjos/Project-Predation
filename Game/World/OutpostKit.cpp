@@ -565,6 +565,14 @@ void Works::Rail(const glm::vec3& a, const glm::vec3& b, bool solid)
     {
         const glm::vec3 foot = glm::mix(a, b, static_cast<float>(i) / static_cast<float>(bays));
         Round(Finish::DarkSteel, foot, 0.05f, 1.03f, false);
+        Round(Finish::DarkSteel, foot, 0.13f, 0.014f, false);
+        Round(Finish::Steel, foot + glm::vec3(0.0f, 0.014f, 0.0f), 0.075f, 0.02f, false);
+    }
+    // A plate along its foot, so nothing is kicked off the edge
+    if (std::abs(a.y - b.y) < 0.02f && length > 0.5f)
+    {
+        const glm::vec3 low{0.0f, 0.075f, 0.0f};
+        Beam(Finish::DarkSteel, a + low, b + low, 0.012f, 0.11f);
     }
     Rod(Finish::Steel, a + up, b + up, 0.055f);
     Rod(Finish::Steel, a + up * 0.52f, b + up * 0.52f, 0.035f);
@@ -602,6 +610,13 @@ void Works::Stair(float u, float v, float wide, float low, float high, bool rail
         const float v1 = v0 + way * (kRun + (i + 1 < steps ? 0.03f : 0.0f));
         const float top = low + rise * static_cast<float>(i + 1);
         Box(Finish::Grate, {u - wide * 0.5f, top - 0.05f, std::min(v0, v1)}, {u + wide * 0.5f, top, std::max(v0, v1)}, false);
+        // A nosing along its front, and what it is bolted to the sides by
+        Box(Finish::Steel, {u - wide * 0.5f + 0.012f, top - 0.06f, std::min(v0 - way * 0.012f, v0 + way * 0.022f)}, {u + wide * 0.5f - 0.012f, top + 0.008f, std::max(v0 - way * 0.012f, v0 + way * 0.022f)}, false);
+        for (const float side : {-1.0f, 1.0f})
+        {
+            const float x = u + side * wide * 0.5f;
+            Box(Finish::DarkSteel, {std::min(x, x - side * 0.045f), top - 0.062f, std::min(v0 + way * 0.05f, v1 - way * 0.05f)}, {std::max(x, x - side * 0.045f), top - 0.05f, std::max(v0 + way * 0.05f, v1 - way * 0.05f)}, false);
+        }
     }
     // Walked up as a slope
     const float run = kRun * static_cast<float>(steps);
@@ -626,19 +641,6 @@ void Works::Stair(float u, float v, float wide, float low, float high, bool rail
         {
             Rail({x, low + rise, v + way * 0.1f}, {x, high, v + way * run});
         }
-    }
-}
-
-void Works::Ladder(const glm::vec3& foot, float high, const glm::vec3& out)
-{
-    const glm::vec3 across{out.z, 0.0f, -out.x};
-    for (const float side : {-0.24f, 0.24f})
-    {
-        Rod(Finish::Steel, foot + across * side, foot + across * side + glm::vec3(0.0f, high, 0.0f), 0.05f);
-    }
-    for (float y = 0.3f; y < high - 0.05f; y += 0.3f)
-    {
-        Rod(Finish::Steel, foot + across * -0.24f + glm::vec3(0.0f, y, 0.0f), foot + across * 0.24f + glm::vec3(0.0f, y, 0.0f), 0.03f);
     }
 }
 

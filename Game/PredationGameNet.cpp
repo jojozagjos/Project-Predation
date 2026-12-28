@@ -117,7 +117,7 @@ void PredationGame::ServeClientRequests()
         const glm::vec3 focus = transform->position + transform->rotation * target->focusOffset;
         const glm::vec3 from = ReachesFrom(request.player);
         const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
-        const bool fromCabin = kind == InteractionKind::Launch && m_facility.Shuttle().Aboard(PlayerPosition(request.player) + glm::vec3(0.0f, 1.0f, 0.0f));
+        const bool fromCabin = kind == InteractionKind::Launch && (index != 0 ? m_ship.Shuttle() : m_facility.Shuttle()).Aboard(PlayerPosition(request.player) + glm::vec3(0.0f, 1.0f, 0.0f));
         if (kind == InteractionKind::Launch && !fromCabin)
         {
             continue;
@@ -206,10 +206,15 @@ void PredationGame::ServeClientRequests()
 
     for (NetHost::DropRequest request : m_host.TakeDropRequests())
     {
-        // Only what the host actually handed them
+        // Only what the host handed them, or what they said they had
         if (!m_host.TakeCarried(request.player, request.drop.item, request.drop.count))
         {
-            continue;
+            if (!ToldToHave(request.player, static_cast<ItemId>(request.drop.item), request.drop.count))
+            {
+                PRED_LOG_WARN(Network, "Player {} tried to put down something they never picked up", request.player);
+                continue;
+            }
+            m_host.SetCarried(request.player, request.drop.item, 0);
         }
         // Where they asked, but not through a wall from where they stand
         request.drop.position = ClearDropPoint(PlayerPosition(request.player) + glm::vec3(0.0f, 1.55f, 0.0f), request.drop.position);
@@ -235,9 +240,9 @@ void PredationGame::ServeClientRequests()
 
     m_host.SetVoiceEverywhere(CinematicFilmed() || m_screen != Screen::Playing);
 
-    for (const NetHost::LoadoutRequest& request : m_host.TakeLoadouts())
+    for (const NetHost::LockerRequest& request : m_host.TakeLockerAsks())
     {
-        ServeLoadout(request.player, request.kit);
+        ServeLocker(request.player, request.ask);
     }
 
     // The world's console commands, sent by a client (developer builds)
@@ -349,7 +354,13 @@ bool PredationGame::OfTheSite(const WorldEventMessage& event) const
     case WorldEventKind::DoorMoved:
     case WorldEventKind::DoorUnlocked:
     case WorldEventKind::PickupTaken:
+    {
+        // What lies loose aboard stays as the site is made
+        const WorldObjects::Pickup* pickup = event.index >= WorldObjects::kLooseFrom ? m_world.GetPickup(event.index) : nullptr;
+        return pickup == nullptr || !pickup->alive;
+    }
     case WorldEventKind::PickupSpawned:
+        return event.index < WorldObjects::kLooseFrom || !ShipMap::Aboard(event.position);
     case WorldEventKind::LockerUsed:
     case WorldEventKind::AmmoTaken:
     case WorldEventKind::ItemSpent:
@@ -430,7 +441,7 @@ void PredationGame::SendWorldToPlayer(uint8_t player)
     }
 
     // Every slot, in both directions
-    for (size_t i = 0; i < m_world.Pickups().size(); ++i)
+    for (size_t i = 0; i < std::min<size_t>(m_world.Pickups().size(), WorldObjects::kLooseFrom); ++i)
     {
         if (m_world.Pickups()[i].alive)
         {
@@ -565,12 +576,41 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         break;
     }
 
+    case WorldEventKind::LockerGave:
+    {
+        Inventory::Slot what;
+        what.item = static_cast<ItemId>(event.item);
+        what.count = event.other;
+        what.rounds = LoadFromWire(event.rounds);
+        what.reserve = LoadFromWire(event.reserve);
+        what.side = SideFromWire(event.side);
+        int slot = -1;
+        if (event.flag && !m_lockerSlots.empty())
+        {
+            slot = m_lockerSlots.front();
+            m_lockerSlots.erase(m_lockerSlots.begin());
+        }
+        if (what.count > 0)
+        {
+            PutOnBelt(what, slot);
+        }
+        else
+        {
+            PlayUiTick("UI/back", 0.5f, 0.8f);
+        }
+        break;
+    }
+
     case WorldEventKind::PickupSpawned:
         // At the index the host chose
         m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items,
                             static_cast<ItemId>(event.item), static_cast<int>(event.other),
                             event.position, event.direction, LoadFromWire(event.rounds),
                             LoadFromWire(event.reserve), static_cast<int>(event.index), SideFromWire(event.side));
+        if (glm::length(event.direction) < 0.01f)
+        {
+            LayAlongShelf(static_cast<int>(event.index));
+        }
         for (size_t slot = 0; slot < m_missionProps.CrateSlots().size(); ++slot)
         {
             if (glm::distance(m_missionProps.CrateSlots()[slot].at, event.position) < 0.02f)
@@ -914,6 +954,8 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         m_shipReady = event.flag;
         m_shipTravel = event.flag2 ? std::max(event.amount, 0.01f) : 0.0f;
         m_shipTravelTotal = event.flag2 ? std::max(event.direction.x, m_shipTravel) : 0.0f;
+        m_hostHazard = static_cast<int>(event.direction.z) & 7;
+        m_launchAsked = (static_cast<int>(event.direction.z) & 8) != 0;
         // The orders as the host has them
         if (static_cast<OrderState>(event.other) != m_order || event.rounds != m_orderSite)
         {
@@ -1170,6 +1212,7 @@ void PredationGame::StartTheGame()
     m_app->BetweenFrames(
         [this]
         {
+            m_app->SetLoadingPlace(PlaceToLoad());
             m_app->ShowLoading("Loading", 0.0f);
             StartTheGameNow();
             m_app->ShowLoading("Loading", 1.0f);

@@ -347,6 +347,7 @@ void PredationGame::DrawPictureTools()
     Row("r.ao", "Dark corners (AO)", 0.0f, 1.5f);
     ImGui::SeparatorText("Detail");
     Row("r.grass", "Grass", 0.0f, 1.5f);
+    Row("r.detail", "Detail", 0.5f, 1.0f);
     Row("r.weather", "Falling weather", 0.3f, 1.0f);
     Row("r.weather_air", "Blown dust and snow", 0.0f, 2.0f);
     Row("r.reflections", "Mirrors");
@@ -396,9 +397,6 @@ void PredationGame::DrawWorldTools()
     ImGui::SeparatorText("Time and physics");
     Row("app.time_scale", "Time runs at", 0.05f, 4.0f, "%.2f x");
     Row("physics.enabled", "Physics runs");
-    ImGui::Text("Loose things %zu", m_props.size());
-    ImGui::SameLine();
-    Buttons(console, {{"Clear them", "phys_clear"}});
 }
 
 void PredationGame::DrawCheatTools()

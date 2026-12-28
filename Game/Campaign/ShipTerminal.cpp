@@ -837,7 +837,8 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     case Page::Contracts:
     {
         const std::vector<const CampaignState::Contract*> rows = ContractRows(campaign);
-        const auto hazard = [&](const CampaignState::Contract& c) { return std::to_string(words.risk ? words.risk(c.system, c.body, c.region) : 1); };
+        const auto hazard = [&](const CampaignState::Contract& c) { return std::clamp(words.risk ? words.risk(c.system, c.body, c.region) : 1, 1, 5); };
+        const auto worse = [&](int level) { return level >= 4 ? kRed : level >= 3 ? kAmber : kGreen; };
         list(static_cast<int>(rows.size()),
              [&](int row, int x, int x1, int at)
              {
@@ -845,7 +846,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const bool taken = c.status == Status::Accepted;
                  text(x, at, Fit(Up(words.area(c.system, c.body, c.region)), kRowLetters), kText);
                  text(x, at + 21, Money(c.reward) + " CR" + (c.thing.empty() ? "" : c.thing.rfind("module:", 0) == 0 ? " + MODULE" : " + PART"), kGreen);
-                 right(x1, at + 21, taken ? "ACCEPTED" : "CLASS " + hazard(c), taken ? kAmber : kDim);
+                 right(x1, at + 21, taken ? "ACCEPTED" : "HAZARD " + std::to_string(hazard(c)), taken ? kAmber : worse(hazard(c)));
              });
         details();
         if (rows.empty())
@@ -865,25 +866,53 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         turning("planet:" + std::to_string(c.system) + ":" + std::to_string(c.body) + ":" + std::to_string(c.region), kX1 - kGlobe, y, kX1, y + kGlobe);
         const int under = y + kGlobe + 14;
         rule(kX, kX1 - kGlobe - 14, y);
-        y += 14;
+        y += 10;
+        // Kept clear of the picture beside it
+        const auto fact = [&](const std::string& label, const std::string& value, Rgb colour = kText)
+        {
+            constexpr int kOn = 158;
+            text(kX, y, label, kDim);
+            for (const std::string& line : Wrap(Up(value), (kX1 - kGlobe - 14 - kX - kOn) / kLetter))
+            {
+                text(kX + kOn, y, line, colour);
+                y += kLine;
+            }
+        };
+        {
+            const int level = hazard(c);
+            for (int i = 0; i < 5; ++i)
+            {
+                const int x0 = kX + 158 + i * 22;
+                i < level ? fill(x0, y, x0 + 16, y + 13, worse(level)) : box(x0, y, x0 + 16, y + 13, kFaint);
+            }
+            text(kX + 158 + 5 * 22 + 6, y, std::to_string(level) + " OF 5", worse(level));
+            text(kX, y, "HAZARD CLASS", kDim);
+            y += kLine;
+        }
+        if (words.facts)
+        {
+            for (const auto& [label, value] : words.facts(c.system, c.body, c.region))
+            {
+                fact(label, value);
+            }
+        }
         if (words.journey)
         {
             const auto [distance, time] = words.journey(c.system, c.body);
-            field("DISTANCE", distance);
-            field("TRAVEL TIME", time);
+            fact("DISTANCE", distance);
+            fact("TRAVEL TIME", time);
         }
-        field("HAZARD CLASS", hazard(c));
         if (c.status == Status::Offered && c.until > 0.0)
         {
-            field("OFFER CLOSES", Left(c.until - campaign.clock));
+            fact("OFFER CLOSES", Left(c.until - campaign.clock));
         }
         if (!c.after.empty())
         {
-            field("FOLLOWS", c.after);
+            fact("FOLLOWS", c.after);
         }
         // What it pays, in a frame of its own
         {
-            const int y0 = std::max(kBottom - 222, under);
+            const int y0 = std::max({kBottom - 222, under, y + 8});
             const int y1 = kBottom - 64;
             fill(kX, y0, kX1, y1, Rgb{9, 22, 17});
             box(kX, y0, kX1, y1, Rgb{38, 84, 60});

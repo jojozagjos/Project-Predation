@@ -305,7 +305,7 @@ void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics, TextureLibr
     const std::vector<std::string> rocks{"deposit_", "outcrop_"};
     const std::vector<std::string> mission{"mission_", "beacon_", "cold_case", "drill_", "plant_", "rack_bay", "rack_board", "rack_led", "rack_port", "rack_sled", "rack_unit", "survey_"};
     // Shown as they are put together, below
-    const std::vector<std::string> roofs{"roof_"};
+    const std::vector<std::string> roofs{"roof_", "wall_", "hall_"};
     const std::vector<std::string> drones{"drone_"};
     const std::vector<std::string> vehicles{"vehicle_"};
     const std::vector<std::string> stands{"stand_"};

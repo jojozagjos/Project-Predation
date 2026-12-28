@@ -974,7 +974,7 @@ def saw(p):
 
 def drum():
     out = []
-    for name, kind, tint in (("drum_a", "Plastic", (0.08, 0.2, 0.45)), ("drum_b", "Paint", WHITE), ("drum_c", "Plastic", (0.28, 0.31, 0.3))):
+    for name, kind, tint in (("drum_a", "Plastic", (0.08, 0.2, 0.45)), ("drum_b", "Paint", WHITE), ("drum_c", "Plastic", (0.28, 0.31, 0.3)), ("drum_hot", "Paint", (0.86, 0.56, 0.03))):
         p = Prop(name, 120)
         r, h = 0.29, 0.88
         prof = [(0.0, 0.012), (r * 0.94, 0.012), (r * 0.95, 0.0), (r, 0.0), (r, 0.018), (r * 0.975, 0.026)]
@@ -988,7 +988,20 @@ def drum():
         # A label round its front
         def wrap(kind, a0, a1, y0, y1, out_, n):
             p.sheet(kind, n, 1, lambda u, v: (math.sin(a1 + (a0 - a1) * u) * r * out_, y0 + (y1 - y0) * (1 - v), -math.cos(a1 + (a0 - a1) * u) * r * out_), page="drum")
-        wrap("Print", -0.62, 0.62, 0.36, 0.53, 0.98, 10)
+        if name != "drum_hot":
+            wrap("Print", -0.62, 0.62, 0.36, 0.53, 0.98, 10)
+            out.append(p)
+            continue
+        # A trefoil on two sides of it, between its ribs, and its lid clamped down
+        for side in (0.0, math.pi):
+            def on(x, y):
+                a = side + x / r
+                return (math.sin(a) * r * 0.981, 0.4425 + y, -math.cos(a) * r * 0.981)
+            p.sheet("DarkPlastic", 18, 2, lambda u, v: on(math.cos(u * 2 * math.pi) * 0.02 * v, math.sin(u * 2 * math.pi) * 0.02 * v), flip=True)
+            for blade in range(3):
+                mid = math.radians(90 + 120 * blade)
+                p.sheet("DarkPlastic", 10, 6, lambda u, v, mid=mid: on(math.cos(mid + (u - 0.5) * math.pi / 3) * (0.03 + 0.075 * v), math.sin(mid + (u - 0.5) * math.pi / 3) * (0.03 + 0.075 * v)), flip=True)
+        p.lathe("DarkSteel", [(r * 1.0, h - 0.03), (r * 1.03, h - 0.026), (r * 1.03, h - 0.002), (r * 0.985, h + 0.003)], seg=28, sharp=30)
         out.append(p)
     return out
 

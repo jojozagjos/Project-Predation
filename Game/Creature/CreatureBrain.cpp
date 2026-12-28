@@ -1253,6 +1253,12 @@ void CreatureBrain::Update(const CreatureSenses& senses, float dt)
         m_decideTimer = 0.0f;
     }
     Act(senses, dt);
+    // Being shot, whatever it is doing it does at a run
+    if (m_intent.move && !m_intent.climb && senses.time - m_lastShotAt < 4.0f && m_holding < 0 && m_behavior != Behavior::PlayDead && m_attack == AttackKind::None)
+    {
+        m_intent.speed = std::max(m_intent.speed, m_traits.runSpeed * 1.1f);
+        m_intent.crouch = 0.0f;
+    }
 }
 
 void CreatureBrain::Perceive(const CreatureSenses& senses, float dt)

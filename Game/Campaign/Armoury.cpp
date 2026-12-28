@@ -575,26 +575,6 @@ int HoldRoom(int level)
     return level <= 0 ? 60 : 50 + 50 * level;
 }
 
-void HandBack(std::map<std::string, int>& stock, const ItemDatabase& items, const WeaponDatabase& weapons, const Inventory& inventory)
-{
-    for (int i = 0; i < inventory.SlotCount(); ++i)
-    {
-        const Inventory::Slot& slot = inventory.At(i);
-        const ItemDefinition* definition = items.Get(slot.item);
-        if (slot.IsEmpty() || definition == nullptr || definition->loadoutMax <= 0)
-        {
-            continue;
-        }
-        stock[definition->key] += slot.count;
-        if (const WeaponDefinition* weapon = WeaponFor(items, weapons, slot.item))
-        {
-            const int rounds = slot.rounds < 0 ? weapon->magazineSize : slot.rounds;
-            const int reserve = slot.reserve < 0 ? weapon->reserveOnPickup : slot.reserve;
-            stock[AmmoKey(definition->key)] += std::max(rounds, 0) + std::max(reserve, 0);
-        }
-    }
-}
-
 void HandBack(std::map<std::string, int>& stock, const ItemDatabase& items, const std::map<ItemId, int>& carried, const std::map<ItemId, int>& rounds)
 {
     for (const auto& [item, count] : carried)
@@ -615,33 +595,6 @@ void HandBack(std::map<std::string, int>& stock, const ItemDatabase& items, cons
     }
 }
 
-Loadout Within(const ItemDatabase& items, const std::map<std::string, int>& stock, const Loadout& kit)
-{
-    Loadout out;
-    for (const LoadoutPick& pick : kit)
-    {
-        const ItemDefinition* definition = items.Get(pick.item);
-        if (definition == nullptr)
-        {
-            continue;
-        }
-        const auto it = stock.find(definition->key);
-        const int there = it == stock.end() ? 0 : it->second;
-        // The same thing twice
-        int taken = 0;
-        for (const LoadoutPick& o : out)
-        {
-            taken += o.item == pick.item ? o.count : 0;
-        }
-        const int count = std::min(pick.count, there - taken);
-        if (count > 0)
-        {
-            out.push_back({pick.item, count});
-        }
-    }
-    return out;
-}
-
 Load LoadWeapon(std::map<std::string, int>& stock, const std::string& weaponItem, int magazine, int spares)
 {
     int& there = stock[AmmoKey(weaponItem)];
@@ -651,49 +604,6 @@ Load LoadWeapon(std::map<std::string, int>& stock, const std::string& weaponItem
     load.reserve = std::clamp(there, 0, std::max(spares, 0));
     there -= load.reserve;
     return load;
-}
-
-void Issue(std::map<std::string, int>& stock, const ItemDatabase& items, const WeaponDatabase& weapons, Inventory& inventory, const Loadout& drawn)
-{
-    for (const LoadoutPick& pick : drawn)
-    {
-        if (const ItemDefinition* definition = items.Get(pick.item))
-        {
-            stock[definition->key] -= pick.count;
-        }
-    }
-    for (int i = 0; i < inventory.SlotCount(); ++i)
-    {
-        const Inventory::Slot& slot = inventory.At(i);
-        const ItemDefinition* definition = items.Get(slot.item);
-        const WeaponDefinition* weapon = slot.IsEmpty() ? nullptr : WeaponFor(items, weapons, slot.item);
-        if (weapon == nullptr || definition == nullptr || definition->loadoutMax <= 0)
-        {
-            continue;
-        }
-        const Load load = LoadWeapon(stock, definition->key, weapon->magazineSize, weapon->reserveOnPickup);
-        inventory.SetSlotAmmo(i, load.rounds, load.reserve);
-    }
-}
-
-void Issue(std::map<std::string, int>& stock, const ItemDatabase& items, const WeaponDatabase& weapons, const Loadout& drawn)
-{
-    for (const LoadoutPick& pick : drawn)
-    {
-        const ItemDefinition* definition = items.Get(pick.item);
-        if (definition == nullptr)
-        {
-            continue;
-        }
-        stock[definition->key] -= pick.count;
-        if (const WeaponDefinition* weapon = WeaponFor(items, weapons, pick.item))
-        {
-            for (int k = 0; k < pick.count; ++k)
-            {
-                LoadWeapon(stock, definition->key, weapon->magazineSize, weapon->reserveOnPickup);
-            }
-        }
-    }
 }
 
 } // namespace Armoury

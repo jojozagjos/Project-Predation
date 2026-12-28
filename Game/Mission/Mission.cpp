@@ -340,7 +340,10 @@ std::vector<std::string> MissionPlan::KitWanted() const
     {
         return kit;
     }
-    kit.emplace_back("objective_tracker");
+    if (TrackerWorks())
+    {
+        kit.emplace_back("objective_tracker");
+    }
     if (mapGiven)
     {
         kit.emplace_back("site_map");

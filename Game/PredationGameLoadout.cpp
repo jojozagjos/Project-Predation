@@ -2,6 +2,7 @@
 
 #include "Game/World/ScreenHousing.h"
 #include "Game/PredationGame.h"
+#include "Game/PredationGameShared.h"
 
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
@@ -255,51 +256,24 @@ glm::vec3 PredationGame::LockerBy(const glm::vec3& from) const
 
 void PredationGame::OpenLoadout()
 {
-    // Everybody chooses every time
-    m_loadoutChoice.clear();
-    const Loadouts::Source from = KitFrom();
-    for (const ItemId id : Loadouts::Issued(m_items, from))
+    // What the weapon in hand has left, on the belt with the rest
+    if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
     {
-        m_loadoutChoice.push_back({id, from != Loadouts::Source::Everything && KitWanted(id) ? 1 : 0});
-    }
-    if (from == Loadouts::Source::Everything)
-    {
-        // What is carried already stays unless it is taken off
-        for (int i = 0; i < m_inventory.SlotCount(); ++i)
-        {
-            const Inventory::Slot& slot = m_inventory.At(i);
-            for (LoadoutPick& pick : m_loadoutChoice)
-            {
-                pick.count += !slot.IsEmpty() && pick.item == slot.item ? slot.count : 0;
-            }
-        }
-    }
-    if (from == Loadouts::Source::Armoury)
-    {
-        std::map<std::string, int> stock = Stock();
-        Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
-        m_loadoutChoice = Armoury::Within(m_items, stock, m_loadoutChoice);
-        for (const ItemId id : Loadouts::Issued(m_items))
-        {
-            if (std::none_of(m_loadoutChoice.begin(), m_loadoutChoice.end(), [&](const LoadoutPick& pick) { return pick.item == id; }))
-            {
-                m_loadoutChoice.push_back({id, 0});
-            }
-        }
-        // In the locker's own order, as before
-        const std::vector<ItemId> order = Loadouts::Issued(m_items);
-        std::stable_sort(m_loadoutChoice.begin(), m_loadoutChoice.end(), [&](const LoadoutPick& a, const LoadoutPick& b)
-                         { return std::find(order.begin(), order.end(), a.item) < std::find(order.begin(), order.end(), b.item); });
+        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
     }
     m_loadoutOpen = true;
     m_loadoutScroll = 0.0f;
     m_loadoutScrolled = 0.0f;
-    m_loadoutShown = -1;
-    m_loadoutGlow.clear();
+    m_loadoutShown = kInvalidItem;
+    m_loadoutHeld = kInvalidItem;
+    m_loadoutCards.clear();
     m_loadoutGuns = false;
+    m_invPressed = -1;
+    m_invDragging = false;
     m_inventoryOpen = false;
     m_wantMouseCaptured = false;
     UpdateMouseCapture();
+    PlaySound(m_sounds.locker.Pick(), LockerBy(m_player.State().position), 0.5f);
 }
 
 void PredationGame::CloseLoadout()
@@ -309,174 +283,266 @@ void PredationGame::CloseLoadout()
         return;
     }
     m_loadoutOpen = false;
+    m_loadoutHeld = kInvalidItem;
+    m_invPressed = -1;
+    m_invDragging = false;
     m_wantMouseCaptured = !m_paused;
     UpdateMouseCapture();
 }
 
-void PredationGame::DrawKit(const Loadout& wanted)
+bool PredationGame::LockerTakes(ItemId item) const
 {
-    // Whatever is in the hands is put down first
-    if (m_ammoSlot != Inventory::kNoSlot && m_weapon.HasWeapon())
+    const ItemDefinition* definition = m_items.Get(item);
+    return definition != nullptr && (definition->loadoutMax > 0 || KitFrom() == Loadouts::Source::Everything);
+}
+
+int PredationGame::LockerHas(ItemId item)
+{
+    const ItemDefinition* definition = m_items.Get(item);
+    if (definition == nullptr || !LockerTakes(item))
     {
-        m_inventory.SetSlotAmmo(m_ammoSlot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
+        return 0;
     }
-    m_inventory.SelectSlot(Inventory::kNoSlot);
-    m_weapon = WeaponState{};
-    m_ammoSlot = Inventory::kNoSlot;
-    // In a campaign, out of the ship's armoury
-    LoadoutMessage message;
-    for (int i = 0; i < m_inventory.SlotCount(); ++i)
+    switch (KitFrom())
     {
-        const Inventory::Slot& slot = m_inventory.At(i);
-        const ItemDefinition* item = m_items.Get(slot.item);
-        const WeaponDefinition* weapon = item != nullptr && !slot.IsEmpty() && item->loadoutMax > 0 ? m_weaponData.Get(m_weaponData.ForItem(item->key)) : nullptr;
-        if (weapon != nullptr && message.back.size() < LoadoutMessage::kMaxBack)
-        {
-            const int rounds = std::max(slot.rounds < 0 ? weapon->magazineSize : slot.rounds, 0) + std::max(slot.reserve < 0 ? weapon->reserveOnPickup : slot.reserve, 0);
-            message.back.push_back({static_cast<uint16_t>(slot.item), static_cast<uint16_t>(std::min(rounds, 1023))});
-        }
+    case Loadouts::Source::Everything:
+        return 63;
+    case Loadouts::Source::Armoury:
+        return std::max(Stock()[definition->key], 0);
+    default:
+        return std::max(definition->loadoutMax - m_inventory.CountOf(item), 0);
     }
-    Loadout kit = wanted;
-    std::map<std::string, int> stock;
+}
+
+Inventory::Slot PredationGame::IssueFromLocker(uint8_t player, ItemId item, int count)
+{
+    Inventory::Slot what;
+    const ItemDefinition* definition = m_items.Get(item);
+    if (definition == nullptr || !LockerTakes(item) || count <= 0)
+    {
+        return what;
+    }
     const Loadouts::Source from = KitFrom();
-    const bool armoury = from == Loadouts::Source::Armoury;
-    if (armoury)
+    const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(definition->key));
+    // A weapon at a time, each with its own rounds
+    count = std::min(count, weapon != nullptr ? 1 : 63);
+    if (from == Loadouts::Source::Locker)
     {
-        stock = Stock();
-        Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
-        kit = Armoury::Within(m_items, stock, kit);
+        const int has = player == LocalPlayerId() ? m_inventory.CountOf(item) : m_host.CarriedCount(player, static_cast<uint16_t>(item));
+        count = std::min(count, definition->loadoutMax - has);
     }
-    const Loadout drawn = Loadouts::Draw(m_items, m_inventory, kit, from);
-    if (armoury)
+    else if (from == Loadouts::Source::Armoury)
     {
-        Armoury::Issue(stock, m_items, m_weaponData, m_inventory, drawn);
-        // A client's own count is the host's to keep
-        if (IsAuthority())
+        count = std::min(count, Stock()[definition->key]);
+    }
+    if (count <= 0)
+    {
+        return what;
+    }
+    what.item = item;
+    what.count = count;
+    if (from == Loadouts::Source::Armoury)
+    {
+        Stock()[definition->key] -= count;
+        if (weapon != nullptr)
         {
-            m_campaign.stock = stock;
-            CampaignChanged();
+            const Armoury::Load load = Armoury::LoadWeapon(Stock(), definition->key, weapon->magazineSize, weapon->reserveOnPickup);
+            what.rounds = load.rounds;
+            what.reserve = load.reserve;
         }
+        CampaignChanged();
+    }
+    if (player != LocalPlayerId())
+    {
+        m_host.NoteCarried(player, static_cast<uint16_t>(item), count);
+    }
+    return what;
+}
+
+void PredationGame::ReturnToLocker(uint8_t player, const Inventory::Slot& what)
+{
+    if (KitFrom() == Loadouts::Source::Armoury)
+    {
+        std::map<ItemId, int> rounds;
+        if (const ItemDefinition* definition = m_items.Get(what.item))
+        {
+            if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(definition->key)))
+            {
+                rounds[what.item] = std::max(what.rounds < 0 ? weapon->magazineSize : what.rounds, 0) + std::max(what.reserve < 0 ? weapon->reserveOnPickup : what.reserve, 0);
+            }
+        }
+        Armoury::HandBack(Stock(), m_items, {{what.item, what.count}}, rounds);
+        CampaignChanged();
+    }
+    if (player != LocalPlayerId())
+    {
+        m_host.SetCarried(player, static_cast<uint16_t>(what.item), std::max(m_host.CarriedCount(player, static_cast<uint16_t>(what.item)) - what.count, 0));
+    }
+}
+
+bool PredationGame::TakeFromLocker(ItemId item, int count, int slot)
+{
+    if (LockerHas(item) <= 0 || !m_inventory.CanAdd(m_items, item, 1))
+    {
+        return false;
     }
     if (m_sessionMode == SessionMode::Client)
     {
-        for (const LoadoutPick& pick : drawn)
-        {
-            message.picks.push_back({static_cast<uint16_t>(pick.item), static_cast<uint8_t>(pick.count)});
-        }
-        m_client.SendLoadout(message);
+        LockerMessage ask;
+        ask.item = static_cast<uint16_t>(item);
+        ask.count = static_cast<uint8_t>(std::clamp(count, 1, 63));
+        m_client.SendLocker(ask);
+        m_lockerSlots.push_back(slot);
+        return true;
     }
-    PlaySound(m_sounds.locker.Pick(), LockerBy(m_player.State().position), 0.6f);
-    PRED_LOG_INFO(Gameplay, "Drew a kit: {}", Loadouts::ToText(m_items, drawn));
-    m_app->GetConsole().Print("Drew " + (drawn.empty() ? std::string("nothing") : Loadouts::ToText(m_items, drawn)));
+    const Inventory::Slot what = IssueFromLocker(LocalPlayerId(), item, count);
+    if (what.count > 0)
+    {
+        PutOnBelt(what, slot);
+    }
+    return what.count > 0;
 }
 
-void PredationGame::ServeLoadout(uint8_t player, const LoadoutMessage& message)
+void PredationGame::PutOnBelt(const Inventory::Slot& what, int slot)
+{
+    const ItemDefinition* definition = m_items.Get(what.item);
+    const bool big = definition != nullptr && definition->twoHanded && m_inventory.TwoHandedSlot(m_items) != Inventory::kNoSlot;
+    if (definition != nullptr && !big && what.count <= std::max(definition->maxStack, 1) && m_inventory.Put(slot, what))
+    {
+        return;
+    }
+    Inventory::Slot over = what;
+    over.count -= m_inventory.Add(m_items, what.item, what.count, what.rounds, what.reserve, what.side);
+    if (over.count <= 0)
+    {
+        return;
+    }
+    // The belt filled up meanwhile
+    if (m_sessionMode != SessionMode::Client)
+    {
+        ReturnToLocker(LocalPlayerId(), over);
+        return;
+    }
+    LockerMessage ask;
+    ask.item = static_cast<uint16_t>(over.item);
+    ask.count = static_cast<uint8_t>(std::min(over.count, 63));
+    ask.back = true;
+    ask.rounds = LoadToWire(over.rounds);
+    ask.reserve = LoadToWire(over.reserve);
+    ask.side = SideToWire(over.side);
+    m_client.SendLocker(ask);
+}
+
+bool PredationGame::PutInLocker(int slot, int count)
+{
+    if (slot < 0 || slot >= m_inventory.SlotCount() || m_inventory.At(slot).IsEmpty() || !LockerTakes(m_inventory.At(slot).item))
+    {
+        return false;
+    }
+    if (slot == m_ammoSlot && m_weapon.HasWeapon())
+    {
+        m_inventory.SetSlotAmmo(slot, m_weapon.rounds, m_weapon.reserve, m_weapon.side);
+        m_weapon = WeaponState{};
+        m_ammoSlot = Inventory::kNoSlot;
+    }
+    Inventory::Slot what = m_inventory.At(slot);
+    what.count = m_inventory.RemoveFromSlot(slot, std::min(count, what.count));
+    if (m_inventory.At(slot).IsEmpty() && m_inventory.SelectedSlot() == slot)
+    {
+        m_inventory.SelectSlot(Inventory::kNoSlot);
+    }
+    if (m_sessionMode != SessionMode::Client)
+    {
+        ReturnToLocker(LocalPlayerId(), what);
+        return true;
+    }
+    LockerMessage ask;
+    ask.item = static_cast<uint16_t>(what.item);
+    ask.count = static_cast<uint8_t>(std::min(what.count, 63));
+    ask.back = true;
+    ask.rounds = LoadToWire(what.rounds);
+    ask.reserve = LoadToWire(what.reserve);
+    ask.side = SideToWire(what.side);
+    m_client.SendLocker(ask);
+    return true;
+}
+
+void PredationGame::DrawKit(const Loadout& wanted)
+{
+    for (int i = 0; i < m_inventory.SlotCount(); ++i)
+    {
+        PutInLocker(i, m_inventory.At(i).count);
+    }
+    for (const LoadoutPick& pick : wanted)
+    {
+        const ItemDefinition* item = m_items.Get(pick.item);
+        const int each = item != nullptr ? std::max(item->maxStack, 1) : 1;
+        for (int left = pick.count; left > 0 && TakeFromLocker(pick.item, std::min(left, each)); left -= each)
+        {
+        }
+    }
+    PlaySound(m_sounds.locker.Pick(), LockerBy(m_player.State().position), 0.6f);
+    PRED_LOG_INFO(Gameplay, "Drew a kit: {}", Loadouts::ToText(m_items, wanted));
+}
+
+void PredationGame::ServeLocker(uint8_t player, const LockerMessage& ask)
 {
     // At the locker, or near enough allowing for the time it took to arrive
     const glm::vec3 at = PlayerPosition(player);
     const glm::vec3 locker = LockerBy(at);
-    if (glm::length(glm::vec2(at.x - locker.x, at.z - locker.z)) > kLockerReach + 2.0f || std::abs(at.y - locker.y) > 3.0f)
+    const bool there = glm::length(glm::vec2(at.x - locker.x, at.z - locker.z)) <= kLockerReach + 2.0f && std::abs(at.y - locker.y) <= 3.0f;
+    Inventory::Slot what;
+    what.item = static_cast<ItemId>(ask.item);
+    if (ask.back)
     {
-        PRED_LOG_WARN(Network, "Player {} drew a kit away from the locker; ignored", player);
-        return;
-    }
-    Loadout kit;
-    for (const LoadoutMessage::Pick& pick : message.picks)
-    {
-        kit.push_back({static_cast<ItemId>(pick.item), pick.count});
-    }
-    const Loadouts::Source from = KitFrom();
-    kit = Loadouts::Clamp(m_items, kit, m_inventory.SlotCount(), from);
-    // In a campaign, out of the armoury
-    if (from == Loadouts::Source::Armoury)
-    {
-        std::map<std::string, int>& stock = Stock();
-        std::map<ItemId, int> carried;
-        for (const ItemId id : Loadouts::Issued(m_items))
+        what.count = ask.count;
+        what.rounds = LoadFromWire(ask.rounds);
+        what.reserve = LoadFromWire(ask.reserve);
+        what.side = SideFromWire(ask.side);
+        if (there && LockerTakes(what.item))
         {
-            carried[id] = m_host.CarriedCount(player, static_cast<uint16_t>(id));
+            ReturnToLocker(player, what);
+            return;
         }
-        std::map<ItemId, int> rounds;
-        for (const LoadoutMessage::Back& back : message.back)
-        {
-            const ItemDefinition* item = m_items.Get(static_cast<ItemId>(back.item));
-            const WeaponDefinition* weapon = item != nullptr ? m_weaponData.Get(m_weaponData.ForItem(item->key)) : nullptr;
-            const int most = weapon != nullptr ? (weapon->magazineSize + weapon->reserveOnPickup) * carried[static_cast<ItemId>(back.item)] : 0;
-            rounds[static_cast<ItemId>(back.item)] = std::min(rounds[static_cast<ItemId>(back.item)] + back.rounds, most);
-        }
-        Armoury::HandBack(stock, m_items, carried, rounds);
-        kit = Armoury::Within(m_items, stock, kit);
-        Armoury::Issue(stock, m_items, m_weaponData, kit);
-        CampaignChanged();
     }
-    // Everything from the locker they had before went back into it
-    for (const ItemId id : Loadouts::Issued(m_items, from))
+    else if (there)
     {
-        const auto found = std::find_if(kit.begin(), kit.end(), [&](const LoadoutPick& pick) { return pick.item == id; });
-        m_host.SetCarried(player, static_cast<uint16_t>(id), found != kit.end() ? found->count : 0);
+        what = IssueFromLocker(player, what.item, ask.count);
     }
-    PlaySound(m_sounds.locker.Pick(), locker, 0.6f);
+    if (!there)
+    {
+        PRED_LOG_WARN(Network, "Player {} used the locker from {:.1f} m away; ignored", player, glm::distance(at, locker));
+    }
+    WorldEventMessage event;
+    event.kind = WorldEventKind::LockerGave;
+    event.item = static_cast<uint16_t>(what.item);
+    event.other = static_cast<uint8_t>(what.count);
+    event.rounds = LoadToWire(what.rounds);
+    event.reserve = LoadToWire(what.reserve);
+    event.side = SideToWire(what.side);
+    event.flag = !ask.back;
+    m_host.SendTo(player, event);
 }
 
-void PredationGame::UpdateStowing(float dt)
+void PredationGame::StowLoose(std::map<std::string, int>& stock) const
 {
-    // Anything of the armoury's put down aboard goes back into it
-    if (!m_campaignOpen || !IsAuthority() || m_map != MapChoice::Ship)
+    std::map<ItemId, int> carried;
+    std::map<ItemId, int> rounds;
+    for (const WorldObjects::Pickup& pickup : m_world.Pickups())
     {
-        m_stowSince.clear();
-        return;
-    }
-    constexpr float kNobodyNear = 5.0f; // metres
-    constexpr float kLeftFor = 4.0f;    // seconds
-    const glm::vec3 locker = m_ship.LoadoutLocker().position;
-    const std::vector<WorldObjects::Pickup>& pickups = m_world.Pickups();
-    for (int i = 0; i < static_cast<int>(pickups.size()); ++i)
-    {
-        const WorldObjects::Pickup& pickup = pickups[static_cast<size_t>(i)];
-        const ItemDefinition* item = m_items.Get(pickup.item);
-        const Transform* where = pickup.alive ? m_scene.GetTransform(pickup.entity) : nullptr;
-        // Only what is in the ship's own rooms
-        if (item == nullptr || item->loadoutMax <= 0 || where == nullptr || !ShipMap::Aboard(where->position))
-        {
-            m_stowSince.erase(i);
-            continue;
-        }
-        const glm::vec3 at = where->position;
-        const bool byLocker = glm::length(glm::vec2(at.x - locker.x, at.z - locker.z)) < kLockerReach && std::abs(at.y - locker.y) < 2.5f;
-        bool near = m_player.State().alive && glm::distance(m_player.State().position, at) < kNobodyNear;
-        for (const RemotePlayerView& remote : RemotePlayers())
-        {
-            near = near || (remote.alive && glm::distance(remote.position, at) < kNobodyNear);
-        }
-        float& since = m_stowSince[i];
-        since = near ? 0.0f : since + dt;
-        if (!byLocker && since < kLeftFor)
+        const ItemDefinition* item = pickup.alive ? m_items.Get(pickup.item) : nullptr;
+        const Transform* where = item != nullptr && item->loadoutMax > 0 ? m_scene.GetTransform(pickup.entity) : nullptr;
+        if (where == nullptr || !ShipMap::Aboard(where->position))
         {
             continue;
         }
-        // Back in: the thing, and the rounds a weapon has in it
-        std::map<ItemId, int> carried{{pickup.item, pickup.count}};
-        std::map<ItemId, int> rounds;
+        carried[pickup.item] += pickup.count;
         if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
         {
-            rounds[pickup.item] = std::max(pickup.rounds < 0 ? weapon->magazineSize : pickup.rounds, 0) +
-                                  std::max(pickup.reserve < 0 ? weapon->reserveOnPickup : pickup.reserve, 0);
-        }
-        Armoury::HandBack(Stock(), m_items, carried, rounds);
-        CampaignChanged();
-        PRED_LOG_INFO(Gameplay, "Stowed {} x{} back in the armoury", item->key, pickup.count);
-        m_world.ConsumePickup(i, m_scene, m_app->GetPhysics(), m_interactions);
-        m_stowSince.erase(i);
-        if (m_sessionMode == SessionMode::Host)
-        {
-            WorldEventMessage event;
-            event.kind = WorldEventKind::PickupTaken;
-            event.index = static_cast<uint16_t>(i);
-            event.player = kNobody;
-            event.quiet = true;
-            m_host.Broadcast(event);
+            rounds[pickup.item] += std::max(pickup.rounds < 0 ? weapon->magazineSize : pickup.rounds, 0) + std::max(pickup.reserve < 0 ? weapon->reserveOnPickup : pickup.reserve, 0);
         }
     }
+    Armoury::HandBack(stock, m_items, carried, rounds);
 }
 
 void PredationGame::DrawLoadoutPanel()
@@ -494,37 +560,30 @@ void PredationGame::DrawLoadoutPanel()
     const Loadouts::Source from = KitFrom();
     const bool armoury = from == Loadouts::Source::Armoury;
     const bool unlimited = from == Loadouts::Source::Everything;
-    const int kept = Loadouts::KeptSlots(m_items, m_inventory, from);
-    const int room = slots - kept;
-    // In a campaign, the ship's armoury
-    std::map<std::string, int> stock;
-    if (armoury)
-    {
-        stock = Stock();
-        Armoury::HandBack(stock, m_items, m_weaponData, m_inventory);
-    }
-    const auto mostOf = [&](const ItemDefinition& item) { return unlimited ? 63 : armoury ? std::max(stock[item.key], 0) : item.loadoutMax; };
-    const auto usedNow = [&] { return Loadouts::SlotsFor(m_items, m_loadoutChoice); };
-    const auto canAdd = [&](const LoadoutPick& pick, const ItemDefinition& item)
-    {
-        // More only while it fits
-        const bool needsSlot = pick.count % std::max(item.maxStack, 1) == 0;
-        return pick.count < mostOf(item) && !(needsSlot && usedNow() >= room);
-    };
-    // Only what there is to take
-    std::vector<int> cards;
-    for (int i = 0; i < static_cast<int>(m_loadoutChoice.size()); ++i)
-    {
-        const ItemDefinition* item = m_items.Get(m_loadoutChoice[static_cast<size_t>(i)].item);
-        if (item != nullptr && mostOf(*item) > 0)
-        {
-            cards.push_back(i);
-        }
-    }
-
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImGuiIO& io = ImGui::GetIO();
     const float dt = std::min(io.DeltaTime, 0.05f);
+    // What there is, and what there was a moment ago, so nothing moves as the last of something goes
+    std::vector<ItemId> cards;
+    for (const ItemId id : Loadouts::Issued(m_items, from))
+    {
+        const int has = LockerHas(id);
+        const auto [card, fresh] = m_loadoutCards.try_emplace(id);
+        LoadoutCard& kept = card->second;
+        if (fresh)
+        {
+            kept.had = has;
+            if (has <= 0 && m_inventory.CountOf(id) <= 0)
+            {
+                m_loadoutCards.erase(card);
+                continue;
+            }
+        }
+        kept.changed = has != kept.had ? 1.0f : std::max(kept.changed - dt / 0.6f, 0.0f);
+        kept.had = has;
+        cards.push_back(id);
+    }
+
     const float s = std::clamp(std::min(viewport->Size.y / 940.0f, viewport->Size.x / 1560.0f), 0.8f, 1.5f);
     constexpr int kColumns = 4;
     const float kCardW = 148.0f * s;
@@ -534,7 +593,7 @@ void PredationGame::DrawLoadoutPanel()
     const float kBar = 16.0f * s; // the scroll bar's strip
     const float kDetailWide = 330.0f * s;
     const float kHead = 54.0f * s;
-    const float kFoot = 176.0f * s;
+    const float kFoot = 214.0f * s;
     const int rows = std::max((static_cast<int>(cards.size()) + kColumns - 1) / kColumns, 1);
     const float gridWide = kColumns * kCardW + (kColumns - 1) * kGap;
     const float contentHigh = static_cast<float>(rows) * (kCardH + kGap) - kGap;
@@ -588,9 +647,8 @@ void PredationGame::DrawLoadoutPanel()
     list->AddLine({at.x, at.y + kHead}, {end.x, at.y + kHead}, IM_COL32(255, 176, 64, 120), 1.0f);
     // Its tabs: the second once the crew has something for a gun aboard
     std::vector<ItemId> guns;
-    for (const int index : cards)
+    for (const ItemId id : cards)
     {
-        const ItemId id = m_loadoutChoice[static_cast<size_t>(index)].item;
         const WeaponDefinition* weapon = armoury ? WeaponOf(id) : nullptr;
         if (weapon != nullptr && std::any_of(m_campaign.gunParts.begin(), m_campaign.gunParts.end(), [&](const std::string& part) { return part.ends_with(":" + weapon->key); }))
         {
@@ -682,18 +740,30 @@ void PredationGame::DrawLoadoutPanel()
         m_loadoutScroll = 0.0f;
     }
     m_loadoutScrolled += (m_loadoutScroll - m_loadoutScrolled) * (1.0f - std::exp(-18.0f * dt));
-    m_loadoutGlow.resize(m_loadoutChoice.size());
     if (std::find(cards.begin(), cards.end(), m_loadoutShown) == cards.end())
     {
-        m_loadoutShown = cards.empty() ? -1 : cards.front();
+        m_loadoutShown = cards.empty() ? kInvalidItem : cards.front();
     }
+    const auto beltSlotOf = [&](ItemId id)
+    {
+        int found = -1;
+        for (int i = 0; i < slots; ++i)
+        {
+            found = !m_inventory.At(i).IsEmpty() && m_inventory.At(i).item == id ? i : found;
+        }
+        return found;
+    };
+    const auto canTake = [&](ItemId id) { return LockerHas(id) > 0 && m_inventory.CanAdd(m_items, id, 1); };
+    const bool dragging = m_invDragging;
     list->PushClipRect({grid.x - 2.0f * s, grid.y - 2.0f * s}, {gridEnd.x + 2.0f * s, gridEnd.y + 2.0f * s}, true);
     const bool overGrid = inside(grid, gridEnd);
     for (int c = 0; c < static_cast<int>(cards.size()); ++c)
     {
-        const int index = cards[static_cast<size_t>(c)];
-        LoadoutPick& pick = m_loadoutChoice[static_cast<size_t>(index)];
-        const ItemDefinition* item = m_items.Get(pick.item);
+        const ItemId id = cards[static_cast<size_t>(c)];
+        LoadoutCard& card = m_loadoutCards[id];
+        const ItemDefinition* item = m_items.Get(id);
+        const int has = card.had;
+        const int mine = m_inventory.CountOf(id);
         const ImVec2 min{grid.x + static_cast<float>(c % kColumns) * (kCardW + kGap), grid.y + static_cast<float>(c / kColumns) * (kCardH + kGap) - m_loadoutScrolled};
         const ImVec2 max{min.x + kCardW, min.y + kCardH};
         if (max.y < grid.y || min.y > gridEnd.y)
@@ -701,33 +771,32 @@ void PredationGame::DrawLoadoutPanel()
             continue;
         }
         const bool over = overGrid && inside(min, max);
-        if (over && m_loadoutShown != index)
+        if (over && !dragging && m_loadoutShown != id)
         {
-            m_loadoutShown = index;
+            m_loadoutShown = id;
             PlayUiTick("UI/hover", 0.25f, 1.0f);
         }
-        const ItemKindLook kind = KindLookOf(pick.item);
+        const ItemKindLook kind = KindLookOf(id);
         const ImVec2 lessMin{min.x + 8.0f * s, max.y - 31.0f * s};
         const ImVec2 lessMax{lessMin.x + 26.0f * s, lessMin.y + 22.0f * s};
         const ImVec2 moreMin{max.x - 34.0f * s, max.y - 31.0f * s};
         const ImVec2 moreMax{moreMin.x + 26.0f * s, moreMin.y + 22.0f * s};
-        const bool canLess = pick.count > 0;
-        const bool canMore = canAdd(pick, *item);
-        if (over && (rightClicked || (clicked && inside(lessMin, lessMax))))
+        const bool canLess = mine > 0;
+        const bool canMore = canTake(id);
+        if (over && !dragging && (rightClicked || (clicked && inside(lessMin, lessMax))))
         {
-            pick.count -= canLess ? 1 : 0;
-            changed = changed || canLess;
+            const bool put = canLess && PutInLocker(beltSlotOf(id), 1);
+            changed = changed || put;
         }
-        else if (over && clicked)
+        else if (over && !dragging && clicked)
         {
-            pick.count += canMore ? 1 : 0;
-            changed = changed || canMore;
+            m_loadoutHeld = canMore ? id : kInvalidItem;
+            m_invPressAt = {mouse.x, mouse.y};
             refused = refused || !canMore;
-            m_loadoutGlow[static_cast<size_t>(index)] = canMore ? 1.6f : m_loadoutGlow[static_cast<size_t>(index)];
         }
-        const bool taken = pick.count > 0;
-        float& glow = m_loadoutGlow[static_cast<size_t>(index)];
-        glow += ((over ? 1.0f : 0.0f) - glow) * (1.0f - std::exp(-14.0f * dt));
+        const bool taken = mine > 0;
+        float& glow = card.glow;
+        glow += ((over || m_loadoutHeld == id ? 1.0f : 0.0f) - glow) * (1.0f - std::exp(-14.0f * dt));
         const auto lit = [&](int a, int b) { return static_cast<int>(std::lround(glm::mix(static_cast<float>(a), static_cast<float>(b), std::clamp(glow, 0.0f, 1.6f)))); };
         // The card: lit while some of it is taken
         list->AddRectFilled(min, max, taken ? IM_COL32(lit(48, 62), lit(37, 48), lit(19, 24), 240) : IM_COL32(lit(23, 36), lit(27, 42), lit(34, 52), 240), 3.0f);
@@ -737,22 +806,30 @@ void PredationGame::DrawLoadoutPanel()
         const ImVec2 plate{min.x + kCardW * 0.5f, min.y + 41.0f * s};
         list->AddRectFilledMultiColor({plate.x - 37.0f * s, plate.y - 34.0f * s}, {plate.x + 37.0f * s, plate.y + 34.0f * s}, IM_COL32(124, 132, 144, 120), IM_COL32(124, 132, 144, 120),
                                       IM_COL32(52, 58, 68, 120), IM_COL32(52, 58, 68, 120));
-        DrawItemIconAt(list, pick.item, glm::vec2(min.x + (kCardW - icon) * 0.5f, min.y + 41.0f * s - icon * 0.5f), icon, 1.0f);
-        if (KitWanted(pick.item))
+        DrawItemIconAt(list, id, glm::vec2(min.x + (kCardW - icon) * 0.5f, min.y + 41.0f * s - icon * 0.5f), icon, has > 0 ? 1.0f : 0.35f);
+        if (KitWanted(id))
         {
             list->AddTriangleFilled({max.x - 24.0f * s, min.y + 1.0f * s}, {max.x - 1.0f * s, min.y + 1.0f * s}, {max.x - 1.0f * s, min.y + 24.0f * s}, kGold);
         }
         middled(min.x, kCardW, min.y + 82.0f * s, base, taken || over ? kInk : IM_COL32(170, 176, 186, 255), item->name);
-        // How many are taken, large, of how many there are
+        // How many are on the belt, and how many the locker has left
+        if (taken)
         {
-            const std::string count = std::to_string(pick.count);
-            const std::string of = unlimited ? std::string() : " / " + std::to_string(mostOf(*item));
+            const std::string count = "x" + std::to_string(mine);
+            const ImVec2 size = ImGui::CalcTextSize(count.c_str());
+            list->AddRectFilled({min.x + 8.0f * s, min.y + 6.0f * s}, {min.x + 18.0f * s + size.x, min.y + 8.0f * s + size.y}, kGold, 2.0f);
+            list->AddText({min.x + 13.0f * s, min.y + 7.0f * s}, IM_COL32(20, 14, 4, 255), count.c_str());
+        }
+        if (!unlimited)
+        {
+            const std::string count = std::to_string(has);
             const float big = base * 1.35f;
             const float countWide = font->CalcTextSizeA(big, FLT_MAX, 0.0f, count.c_str()).x;
-            const float ofWide = ImGui::CalcTextSize(of.c_str()).x;
-            const float x = min.x + (kCardW - countWide - ofWide) * 0.5f;
-            list->AddText(font, big, {x, max.y - 31.0f * s}, taken ? kGold : kMuted, count.c_str());
-            list->AddText({x + countWide, max.y - 31.0f * s + big - base - 1.0f * s}, kMuted, of.c_str());
+            const float leftWide = ImGui::CalcTextSize(" LEFT").x;
+            const float x = min.x + (kCardW - countWide - leftWide) * 0.5f;
+            const ImU32 ink = has <= 0 ? IM_COL32(230, 100, 80, 255) : ImGui::ColorConvertFloat4ToU32({glm::mix(0.89f, 1.0f, card.changed), glm::mix(0.9f, 0.69f, card.changed), glm::mix(0.93f, 0.25f, card.changed), 1.0f});
+            list->AddText(font, big, {x, max.y - 31.0f * s}, ink, count.c_str());
+            list->AddText({x + countWide, max.y - 31.0f * s + big - base - 1.0f * s}, kMuted, " LEFT");
         }
         const auto button = [&](ImVec2 bmin, ImVec2 bmax, bool plus, bool enabled)
         {
@@ -766,8 +843,8 @@ void PredationGame::DrawLoadoutPanel()
                 list->AddRectFilled({mid.x - 1.0f * s, mid.y - 5.0f * s}, {mid.x + 1.0f * s, mid.y + 5.0f * s}, ink);
             }
         };
-        button(lessMin, lessMax, false, pick.count > 0);
-        button(moreMin, moreMax, true, canAdd(pick, *item));
+        button(lessMin, lessMax, false, canLess);
+        button(moreMin, moreMax, true, canMore);
     }
     list->PopClipRect();
     if (cards.empty())
@@ -780,16 +857,14 @@ void PredationGame::DrawLoadoutPanel()
     const ImVec2 detailEnd{end.x - kPad, gridEnd.y};
     list->AddRectFilled(detail, detailEnd, IM_COL32(14, 17, 22, 220), 3.0f);
     list->AddRect(detail, detailEnd, kLine, 3.0f);
-    if (m_loadoutShown >= 0)
+    if (const ItemDefinition* item = m_items.Get(m_loadoutShown); item != nullptr && m_loadoutShown != kInvalidItem)
     {
-        const LoadoutPick& shown = m_loadoutChoice[static_cast<size_t>(m_loadoutShown)];
-        const ItemDefinition* item = m_items.Get(shown.item);
-        const ItemKindLook kind = KindLookOf(shown.item);
+        const ItemKindLook kind = KindLookOf(m_loadoutShown);
         const float kPicture = 150.0f * s;
         const ImVec2 backEnd{detailEnd.x - 1.0f * s, detail.y + kPicture + 14.0f * s};
         list->AddRectFilledMultiColor({detail.x + 1.0f * s, detail.y + 1.0f * s}, backEnd, IM_COL32(104, 112, 124, 200), IM_COL32(104, 112, 124, 200),
                                       IM_COL32(40, 46, 55, 200), IM_COL32(40, 46, 55, 200));
-        DrawItemIconAt(list, shown.item, glm::vec2(detail.x + (kDetailWide - kPicture) * 0.5f, detail.y + 7.0f * s), kPicture, 1.0f);
+        DrawItemIconAt(list, m_loadoutShown, glm::vec2(detail.x + (kDetailWide - kPicture) * 0.5f, detail.y + 7.0f * s), kPicture, 1.0f);
         list->AddRectFilled({detail.x + 1.0f * s, backEnd.y}, {detailEnd.x - 1.0f * s, backEnd.y + 2.0f * s}, kind.colour);
         float y = backEnd.y + 14.0f * s;
         const float nameFit = std::min(1.0f, (kDetailWide - 32.0f * s) / std::max(font->CalcTextSizeA(base * 1.45f, FLT_MAX, 0.0f, item->name.c_str()).x, 1.0f));
@@ -814,20 +889,20 @@ void PredationGame::DrawLoadoutPanel()
             list->AddLine({detail.x + 16.0f * s, y + base + 4.0f * s}, {detailEnd.x - 16.0f * s, y + base + 4.0f * s}, IM_COL32(60, 66, 76, 140));
             y += base + 9.0f * s;
         };
-        if (KitWanted(shown.item))
+        if (KitWanted(m_loadoutShown))
         {
             row("FOR THIS MISSION", "YES", kGold);
         }
         if (!unlimited)
         {
-            row(armoury ? "ABOARD" : "MOST YOU MAY TAKE", std::to_string(mostOf(*item)), kInk);
+            row(armoury ? "IN THE LOCKER" : "MOST YOU MAY TAKE", std::to_string(armoury ? LockerHas(m_loadoutShown) : item->loadoutMax), kInk);
         }
         if (const WeaponDefinition* weapon = m_weaponData.Get(m_weaponData.ForItem(item->key)))
         {
             row("LOADED", std::to_string(weapon->magazineSize) + " + " + std::to_string(weapon->reserveOnPickup), kInk);
             if (armoury)
             {
-                const int rounds = std::max(stock[Armoury::AmmoKey(item->key)], 0);
+                const int rounds = std::max(Stock()[Armoury::AmmoKey(item->key)], 0);
                 row("ROUNDS ABOARD", std::to_string(rounds), rounds > 0 ? kInk : IM_COL32(230, 100, 80, 255));
             }
             for (const WeaponFitting& fitting : m_weaponData.Fittings())
@@ -847,89 +922,135 @@ void PredationGame::DrawLoadoutPanel()
         }
     }
 
-    // The belt as it would be, along the foot
-    const float beltY = gridEnd.y + 40.0f * s;
-    const int used = usedNow();
+    // The belt itself, along the foot
+    const float beltY = gridEnd.y + 44.0f * s;
+    int target = -1; // the slot under the pointer
     {
-        const float kBox = 58.0f * s;
-        list->AddText({grid.x, beltY - 22.0f * s}, kMuted, "BELT");
-        const std::string full = std::to_string(used + kept) + " / " + std::to_string(slots);
-        list->AddText({grid.x + ImGui::CalcTextSize("BELT").x + 12.0f * s, beltY - 22.0f * s}, used + kept >= slots ? kGold : kInk, full.c_str());
-        struct Held
-        {
-            ItemId item = kInvalidItem;
-            int count = 0;
-            int pick = -1; // among the choices
-        };
-        std::vector<Held> belt;
+        int used = 0;
         for (int i = 0; i < slots; ++i)
         {
-            const Inventory::Slot& slot = m_inventory.At(i);
-            const ItemDefinition* own = m_items.Get(slot.item);
-            if (!slot.IsEmpty() && own != nullptr && own->loadoutMax <= 0 && !unlimited)
-            {
-                belt.push_back({slot.item, slot.count, -1});
-            }
+            used += m_inventory.At(i).IsEmpty() ? 0 : 1;
         }
-        for (int i = 0; i < static_cast<int>(m_loadoutChoice.size()); ++i)
-        {
-            const LoadoutPick& pick = m_loadoutChoice[static_cast<size_t>(i)];
-            const ItemDefinition* own = m_items.Get(pick.item);
-            for (int left = pick.count; own != nullptr && left > 0; left -= std::max(own->maxStack, 1))
-            {
-                belt.push_back({pick.item, std::min(left, std::max(own->maxStack, 1)), i});
-            }
-        }
-        const float each = std::min(kBox + 8.0f * s, (end.x - kPad - grid.x) / static_cast<float>(std::max(slots, 1)));
+        list->AddText({grid.x, beltY - 24.0f * s}, kMuted, "BELT");
+        const std::string full = std::to_string(used) + " / " + std::to_string(slots);
+        list->AddText({grid.x + ImGui::CalcTextSize("BELT").x + 12.0f * s, beltY - 24.0f * s}, used >= slots ? kGold : kInk, full.c_str());
+        const float each = std::min(96.0f * s, (end.x - kPad - grid.x) / static_cast<float>(std::max(slots, 1)));
         const float box = each - 8.0f * s;
         for (int i = 0; i < slots; ++i)
         {
+            const Inventory::Slot held = m_inventory.At(i);
             const ImVec2 min{grid.x + static_cast<float>(i) * each, beltY};
             const ImVec2 max{min.x + box, min.y + box};
-            const Held held = i < static_cast<int>(belt.size()) ? belt[static_cast<size_t>(i)] : Held{};
-            const bool mine = held.pick >= 0;
-            const bool over = mine && inside(min, max);
-            list->AddRectFilled(min, max, mine ? (over ? IM_COL32(70, 54, 26, 240) : IM_COL32(48, 37, 19, 240)) : IM_COL32(20, 24, 30, 240), 3.0f);
-            list->AddRect(min, max, mine ? kGold : kLine, 3.0f, 0, mine ? 1.5f : 1.0f);
-            if (held.item == kInvalidItem)
+            const bool over = inside(min, max);
+            target = over ? i : target;
+            const bool filled = !held.IsEmpty();
+            const bool goes = filled && LockerTakes(held.item);
+            const bool lifted = dragging && i == m_invPressed;
+            const bool wanted = dragging && over && i != m_invPressed;
+            list->AddRectFilled(min, max, wanted ? IM_COL32(255, 176, 64, 60) : goes ? (over ? IM_COL32(70, 54, 26, 240) : IM_COL32(48, 37, 19, 240)) : IM_COL32(20, 24, 30, 240), 3.0f);
+            list->AddRect(min, max, wanted || goes ? kGold : kLine, 3.0f, 0, wanted ? 2.0f : goes ? 1.5f : 1.0f);
+            list->AddText({min.x + 5.0f * s, min.y + 3.0f * s}, IM_COL32(150, 156, 168, 200), std::to_string(i + 1).c_str());
+            if (!filled)
             {
                 continue;
             }
-            DrawItemIconAt(list, held.item, glm::vec2(min.x + 3.0f * s, min.y + 3.0f * s), box - 6.0f * s, mine ? 1.0f : 0.55f);
-            if (held.count > 1)
+            if (over && !dragging)
             {
-                const std::string count = std::to_string(held.count);
-                list->AddText({max.x - 5.0f * s - ImGui::CalcTextSize(count.c_str()).x, max.y - base - 3.0f * s}, kInk, count.c_str());
+                m_loadoutShown = held.item;
             }
-            if (over && (clicked || rightClicked))
+            if (!lifted)
             {
-                m_loadoutChoice[static_cast<size_t>(held.pick)].count -= held.count;
-                changed = true;
+                DrawItemIconAt(list, held.item, glm::vec2(min.x + 8.0f * s, min.y + 8.0f * s), box - 16.0f * s, goes ? 1.0f : 0.6f);
+                if (held.count > 1)
+                {
+                    const std::string count = "x" + std::to_string(held.count);
+                    list->AddText({max.x - 5.0f * s - ImGui::CalcTextSize(count.c_str()).x, max.y - base - 3.0f * s}, kInk, count.c_str());
+                }
+            }
+            if (over && clicked)
+            {
+                m_invPressed = i;
+                m_invPressAt = {mouse.x, mouse.y};
+            }
+            if (over && rightClicked)
+            {
+                const bool put = PutInLocker(i, held.count);
+                changed = changed || put;
+                refused = refused || !put;
             }
         }
     }
 
-    // The buttons
-    const bool take = bigButton({end.x - kPad - 180.0f * s, buttonsY}, 180.0f, "TAKE KIT", true);
-    const bool cancel = bigButton({end.x - kPad - 180.0f * s - 12.0f * s - 120.0f * s, buttonsY}, 120.0f, "CANCEL", false);
-    const bool clear = bigButton({grid.x, buttonsY}, 120.0f, "CLEAR", false);
-    const bool anyWanted = std::any_of(cards.begin(), cards.end(), [&](int index) { return KitWanted(m_loadoutChoice[static_cast<size_t>(index)].item); });
-    const bool forMission = anyWanted && bigButton({grid.x + 132.0f * s, buttonsY}, 170.0f, "MISSION KIT", false);
-    if (clear || forMission)
+    // Dragged off a card onto the belt, or off the belt back into the locker
+    if ((m_invPressed >= 0 || m_loadoutHeld != kInvalidItem) && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+        (std::abs(mouse.x - m_invPressAt.x) > 6.0f * s || std::abs(mouse.y - m_invPressAt.y) > 6.0f * s))
     {
-        for (LoadoutPick& pick : m_loadoutChoice)
+        m_invDragging = true;
+    }
+    if (m_invDragging)
+    {
+        const ItemId lifted = m_loadoutHeld != kInvalidItem ? m_loadoutHeld : m_invPressed >= 0 && m_invPressed < slots ? m_inventory.At(m_invPressed).item : kInvalidItem;
+        ImDrawList* front = ImGui::GetForegroundDrawList();
+        const float size = 82.0f * s;
+        const ImVec2 min{mouse.x - size * 0.5f, mouse.y - size * 0.5f};
+        front->AddRectFilled(min, {min.x + size, min.y + size}, IM_COL32(30, 34, 42, 200), 3.0f);
+        front->AddRect(min, {min.x + size, min.y + size}, kGold, 3.0f, 0, 1.5f);
+        DrawItemIconAt(front, lifted, glm::vec2(min.x, min.y), size, 0.95f);
+        if (m_invPressed >= 0 && overGrid && LockerTakes(lifted))
         {
-            pick.count = 0;
+            list->AddRect({grid.x - 4.0f * s, grid.y - 4.0f * s}, {gridEnd.x + 4.0f * s, gridEnd.y + 4.0f * s}, kGold, 3.0f, 0, 2.0f);
         }
-        for (LoadoutPick& pick : m_loadoutChoice)
+    }
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+    {
+        if (m_loadoutHeld != kInvalidItem && (!m_invDragging || target >= 0))
         {
-            const ItemDefinition* wanted = m_items.Get(pick.item);
-            if (forMission && wanted != nullptr && KitWanted(pick.item) && canAdd(pick, *wanted))
+            const bool took = TakeFromLocker(m_loadoutHeld, 1, m_invDragging ? target : -1);
+            changed = changed || took;
+            refused = refused || !took;
+        }
+        else if (m_invPressed >= 0 && (!m_invDragging || overGrid))
+        {
+            // A click on it, or let go of over the locker's own
+            const bool put = m_invPressed < slots && PutInLocker(m_invPressed, m_inventory.At(m_invPressed).count);
+            changed = changed || put;
+            refused = refused || !put;
+        }
+        else if (m_invPressed >= 0 && target >= 0 && target != m_invPressed)
+        {
+            MoveInventorySlot(m_invPressed, target);
+            changed = true;
+        }
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+    {
+        m_loadoutHeld = kInvalidItem;
+        m_invPressed = -1;
+        m_invDragging = false;
+    }
+
+    // The buttons
+    const bool done = bigButton({end.x - kPad - 180.0f * s, buttonsY}, 180.0f, "DONE", true);
+    if (bigButton({grid.x, buttonsY}, 170.0f, "PUT ALL BACK", false))
+    {
+        for (int i = 0; i < slots; ++i)
+        {
+            const bool put = PutInLocker(i, m_inventory.At(i).count);
+            changed = changed || put;
+        }
+    }
+    const bool anyWanted = std::any_of(cards.begin(), cards.end(), [&](ItemId id) { return KitWanted(id); });
+    if (anyWanted && bigButton({grid.x + 182.0f * s, buttonsY}, 170.0f, "MISSION KIT", false))
+    {
+        for (const ItemId id : cards)
+        {
+            if (KitWanted(id) && m_inventory.CountOf(id) <= 0)
             {
-                pick.count = 1;
+                const bool took = TakeFromLocker(id, 1);
+                changed = changed || took;
+                refused = refused || !took;
             }
         }
-        changed = true;
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
@@ -937,24 +1058,13 @@ void PredationGame::DrawLoadoutPanel()
     {
         PlayNamed("UI/click", m_renderEye, 0.6f, 1.0f, false);
     }
-    else if (refused || cancel)
+    else if (refused)
     {
         PlayNamed("UI/back", m_renderEye, 0.5f, 1.0f, false);
     }
-    if (take)
+    if (done)
     {
-        Loadout kit;
-        for (const LoadoutPick& pick : m_loadoutChoice)
-        {
-            if (pick.count > 0)
-            {
-                kit.push_back(pick);
-            }
-        }
-        DrawKit(kit);
-    }
-    if (take || cancel)
-    {
+        PlayNamed("UI/click", m_renderEye, 0.6f, 1.0f, false);
         CloseLoadout();
     }
 }

@@ -15,7 +15,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 90;
+inline constexpr uint16_t kProtocolVersion = 91;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -139,6 +139,8 @@ enum class WorldEventKind : uint8_t
     PowerCut,
     // Somebody's hand put out to something they used, at `position`, holding it as `item` says (WorkGrip)
     Reached,
+    // Out of the loadout locker to whoever asked, or back to them (`flag` for what they asked for, none of it when `other` is 0)
+    LockerGave,
     Count
 };
 
@@ -188,27 +190,19 @@ struct ItemUseMessage
 void WriteItemUse(BitWriter& writer, const ItemUseMessage& message);
 bool ReadItemUse(BitReader& reader, ItemUseMessage& out);
 
-// A kit drawn at the loadout locker
-struct LoadoutMessage
+// Something asked for at, or put back in, the loadout locker
+struct LockerMessage
 {
-    static constexpr size_t kMaxPicks = 15;
-    struct Pick
-    {
-        uint16_t item = 0;
-        uint8_t count = 0;
-    };
-    std::vector<Pick> picks;
-    // The rounds handed back in the weapons that went back into the armoury, by the weapon's item
-    static constexpr size_t kMaxBack = 4;
-    struct Back
-    {
-        uint16_t item = 0;
-        uint16_t rounds = 0;
-    };
-    std::vector<Back> back;
+    uint16_t item = 0;
+    uint8_t count = 0;
+    bool back = false; // put back, not taken
+    // What a weapon put back has in it
+    uint16_t rounds = 511;
+    uint16_t reserve = 511;
+    uint8_t side = 15;
 };
-void WriteLoadout(BitWriter& writer, const LoadoutMessage& message);
-bool ReadLoadout(BitReader& reader, LoadoutMessage& out);
+void WriteLocker(BitWriter& writer, const LockerMessage& message);
+bool ReadLocker(BitReader& reader, LockerMessage& out);
 
 // A document too big for one message (the campaign, as JSON), in parts
 enum class DocumentKind : uint8_t

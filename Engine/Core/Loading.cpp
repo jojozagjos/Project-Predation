@@ -42,6 +42,11 @@ bool LoadingSliced()
     return SlicedWork::Inside();
 }
 
+bool LoadingHeld()
+{
+    return std::this_thread::get_id() == g_thread && !SlicedWork::Inside();
+}
+
 void SetLoadingPulse(void (*pulse)(void* context), void* context)
 {
     g_pulse = pulse;

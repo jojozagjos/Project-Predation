@@ -153,7 +153,7 @@ TEST_CASE("An upgrade is fitted a tier at a time for credits, samples from the h
     CHECK(campaign.cargo.count("res_helium3") == 0); // All six used
 }
 
-TEST_CASE("The locker draws out of the armoury: handed back first, held to what there is, weapons loaded from its rounds", "[armoury]")
+TEST_CASE("A weapon out of the armoury is loaded from its rounds, and what is left in it goes back", "[armoury]")
 {
     ItemDatabase items;
     REQUIRE(items.LoadFromFile(kData / "items.json"));
@@ -164,41 +164,18 @@ TEST_CASE("The locker draws out of the armoury: handed back first, held to what 
     const WeaponDefinition* pistol = weapons.Get(weapons.ForItem("sidearm"));
     REQUIRE(pistol != nullptr);
 
-    std::map<std::string, int> stock{{"medkit", 1}, {"sidearm", 1}, {Armoury::AmmoKey("sidearm"), pistol->magazineSize + 5}};
-    Inventory inventory;
-    // Two wanted, one there
-    Loadout kit = Armoury::Within(items, stock, {{medkit, 2}, {sidearm, 1}});
-    const Loadout drawn = Loadouts::Draw(items, inventory, kit);
-    Armoury::Issue(stock, items, weapons, inventory, drawn);
-    CHECK(inventory.CountOf(medkit) == 1);
-    CHECK(stock["medkit"] == 0);
-    CHECK(stock["sidearm"] == 0);
-    // The pistol's magazine full, five spare
-    int slot = -1;
-    for (int i = 0; i < inventory.SlotCount(); ++i)
-    {
-        slot = inventory.At(i).item == sidearm ? i : slot;
-    }
-    REQUIRE(slot >= 0);
-    CHECK(inventory.At(slot).rounds == pistol->magazineSize);
-    CHECK(inventory.At(slot).reserve == 5);
+    // The magazine full, five spare
+    std::map<std::string, int> stock{{"medkit", 0}, {"sidearm", 0}, {Armoury::AmmoKey("sidearm"), pistol->magazineSize + 5}};
+    const Armoury::Load load = Armoury::LoadWeapon(stock, "sidearm", pistol->magazineSize, pistol->reserveOnPickup);
+    CHECK(load.rounds == pistol->magazineSize);
+    CHECK(load.reserve == 5);
     CHECK(stock[Armoury::AmmoKey("sidearm")] == 0);
 
     // Three shots fired, then all of it handed back
-    inventory.SetSlotAmmo(slot, pistol->magazineSize - 3, 5);
-    Armoury::HandBack(stock, items, weapons, inventory);
-    CHECK(stock["medkit"] == 1);
+    Armoury::HandBack(stock, items, {{sidearm, 1}, {medkit, 2}}, {{sidearm, load.rounds - 3 + load.reserve}});
+    CHECK(stock["medkit"] == 2);
     CHECK(stock["sidearm"] == 1);
     CHECK(stock[Armoury::AmmoKey("sidearm")] == pistol->magazineSize + 2);
-
-    // The host's way, for somebody else
-    std::map<std::string, int> host{{"medkit", 1}, {"sidearm", 1}, {Armoury::AmmoKey("sidearm"), 0}};
-    Armoury::HandBack(host, items, {{sidearm, 1}}, {{sidearm, 7}});
-    CHECK(host["sidearm"] == 2);
-    CHECK(host[Armoury::AmmoKey("sidearm")] == 7);
-    Armoury::Issue(host, items, weapons, Loadout{{sidearm, 1}});
-    CHECK(host["sidearm"] == 1);
-    CHECK(host[Armoury::AmmoKey("sidearm")] == 0);
 }
 
 TEST_CASE("Something big takes both hands: one at a time; and the belt grows with the webbing, keeping what is on it", "[armoury][inventory]")

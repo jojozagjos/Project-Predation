@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -443,6 +444,68 @@ TEST_CASE("Walking, feet stay on the ground while planted and keep up with the b
     }
     // Eight metres walked, and no foot left more than a body length behind
     CHECK(furthest < anatomy.OverallLength() + 0.5f);
+}
+
+TEST_CASE("Creatures carry themselves their own ways: how they walk, stand and are startled", "[creature][rig]")
+{
+    std::set<int> starts;
+    int pacing = 0;
+    float lowest = 1.0f;
+    float highest = -1.0f;
+    float shortest = 9.0f;
+    float longest = 0.0f;
+    for (uint32_t seed = 1; seed <= 60; ++seed)
+    {
+        const CreatureManner manner = CreatureManner::FromSeed(seed);
+        starts.insert(static_cast<int>(manner.start));
+        pacing += manner.paces ? 1 : 0;
+        lowest = std::min(lowest, manner.carriage);
+        highest = std::max(highest, manner.carriage);
+        shortest = std::min(shortest, manner.stepLift);
+        longest = std::max(longest, manner.stepLift);
+        CHECK(CreatureManner::FromSeed(seed).carriage == manner.carriage);
+    }
+    CHECK(starts.size() == 4);
+    CHECK(pacing > 8);
+    CHECK(pacing < 40);
+    CHECK(highest - lowest > 0.5f);
+    CHECK(longest > shortest * 1.8f);
+
+    // Startled, its head goes somewhere, and it is back as it was within two seconds
+    for (uint32_t seed = 1; seed <= 12; ++seed)
+    {
+        const CreatureAnatomy anatomy = CreatureAnatomy::FromSeed(seed);
+        const CreatureSkin skin = CreatureSkin::Build(anatomy);
+        const auto head = [&](bool startled)
+        {
+            CreatureRig rig;
+            rig.Init(anatomy, skin, glm::vec3(0.0f), 0.0f);
+            RigInput input;
+            input.dt = 1.0f / 60.0f;
+            std::vector<glm::vec3> path;
+            for (int i = 0; i < 300; ++i)
+            {
+                if (startled && i == 60)
+                {
+                    rig.Startle(1.0f);
+                }
+                input.time += input.dt;
+                rig.Update(input);
+                path.push_back(glm::vec3(rig.Bones()[static_cast<size_t>(skin.head)][3]));
+            }
+            return path;
+        };
+        const std::vector<glm::vec3> calm = head(false);
+        const std::vector<glm::vec3> started = head(true);
+        float most = 0.0f;
+        for (size_t i = 60; i < 130; ++i)
+        {
+            most = std::max(most, glm::distance(calm[i], started[i]));
+        }
+        INFO("seed " << seed << " moved " << most);
+        CHECK(most > 0.01f * anatomy.OverallLength());
+        CHECK(glm::distance(calm.back(), started.back()) < 0.03f * anatomy.OverallLength());
+    }
 }
 
 TEST_CASE("The head turns towards what it is looking at, within what a neck can do", "[creature][rig]")

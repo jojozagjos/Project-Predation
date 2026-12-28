@@ -324,4 +324,173 @@ def dome():
             p.box("DarkSteel", (-1.1, -0.06, -0.05), (1.1, 0.06, 0.2), 0.01)
     return p
 
-export([lambda: [unit("roof_unit_a", 2.2, 1.35, 1.5, 1, 401), unit("roof_unit_b", 4.4, 1.45, 1.7, 2, 402)], lambda: [vent(), turbine(), gooseneck(), stack(), mast(), dish(), dome()]], "roof")
+# On its walls: each with its back on z 0, out towards -z
+
+def downpipe():
+    """A storey of pipe (3.6 m) on two brackets, its head under the parapet, its shoe on the ground."""
+    a = Prop("wall_pipe", 421)
+    a.cyl("DarkSteel", (0, 1.8, -0.11), 0.055, 3.6, "y", 18)
+    a.lathe("DarkSteel", [(0.05, 1.74), (0.066, 1.74), (0.068, 1.76), (0.068, 1.85), (0.066, 1.87), (0.05, 1.87)], (0, 0, -0.11), "y", 20)
+    for y in (0.6, 2.9):
+        a.lathe("Steel", [(0.053, y - 0.022), (0.061, y - 0.022), (0.061, y + 0.022), (0.053, y + 0.022)], (0, 0, -0.11), "y", 20)
+        a.box("Steel", (-0.012, y - 0.02, -0.056), (0.012, y + 0.02, -0.004), 0.002)
+        a.box("Steel", (-0.045, y - 0.05, -0.008), (0.045, y + 0.05, 0.002), 0.003)
+        for x in (-0.03, 0.03):
+            a.bolt("DarkSteel", (x, y + 0.032, -0.009), "z", 0.008, 0.007)
+    b = Prop("wall_pipe_head", 422)
+    b.prism("DarkSteel", [(-0.02, 0.36), (-0.27, 0.36), (-0.27, 0.16), (-0.18, 0.0), (-0.045, 0.0), (-0.02, 0.08)], "x", -0.17, 0.17, 0.006, 2)
+    b.box("DarkSteel", (-0.185, 0.335, -0.285), (0.185, 0.365, 0.002), 0.006, 2)
+    b.box("DarkSteel", (-0.1, 0.16, -0.03), (0.1, 0.33, 0.05), 0.004)
+    b.cyl("DarkSteel", (0, -0.02, -0.11), 0.068, 0.06, "y", 20, bevel=0.004)
+    c = Prop("wall_pipe_shoe", 423)
+    c.tube("DarkSteel", [(0, 0.4, -0.11), (0, 0.16, -0.11), (0, 0.07, -0.27)], 0.058, 16, bend=0.08)
+    c.lathe("DarkSteel", [(0.05, 0.34), (0.069, 0.34), (0.071, 0.36), (0.071, 0.42), (0.05, 0.42)], (0, 0, -0.11), "y", 20)
+    c.box("Rubble", (-0.2, -0.05, -0.56), (0.2, 0.03, -0.01), 0.012, 2, tint=(1.3, 1.3, 1.3))
+    return [a, b, c]
+
+def hood():
+    """Over a window 1 m wide (the game stretches it): folded sheet, falling away from the wall, on two gallows."""
+    p = Prop("wall_hood", 424)
+    p.prism("DarkSteel", [(0.0, 0.15), (-0.03, 0.15), (-0.36, 0.03), (-0.36, -0.015), (-0.348, -0.015), (-0.348, 0.018), (-0.03, 0.135), (0.0, 0.135)], "x", -0.56, 0.56, 0.0)
+    p.box("DarkSteel", (-0.56, 0.135, -0.012), (0.56, 0.22, 0.0), 0.002)
+    for s in (-1, 1):
+        p.prism("DarkSteel", [(0.0, 0.14), (-0.33, 0.026), (-0.33, 0.012), (0.0, -0.06)], "x", s * 0.545 - 0.006, s * 0.545 + 0.006, 0.0)
+    for x in (-0.4, 0.0, 0.4):
+        p.bolt("Steel", (x, 0.185, -0.013), "z", 0.009, 0.006)
+    return p
+
+def louvre():
+    """A vent through a wall, its blades down against the rain."""
+    p = Prop("wall_louvre", 425)
+    w, h = 1.1, 0.7
+    for s in (-1, 1):
+        p.box("Enamel", (s * (w / 2 - 0.03) - 0.03, 0, -0.07), (s * (w / 2 - 0.03) + 0.03, h, 0.01), 0.004, 2, tint=PALE)
+        p.box("Enamel", (-w / 2 + 0.06, h / 2 + s * (h / 2 - 0.03) - 0.03, -0.069), (w / 2 - 0.06, h / 2 + s * (h / 2 - 0.03) + 0.03, 0.01), 0.004, 2, tint=PALE)
+        for y in (0.03, h - 0.03):
+            p.bolt("Steel", (s * (w / 2 - 0.03), y, -0.071), "z", 0.009, 0.006)
+    p.box("DarkPlastic", (-w / 2 + 0.05, 0.05, -0.012), (w / 2 - 0.05, h - 0.05, 0.004), 0)
+    for k in range(8):
+        y = 0.105 + k * 0.071
+        p.prism("Enamel", [(-0.012, y + 0.03), (-0.062, y - 0.022), (-0.062, y - 0.032), (-0.012, y + 0.02)], "x", -w / 2 + 0.055, w / 2 - 0.055, 0.0, tint=PALE)
+    p.box("Enamel", (-0.012, 0.055, -0.058), (0.012, h - 0.055, -0.01), 0.0, tint=PALE)
+    return p
+
+def condenser():
+    """A cooler hung on a wall on two brackets, its pipes into it."""
+    p = Prop("wall_cooler", 426)
+    for s in (-1, 1):
+        p.prism("DarkSteel", [(0.002, -0.32), (0.002, 0.0), (-0.52, 0.0), (-0.52, -0.035), (-0.04, -0.32)], "x", s * 0.3 - 0.004, s * 0.3 + 0.004, 0.0)
+        p.box("DarkSteel", (s * 0.3 - 0.022, -0.004, -0.52), (s * 0.3 + 0.022, 0.004, 0.0), 0.0)
+        p.box("DarkSteel", (s * 0.3 - 0.03, -0.34, -0.006), (s * 0.3 + 0.03, 0.05, 0.002), 0.002)
+        for z in (-0.16, -0.42):
+            p.cyl("DarkPlastic", (s * 0.3, 0.02, z), 0.024, 0.036, "y", 14)
+    p.box("Enamel", (-0.44, 0.036, -0.47), (0.44, 0.68, -0.11), 0.018, 3, tint=PALE)
+    p.box("Enamel", (-0.455, 0.655, -0.482), (0.455, 0.69, -0.098), 0.01, 2, tint=PALE)
+    x, y, r = -0.1, 0.355, 0.25
+    p.cyl("DarkPlastic", (x, y, -0.471), r, 0.008, "z", 36)
+    for k in range(4):
+        with p.at((x, y, -0.476), roll=k * 90 + 20):
+            p.box("DarkSteel", (0.05, -0.05, -0.002), (r - 0.03, 0.05, 0.002), 0.001)
+    p.cyl("DarkSteel", (x, y, -0.482), 0.05, 0.016, "z", 18, bevel=0.004)
+    for q in (0.25, 0.42, 0.59, 0.76, 0.93):
+        p.tube("Steel", [(x + r * q * math.cos(2 * math.pi * k / 28), y + r * q * math.sin(2 * math.pi * k / 28), -0.496) for k in range(28)], 0.0035, 5, closed=True)
+    for k in range(4):
+        with p.at((x, y, -0.4965), roll=k * 45):
+            p.box("Steel", (-r - 0.012, -0.004, -0.003), (r + 0.012, 0.004, 0.003), 0.001)
+    for k in range(4):
+        a = math.pi * (k + 0.5) / 2
+        p.cyl("Steel", (x + (r + 0.006) * math.cos(a), y + (r + 0.006) * math.sin(a), -0.482), 0.007, 0.032, "z", 8)
+    for k in range(9):
+        p.box("DarkPlastic", (0.215, 0.14 + k * 0.048, -0.4725), (0.38, 0.158 + k * 0.048, -0.4695), 0.0)
+    for k, q in ((0, 0.2), (1, 0.27)):
+        p.tube("DarkPlastic" if k else "Steel", [(0.43, q, -0.25), (0.52, q, -0.25), (0.52, q + 0.16 + k * 0.07, -0.25), (0.52, q + 0.16 + k * 0.07, 0.03)], 0.016, 10, bend=0.05)
+    p.box("Enamel", (0.47, 0.33, -0.02), (0.57, 0.53, 0.004), 0.006, 2, tint=PALE)
+    return p
+
+def duct():
+    """A run of ducting across a roof, 4 m long along x, on its feet, turned down through it at both ends."""
+    p = Prop("roof_duct", 428)
+    r = 0.24
+    p.tube("Steel", [(-2.0, -0.02, 0), (-2.0, 0.72, 0), (2.0, 0.72, 0), (2.0, -0.02, 0)], r, 28, bend=0.42)
+    for x in (-1.1, 0.0, 1.1):
+        p.lathe("Steel", [(r - 0.01, x - 0.03), (r + 0.022, x - 0.03), (r + 0.028, x - 0.01), (r + 0.028, x + 0.01), (r + 0.022, x + 0.03), (r - 0.01, x + 0.03)], (0, 0.72, 0), "x", 28)
+    for x in (-0.6, 0.6):
+        for s in (-1, 1):
+            p.box("DarkSteel", (x - 0.025, 0.04, s * 0.29 - 0.02), (x + 0.025, 0.76, s * 0.29 + 0.02), 0.003)
+            p.box("DarkPlastic", (x - 0.13, 0.0, s * 0.29 - 0.1), (x + 0.13, 0.05, s * 0.29 + 0.1), 0.01)
+        p.box("DarkSteel", (x - 0.025, 0.44, -0.3), (x + 0.025, 0.49, 0.3), 0.003)
+    for s in (-1, 1):
+        with p.at((s * 2.0, 0, 0)):
+            flashing(p, r)
+    return p
+
+def hatch():
+    """The way up onto a roof: its lid shut on its kerb, grab rails either side of it."""
+    p = Prop("roof_hatch", 429)
+    p.box("Enamel", (-0.5, 0.0, -0.5), (0.5, 0.36, 0.5), 0.014, 2, tint=PALE)
+    p.box("Enamel", (-0.56, 0.35, -0.56), (0.56, 0.44, 0.56), 0.02, 3, tint=PALE)
+    p.prism("Enamel", [(-0.5, 0.435), (0.5, 0.435), (0.38, 0.475), (-0.38, 0.475)], "z", -0.44, 0.44, 0.006, 2, tint=PALE)
+    for x in (-0.3, 0.3):
+        p.cyl("Steel", (x, 0.4, 0.575), 0.018, 0.16, "x", 14, bevel=0.003)
+        p.box("Steel", (x - 0.06, 0.24, 0.496), (x + 0.06, 0.4, 0.572), 0.004)
+    p.box("DarkSteel", (-0.05, 0.28, -0.585), (0.05, 0.42, -0.55), 0.005)
+    p.handle("Steel", (-0.12, 0.475, -0.3), (0.12, 0.475, -0.3), (0, 0.06, 0), 0.01)
+    for s in (-1, 1):
+        p.tube("Paint", [(s * 0.62, 0.0, -0.62), (s * 0.62, 1.05, -0.62), (s * 0.62, 1.05, 0.5), (s * 0.62, 0.0, 0.5)], 0.021, 12, bend=0.12)
+        p.tube("Paint", [(s * 0.62, 0.55, -0.62), (s * 0.62, 0.55, 0.5)], 0.016, 10)
+        for z in (-0.62, 0.5):
+            p.cyl("DarkSteel", (s * 0.62, 0.008, z), 0.06, 0.016, "y", 18, bevel=0.003)
+    return p
+
+def column():
+    """A column against the wall of a hall two storeys high (6.6 m clear), its back on z 0, the haunch of the beam it carries at its head."""
+    p = Prop("hall_column", 430)
+    grey, top = (0.5, 0.54, 0.58), 6.605
+    for z in (-0.3, -0.02):
+        p.box("Enamel", (-0.12, 0.1, z - 0.011), (0.12, top - 0.02, z + 0.011), 0.0, tint=grey)
+    p.box("Enamel", (-0.008, 0.1, -0.29), (0.008, top - 0.02, -0.03), 0.0, tint=grey)
+    p.box("Rubble", (-0.24, -0.02, -0.44), (0.24, 0.1, 0.0), 0.012, 2, tint=(1.3, 1.3, 1.3))
+    p.box("DarkSteel", (-0.19, 0.095, -0.38), (0.19, 0.12, -0.002), 0.003)
+    for s in (-1, 1):
+        for z in (-0.35, -0.16):
+            p.bolt("Steel", (s * 0.155, 0.133, z), "y", 0.016, 0.03)
+        p.box("Paint", (s * 0.126 - 0.004, 0.118, -0.32), (s * 0.126 + 0.004, 1.35, -0.004), 0.0)
+    p.box("Paint", (-0.13, 0.118, -0.3205), (0.13, 1.35, -0.3095), 0.0)
+    for y in (2.2, 4.4):
+        for s in (-1, 1):
+            p.box("Enamel", (min(s * 0.007, s * 0.118), y - 0.006, -0.29), (max(s * 0.007, s * 0.118), y + 0.006, -0.03), 0.0, tint=grey)
+    p.box("DarkSteel", (-0.16, top - 0.025, -0.36), (0.16, top, -0.002), 0.003)
+    p.prism("Enamel", [(-0.3, top - 0.75), (-0.3, top - 0.02), (-1.1, top - 0.02), (-1.1, top - 0.09)], "x", -0.01, 0.01, 0.0, tint=grey)
+    p.prism("Enamel", [(-0.3, top - 0.772), (-0.3, top - 0.745), (-1.1, top - 0.085), (-1.1, top - 0.11)], "x", -0.1, 0.1, 0.0, tint=grey)
+    p.box("Enamel", (-0.1, top - 0.03, -1.1), (0.1, top + 0.01, -0.3), 0.0, tint=grey)
+    p.box("DarkSteel", (-0.135, top - 0.8, -0.327), (0.135, top - 0.03, -0.3085), 0.002)
+    for s in (-1, 1):
+        for k in range(4):
+            p.bolt("Steel", (s * 0.112, top - 0.12 - 0.2 * k, -0.329), "z", 0.014, 0.012)
+    return p
+
+def post():
+    """A steel post against a room's wall, its back on z 0, a beam's end on its cap (2.78 m up)."""
+    p = Prop("hall_post", 431)
+    grey, top = (0.42, 0.45, 0.48), 2.78
+    for z in (-0.19, -0.012):
+        p.box("Enamel", (-0.085, 0.05, z - 0.008), (0.085, top - 0.01, z + 0.008), 0.0, tint=grey)
+    p.box("Enamel", (-0.006, 0.05, -0.185), (0.006, top - 0.01, -0.01), 0.0, tint=grey)
+    p.box("DarkSteel", (-0.13, 0.0, -0.25), (0.13, 0.055, -0.003), 0.003)
+    p.box("DarkSteel", (-0.11, top - 0.022, -0.235), (0.11, top - 0.002, -0.003), 0.002)
+    for s in (-1, 1):
+        p.bolt("Steel", (s * 0.105, 0.064, -0.225), "y", 0.013, 0.022)
+        p.box("Enamel", (min(s * 0.005, s * 0.084), 1.4, -0.184), (max(s * 0.005, s * 0.084), 1.41, -0.018), 0.0, tint=grey)
+    p.prism("Enamel", [(-0.196, top - 0.36), (-0.196, top - 0.004), (-0.52, top - 0.004), (-0.52, top - 0.04)], "x", -0.006, 0.006, 0.0, tint=grey)
+    return p
+
+def beam():
+    """A metre of the beam such posts hold, its top on y 0, stretched along x to the room."""
+    p = Prop("hall_beam", 432)
+    grey = (0.42, 0.45, 0.48)
+    p.box("Enamel", (-0.5, -0.218, -0.075), (0.5, -0.202, 0.075), 0.0, tint=grey)
+    p.box("Enamel", (-0.5, -0.014, -0.075), (0.5, 0.01, 0.075), 0.0, tint=grey)
+    p.box("Enamel", (-0.5, -0.204, -0.006), (0.5, -0.012, 0.006), 0.0, tint=grey)
+    return p
+
+export([lambda: [unit("roof_unit_a", 2.2, 1.35, 1.5, 1, 401), unit("roof_unit_b", 4.4, 1.45, 1.7, 2, 402)], lambda: [vent(), turbine(), gooseneck(), stack(), mast(), dish(), dome()], lambda: [*downpipe(), hood(), louvre(), condenser(), duct(), hatch(), column(), post(), beam()]], "roof")

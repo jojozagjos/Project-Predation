@@ -95,7 +95,16 @@ std::map<std::string, int> PredationGame::SuitTiersOf(uint8_t player) const
     }
     // The lamp and the cell that feeds it
     tiers["lamp_head"] = tiers["lamp_cell"] = m_campaignOpen ? m_campaign.Upgrade("lamp") : 0;
-    SuitOf(player).AddTo(tiers);
+    SuitChoice worn = SuitOf(player);
+    if (m_suitTierPreview >= 0)
+    {
+        for (auto& [upgrade, tier] : tiers)
+        {
+            tier = m_suitTierPreview;
+        }
+        worn.parts.fill(static_cast<uint8_t>(std::min(m_suitTierPreview, SuitChoice::kKinds - 1)));
+    }
+    worn.AddTo(tiers);
     return tiers;
 }
 
@@ -224,7 +233,7 @@ void PredationGame::ApplySuitsEvent(const WorldEventMessage& event)
 
 // Against the world
 
-SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
+SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at, bool carryingHot) const
 {
     SuitConditions out;
     const auto weathered = [&](const SiteMap::Look& look)
@@ -304,24 +313,43 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at) const
     }
     out.cold = std::clamp(out.cold, 0.0f, 1.0f);
     out.heat = std::clamp(out.heat, 0.0f, 1.0f);
-    // Radiation, straight from the sun while it flares: none in the shade
-    const glm::vec3 sun = -m_scene.GetEnvironment().sunDirection;
-    if (const float flare = underWater || out.sheltered ? 0.0f : SunFlare(); flare > 0.0f && sun.y > 0.02f && !m_app->GetPhysics().RayCastStatic(chest, sun, 300.0f))
-    {
-        out.radiation = flare * (look.airless ? 0.9f : 0.35f);
-    }
+    out.radiation = m_facility.Shuttle().Aboard(at) ? 0.0f : RadiationAt(chest, carryingHot);
     return out;
 }
 
-float PredationGame::SunFlare() const
+float PredationGame::RadiationAt(const glm::vec3& chest, bool carrying) const
 {
-    // On worlds with little or no air to stop it
-    const SiteMap::Look& look = m_facility.GetLook();
-    if (!m_facility.Built() || (!look.airless && look.biome != "crystalline"))
+    constexpr float kCell = 0.9f;
+    constexpr float kDrum = 0.55f;
+    constexpr float kReach = 5.0f;
+    float most = carrying ? kCell : 0.0f;
+    const auto from = [&](const glm::vec3& place, float strength)
     {
-        return 0.0f;
+        const glm::vec3 to = place - chest;
+        const float away = glm::length(to);
+        const float felt = strength * (1.0f - glm::smoothstep(1.0f, kReach, away));
+        // Not through a wall
+        if (felt > most && (away < 1.0f || !m_app->GetPhysics().RayCastStatic(chest, to / away, away - 0.6f)))
+        {
+            most = felt;
+        }
+    };
+    for (const glm::vec3& drum : m_hotDrums)
+    {
+        from(drum, kDrum);
     }
-    return glm::smoothstep(0.35f, 0.85f, Weather::SpellAt(m_facility.Seed() ^ 0x5AD1A7u, m_campaign.clock));
+    if (m_hotItem != kInvalidItem)
+    {
+        for (const WorldObjects::Pickup& pickup : m_world.Pickups())
+        {
+            const Transform* where = pickup.alive && pickup.item == m_hotItem ? m_scene.GetTransform(pickup.entity) : nullptr;
+            if (where != nullptr && !m_facility.Shuttle().Aboard(where->position))
+            {
+                from(where->position + glm::vec3(0.0f, 0.3f, 0.0f), kCell);
+            }
+        }
+    }
+    return most;
 }
 
 void PredationGame::UpdateSuits(float dt)
@@ -366,7 +394,7 @@ void PredationGame::UpdateSuits(float dt)
     }
     for (const auto& [id, at] : here)
     {
-        const SuitConditions out = SuitConditionsAt(at);
+        const SuitConditions out = SuitConditionsAt(at, Carries(id, m_hotItem));
         const SuitHarm harm = Suit::Step(m_suits[id], out, dt, SuitRatingsOf(id));
         if (id == LocalPlayerId())
         {

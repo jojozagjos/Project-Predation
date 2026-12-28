@@ -158,10 +158,7 @@ void TakeShip(CampaignState& campaign, const std::string& kind, int slots);
 int HoldRoom(int level);
 
 // What somebody hands back at the locker before drawing
-void HandBack(std::map<std::string, int>& stock, const ItemDatabase& items, const WeaponDatabase& weapons, const Inventory& inventory);
 void HandBack(std::map<std::string, int>& stock, const ItemDatabase& items, const std::map<ItemId, int>& carried, const std::map<ItemId, int>& rounds);
-// A kit as far as the armoury has it
-Loadout Within(const ItemDatabase& items, const std::map<std::string, int>& stock, const Loadout& kit);
 // What a weapon drawn has in it, out of the armoury's rounds
 struct Load
 {
@@ -169,9 +166,6 @@ struct Load
     int reserve = 0;
 };
 Load LoadWeapon(std::map<std::string, int>& stock, const std::string& weaponItem, int magazine, int spares);
-void Issue(std::map<std::string, int>& stock, const ItemDatabase& items, const WeaponDatabase& weapons, Inventory& inventory, const Loadout& drawn);
-// The same for somebody else's
-void Issue(std::map<std::string, int>& stock, const ItemDatabase& items, const WeaponDatabase& weapons, const Loadout& drawn);
 
 } // namespace Armoury
 

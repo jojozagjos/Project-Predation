@@ -58,6 +58,28 @@ def build(at=(0.0, 0.0, 0.0), yaw=0.0, number="", m=None):
         made.append(prism("door_arrow", corners if way > 0 else corners[::-1], 0.003, m["steel"]))
         a, b = sorted((y - way * 0.02, y - way * 0.012))
         box("door_arrow_bar", (-0.024, a, 0.0695), (0.024, b, 0.0725), m["steel"])
+    # A seal behind the housing, its two halves' seam, its screws, and ribs down its sides
+    box("door_seal", (-0.088, -0.153, 0.007), (0.088, 0.143, 0.0125), m["dark"], 0.002)
+    box("door_seam", (-0.0838, -0.1488, 0.026), (0.0838, 0.1388, 0.0285), m["dark"], 0.0008)
+    for x in (-1, 1):
+        for y in (-0.14, 0.076):
+            cyl("door_case_screw", (x * 0.0735, y, 0.051), 0.0052, 0.003, "z", m["steel"], 14, bevel=0.0008)
+            box("door_case_slot", (x * 0.0735 - 0.0036, y - 0.0006, 0.0522), (x * 0.0735 + 0.0036, y + 0.0006, 0.0528), m["dark"])
+        for k in range(6):
+            a, b = sorted((x * 0.082, x * 0.0855))
+            box("door_rib", (a, -0.112 + k * 0.03, 0.031), (b, -0.1 + k * 0.03, 0.045), m["case"], 0.0012)
+    # Two bars over the lamp, a key switch for the yard, and its number stamped on a plate
+    for x in (-0.016, 0.016):
+        box("door_lamp_bar", (x - 0.0018, 0.086, 0.06), (x + 0.0018, 0.121, 0.0645), m["steel"], 0.0008)
+    cyl("door_lock", (0.047, 0.076, 0.053), 0.0088, 0.007, "z", m["steel"], 18, bevel=0.0012)
+    box("door_lock_slot", (0.046, 0.0712, 0.0563), (0.048, 0.0808, 0.0572), m["dark"])
+    box("door_tag", (-0.055, 0.0705, 0.0522), (0.012, 0.0815, 0.0536), m["steel"], 0.0006)
+    for k in range(7):
+        box("door_tag_mark", (-0.05 + k * 0.0082, 0.0735, 0.0534), (-0.0455 + k * 0.0082, 0.0785, 0.0539), m["dark"])
+    for x in (-0.024, 0.024):
+        box("door_saddle_foot", (x - 0.007, h + 0.05, 0.0), (x + 0.007, h + 0.066, 0.004), m["steel"], 0.001)
+        cyl("door_saddle_screw", (x, h + 0.058, 0.005), 0.004, 0.003, "z", m["steel"], 6, smooth=False)
+    box("door_saddle", (-0.018, h + 0.05, 0.002), (0.018, h + 0.066, 0.0262), m["steel"], 0.006, 3)
     # The cable, up the wall
     cyl("door_gland", (0.0, h + 0.012, 0.016), 0.015, 0.034, "y", m["steel"], 8, smooth=False)
     cyl("door_cable", (0.0, h + 0.06, 0.016), 0.0085, 0.08, "y", m["dark"], 10)

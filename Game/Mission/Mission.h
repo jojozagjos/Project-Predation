@@ -128,6 +128,8 @@ struct MissionPlan
     uint8_t aimTilt = 0;
     // Worked at markers (a survey's, a signal's)
     bool AtMarkers() const { return kind == Kind::Survey || AtTransmitter(); }
+    // Whether an objective tracker has anywhere to point before the site's terminal is found
+    bool TrackerWorks() const { return mapGiven || AtMarkers() || kind == Kind::Samples || kind == Kind::Beacon; }
     // Which markers (a bit each) already stand at their height
     uint8_t heightSet = 0;
     uint32_t seed = 0;

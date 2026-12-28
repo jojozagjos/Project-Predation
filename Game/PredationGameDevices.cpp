@@ -202,6 +202,11 @@ void PredationGame::BuildDeviceFaces()
     }
 }
 
+bool PredationGame::SiteOffline() const
+{
+    return m_facility.Built() && m_missionPlan.Valid() && m_mission.stage == MissionState::Stage::Find && !m_mission.found && !m_missionPlan.TrackerWorks();
+}
+
 std::vector<glm::vec3> PredationGame::ObjectivePlaces() const
 {
     std::vector<glm::vec3> places;
@@ -525,7 +530,7 @@ void PredationGame::DrawMapScreen(ImageData& out, int high, const glm::vec3& her
         out = std::move(canvas.image);
         return;
     }
-    const float across = aboard ? kMapAcrossShip : (m_missionPlan.mapGiven ? kMapAcrossMapped : kMapAcrossUnmapped);
+    const float across = aboard ? kMapAcrossShip : (m_missionPlan.mapGiven || m_mission.found ? kMapAcrossMapped : kMapAcrossUnmapped);
     const float scale = static_cast<float>(kScreenWide) / across;
     // Turned with whoever holds it, the way they face up the screen
     const glm::vec2 ahead{std::sin(yaw), -std::cos(yaw)};
@@ -846,6 +851,12 @@ void PredationGame::DrawMapScreen(ImageData& out, int high, const glm::vec3& her
     canvas.Stroke({16.0f, foot - 6.0f}, {16.0f, foot}, 2.0f, face.ink);
     canvas.Stroke({ten, foot - 6.0f}, {ten, foot}, 2.0f, face.ink);
     canvas.Text(22, static_cast<int>(foot) - 20, "10 M", face.ink, 2);
+    if (!aboard && !m_missionPlan.mapGiven && !m_mission.found)
+    {
+        canvas.Fill(0.0f, 46.0f, static_cast<float>(kScreenWide), 94.0f, face.glass);
+        Middled(canvas, middle, 50, "SITE NETWORK DOWN", face.lit, 2);
+        Middled(canvas, middle, 72, "NEARBY ROOMS ONLY", face.ink, 2);
+    }
     canvas.Lines();
     out = std::move(canvas.image);
 }
@@ -909,7 +920,12 @@ void PredationGame::DrawTrackerScreen(ImageData& out, int high, const glm::vec3&
     else
     {
         const std::string text = where.empty() ? "NO SIGNAL" : where;
-        Middled(canvas, middle, 80, text, face.lit, FitScale(canvas, text, 4, kScreenWide - 32));
+        const bool offline = where.empty() && SiteOffline();
+        Middled(canvas, middle, offline ? 64 : 80, text, face.lit, FitScale(canvas, text, 4, kScreenWide - 32));
+        if (offline)
+        {
+            Middled(canvas, middle, 104, "SITE NETWORK DOWN", face.ink, 2);
+        }
     }
     Header(canvas, face, found && !where.empty() ? where : std::string("OBJECTIVE"));
     canvas.Lines();
@@ -1004,7 +1020,12 @@ void PredationGame::DrawWideScreen(ImageData& out, int high, const glm::vec3& he
     }
     if (places.empty())
     {
-        Middled(canvas, middle, 80, "NO SIGNAL", face.lit, 4);
+        const bool offline = SiteOffline();
+        Middled(canvas, middle, offline ? 64 : 80, "NO SIGNAL", face.lit, 4);
+        if (offline)
+        {
+            Middled(canvas, middle, 104, "SITE NETWORK DOWN", face.ink, 2);
+        }
     }
     Header(canvas, face, "OBJECTIVES");
     canvas.Lines();

@@ -124,6 +124,7 @@ public:
         glm::vec3 centre{0.0f};
         glm::vec3 size{1.0f};
         float yaw = 0.0f;
+        float bar = 0.0f; // of a pane: how high the bar across it stands, 0 for none
 
         // The building itself
         bool Structural() const

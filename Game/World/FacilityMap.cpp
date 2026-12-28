@@ -852,6 +852,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
                                  : glm::vec3(middle, (hole.low + hole.high) * 0.5f, (hole.along.a + hole.along.b) * 0.5f);
             pane.size = alongX ? glm::vec3(hole.along.b - hole.along.a, hole.high - hole.low, 0.04f)
                                : glm::vec3(0.04f, hole.high - hole.low, hole.along.b - hole.along.a);
+            pane.bar = window.tall ? glm::mix(window.low, window.high, FacilityOutside::kWindowBar) : 0.0f;
             out.panes.push_back(pane);
         }
         // Inside face on the line every room's wall face along it is on
@@ -3506,8 +3507,21 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         structure = physics.NewOverlapGroup();
     }
     const Material cladding = OutsideMaterial(Kind::Cladding, m_layout.outside);
+    // Its walls dark along the foot, and in most buildings painted to the waist
+    static constexpr glm::vec3 kPaints[] = {{0.42f, 0.62f, 0.5f}, {0.38f, 0.5f, 0.68f}, {0.78f, 0.6f, 0.36f}, {0.44f, 0.45f, 0.47f}, {0.62f, 0.42f, 0.34f}, {0.36f, 0.56f, 0.58f}};
+    const uint32_t paint = Mix(m_layout.seed, 0x9A17u) % 7u;
+    const bool painted = !m_layout.outside.outpost;
+    const bool waist = paint < std::size(kPaints);
     for (const Piece& piece : blueprint.pieces)
     {
+        if (painted && piece.kind == Kind::Wall && piece.yaw == 0.0f)
+        {
+            builder.SetPaint(m_layout.origin.y, kStorey, waist ? 1.02f : 0.1f, waist ? kPaints[paint] : glm::vec3(1.0f), waist ? kPaints[paint] * 0.35f : glm::vec3(1.0f));
+        }
+        else
+        {
+            builder.SetPaint();
+        }
         Transform transform;
         transform.position = piece.centre;
         transform.rotation = glm::angleAxis(piece.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -3522,6 +3536,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         builder.AddBox(NameOf(piece.kind), transform, piece.size,
                        piece.kind == Kind::Cladding ? cladding : piece.kind == Kind::Earth && m_hasEarth ? m_earth : OutsideMaterial(piece.kind, m_layout.outside));
     }
+    builder.SetPaint();
     // A window's glass
     static const Material kWindowGlass = []
     {
@@ -3562,6 +3577,15 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             glass.body = physics.CreateBox(pane.size * 0.5f, transform, BodyMotion::Static);
             physics.SetOverlapGroup(glass.body, structure);
             m_bodies.push_back(glass.body);
+            // Its bar stays when the glass is gone
+            if (pane.bar > 0.0f)
+            {
+                transform.position.y = pane.bar;
+                const glm::vec3 half = glass.Through() * 0.05f + (glm::vec3(1.0f, 0.0f, 1.0f) - glass.Through()) * (std::max(pane.size.x, pane.size.z) * 0.5f) + glm::vec3(0.0f, 0.03f, 0.0f);
+                const BodyHandle bar = physics.CreateBox(half, transform, BodyMotion::Static);
+                physics.SetOverlapGroup(bar, structure);
+                m_bodies.push_back(bar);
+            }
             m_glass.push_back(std::move(glass));
         }
     }

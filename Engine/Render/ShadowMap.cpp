@@ -27,8 +27,18 @@ bool ShadowMap::Init(uint16_t resolution, bgfx::ProgramHandle program)
     }
 
     m_program = program;
-    m_resolution = resolution;
     m_uRange = bgfx::createUniform("u_shadowRange", bgfx::UniformType::Vec4);
+    return Resize(resolution);
+}
+
+bool ShadowMap::Resize(uint16_t resolution)
+{
+    if (bgfx::isValid(m_frameBuffer))
+    {
+        bgfx::destroy(m_frameBuffer);
+        m_frameBuffer = BGFX_INVALID_HANDLE;
+    }
+    m_resolution = resolution;
 
     // Point sampling and clamped edges
     m_texture = bgfx::createTexture2D(resolution, resolution, false, 1, bgfx::TextureFormat::R32F,

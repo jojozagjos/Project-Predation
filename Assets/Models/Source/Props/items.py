@@ -359,13 +359,9 @@ def devices():
             with p.part(f"key{k}", (0, 0, 0)):
                 p.box("Plastic", (-0.022 + k * 0.016, y + 0.0035, z - 0.0095), (-0.01 + k * 0.016, y + 0.0055, z - 0.003), 0.001, tint=RED if k == 2 else GREY)
         if grip:
-            # The same grip on every one of them
-            w, d = (0.12, 0.16) if "wide" in name else (w, d)
-            with p.at((0, -y, d * 0.12), pitch=-18):
-                p.box("DarkPlastic", (-0.017, -w * 0.78, -d * 0.16), (0.017, 0.004, d * 0.16), 0.011, 3)
-                for k in range(5):
-                    p.box("DarkPlastic", (-0.0185, -w * 0.62 + k * 0.013, -d * 0.12), (0.0185, -w * 0.62 + k * 0.013 + 0.006, d * 0.12), 0.002)
-                p.box("Plastic", (-0.006, -0.034, -d * 0.16 - 0.006), (0.006, -0.012, -d * 0.16 + 0.004), 0.003, 2, tint=RED)
+            # Rubber ribs under it, where it lies in the hand
+            for k in range(6):
+                p.box("DarkPlastic", (-x + 0.02, -y - 0.0022, -d * 0.26 + k * d * 0.1), (x - 0.02, -y + 0.002, -d * 0.26 + k * d * 0.1 + d * 0.055), 0.0015, 2)
         if "motion" in name:
             p.cyl("DarkPlastic", (0, -0.004, -z - 0.004), 0.02, 0.012, "z", 22, bevel=0.003)
             p.cyl("Glazing", (0, -0.004, -z - 0.009), 0.015, 0.004, "z", 20)

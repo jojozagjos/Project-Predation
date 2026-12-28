@@ -28,13 +28,12 @@ lab                           (the creature lab: a flat, lit test ground with do
 | `creature_clear` | Removes every creature. |
 | `voice_show [seconds]` | As if you were talking, with no microphone. |
 | `bring <player id> [metres]` | Host: puts another player in front of you. |
-| `giant_view [side\|front\|quarter\|above\|below] [m]` | Puts the free camera by a giant's head (`fly` to get back). |
+| `giant_view [side\|front\|quarter\|above\|below] [m]` | Puts the free camera by a giant's head (`camera first` to get back). |
 | `view_head [degrees] [m]` | The free camera at the watched creature's head. |
 | `day_hour <0-24>` | Sets the time of day (night is when they are worst). |
 | `site_weather <none\|rain\|snow\|dust\|ash> [0-1]` | Weather (storms drive creatures indoors). |
 | `site_fog <0-1\|world>` | How foggy the site is, over its weather (fog comes with snow, damp mornings and fog worlds). |
 | `torch` | Your flashlight on/off. |
-| `fly` | Free camera on/off. |
 
 ## Creatures
 

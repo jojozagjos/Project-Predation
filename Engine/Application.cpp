@@ -363,6 +363,11 @@ int Application::Run(Game& game, int argc, char** argv)
         }
 
         m_fileWatcher.Poll(m_clock.ElapsedSeconds());
+        if (m_loadingPainted > 0.0 && m_clock.ElapsedSeconds() - m_loadingPainted > 2.0)
+        {
+            m_loadingPicture.Release();
+            m_loadingPainted = 0.0;
+        }
 
         // Held to the cap, if there is one
         if (const int cap = cv_maxFps.Get(); cap > 0 && m_commandLine.execCommands.empty())
@@ -580,6 +585,7 @@ void Application::ShutdownSubsystems()
     m_imgui.Shutdown();
     m_debugDraw.Shutdown();
     m_physics.Shutdown();
+    m_loadingPicture.Release();
     m_postProcess.Shutdown();
     m_skyRenderer.Shutdown();
     m_sceneRenderer.Shutdown();
@@ -712,23 +718,12 @@ void Application::DrawLoading()
     m_renderer.EndFrame();
 }
 
-void Application::PaintLoading(ImDrawList* draw)
+void Application::PaintLoading(ImDrawList* draw, const char* doing, float progress)
 {
-    const float w = ImGui::GetIO().DisplaySize.x;
-    const float h = ImGui::GetIO().DisplaySize.y;
-    const auto t = static_cast<float>(m_clock.ElapsedSeconds());
-    draw->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(w, h), IM_COL32(0, 0, 0, 255));
-    for (int i = 0; i < 3; ++i)
-    {
-        const float lit = 0.25f + 0.75f * std::max(0.0f, std::sin(t * 5.0f - static_cast<float>(i) * 0.9f));
-        draw->AddCircleFilled(ImVec2(w - 90.0f + static_cast<float>(i) * 16.0f, h - 60.0f), 3.0f, IM_COL32(236, 236, 236, static_cast<int>(lit * 255.0f)), 12);
-    }
-    std::string words = m_loadingWhat;
-    std::transform(words.begin(), words.end(), words.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    const float fontSize = ImGui::GetFontSize() * 0.95f;
-    const float wordsWidth = ImGui::GetFont()->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, words.c_str()).x;
-    draw->AddText(ImGui::GetFont(), fontSize, ImVec2(w - 110.0f - wordsWidth, h - 68.0f), IM_COL32(236, 236, 236, 178), words.c_str());
-    draw->AddRectFilled(ImVec2(0.0f, h - 2.0f), ImVec2(w * std::clamp(m_loadingShown, 0.0f, 1.0f), h), IM_COL32(236, 236, 236, 204));
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    m_loadingPainted = m_clock.ElapsedSeconds();
+    m_loadingPicture.Draw(m_renderer, m_shaders, draw, size.x, size.y, static_cast<float>(m_clock.ElapsedSeconds()), doing != nullptr ? doing : m_loadingWhat,
+                          progress >= 0.0f ? progress : m_loadingShown);
 }
 
 void Application::PumpEvents(Game& game)
@@ -825,8 +820,6 @@ bool Application::HandleHotkey(const SDL_Event& event)
 void Application::RegisterCoreCommands()
 {
     m_console.RegisterCommand("quit", "Exit the application",
-                              [this](const std::vector<std::string>&) { RequestQuit(); });
-    m_console.RegisterCommand("exit", "Exit the application",
                               [this](const std::vector<std::string>&) { RequestQuit(); });
 
     m_console.RegisterCommand("reload_config", "Reload defaults.json and user settings",

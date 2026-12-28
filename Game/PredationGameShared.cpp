@@ -76,6 +76,7 @@ CVar<float> cv_weatherDetail{"r.weather", 1.0f, "How much of the falling weather
 CVar<float> cv_ambientOcclusion{"r.ao", 0.7f, "How much corners and the undersides of things are darkened (ambient occlusion; 0 off; not with multisampling)", CVarFlags::Archive};
 CVar<float> cv_lensFlare{"r.flare", 0.35f, "How much the sun flares in the lens (0 none)", CVarFlags::Archive};
 CVar<float> cv_weatherAir{"r.weather_air", 1.0f, "How thick the air is drawn with a storm's dust or snow, rolling past (0 none)", CVarFlags::Archive};
+CVar<float> cv_detail{"r.detail", 1.0f, "How much detail things further off keep (0.5 to 1)", CVarFlags::Archive};
 CVar<bool> cv_clouds{"r.clouds", true, "Whether the sky over a site has its deck of cloud in three dimensions (ray marched: a millisecond or so)", CVarFlags::Archive};
 CVar<int> cv_occlusionDebug{"r.show_occlusion", 0,
                             "Draw occlusion instead of the scene: 1 the sun, 2 the sky"};
@@ -230,7 +231,6 @@ uint8_t SideToWire(int value)
     return value < 0 ? uint8_t{15} : static_cast<uint8_t>(std::min(value, 14));
 }
 
-const Material kPropMaterial = Material::Diffuse({0.70f, 0.55f, 0.25f}, 0.55f);
 std::filesystem::path PlayerConfigPath()
 {
     return Paths::AssetsRoot() / "Data" / "player.json";

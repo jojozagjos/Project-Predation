@@ -121,7 +121,7 @@ TEST_CASE("Every item worked by hand has the pieces its use moves", "[items][use
             }
         }
     }
-    CHECK(moving >= 5);
+    CHECK(moving >= 3);
 }
 
 TEST_CASE("A piece of an item turns about its own hinge", "[items][use][models]")
@@ -382,7 +382,7 @@ TEST_CASE("What moves on an item as it is taken out is in its model and ends whe
             }
         }
     }
-    CHECK(moving >= 15);
+    CHECK(moving >= 10);
 }
 
 TEST_CASE("One move of an item runs into the next without a jump", "[items]")

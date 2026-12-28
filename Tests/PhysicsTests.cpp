@@ -1,7 +1,6 @@
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/Mesh.h"
 #include "Game/Player/PlayerController.h"
-#include "Game/World/WorldObjects.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -68,46 +67,6 @@ TEST_CASE("A character walks through loose items but not through the world", "[p
 
     physics.Shutdown();
 }
-TEST_CASE("Two machines agree which pickup is which", "[items][net]")
-{
-    // The index is the name every machine uses for a dropped item afterwards
-    using Pickup = WorldObjects::Pickup;
-    std::vector<Pickup> host;
-    std::vector<Pickup> client;
-
-    const auto add = [](std::vector<Pickup>& list, int index)
-    {
-        if (static_cast<size_t>(index) >= list.size())
-        {
-            Pickup empty;
-            empty.alive = false;
-            list.resize(static_cast<size_t>(index) + 1, empty);
-        }
-        list[static_cast<size_t>(index)].alive = true;
-    };
-
-    // The host drops three and picks the middle one back up
-    for (int i = 0; i < 3; ++i)
-    {
-        const int at = WorldObjects::ChooseSlot(host, -1);
-        CHECK(at == i);
-        add(host, at);
-    }
-    host[1].alive = false;
-
-    CHECK(WorldObjects::ChooseSlot(client, -1) == 0);
-
-    // The host's next drop reuses its hole
-    const int chosen = WorldObjects::ChooseSlot(host, -1);
-    CHECK(chosen == 1);
-
-    // Told that number, the client uses it
-    CHECK(WorldObjects::ChooseSlot(client, chosen) == chosen);
-
-    // An index past the end is still that index
-    CHECK(WorldObjects::ChooseSlot(client, 9) == 9);
-}
-
 TEST_CASE("Uploading the same mesh twice does not take twice the buffers", "[render][mesh]")
 {
     MeshData first;

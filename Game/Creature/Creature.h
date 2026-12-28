@@ -324,6 +324,8 @@ private:
     bool m_rears = false;
     bool m_shown = false;
     RigAction Fidget(const CreatureIntent& intent, float time);
+    // What it does standing about, by who it is
+    RigAction Habit(uint32_t pick) const;
     float m_nextStagger = 0.0f;
     bool m_down = false;
     // Lying there and pulling itself along, in jerks, towards here

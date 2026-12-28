@@ -97,6 +97,7 @@ extern CVar<float> cv_weatherDetail;
 extern CVar<float> cv_ambientOcclusion;
 extern CVar<float> cv_lensFlare;
 extern CVar<float> cv_weatherAir;
+extern CVar<float> cv_detail;
 extern CVar<bool> cv_clouds;
 extern CVar<int> cv_occlusionDebug;
 extern CVar<bool> cv_reflections;
@@ -181,9 +182,6 @@ uint16_t LoadToWire(int value);
 int SideFromWire(uint8_t value);
 uint8_t SideToWire(int value);
 
-inline constexpr float kPropRadius = 0.3f;
-inline constexpr float kPropSize = 0.5f;
-extern const Material kPropMaterial;
 
 std::filesystem::path PlayerConfigPath();
 

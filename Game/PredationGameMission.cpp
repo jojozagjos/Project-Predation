@@ -7,6 +7,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Paths.h"
 #include "Engine/Render/Primitives.h"
+#include "Game/World/FacilityFurniture.h"
 #include "Game/World/TestMap.h"
 #include "Game/World/Vehicles.h"
 
@@ -343,7 +344,17 @@ void PredationGame::RegisterMissionCommands()
         {"board", Close::Board}, {"console", Close::Console}, {"transmitter", Close::Transmitter}, {"keypad", Close::Keypad}, {"note", Close::Note},
         {"fusebox", Close::FuseBox}, {"cabinet", Close::Cabinet}, {"rack", Close::Rack}, {"donor", Close::Donor}, {"filler", Close::Filler},
         {"pump", Close::Pump}, {"valves", Close::Valves}, {"beacon", Close::Beacon}, {"drill", Close::Drill}, {"terminal", Close::ShipTerminal},
-        {"workshop", Close::Workshop}, {"stores", Close::Stores}, {"shipyard", Close::Shipyard}, {"fabricator", Close::Fabricator}, {"laboratory", Close::Laboratory}};
+        {"workshop", Close::Workshop}, {"stores", Close::Stores}, {"shipyard", Close::Shipyard}, {"fabricator", Close::Fabricator}, {"laboratory", Close::Laboratory},
+        {"marker", Close::Marker}, {"coldcase", Close::ColdCase}};
+    console.RegisterCommand("loading_preview", "Hold the loading screen up for where this is, to look at: loading_preview <0-1|off>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                m_loadingPreview = args.size() < 2 || args[1] == "off" ? -1.0f : std::strtof(args[1].c_str(), nullptr);
+                                if (m_loadingPreview >= 0.0f)
+                                {
+                                    m_app->SetLoadingPlace(PlaceToLoad());
+                                }
+                            });
     console.RegisterCommand("mission_closeup", "Bring the camera up to a mission device, as pressing it does, or say which there are here: mission_closeup [device|leave]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -351,6 +362,11 @@ void PredationGame::RegisterMissionCommands()
                                 if (which == "leave")
                                 {
                                     LeaveDevice();
+                                    return;
+                                }
+                                if (which == "marker" && args.size() >= 3)
+                                {
+                                    EnterDevice(static_cast<MissionProps::Device>(static_cast<int>(MissionProps::Device::Marker) + std::atoi(args[2].c_str())));
                                     return;
                                 }
                                 std::string here;
@@ -628,6 +644,22 @@ void PredationGame::ResetMission()
     }
     m_boardItem = m_items.IdOf("controller_board");
     m_copyItem = m_items.IdOf("copy_unit");
+    m_hotItem = m_items.IdOf("salvage_core");
+    m_hotDrums.clear();
+    for (const FacilityLayout& building : m_facility.Plan().buildings)
+    {
+        for (size_t f = 0; f < building.fittings.size(); ++f)
+        {
+            if (FacilityFurniture::HotDrum(building, f))
+            {
+                const FacilityLayout::Fitted& drum = building.fittings[f];
+                m_hotDrums.emplace_back(building.origin.x + drum.at.x * FacilityLayout::kCell,
+                                        building.origin.y + static_cast<float>(drum.floor) * FacilityLayout::kStorey + 0.6f,
+                                        building.origin.z + drum.at.y * FacilityLayout::kCell);
+                PRED_LOG_INFO(Gameplay, "A drum giving off radiation at {:.1f} {:.1f} {:.1f}", m_hotDrums.back().x, m_hotDrums.back().y, m_hotDrums.back().z);
+            }
+        }
+    }
     m_fuelItem = m_items.IdOf(m_missionPlan.kind == MissionPlan::Kind::Restore ? "scrubber_cartridge" : "fuel_can");
     m_beaconItems = {m_items.IdOf("beacon_mast"), m_items.IdOf("beacon_dish"), m_items.IdOf("beacon_cell")};
     m_drillItem = m_items.IdOf("core_drill");
@@ -749,7 +781,10 @@ glm::vec3 PredationGame::MissionArrival(uint8_t player) const
 void PredationGame::ShowMission()
 {
     m_missionProps.SetColourSafe(cv_colourSafe.Get());
-    m_missionProps.SetCarried(Carries(LocalPlayerId(), m_drillItem), Carries(LocalPlayerId(), m_coreItem));
+    const int part = MissionRules::NextBeaconPart(m_mission);
+    m_missionProps.SetCarried(Carries(LocalPlayerId(), m_drillItem), Carries(LocalPlayerId(), m_coreItem),
+                              part < MissionSpec::kBeaconParts && Carries(LocalPlayerId(), m_beaconItems[static_cast<size_t>(part)]));
+    m_missionProps.SetWorked(m_deviceLeaving ? MissionProps::Device::None : m_device, m_deviceUsers[static_cast<size_t>(MissionProps::Device::ColdCase)] != 0);
     m_missionProps.Show(m_scene, m_interactions, &m_app->GetTextures(), m_mission, static_cast<float>(m_lightClock));
     // The building's lamps, each circuit through its breaker on the board
     for (size_t c = 0; c < m_missionPlan.circuits.size(); ++c)
@@ -774,8 +809,8 @@ void PredationGame::PutToolsInShuttle()
         return;
     }
     const glm::vec3 along = at->rotation * glm::vec3(0.0f, 0.0f, 1.0f);
-    const glm::vec3 out = at->rotation * glm::vec3(0.01f, 0.0f, 0.0f);
-    float offset = -0.18f;
+    const glm::vec3 out = at->rotation * glm::vec3(-0.015f, 0.0f, 0.0f);
+    float offset = -0.25f;
     for (const char* key : {"multitool", "circuit_tester"})
     {
         const ItemId item = m_items.IdOf(key);
@@ -786,20 +821,29 @@ void PredationGame::PutToolsInShuttle()
         const glm::vec3 where = at->position + out + glm::vec3(0.0f, 0.02f + m_items.Get(item)->size.y * 0.5f + 0.01f, 0.0f) + along * offset;
         offset += 0.33f;
         const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, item, 1, where, glm::vec3(0.0f), -1, -1);
-        // Lying along its place
-        if (WorldObjects::Pickup* placed = index >= 0 ? m_world.GetPickup(index) : nullptr; placed != nullptr && placed->body.IsValid())
-        {
-            Transform lying;
-            lying.position = where;
-            lying.rotation = at->rotation;
-            m_app->GetPhysics().SetTransform(placed->body, lying);
-        }
+        LayAlongShelf(index);
         if (m_sessionMode == SessionMode::Host && index >= 0)
         {
             m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), where, glm::vec3(0.0f)));
         }
     }
     PRED_LOG_INFO(Gameplay, "The shuttle's tools: on its shelf at {:.1f} {:.1f} {:.1f}", at->position.x, at->position.y, at->position.z);
+}
+
+void PredationGame::LayAlongShelf(int pickup)
+{
+    const Entity shelf = m_facility.Shuttle().Part("tool_shelf");
+    const Transform* at = shelf.IsValid() ? m_scene.GetTransform(shelf) : nullptr;
+    const WorldObjects::Pickup* placed = m_world.GetPickup(pickup);
+    const Transform* where = placed != nullptr && placed->body.IsValid() ? m_scene.GetTransform(placed->entity) : nullptr;
+    if (at == nullptr || where == nullptr || glm::distance(where->position, at->position) > 0.6f)
+    {
+        return;
+    }
+    Transform lying;
+    lying.position = where->position;
+    lying.rotation = at->rotation;
+    m_app->GetPhysics().SetTransform(placed->body, lying);
 }
 
 void PredationGame::TakeBackTools()
@@ -1873,6 +1917,10 @@ bool PredationGame::PerformMissionInteraction(InteractionKind kind, int index, u
 
     case InteractionKind::Launch:
     {
+        if (index != 0)
+        {
+            return PressShipLaunch(player);
+        }
         const float countdown = MissionSpec::kLaunchSeconds - 10.0f * static_cast<float>(std::clamp(m_campaignOpen ? m_campaign.Upgrade("shuttle") : 0, 0, 2));
         // Not with the ramp down
         if (!m_mission.Launching() && !ShuttleShut(1))
@@ -2674,7 +2722,8 @@ std::vector<std::string> PredationGame::LandingBrief() const
     }
     if (!m_missionPlan.mapGiven)
     {
-        lines.push_back("No map data for this site.");
+        lines.push_back(m_missionPlan.TrackerWorks() ? "Site network is down. No map of this site."
+                                                     : "Site network is down. No map or tracker until its terminal is found.");
     }
     return lines;
 }

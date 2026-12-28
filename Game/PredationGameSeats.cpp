@@ -576,6 +576,11 @@ void PredationGame::UpdateSeats(float dt)
             FreeSeatOf(player);
         }
     }
+    if (m_launchAsked && (!ShuttleShut(0) || !m_shipReady || m_cine.Active()))
+    {
+        m_launchAsked = false;
+        SendShipState();
+    }
     const bool ready = ReadyToLaunch();
     if (!ready)
     {
@@ -597,6 +602,23 @@ void PredationGame::UpdateSeats(float dt)
     }
 }
 
+bool PredationGame::PressShipLaunch(uint8_t player)
+{
+    const Transform* console = m_scene.GetTransform(m_ship.Shuttle().Part("console"));
+    const glm::vec3 at = console != nullptr ? console->position : m_ship.Shuttle().Home().position;
+    if (!m_launchAsked && (!m_shipReady || !ShuttleShut(0) || m_cine.Active()))
+    {
+        // Nowhere to go, or the ramp down
+        ShareSound("World/terminal_dead", at, 0.5f);
+        return false;
+    }
+    m_launchAsked = !m_launchAsked;
+    ShareSound("World/terminal_beep", at, 0.6f);
+    PRED_LOG_INFO(Gameplay, "Player {} {} the launch from the ship", player, m_launchAsked ? "started" : "held");
+    SendShipState();
+    return true;
+}
+
 bool PredationGame::ReadyToLaunch() const
 {
     int everybody = m_player.State().alive ? 1 : 0;
@@ -606,7 +628,7 @@ bool PredationGame::ReadyToLaunch() const
         everybody += remote.alive ? 1 : 0;
         seated += remote.alive && Seated(remote.id) ? 1 : 0;
     }
-    return m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody && ShuttleShut(0) &&
+    return m_map == MapChoice::Ship && m_shipReady && !m_cine.Active() && everybody > 0 && seated == everybody && m_launchAsked && ShuttleShut(0) &&
            Travel::SecondsToOver(m_campaign) <= 0.0f;
 }
 

@@ -1,5 +1,6 @@
 #include "Game/World/Outpost.h"
 
+#include "Engine/Core/Loading.h"
 #include "Engine/Core/Log.h"
 #include "Game/World/FacilityMall.h"
 #include "Game/World/FacilityMap.h"
@@ -2562,6 +2563,38 @@ private:
                     return at.x - half.x > lo.x && at.y - half.y > lo.y && at.x + half.x < hi.x && at.y + half.y < hi.y &&
                            std::none_of(taken.begin(), taken.end(), [&](const glm::vec4& box) { return at.x + half.x > box.x && at.y + half.y > box.y && at.x - half.x < box.z && at.y - half.y < box.w; });
                 };
+                // Columns up a high hall's walls, every other cell, clear of its doors and windows
+                constexpr float kHallSkin = 0.25f; // from what may be stood on to the wall
+                const std::vector<FacilityOutside::Window> glass = FacilityOutside::Windows(plan);
+                for (int way = 0; way < 4; ++way)
+                {
+                    const bool alongX = way >= 2;
+                    const int cells = alongX ? room.max.x - room.min.x : room.max.y - room.min.y;
+                    const int line = way == 0 ? room.min.x : way == 1 ? room.max.x : way == 2 ? room.min.y : room.max.y;
+                    for (int k = 2; k < cells; k += 2)
+                    {
+                        const int grid = (alongX ? room.min.x : room.min.y) + k;
+                        const auto open = [&](int along) { return plan.At(1, alongX ? along : line, alongX ? line : along) == FacilityLayout::Cell::Void; };
+                        if (plan.floors < 2 || !open(grid - 1) || !open(grid))
+                        {
+                            continue;
+                        }
+                        const float at = (alongX ? corner.x : corner.y) + static_cast<float>(grid) * kCell;
+                        const float face = way == 0 ? lo.x : way == 1 ? hi.x : way == 2 ? lo.y : hi.y;
+                        const float in = way % 2 == 0 ? 1.0f : -1.0f;
+                        const glm::vec2 foot = alongX ? glm::vec2(at, face + in * 0.24f) : glm::vec2(face + in * 0.24f, at);
+                        const glm::vec2 half = alongX ? glm::vec2(0.24f, 0.22f) : glm::vec2(0.22f, 0.24f);
+                        const int past = way % 2 == 0 ? line : line + 1;
+                        if (!fits(foot, half) || std::any_of(glass.begin(), glass.end(), [&](const FacilityOutside::Window& w) { return w.side == way && w.line == past && w.a < at + 0.2f && w.b > at - 0.2f; }))
+                        {
+                            continue;
+                        }
+                        const glm::vec2 back = alongX ? glm::vec2(at, face - in * kHallSkin) : glm::vec2(face - in * kHallSkin, at);
+                        world.Prop("hall_column", {back.x, 0.0f, back.y}, way == 0 ? -90.0f : way == 1 ? 90.0f : way == 2 ? 180.0f : 0.0f, false);
+                        world.Bump({foot.x - half.x, 0.0f, foot.y - half.y}, {foot.x + half.x, 2.4f, foot.y + half.y});
+                        keep(foot, half + 0.1f);
+                    }
+                }
                 // Its back to a wall where it can be, in line with the bays already there
                 std::vector<glm::vec4> marked;
                 const auto findPlace = [&](const glm::vec2& size, glm::vec2& at, float& yaw)
@@ -3585,8 +3618,13 @@ std::shared_ptr<const Layout> Generate(uint32_t seed, const glm::vec3& ground, c
         // Their meshes are kept by these
         layout->solid.name = "outpost";
         layout->dressing.name = "outpost_dressing";
-        Planner planner(seed, *layout, ground, rock, style);
-        planner.Run();
+        const auto plan = [&, out = layout.get()]
+        {
+            Planner planner(seed, *out, ground, rock, style);
+            planner.Run();
+            return true;
+        };
+        LoadingHeld() ? LoadingAside(plan) : plan();
         kept = Kept{seed, ground, rock, style, std::move(layout), 0, nullptr};
     }
     const size_t which = static_cast<size_t>(std::max(berth, 0)) % kept.planned->berths.size();

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <set>
 #include <string>
 
@@ -19,6 +20,8 @@ namespace pred
 {
 namespace
 {
+float Unit() { return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX); }
+
 // How deep a person's boot goes in, metres
 constexpr float kInSnow = 0.075f;
 constexpr float kInSand = 0.034f;
@@ -385,10 +388,29 @@ void PredationGame::UpdateSoil(PlayerBody& body, uint8_t player, const PlayerSta
     body.SetSoiled(m_scene, glm::vec4(on.colour, steps(on.up)), state.position.y, steps(on.over));
     // Wet from the rain or the water, and a while drying
     const bool raining = rained && m_stormNow > 0.05f;
-    on.wet += raining ? m_stormNow * dt / 14.0f : -dt / (in ? 80.0f : 60.0f);
-    on.wet = std::clamp(std::max(on.wet, under > 0.9f ? 1.0f : under > 0.3f ? 0.5f : 0.0f), 0.0f, 1.0f);
+    on.wet = std::clamp(on.wet + (raining ? m_stormNow * dt / 14.0f : -dt / (in ? 80.0f : 60.0f)), 0.0f, 1.0f);
+    // The water runs off it once it is out, and drips
+    on.pours = std::max(on.pours - dt / 9.0f, 0.0f);
+    if (under > 0.1f)
+    {
+        on.wetUp = on.wet < 0.02f ? under : std::max(on.wetUp, under);
+        on.wet = 1.0f;
+        on.pours = std::min(under / 0.8f, 1.0f);
+    }
+    if (raining && on.wet > 0.02f)
+    {
+        on.wetUp = std::min(on.wetUp + dt * 0.4f, 2.0f);
+    }
+    on.dripIn -= dt;
+    if (on.pours > 0.05f && under < 0.6f && on.dripIn <= 0.0f && glm::distance(state.position, m_renderEye) < 25.0f)
+    {
+        on.dripIn = glm::mix(0.35f, 0.03f, on.pours);
+        const float a = Unit() * glm::two_pi<float>();
+        const float high = glm::mix(under + 0.1f, std::max(std::min(on.wetUp, 1.4f), under + 0.15f), Unit());
+        Burst(state.position + glm::vec3(std::cos(a) * 0.24f, high, std::sin(a) * 0.24f), {0.0f, -1.0f, 0.0f}, 1, Particles::WaterDrops());
+    }
     const float wet = under > 1.4f ? 0.0f : steps(on.wet);
-    body.SetDrenched(m_scene, wet > 0.0f && raining ? 1.0f + wet : wet);
+    body.SetDrenched(m_scene, wet > 0.0f && (raining || on.pours > 0.0f) ? 1.0f + wet : wet, std::round(on.wetUp * 50.0f) / 50.0f);
 }
 
 void PredationGame::UpdateSettling(float dt)
@@ -456,9 +478,10 @@ void PredationGame::UpdateSettling(float dt)
         }
         else
         {
-            // Moving shakes it off sooner than it falls
+            // Moving shakes it off little by little, never all of it while more comes down
             on.amount += kind != Weather::Kind::None ? m_stormNow * step / 110.0f : 0.0f;
-            on.amount -= speed > 0.5f ? step * std::min(speed, 6.0f) * 0.09f : 0.0f;
+            const float least = kind != Weather::Kind::None ? std::min(most * 0.45f * m_stormNow, on.amount) : 0.0f;
+            on.amount = std::max(on.amount - (speed > 0.5f ? step * std::min(speed, 6.0f) * 0.005f : 0.0f), least);
         }
         on.amount = std::clamp(on.amount, 0.0f, most);
         return std::round(on.amount * 256.0f) / 256.0f;
@@ -850,6 +873,52 @@ void PredationGame::UpdateGroundMarks(float dt)
     const bool snowy = set == "snow_02" || m_coverSnowy && m_surfaceSnow > 0.4f;
     // Snow packed is a shade bluer and closer, earth and sand turned up are darker, the more so wet
     environment.marksTint = snowy ? glm::vec4(0.84f, 0.89f, 0.95f, 0.8f) : glm::vec4(glm::mix(glm::vec3(0.76f, 0.73f, 0.69f), glm::vec3(0.6f, 0.57f, 0.53f), wet), 1.0f - 0.55f * wet);
+}
+
+void PredationGame::BrushCover(float deltaSeconds)
+{
+    Environment& environment = m_scene.GetEnvironment();
+    environment.shapedCover = cv_grass.Get() > 0.0f;
+    environment.walkerCount = 0;
+    const auto push = [&](const glm::vec3& at, float reach)
+    {
+        if (environment.walkerCount < environment.walkers.size() && glm::distance(at, m_renderEye) < 40.0f + reach)
+        {
+            environment.walkers[environment.walkerCount++] = glm::vec4(at, reach);
+        }
+    };
+    const auto walks = [&](int id, const glm::vec3& at)
+    {
+        push(at, 0.6f);
+        glm::vec3& was = m_brushed.try_emplace(id, at).first->second;
+        was = glm::distance(was, at) > 6.0f ? at : glm::mix(at, was, std::exp(-deltaSeconds * 2.2f));
+        if (glm::distance(was, at) > 0.25f)
+        {
+            push(was, 0.5f);
+        }
+    };
+    if (m_player.State().alive)
+    {
+        walks(-1, m_player.View().renderPosition);
+    }
+    for (const RemotePlayerView& other : RemotePlayers())
+    {
+        if (other.alive)
+        {
+            walks(other.id, other.position);
+        }
+    }
+    if (m_giant)
+    {
+        for (const glm::vec3& foot : m_giant->Feet())
+        {
+            push(foot, 2.2f);
+        }
+    }
+    for (const std::unique_ptr<Creature>& creature : m_creatures)
+    {
+        push(creature->Position(), 0.8f);
+    }
 }
 
 } // namespace pred

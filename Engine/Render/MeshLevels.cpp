@@ -2,21 +2,54 @@
 
 #include "Engine/Core/Background.h"
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <meshoptimizer.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace pred
 {
-MeshLevels MakeMeshLevels(const std::vector<glm::vec3>& positions, const std::vector<uint32_t>& indices)
+MeshLevels MakeMeshLevels(const std::vector<MeshVertex>& vertices, const std::vector<uint32_t>& indices)
 {
     // How far out each may be, in metres
     static constexpr std::array<float, MeshLevels::kMost> kErrors{0.012f, 0.04f, 0.13f, 0.4f};
     // One that saves less than this is left out
     constexpr float kWorth = 0.75f;
     MeshLevels made;
+    if (vertices.empty())
+    {
+        return made;
+    }
     made.indices = indices;
+    // How it is lit and painted counts too, or both would jump where one level gives way to the next
+    constexpr size_t kAttributes = 7;
+    constexpr float kLit = 0.25f; // metres out that a whole unit of it counts as
+    constexpr float kPainted = 0.5f;
+    std::vector<float> attributes(vertices.size() * kAttributes);
+    glm::vec3 low = vertices[0].position;
+    glm::vec3 high = low;
+    for (size_t v = 0; v < vertices.size(); ++v)
+    {
+        const MeshVertex& vertex = vertices[v];
+        low = glm::min(low, vertex.position);
+        high = glm::max(high, vertex.position);
+        float* out = &attributes[v * kAttributes];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            out[axis] = vertex.normal[axis];
+        }
+        for (int channel = 0; channel < 4; ++channel)
+        {
+            out[3 + channel] = static_cast<float>((vertex.color >> (8 * channel)) & 0xFFu) / 255.0f;
+        }
+    }
+    // Weighed against positions as a share of its size
+    const float size = std::max({high.x - low.x, high.y - low.y, high.z - low.z, 1.0e-4f});
+    const float lit = kLit / size;
+    const float painted = kPainted / size;
+    const float weights[kAttributes] = {lit, lit, lit, painted, painted, painted, painted};
     std::vector<uint32_t> last = indices;
     std::vector<uint32_t> next;
     for (const float error : kErrors)
@@ -26,14 +59,15 @@ MeshLevels MakeMeshLevels(const std::vector<glm::vec3>& positions, const std::ve
             break;
         }
         next.resize(last.size());
-        const size_t kept = meshopt_simplify(next.data(), last.data(), last.size(), &positions[0].x, positions.size(), sizeof(glm::vec3), 0, error,
-                                             meshopt_SimplifyErrorAbsolute | meshopt_SimplifyLockBorder | meshopt_SimplifyPrune, nullptr);
+        const size_t kept = meshopt_simplifyWithAttributes(next.data(), last.data(), last.size(), &vertices[0].position.x, vertices.size(), sizeof(MeshVertex),
+                                                           attributes.data(), kAttributes * sizeof(float), weights, kAttributes, nullptr, 0, error,
+                                                           meshopt_SimplifyErrorAbsolute | meshopt_SimplifyLockBorder | meshopt_SimplifyPrune, nullptr);
         if (kept == 0 || static_cast<float>(kept) > static_cast<float>(last.size()) * kWorth)
         {
             continue;
         }
         next.resize(kept);
-        meshopt_optimizeVertexCache(next.data(), next.data(), kept, positions.size());
+        meshopt_optimizeVertexCache(next.data(), next.data(), kept, vertices.size());
         // Made from the one before it, so out by as much as both
         const float before = made.count > 0 ? made.level[static_cast<size_t>(made.count - 1)].error : 0.0f;
         made.level[static_cast<size_t>(made.count++)] = {static_cast<uint32_t>(made.indices.size()), static_cast<uint32_t>(kept), before + error};
@@ -105,28 +139,45 @@ MeshLevels MakeCardLevels(const std::vector<MeshVertex>& vertices, const std::ve
     return made;
 }
 
-void MeshLevelMaker::Want(uint64_t serial, std::vector<glm::vec3> positions, std::vector<uint32_t> indices)
+void MeshLevelMaker::Want(uint64_t serial, std::vector<MeshVertex> vertices, std::vector<uint32_t> indices)
 {
-    Queue({serial, std::move(positions), std::move(indices), {}});
+    Queue({serial, std::move(vertices), std::move(indices), false});
 }
 
 void MeshLevelMaker::WantCards(uint64_t serial, std::vector<MeshVertex> vertices, std::vector<uint32_t> indices)
 {
-    Queue({serial, {}, std::move(indices), std::move(vertices)});
+    Queue({serial, std::move(vertices), std::move(indices), true});
 }
 
 void MeshLevelMaker::Queue(Job job)
 {
     {
         const std::lock_guard lock(m_mutex);
-        m_jobs.push_back(std::move(job));
-        if (!m_thread.joinable())
+        m_jobs.insert_or_assign(job.serial, std::move(job));
+        if (m_threads.empty())
         {
             m_stop = false;
-            m_thread = std::thread([this] { Run(); });
+            const unsigned count = std::clamp(std::thread::hardware_concurrency() / 5u, 1u, 3u);
+            for (unsigned i = 0; i < count; ++i)
+            {
+                m_threads.emplace_back([this] { Run(); });
+            }
         }
     }
     m_wake.notify_one();
+}
+
+void MeshLevelMaker::Drop(uint64_t serial)
+{
+    std::map<uint64_t, Job>::node_type gone;
+    const std::lock_guard lock(m_mutex);
+    gone = m_jobs.extract(serial);
+}
+
+size_t MeshLevelMaker::Waiting() const
+{
+    const std::lock_guard lock(m_mutex);
+    return m_jobs.size();
 }
 
 bool MeshLevelMaker::Take(Made& made)
@@ -148,11 +199,12 @@ void MeshLevelMaker::Stop()
         m_stop = true;
         m_jobs.clear();
     }
-    m_wake.notify_one();
-    if (m_thread.joinable())
+    m_wake.notify_all();
+    for (std::thread& thread : m_threads)
     {
-        m_thread.join();
+        thread.join();
     }
+    m_threads.clear();
     m_made.clear();
 }
 
@@ -169,10 +221,10 @@ void MeshLevelMaker::Run()
             {
                 return;
             }
-            job = std::move(m_jobs.front());
-            m_jobs.pop_front();
+            job = std::move(m_jobs.begin()->second);
+            m_jobs.erase(m_jobs.begin());
         }
-        MeshLevels levels = job.cards.empty() ? MakeMeshLevels(job.positions, job.indices) : MakeCardLevels(job.cards, job.indices);
+        MeshLevels levels = job.cards ? MakeCardLevels(job.vertices, job.indices) : MakeMeshLevels(job.vertices, job.indices);
         if (levels.count > 0)
         {
             const std::lock_guard lock(m_mutex);

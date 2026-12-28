@@ -83,6 +83,16 @@ glm::quat Turning(const glm::quat& from, const glm::quat& to, float s)
 
 } // namespace
 
+void PredationGame::PreviewCompanion(Environment& environment, const glm::vec3& first, const glm::vec3& starLight) const
+{
+    const bool close = m_debugCompanion == 1;
+    const glm::vec3 colour{1.0f, 0.62f, 0.42f};
+    const glm::vec3 side = glm::normalize(glm::cross(first, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1.0e-4f, 0.0f, 0.0f));
+    environment.secondSun = glm::vec4(glm::normalize(first + side * (close ? 0.09f : 1.4f) + glm::vec3(0.0f, close ? 0.02f : 0.3f, 0.0f)), close ? 0.0035f : 0.0008f);
+    environment.secondSunColor = glm::vec4(colour, close ? 0.35f : 0.03f);
+    environment.secondSunShare = close ? colour * 0.5f / starLight : glm::vec3(0.0f);
+}
+
 void PredationGame::SetSpaceSky(Environment& environment)
 {
     const StarSystem* system = CurrentSystem();
@@ -459,7 +469,11 @@ void PredationGame::SetSpaceSky(Environment& environment)
     environment.secondSun = glm::vec4(0.0f);
     environment.secondSunColor = glm::vec4(0.0f);
     environment.secondSunShare = glm::vec3(0.0f);
-    if (system->HasCompanion())
+    if (m_debugCompanion != 0)
+    {
+        PreviewCompanion(environment, towardsStar, environment.sunColor);
+    }
+    else if (system->HasCompanion())
     {
         const glm::vec3 apart = system->CompanionAt(clock) - ship;
         const float distance = std::max(glm::length(apart), 0.01f);

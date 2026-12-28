@@ -353,8 +353,8 @@ TEST_CASE("Nothing stands in a wall at an outpost, nor with its face to one", "[
                                                                               { return glm::length(wall.centre - by.centre) < glm::length(wall.half) + glm::length(by.half) && Touch(by, wall, 0.0f); }); };
             const auto hit = inside(core);
             char line[240];
-            // A pipe goes into its tank
-            if (hit != walls.end() && !(thing.name.rfind("tank_", 0) == 0 && hit->name.rfind("steel_", 0) == 0))
+            // A pipe goes into its tank, and a column has its own foot
+            if (hit != walls.end() && !(thing.name == "hall_column" && hit->name.rfind("solid_", 0) == 0) && !(thing.name.rfind("tank_", 0) == 0 && hit->name.rfind("steel_", 0) == 0))
             {
                 std::snprintf(line, sizeof(line), "%s at %.2f %.2f %.2f stands in %s about %.2f %.2f %.2f, half %.2f %.2f %.2f\n", thing.name.c_str(), static_cast<double>(thing.centre.x), static_cast<double>(thing.centre.y), static_cast<double>(thing.centre.z), hit->name.c_str(),
                               static_cast<double>(hit->centre.x), static_cast<double>(hit->centre.y), static_cast<double>(hit->centre.z), static_cast<double>(hit->half.x), static_cast<double>(hit->half.y), static_cast<double>(hit->half.z));

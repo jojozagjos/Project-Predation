@@ -1082,8 +1082,8 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
     const float behind = 1.0f - a.taper * 0.6f;
     if (crawler || a.person)
     {
-        keys = {{0.0f, 0.3f, 0.35f, 0.35f},  {0.08f, 0.6f, 0.7f, 0.66f},  {0.16f, 0.68f, 0.8f, 0.8f},
-                {0.28f, 0.52f, 0.7f, 0.56f}, {0.4f, 0.42f, 0.64f, 0.4f},  {0.55f, 0.6f, 0.8f, 0.84f},
+        keys = {{0.0f, 0.26f, 0.3f, 0.32f},  {0.08f, 0.48f, 0.54f, 0.56f}, {0.16f, 0.54f, 0.62f, 0.64f},
+                {0.28f, 0.48f, 0.62f, 0.52f}, {0.4f, 0.42f, 0.64f, 0.4f},  {0.55f, 0.6f, 0.8f, 0.84f},
                 {0.72f, 0.7f, 0.9f, 1.02f},  {0.86f, 0.86f, 0.86f, 0.84f}, {0.95f, 0.8f, 0.7f, 0.56f}, {1.0f, 0.42f, 0.42f, 0.36f}};
         if (a.build == BodyBuild::Hulking)
         {
@@ -1118,7 +1118,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
             break;
         default:
             // Deep in the chest and drawn up at the belly
-            keys = {{0.0f, 0.34f * behind, 0.36f, 0.34f}, {0.09f, 0.76f * behind, 0.76f, 0.68f}, {0.2f, 0.84f * behind, 0.84f, 0.74f}, {0.36f, 0.72f, 0.8f, 0.56f},
+            keys = {{0.0f, 0.34f * behind, 0.36f, 0.34f}, {0.09f, 0.66f * behind, 0.7f, 0.64f}, {0.2f, 0.72f * behind, 0.78f, 0.68f}, {0.36f, 0.72f, 0.8f, 0.56f},
                     {0.55f, 0.86f, 0.9f, 0.86f},        {0.74f, 0.98f, 1.0f, 1.12f},         {0.89f, 0.88f, 0.96f, 0.94f},        {0.96f, 0.7f, 0.78f, 0.68f},
                     {1.0f, 0.44f, 0.54f, 0.46f}};
             break;
@@ -1706,7 +1706,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         const Limb& limb = skin.limbs[i];
         const LegPair& pair = *pose.legs[i].pair;
         const float t = std::max(pair.thickness, skin.cell * 2.6f);
-        const float haunch = a.plan == BodyPlan::Biped && !pair.held ? 1.3f : 1.0f;
+        const float haunch = a.plan == BodyPlan::Biped && !pair.held ? 1.04f : 1.0f;
         // How much muscle
         const float meat = std::clamp(crawler ? (pair.arm ? 0.7f : 0.75f) : 1.05f - 0.55f * ribs, 0.35f, 1.05f) * (a.build == BodyBuild::Hulking && pair.along < 0.3f ? 1.35f : 1.0f);
         const glm::vec3 upperAlong = glm::normalize(shape.knee - shape.hip);
@@ -1720,12 +1720,12 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         const float body = std::min(1.0f, upperLength / (t * 4.0f));
 
         // From the backbone out to its joint
-        cone(glm::vec3(shape.hip.x * 0.35f, glm::mix(shape.hip.y, spineAt(0.5f).y, 0.4f), shape.hip.z), shape.hip, t * 1.25f, t * 1.15f, trunk, 0.06f * scale);
+        cone(glm::vec3(shape.hip.x * 0.35f, glm::mix(shape.hip.y, spineAt(0.5f).y, 0.4f), shape.hip.z), shape.hip, t * 1.0f, t * 0.95f, trunk, 0.06f * scale);
 
         // Thigh or upper arm: deep and flat at the top, drawn in above the knee
         {
             const auto thigh = std::make_shared<Loft>();
-            const float swell = (1.0f + 0.3f * meat) * haunch * (pair.arm ? 0.84f : 1.0f);
+            const float swell = (0.92f + 0.2f * meat) * haunch * (pair.arm ? 0.84f : 1.0f);
             thigh->Add(shape.hip - upperAlong * (t * 0.5f), t * 0.95f * swell, t * 1.15f * swell, t * 1.15f * swell);
             thigh->Add(glm::mix(shape.hip, shape.knee, 0.16f), t * 1.02f * swell, t * 1.2f * swell * body + t * 0.1f, t * 1.3f * swell);
             thigh->Add(glm::mix(shape.hip, shape.knee, 0.4f), t * 0.76f * swell, t * 0.9f * swell, t * 0.94f * swell);
@@ -1746,7 +1746,7 @@ CreatureSkin CreatureSkin::Build(const CreatureAnatomy& a)
         {
             const float at = std::clamp(1.0f - pair.along, 0.1f, 0.92f);
             const float towards = at > 0.5f ? at - 0.13f : at + 0.14f;
-            muscle(onTorso(towards, pose.legs[i].side * 0.75f, 0.95f), glm::mix(shape.hip, shape.knee, 0.36f) + sideways * (t * 0.7f), sideways, t * 1.25f, t * 0.55f * meat, trunk, limb.upper, t * 0.3f, 0.55f);
+            muscle(onTorso(towards, pose.legs[i].side * 0.75f, 0.95f), glm::mix(shape.hip, shape.knee, 0.36f) + sideways * (t * 0.7f), sideways, t * 1.0f, t * 0.38f * meat, trunk, limb.upper, t * 0.3f, 0.55f);
         }
         // Shin or forearm: the calf high at the back, drawn out to a thin wrist
         {

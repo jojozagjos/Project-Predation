@@ -375,9 +375,9 @@ TEST_CASE("Dropping the same thing twice does not land it the same way", "[inter
     const auto landing = [&]()
     {
         const int index =
-            world.SpawnPickup(scene, meshes, physics, interactions, items, item, 1, where, thrown, -1, -1, 0);
-        REQUIRE(index == 0);
-        const Transform* transform = scene.GetTransform(world.Pickups()[0].entity);
+            world.SpawnPickup(scene, meshes, physics, interactions, items, item, 1, where, thrown);
+        REQUIRE(index >= WorldObjects::kLooseFrom);
+        const Transform* transform = scene.GetTransform(world.Pickups()[static_cast<size_t>(index)].entity);
         REQUIRE(transform != nullptr);
         return transform->rotation;
     };
@@ -548,4 +548,37 @@ TEST_CASE("An airlock's two doors are never open together, and one opens at once
     CHECK(open(0));
     CHECK_FALSE(open(1));
     CHECK(world.GetDoor(0)->air == 1.0f);
+}
+
+TEST_CASE("What was dropped where it is to stay keeps its number while everything else is made again", "[world]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 1;
+    REQUIRE(physics.Init(settings));
+    Scene scene;
+    MeshLibrary meshes;
+    meshes.SetHeadless(true);
+    InteractionSystem interactions;
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Data" / "items.json"));
+    const ItemId medkit = items.IdOf("medkit");
+
+    WorldObjects world;
+    const int far = world.SpawnPickup(scene, meshes, physics, interactions, items, medkit, 1, {50.0f, 1.0f, 0.0f}, glm::vec3(0.0f));
+    const int aboard = world.SpawnPickup(scene, meshes, physics, interactions, items, medkit, 2, {0.0f, 1.0f, 0.0f}, glm::vec3(0.0f));
+    REQUIRE(far != aboard);
+    world.Clear(scene, physics, interactions, [](const glm::vec3& at) { return at.x < 10.0f; });
+    REQUIRE(world.GetPickup(aboard) != nullptr);
+    CHECK(world.GetPickup(aboard)->count == 2);
+    CHECK(interactions.FindByPayload(InteractionKind::Pickup, aboard) != nullptr);
+    CHECK(world.GetPickup(far) == nullptr);
+    // What the next place comes with is numbered apart from it
+    WorldObjects::Placements placements;
+    placements.items.push_back({"medkit", 1, {0.0f, 0.0f, 3.0f}});
+    world.AddFacility(scene, meshes, physics, interactions, items, placements);
+    CHECK(world.GetPickup(0) != nullptr);
+    CHECK(world.GetPickup(aboard) != nullptr);
+    world.Clear(scene, physics, interactions);
+    CHECK(world.GetPickup(aboard) == nullptr);
 }
