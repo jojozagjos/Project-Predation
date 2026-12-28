@@ -722,13 +722,14 @@ void PredationGame::RegisterCommands()
         "what_is [how many]");
 
     console.RegisterCommand(
-        "hold", "Take an item from the inventory into the hand: hold <key>",
+        "hold", "Take an item from the inventory into the hand, or put away what is in it: hold <key|nothing>",
         [this](const std::vector<std::string>& args)
         {
+            const bool nothing = args.size() >= 2 && args[1] == "nothing";
             const ItemId id = args.size() >= 2 ? m_items.Called(args[1]) : kInvalidItem;
             for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
             {
-                if (!m_inventory.At(slot).IsEmpty() && m_inventory.At(slot).item == id)
+                if (nothing ? m_inventory.At(slot).IsEmpty() : !m_inventory.At(slot).IsEmpty() && m_inventory.At(slot).item == id)
                 {
                     m_inventory.SelectSlot(slot);
                     return;
@@ -736,7 +737,7 @@ void PredationGame::RegisterCommands()
             }
             m_app->GetConsole().PrintError("not carrying that");
         },
-        "hold <key>");
+        "hold <key|nothing>");
     console.RegisterCommand(
         "use_item", "Use what is in the hand, as fire would: use_item",
         [this](const std::vector<std::string>&)

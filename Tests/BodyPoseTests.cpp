@@ -21,6 +21,7 @@
 #include <glm/matrix.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -4296,5 +4297,266 @@ TEST_CASE("A hand goes out to what is used, touches it and comes back", "[body][
         CHECK(furthest < 0.16f); // In a frame: quick, never a jump
         CHECK(harness.body.Reaching(1) == 0.0f);
         CHECK(glm::distance(hand(), resting) < 0.03f);
+    }
+}
+
+namespace
+{
+// What a hand does over a change of what is in it, as the eye sees it
+struct HandTrack
+{
+    float turned = 0.0f; // degrees, all of it added up
+    float apart = 0.0f;  // the furthest from how it began
+    float spin = 0.0f;   // the most in a second, in the picture
+    float speed = 0.0f;  // metres a second, in the picture
+    glm::vec3 at{0.0f};
+    glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::quat first{1.0f, 0.0f, 0.0f, 0.0f};
+    bool begun = false;
+};
+
+struct HandsWatch
+{
+    std::array<HandTrack, 2> hands;
+
+    void See(const BodyHarness& harness)
+    {
+        const PlayerView& view = harness.View();
+        const glm::vec3 forward = view.Forward();
+        const glm::vec3 right{std::cos(view.yaw), 0.0f, std::sin(view.yaw)};
+        const glm::vec3 up = glm::cross(right, forward);
+        for (int side = 0; side < 2; ++side)
+        {
+            HandTrack& hand = hands[static_cast<size_t>(side)];
+            const glm::vec3 from = harness.Bone(harness.Rig().hand[side]) - view.eyePosition;
+            const glm::vec3 at{glm::dot(from, right), glm::dot(from, up), glm::dot(from, forward)};
+            const glm::quat turn = BoneRotation(harness.body, harness.Rig().hand[side]);
+            // A hand's length allowed for
+            const bool shown = at.z > 0.0f && std::abs(at.x) < at.z + 0.1f && std::abs(at.y) < at.z * 0.5625f + 0.12f;
+            if (hand.begun)
+            {
+                const float step = DegreesBetween(hand.turn, turn);
+                hand.turned += step;
+                hand.apart = std::max(hand.apart, DegreesBetween(hand.first, turn));
+                if (shown)
+                {
+                    hand.spin = std::max(hand.spin, step / kTick);
+                    hand.speed = std::max(hand.speed, glm::distance(at, hand.at) / kTick);
+                }
+            }
+            else
+            {
+                hand.first = turn;
+                hand.begun = true;
+            }
+            hand.at = at;
+            hand.turn = turn;
+        }
+    }
+
+    // There, or there and back for a hand that only came over to work a part of it; a gun tips its hands over as well
+    void Check(bool comesOver, bool gun) const
+    {
+        for (size_t side = 0; side < 2; ++side)
+        {
+            const HandTrack& hand = hands[side];
+            INFO((side == 0 ? "left" : "right") << " hand turned " << hand.turned << ", apart " << hand.apart << ", spin " << hand.spin << " a second, speed " << hand.speed);
+            CHECK(hand.turned < hand.apart * (side == 0 && comesOver ? 2.3f : 1.35f) + (gun ? 95.0f : 60.0f));
+            CHECK(hand.spin < 750.0f);
+            CHECK(hand.speed < 5.0f);
+        }
+    }
+};
+
+// A body taking one thing after another in hand, as the game has it do
+struct Carrier
+{
+    BodyHarness harness;
+    const ItemDefinition* item = nullptr;
+    const WeaponDefinition* weapon = nullptr;
+    float muzzleFirst = 0.0f; // under the picture as a gun begins to move, and as it is done
+    float muzzleLast = 0.0f;
+
+    Carrier() { harness.Settle(60); }
+
+    void PlayItem(const ItemUse& move, float share, HandsWatch& watch)
+    {
+        const int ticks = std::max(static_cast<int>(move.seconds * share * 60.0f), 1);
+        for (int i = 0; i <= ticks; ++i)
+        {
+            harness.body.SetHeldItemPose(PoseOf(move, false, static_cast<float>(i) / static_cast<float>(ticks)));
+            harness.Tick();
+            watch.See(harness);
+        }
+    }
+
+    void PlayWeapon(bool drawing, float share, HandsWatch& watch)
+    {
+        PlayerBody::WeaponPose pose;
+        const int ticks = std::max(static_cast<int>(harness.body.WeaponClipSeconds(drawing ? "equip" : "unequip") * share * 60.0f), 1);
+        for (int i = 0; i <= ticks; ++i)
+        {
+            const float t = static_cast<float>(i) / static_cast<float>(ticks);
+            pose.draw = drawing ? t : 1.0f;
+            pose.holster = drawing ? 1.0f : 1.0f - t;
+            harness.body.SetWeaponPose(pose);
+            harness.Tick();
+            watch.See(harness);
+            muzzleLast = MuzzleUnder();
+            muzzleFirst = i == 0 ? muzzleLast : muzzleFirst;
+        }
+    }
+
+    void PutAway(HandsWatch& watch, bool swapping)
+    {
+        if (weapon != nullptr)
+        {
+            PlayWeapon(false, swapping ? 0.75f : 1.0f, watch);
+            harness.body.SetWeaponForSimulation(nullptr);
+        }
+        else if (item != nullptr)
+        {
+            PlayItem(item->stow, 1.0f, watch);
+            harness.body.SetHeldItemForSimulation(false);
+        }
+        weapon = nullptr;
+        item = nullptr;
+    }
+
+    void Take(const ItemDefinition& what, HandsWatch& watch)
+    {
+        item = &what;
+        harness.body.SetHeldItemForSimulation(true);
+        harness.body.SetHeldItemHold(what.Hold());
+        PlayItem(what.draw, 1.0f, watch);
+        harness.body.SetHeldItemPose(ItemPose{});
+    }
+
+    void Take(const WeaponDefinition& what, const ModelAsset& model, HandsWatch& watch)
+    {
+        weapon = &what;
+        harness.body.SetWeaponModelForSimulation(what, model);
+        PlayWeapon(true, 1.0f, watch);
+    }
+
+    // How far under the bottom of the picture the muzzle is
+    float MuzzleUnder() const
+    {
+        const PlayerView& view = harness.View();
+        const glm::vec3 from = harness.body.MuzzlePoint() - view.eyePosition;
+        const glm::vec3 up = glm::cross(glm::vec3(std::cos(view.yaw), 0.0f, std::sin(view.yaw)), view.Forward());
+        return -glm::dot(from, up) - glm::dot(from, view.Forward()) * 0.5625f;
+    }
+
+    void Watch(int ticks, HandsWatch& watch)
+    {
+        for (int i = 0; i < ticks; ++i)
+        {
+            harness.Tick();
+            watch.See(harness);
+        }
+    }
+};
+}
+
+TEST_CASE("No hand spins or flings as things are taken out, put away and changed", "[body][items][weapons]")
+{
+    Paths::Init(nullptr, std::filesystem::path(PRED_SOURCE_DIR) / "Assets");
+    ItemDatabase items;
+    REQUIRE(items.LoadFromFile(Paths::AssetsRoot() / "Data" / "items.json"));
+    WeaponDatabase weapons;
+    REQUIRE(weapons.LoadFromFile(Paths::AssetsRoot() / "Data" / "weapons.json"));
+    std::vector<const ItemDefinition*> held;
+    for (const ItemDefinition& item : items.All())
+    {
+        if (!item.draw.motion.empty())
+        {
+            held.push_back(&item);
+        }
+    }
+    REQUIRE(held.size() > 30);
+    std::vector<std::pair<const WeaponDefinition*, ModelAsset>> guns;
+    for (const char* key : {"sidearm", "carbine", "rifle", "shotgun", "flamethrower"})
+    {
+        const WeaponDefinition* weapon = weapons.Find(key);
+        REQUIRE(weapon != nullptr);
+        ModelAsset model;
+        REQUIRE(model.LoadFromFile(ModelPath(weapon->model)));
+        guns.emplace_back(weapon, std::move(model));
+    }
+    const auto comesOver = [](const ItemUse& move) { return !move.left.empty(); };
+
+    // Out into empty hands, and away to them
+    for (const ItemDefinition* item : held)
+    {
+        INFO(item->key);
+        Carrier carrier;
+        HandsWatch out;
+        out.See(carrier.harness);
+        carrier.Take(*item, out);
+        out.Check(comesOver(item->draw), false);
+        carrier.harness.Settle(30);
+        HandsWatch away;
+        away.See(carrier.harness);
+        carrier.PutAway(away, false);
+        carrier.Watch(40, away);
+        away.Check(comesOver(item->stow), false);
+    }
+    for (const auto& [weapon, model] : guns)
+    {
+        INFO(weapon->key);
+        Carrier carrier;
+        HandsWatch out;
+        out.See(carrier.harness);
+        carrier.Take(*weapon, model, out);
+        out.Check(false, true);
+        CHECK(carrier.muzzleFirst > 0.03f);
+        carrier.harness.Settle(40);
+        HandsWatch away;
+        away.See(carrier.harness);
+        carrier.PutAway(away, false);
+        carrier.Watch(40, away);
+        away.Check(false, true);
+        CHECK(carrier.muzzleLast > 0.03f);
+    }
+
+    // One for another: each item for the next, and each gun for an item, back, and for the next gun
+    const auto changed = [](Carrier& carrier, const auto& take)
+    {
+        carrier.harness.Settle(30);
+        HandsWatch watch;
+        watch.See(carrier.harness);
+        carrier.PutAway(watch, true);
+        take(watch);
+        // How far it turns is up to the two of them; how fast is not
+        for (const HandTrack& hand : watch.hands)
+        {
+            INFO("turned " << hand.turned << ", spin " << hand.spin << " a second, speed " << hand.speed);
+            CHECK(hand.spin < 750.0f);
+            CHECK(hand.speed < 5.0f);
+        }
+    };
+    HandsWatch unread;
+    Carrier along;
+    along.Take(*held.front(), unread);
+    for (size_t i = 1; i < held.size(); ++i)
+    {
+        INFO(held[i - 1]->key << " to " << held[i]->key);
+        changed(along, [&](HandsWatch& watch) { along.Take(*held[i], watch); });
+    }
+    for (size_t i = 0; i < guns.size(); ++i)
+    {
+        for (const char* key : {"sample_container", "objective_tracker", "medkit"})
+        {
+            const ItemDefinition* item = items.Find(key);
+            REQUIRE(item != nullptr);
+            INFO(guns[i].first->key << " and " << key);
+            Carrier carrier;
+            carrier.Take(*guns[i].first, guns[i].second, unread);
+            changed(carrier, [&](HandsWatch& watch) { carrier.Take(*item, watch); });
+            changed(carrier, [&](HandsWatch& watch) { carrier.Take(*guns[i].first, guns[i].second, watch); });
+            const auto& [next, model] = guns[(i + 1) % guns.size()];
+            changed(carrier, [&](HandsWatch& watch) { carrier.Take(*next, model, watch); });
+        }
     }
 }

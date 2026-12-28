@@ -403,7 +403,12 @@ public:
     // What the carried item is drawn with, for a device to paint its screen on
     MeshRenderer* HeldItemRenderer(Scene& scene);
     // The same, with nothing to draw
-    void SetHeldItemForSimulation(bool held) { m_hasHeldItem = held; }
+    void SetHeldItemForSimulation(bool held)
+    {
+        m_carried += held && !m_hasHeldItem ? 1 : 0;
+        m_itemFresh = m_itemFresh || (held && !m_hasHeldItem);
+        m_hasHeldItem = held;
+    }
     // Where the carried item is drawn
     glm::vec3 HeldItemOrigin() const { return m_heldItemTransform.position; }
     const Transform& HeldItemPlace() const { return m_heldItemTransform; }
@@ -848,9 +853,23 @@ private:
     ItemPose m_itemPoseTo;
     ItemPose m_itemPoseFrom;
     float m_itemSeam = 1.0f;
-    // Each arm's three bones against the one above, as last shown, and as they were when what is carried changed
-    std::array<std::array<glm::mat4, 3>, 2> m_armPosed{};
-    std::array<std::array<glm::mat4, 3>, 2> m_armFrom{};
+    // An arm by its joints, and how each of its bones is turned
+    struct ArmPlace
+    {
+        glm::vec3 shoulder{0.0f};
+        glm::vec3 elbow{0.0f};
+        glm::vec3 wrist{0.0f};
+        glm::quat upper{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::quat lower{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::quat hand{1.0f, 0.0f, 0.0f, 0.0f};
+        ArmPlace In(const glm::mat4& frame) const;
+    };
+    ArmPlace ArmNow(int side) const;
+    // Between two places the wrist goes straight and the hand turns the short way, the elbow following
+    void PlaceArm(int side, const ArmPlace& from, const ArmPlace& to, float share);
+    // Against the chest, as last shown, and as they were when what is carried changed
+    std::array<ArmPlace, 2> m_armPosed{};
+    std::array<ArmPlace, 2> m_armFrom{};
     float m_armSeam = 1.0f;
     int m_carried = 0; // counts every item taken in hand
     int m_carriedWas = -1;

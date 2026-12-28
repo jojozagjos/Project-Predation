@@ -2486,6 +2486,8 @@ private:
     // An item's click or catch, felt as it is heard
     static constexpr glm::vec3 kCueNudge{-14.0f, 0.0f, 7.0f};
     glm::vec3 m_handWas{0.0f};
+    bool m_handDoing = false;
+    float m_handPace = 0.0f;
     float m_handSpeed = 0.0f;
     float m_aimWas = 0.0f;
     void UpdateViewMotion(float dt);
@@ -2539,6 +2541,7 @@ private:
         bool torchOn = false;
         // Raised the moment something arrives in their hands
         float weaponDraw = 1.0f;
+        float weaponHolster = 1.0f; // how much of putting it away is left
         glm::vec3 drawn{0.0f};
         bool drawnValid = false;
         // Where they are looking, eased the same way and for the same reason

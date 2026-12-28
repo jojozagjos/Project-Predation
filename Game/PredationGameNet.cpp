@@ -1641,6 +1641,13 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
             avatar->itemStow = dropped ? 0.0f : std::max(avatar->itemStow - frameDeltaSeconds / had->stow.seconds, 0.0f);
             stowing = avatar->itemStow > 0.0f;
         }
+        bool holstering = false;
+        if (avatar->heldItem != remote.heldItem && remote.alive && avatar->body.HasWeapon())
+        {
+            avatar->weaponHolster = std::max(avatar->weaponHolster - frameDeltaSeconds / std::max(avatar->body.WeaponClipSeconds("unequip"), 0.2f), 0.0f);
+            holstering = avatar->weaponHolster > 0.0f;
+            stowing = stowing || holstering;
+        }
         if (!stowing && avatar->heldItem != remote.heldItem)
         {
             avatar->itemStow = 1.0f;
@@ -1666,6 +1673,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         }
 
         avatar->itemStow = stowing ? avatar->itemStow : 1.0f;
+        avatar->weaponHolster = holstering ? avatar->weaponHolster : 1.0f;
         UpdateRemoteItemUse(*avatar, remote.id, frameDeltaSeconds);
         avatar->weaponKick = std::max(avatar->weaponKick - frameDeltaSeconds * 7.0f, 0.0f);
         const WeaponDefinition* held = WeaponHeldBy(remote.id);
@@ -1673,7 +1681,8 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         {
             avatar->weaponCycle = std::min(avatar->weaponCycle + frameDeltaSeconds * held->roundsPerMinute / 60.0f, 1.0f);
         }
-        avatar->weaponDraw = std::min(avatar->weaponDraw + frameDeltaSeconds * 3.2f, 1.0f);
+        const float drawSeconds = avatar->body.WeaponClipSeconds("equip");
+        avatar->weaponDraw = std::min(avatar->weaponDraw + frameDeltaSeconds / (drawSeconds > 0.05f ? drawSeconds : 0.31f), 1.0f);
 
         PlayerBody::WeaponPose weaponPose;
         weaponPose.aim = remote.aim;
@@ -1688,6 +1697,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         weaponPose.kick = avatar->weaponKick;
         weaponPose.cycle = avatar->weaponCycle;
         weaponPose.draw = avatar->weaponDraw;
+        weaponPose.holster = avatar->weaponHolster;
         avatar->body.SetWeaponPose(weaponPose);
 
         // Somebody else going down collapses the same way

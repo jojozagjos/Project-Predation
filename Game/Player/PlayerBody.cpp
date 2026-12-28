@@ -2628,51 +2628,84 @@ void PlayerBody::UpdateClimbFades(const PlayerState& state, float dt)
     m_ladderFade = onLadder ? std::min(m_ladderFade + fadeStep * 3.0f, 1.0f) : std::max(m_ladderFade - fadeStep, 0.0f);
 }
 
+PlayerBody::ArmPlace PlayerBody::ArmPlace::In(const glm::mat4& frame) const
+{
+    const glm::quat turn = glm::normalize(glm::quat_cast(glm::mat3(frame)));
+    const auto at = [&](const glm::vec3& point) { return glm::vec3(frame * glm::vec4(point, 1.0f)); };
+    return {at(shoulder), at(elbow), at(wrist), turn * upper, turn * lower, turn * hand};
+}
+
+PlayerBody::ArmPlace PlayerBody::ArmNow(int side) const
+{
+    const glm::mat4& upper = m_pose.Global(m_rig.upperArm[side]);
+    const glm::mat4& lower = m_pose.Global(m_rig.lowerArm[side]);
+    const glm::mat4& hand = m_pose.Global(m_rig.hand[side]);
+    const auto turnOf = [](const glm::mat4& frame) { return glm::normalize(glm::quat_cast(glm::mat3(frame))); };
+    return {glm::vec3(upper[3]), glm::vec3(lower[3]), glm::vec3(hand[3]), turnOf(upper), turnOf(lower), turnOf(hand)};
+}
+
+void PlayerBody::PlaceArm(int side, const ArmPlace& from, const ArmPlace& to, float share)
+{
+    const glm::vec3 shoulder = glm::mix(from.shoulder, to.shoulder, share);
+    glm::vec3 wrist = glm::mix(from.wrist, to.wrist, share);
+    const float reach = (m_rig.upperArmLength + m_rig.lowerArmLength) * 0.995f;
+    if (const float out = glm::distance(wrist, shoulder); out > reach)
+    {
+        wrist = shoulder + (wrist - shoulder) * (reach / out);
+    }
+    // The way each has its elbow out from the line of the arm
+    const auto bend = [](const ArmPlace& arm)
+    {
+        const glm::vec3 line = glm::normalize(arm.wrist - arm.shoulder + glm::vec3(1e-6f));
+        const glm::vec3 off = arm.elbow - arm.shoulder;
+        return off - line * glm::dot(off, line);
+    };
+    const glm::vec3 pole = glm::mix(bend(from), bend(to), share);
+    const TwoBoneIKResult arm = SolveTwoBoneIK(shoulder, wrist, glm::length(pole) > 1e-4f ? glm::normalize(pole) : glm::vec3(0.0f, -1.0f, 0.0f), m_rig.upperArmLength,
+                                               m_rig.lowerArmLength);
+    // Each bone's roll eased from the one to the other, then laid along where it now runs
+    const auto along = [&](const glm::quat& a, const glm::quat& b, const glm::vec3& way)
+    {
+        const glm::quat turn = glm::normalize(glm::slerp(a, b, share));
+        return glm::normalize(glm::rotation(glm::normalize(turn * glm::vec3(0.0f, 1.0f, 0.0f)), glm::normalize(way + glm::vec3(1e-6f))) * turn);
+    };
+    const auto frame = [](const glm::vec3& at, const glm::quat& turn) { return glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turn); };
+    m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side], frame(shoulder, along(from.upper, to.upper, arm.jointPosition - shoulder)));
+    m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side], frame(arm.jointPosition, along(from.lower, to.lower, arm.endPosition - arm.jointPosition)));
+    m_pose.SetGlobal(m_skeleton, m_rig.hand[side], frame(arm.endPosition, glm::normalize(glm::slerp(from.hand, to.hand, share))));
+}
+
 void PlayerBody::SeamArms(bool free, float dt)
 {
-    // A weapon comes up with its own hands on it
     const int carrying = m_hasWeapon ? -2 : m_hasHeldItem ? 1 + m_carried : 0;
-    if (carrying != m_carriedWas && m_carriedWas != -1 && !m_hasWeapon)
+    if (carrying != m_carriedWas && m_carriedWas != -1)
     {
         m_armFrom = m_armPosed;
         m_armSeam = 0.0f;
     }
     m_carriedWas = carrying;
-    m_armSeam = free ? std::min(m_armSeam + dt / kArmSeamSeconds, 1.0f) : 1.0f;
+    // A weapon comes up with its own hands on it
+    m_armSeam = free && !m_hasWeapon ? std::min(m_armSeam + dt / kArmSeamSeconds, 1.0f) : 1.0f;
     const float share = glm::smoothstep(0.0f, 1.0f, m_armSeam);
-    const auto bonesOf = [this](int side) { return std::array<BoneIndex, 3>{m_rig.upperArm[side], m_rig.lowerArm[side], m_rig.hand[side]}; };
-    // Both read before either is moved: moving one poses every bone after it again
-    std::array<glm::mat4, 2> shoulders{};
+    const glm::mat4 chest = m_pose.Global(m_rig.chest);
     const glm::mat4 holdingHand = m_pose.Global(m_rig.hand[kRight]);
+    // Both read before either is moved: moving one poses every bone after it again
+    const std::array<ArmPlace, 2> wanted{ArmNow(kLeft), ArmNow(kRight)};
+    if (m_armSeam < 1.0f)
+    {
+        for (int side = 0; side < 2; ++side)
+        {
+            PlaceArm(side, m_armFrom[static_cast<size_t>(side)].In(chest), wanted[static_cast<size_t>(side)], share);
+        }
+    }
+    const glm::mat4 toChest = glm::inverse(chest);
     for (int side = 0; side < 2; ++side)
     {
-        const std::array<BoneIndex, 3> bones = bonesOf(side);
-        glm::mat4 above = m_pose.Global(m_skeleton.GetBone(bones[0]).parent);
-        shoulders[static_cast<size_t>(side)] = above;
-        for (size_t i = 0; i < bones.size(); ++i)
-        {
-            m_armPosed[static_cast<size_t>(side)][i] = glm::inverse(above) * m_pose.Global(bones[i]);
-            above = m_pose.Global(bones[i]);
-        }
+        m_armPosed[static_cast<size_t>(side)] = (m_armSeam < 1.0f ? ArmNow(side) : wanted[static_cast<size_t>(side)]).In(toChest);
     }
     if (m_armSeam >= 1.0f)
     {
         return;
-    }
-    for (int side = 0; side < 2; ++side)
-    {
-        const std::array<BoneIndex, 3> bones = bonesOf(side);
-        glm::mat4 above = shoulders[static_cast<size_t>(side)];
-        m_pose.SetGlobal(m_skeleton, m_skeleton.GetBone(bones[0]).parent, above);
-        for (size_t i = 0; i < bones.size(); ++i)
-        {
-            const glm::mat4& from = m_armFrom[static_cast<size_t>(side)][i];
-            glm::mat4& shown = m_armPosed[static_cast<size_t>(side)][i];
-            const glm::quat turn = glm::slerp(glm::normalize(glm::quat_cast(glm::mat3(from))), glm::normalize(glm::quat_cast(glm::mat3(shown))), share);
-            shown = glm::translate(glm::mat4(1.0f), glm::mix(glm::vec3(from[3]), glm::vec3(shown[3]), share)) * glm::mat4_cast(turn);
-            above = above * shown;
-            m_pose.SetGlobal(m_skeleton, bones[i], above);
-        }
     }
     // What is held stays in the hand as it is shown; what takes both comes up between them
     if (m_hasHeldItem && !m_hasWeapon && m_itemHold.support)
@@ -3090,6 +3123,10 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
 
     m_heldItemTransform.position = target + m_heldItemTransform.rotation * m_itemHold.offset;
 
+    // Gripped as it is held at rest, and carried round with it from there
+    const glm::quat atRest = rotation * itemTurn;
+    const glm::quat carried = m_heldItemTransform.rotation * glm::inverse(atRest);
+
     // Where a palm presses on it, the way that hand runs and the way its palm faces
     struct Grasp
     {
@@ -3099,10 +3136,10 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
         glm::vec3 Wrist() const { return contact - along * cv_palmFromWrist.Get() - palm * cv_palmUnderBone.Get(); }
     };
     const glm::vec3 half = glm::max(m_itemHold.size * 0.5f, glm::vec3(0.004f));
-    const glm::mat3 axes = glm::mat3_cast(m_heldItemTransform.rotation);
+    const glm::mat3 axes = glm::mat3_cast(atRest);
     const auto grasp = [&](int side, const glm::vec3& at)
     {
-        const glm::vec3 middle = m_heldItemTransform.position + axes * at;
+        const glm::vec3 middle = axes * at;
         const float sideSign = side == kLeft ? -1.0f : 1.0f;
         // Its surface from the middle, that way
         const auto outTo = [&](const glm::vec3& way)
@@ -3157,6 +3194,9 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
             held.along = glm::normalize(forward - outward * (cv_sideIn.Get() + 0.4f * low) + up * cv_sideUp.Get());
             held.palm = glm::normalize(-outward * (1.0f - 0.75f * low) + up * (cv_sideUnder.Get() + low));
         }
+        held.contact = m_heldItemTransform.position + carried * held.contact;
+        held.along = carried * held.along;
+        held.palm = carried * held.palm;
         return held;
     };
 
@@ -3189,19 +3229,18 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
         m_palmFace[static_cast<size_t>(side)] = glm::vec3(frame[0]) * (side == kLeft ? 1.0f : -1.0f);
     };
     // The left arm before the right: on the thing with the other, or come over to work it
-    const float coming = m_flatness < 0.5f ? glm::smoothstep(0.0f, 1.0f, m_itemPose.left) : 0.0f;
+    const float coming = m_flatness < 0.5f ? glm::clamp(m_itemPose.left, 0.0f, 1.0f) : 0.0f;
     if (HoldingWithBoth() || coming > 0.001f)
     {
-        const glm::mat4 now = m_pose.Global(m_rig.hand[kLeft]);
-        Grasp held{glm::vec3(now[3]), glm::normalize(glm::vec3(now[1])), glm::normalize(glm::vec3(now[0]))};
-        held.contact += held.along * cv_palmFromWrist.Get() + held.palm * cv_palmUnderBone.Get();
+        const glm::vec3 leftShoulder = m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
         if (HoldingWithBoth())
         {
-            held = grasp(kLeft, *m_itemHold.support);
+            place(kLeft, leftShoulder, grasp(kLeft, *m_itemHold.support));
         }
         if (coming > 0.001f)
         {
-            const glm::vec3 point = m_heldItemTransform.position + axes * m_itemPose.leftAt;
+            const ArmPlace from = ArmNow(kLeft);
+            const glm::vec3 point = m_heldItemTransform.position + m_heldItemTransform.rotation * m_itemPose.leftAt;
             Grasp work;
             if (m_itemPose.leftGrip == WorkGrip::Point)
             {
@@ -3224,11 +3263,15 @@ void PlayerBody::UpdateHeldItem(const PlayerState& state, const PlayerView& view
                 work.palm = glm::normalize(glm::cross(work.along, glm::normalize(glm::cross(-up + yawRight * 0.35f, work.along))));
                 work.contact = point - work.along * cv_pinchReach.Get() - work.palm * cv_pinchUnder.Get();
             }
-            held.contact = glm::mix(held.contact, work.contact, coming);
-            held.along = glm::normalize(glm::mix(held.along, work.along, coming) + glm::vec3(1e-5f));
-            held.palm = glm::normalize(glm::mix(held.palm, work.palm, coming) + glm::vec3(1e-5f));
+            place(kLeft, leftShoulder, work);
+            if (coming < 1.0f)
+            {
+                PlaceArm(kLeft, from, ArmNow(kLeft), coming);
+                const glm::mat4 shown = m_pose.Global(m_rig.hand[kLeft]);
+                m_hands[static_cast<size_t>(kLeft)].position = glm::vec3(shown[3]);
+                m_palmFace[static_cast<size_t>(kLeft)] = glm::vec3(shown[0]);
+            }
         }
-        place(kLeft, m_pose.GlobalPosition(m_rig.shoulder[kLeft]), held);
     }
     place(kRight, shoulder, grasp(kRight, m_itemHold.at));
 }

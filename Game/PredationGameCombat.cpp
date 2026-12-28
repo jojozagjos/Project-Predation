@@ -336,7 +336,9 @@ void PredationGame::SyncEquippedWeapon()
     // A weapon already in the hands goes away before the next thing comes out
     if (m_weapon.HasWeapon() && m_weaponHolster > 0.0f)
     {
-        m_weaponHolster = std::max(m_weaponHolster - m_lastFrameSeconds / 0.20f, 0.0f);
+        // Quicker with something else to take up
+        const bool swapping = wanted != kInvalidWeapon || heldNow != kInvalidItem;
+        m_weaponHolster = std::max(m_weaponHolster - m_lastFrameSeconds / (std::max(m_body.WeaponClipSeconds("unequip"), 0.2f) * (swapping ? 0.75f : 1.0f)), 0.0f);
         if (m_weaponHolster > 0.0f)
         {
             return;

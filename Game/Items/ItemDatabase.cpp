@@ -240,7 +240,8 @@ ItemPose BlendPoses(const ItemPose& from, const ItemPose& to, float share)
     out.turn = turned(from.turn, to.turn);
     // Another one in place of what has gone comes into sight with the hand down
     out.shown = to.shown && (from.shown || share > 0.9f);
-    out.left = glm::mix(from.left, to.left, share);
+    // Each move brings the other hand over from nothing itself
+    out.left = std::min(from.left * (1.0f - share) + to.left, 1.0f);
     out.leftAt = from.left <= 0.001f ? to.leftAt : to.left <= 0.001f ? from.leftAt : glm::mix(from.leftAt, to.leftAt, share);
     out.leftGrip = from.left * (1.0f - share) > to.left * share ? from.leftGrip : to.leftGrip;
     const auto named = [](const ItemPose& pose, const std::string& name)
