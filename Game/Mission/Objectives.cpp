@@ -384,6 +384,7 @@ const char* TemplateFor(MissionPlan::Kind kind)
     case MissionPlan::Kind::Explore: return "explore";
     case MissionPlan::Kind::Beacon: return "beacon";
     case MissionPlan::Kind::Samples: return "samples";
+    case MissionPlan::Kind::Recorder: return "recorder";
     }
     return "download_data";
 }

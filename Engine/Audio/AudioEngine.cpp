@@ -784,7 +784,7 @@ void AudioEngine::MixLocked(float* out, int frames)
             voice.mixedRight = right;
             voice.mixedSend = send;
         }
-        // A radio: a narrow band, clipped a little, a hiss under it, in the middle of the head
+        // A radio: a narrow band, clipped a little, in the middle of the head
         const float rate48 = static_cast<float>(m_settings.sampleRate);
         const float radioEase = 1.0f - std::exp(-1.0f / (0.04f * rate48));
         const float radioHighKeep = std::exp(-2.0f * 3.14159265f * 380.0f / rate48);
@@ -913,8 +913,7 @@ void AudioEngine::MixLocked(float* out, int frames)
                     voice.radioHeldFor = static_cast<int>((0.05f + 0.11f * std::fmod(draw * 7.0f, 1.0f)) * rate48);
                 }
                 voice.radioThroughMixed += (voice.radioThrough - voice.radioThroughMixed) * std::min(radioEase * 14.0f, 1.0f);
-                const float hiss = noise * (0.006f + 0.02f * voice.radioBroken);
-                radioValue = (std::tanh(voice.radioLow2 * 3.2f) * 0.42f * voice.radioThroughMixed + hiss * (voice.buffering ? 0.4f : 1.0f)) * radioGain * voice.radioMixed;
+                radioValue = std::tanh(voice.radioLow2 * 3.2f) * 0.42f * voice.radioThroughMixed * radioGain * voice.radioMixed;
             }
             const float direct = 1.0f - voice.radioMixed;
 

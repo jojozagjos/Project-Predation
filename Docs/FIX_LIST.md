@@ -2083,3 +2083,13 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 2024 | Reflections in the shuttle | The metal of its cabin mirrors the cabin with the doors shut, not the night outside its walls. |
 | 2025 | Frame rate at outposts | With a ship flying over, both big shadow maps were drawn again every frame. They take turns now. The small fittings on fences are left out from far off. |
 | 2026 | Outpost lamps by day | The lamps standing in the open at an outpost are off in full sun, and come on at dusk, at night and in heavy weather. Those under a roof stay on. |
+| 2027 | (Your note) Version | The game is 0.11.0 now. |
+| 2028 | (Your note) New sounds | Everything but the voices, the menus, the creatures, the weather, the footsteps and a few you kept has new recordings, all given away as CC0: FSD50K and the Free Firearm library. The old tapes with talking on them are gone. Docs/CREDITS.md lists each one. |
+| 2029 | (Your note) Gunshots sounded weak | Every shot has a low end under it and is clearly louder, plays at a higher level in the game, and carries further. The echo off the ground in the recordings is cut out, and the game adds none to your own. |
+| 2030 | (Your note) The radio had old sounds | Its hiss was made in code, and its knob and squelch were the menu click. They are recordings in files now, and so are the keys and dials of the trackers and the elevator's button and chime. |
+| 2031 | (Your note) No sound for jumping | Taken out. |
+| 2032 | (Your note) Things landing | Anything dropped, thrown or knocked loose is heard landing, by the ground it lands on: ten kinds, louder the harder it lands and lower the heavier it is. |
+| 2033 | (Your note) Wrecks are ships or stations | A wreck site is a crashed ship, or part of a crashed station, that you go inside. Both have a flight recorder to bring back, the power out, and salvage. |
+| 2034 | (Your note) Crashes look like crashes | A deep furrow of torn earth with banks beside it, earth pushed up in front, burnt ground, smoke, small fires, trees knocked over, modules snapped in two, scraps all about, and hulls buckled and gashed. No fire or smoke where there is no air. |
+| 2035 | (Your note) The way into a wreck | The rooms' own wall is torn open as well, where there was a clean wall with a doorway in it. Between it and the skin are torn layers, broken frames, snapped pipes and hanging cables, and the room behind is scorched. |
+| 2036 | (Your note) Bridges over ravines | They are arches of the land itself: wider, the ground and grass of the land going over the top, layered rock under it that spreads down the walls, and fallen rock below. |

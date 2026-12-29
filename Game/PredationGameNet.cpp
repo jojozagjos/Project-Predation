@@ -194,7 +194,7 @@ void PredationGame::ServeClientRequests()
         {
             continue;
         }
-        PlaySound(GunshotFor(definition).Pick(), event.position, 1.0f, 1.0f, true);
+        PlayGunshot(definition, event.position, false);
         QueueSound(0.4f, "Weapons/casing", PlayerPosition(request.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
 
         if (RemoteAvatar* avatar = AvatarFor(request.player))
@@ -622,10 +622,6 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         {
             SettleDrive(static_cast<int>(event.index), event.position);
         }
-        if (!event.quiet)
-        {
-            PlaySound(m_sounds.drop.Pick(), event.position, 0.7f);
-        }
         break;
 
     case WorldEventKind::LockerUsed:
@@ -682,7 +678,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             // A shot's other pellets make no sound of their own
             if (event.amount < 0.5f)
             {
-                PlaySound(GunshotFor(WeaponHeldBy(event.player)).Pick(), event.position, 1.0f, 1.0f, true);
+                PlayGunshot(WeaponHeldBy(event.player), event.position, false);
                 MuzzleSmoke(tracer.from, glm::normalize(tracer.to - tracer.from + glm::vec3(1.0e-5f)));
                 QueueSound(0.4f, "Weapons/casing", PlayerPosition(event.player) + glm::vec3(0.0f, 0.05f, 0.0f), 0.4f);
             }

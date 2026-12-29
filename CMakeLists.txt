@@ -19,7 +19,7 @@ else()
 endif()
 
 project(ProjectPredation
-    VERSION 0.5.0
+    VERSION 0.11.0
     DESCRIPTION "Project Predation - first-person multiplayer horror extraction game"
     LANGUAGES C CXX)
 

@@ -793,6 +793,10 @@ bool SitePlan::StandingFootprint(const FacilityLayout& building, float margin, g
 
 bool SitePlan::OnBuilding(glm::vec2 xz, float margin, bool buried) const
 {
+    if (ShipDown() && hull.Over(xz, margin))
+    {
+        return true;
+    }
     for (const FacilityLayout& building : buildings)
     {
         glm::vec2 min;
@@ -1023,11 +1027,23 @@ bool SitePlan::BoxRound(const glm::vec3& at, glm::vec2& low, glm::vec2& high) co
                        });
 }
 
+float SitePlan::Hull::Facing(float yaw) const
+{
+    const glm::vec3 front = turn * glm::vec3(-std::sin(yaw), 0.0f, -std::cos(yaw));
+    return std::atan2(-front.x, -front.z);
+}
+
+bool SitePlan::Hull::Over(const glm::vec2& xz, float margin) const
+{
+    const glm::vec3 local = Local({xz.x, at.y, xz.y});
+    return ship != nullptr && local.x > ship->low.x - margin && local.x < ship->high.x + margin && local.z > ship->low.z - margin && local.z < ship->high.z + margin;
+}
+
 bool SitePlan::Indoors(const glm::vec3& at, float margin) const
 {
     if (hull.ship != nullptr)
     {
-        const glm::vec3 local = at - hull.at;
+        const glm::vec3 local = hull.Local(at);
         return std::any_of(hull.ship->rooms.begin(), hull.ship->rooms.end(), [&](const AdriftPlan::Room& room)
                            { return glm::all(glm::greaterThan(local, room.low - glm::vec3(margin + 0.13f))) && glm::all(glm::lessThan(local, room.high + glm::vec3(margin + 0.13f))); });
     }
@@ -1315,6 +1331,148 @@ std::vector<std::pair<glm::vec3, glm::vec3>> AdriftRooms(const FacilityLayout& b
 
 namespace
 {
+// Nothing of a building's in a ship, only what is asked of one
+FacilityLayout ShipBuilding(const SitePlan& plan, const glm::vec2& corner, const glm::ivec2& across)
+{
+    const AdriftPlan& ship = *plan.hull.ship;
+    FacilityLayout empty;
+    empty.seed = plan.seed;
+    empty.width = across.x;
+    empty.depth = across.y;
+    empty.floors = 1;
+    empty.origin = {corner.x, plan.origin.y, corner.y};
+    const size_t cells = static_cast<size_t>(empty.width) * static_cast<size_t>(empty.depth);
+    empty.cells.assign(cells, FacilityLayout::Cell::Outside);
+    empty.roomOf.assign(cells, -1);
+    empty.heights.assign(cells, 0);
+    empty.outside.hull = true;
+    empty.outside.label = "SHIP";
+    FacilityLayout::Lamp lamp;
+    lamp.circuit = 100;
+    empty.lamps.push_back(lamp);
+    if (ship.boardRoom >= 0)
+    {
+        empty.board = {true, plan.hull.World(ship.board), plan.hull.Facing(ship.boardYaw)};
+    }
+    return empty;
+}
+
+// A ship come down on the land, dug in and lying over on the side she is torn open on
+struct ShipFallen
+{
+    SitePlan::Hull hull;     // about its own middle
+    glm::vec2 low{0.0f};     // her corners round that, seen from over her
+    glm::vec2 high{0.0f};
+};
+
+ShipFallen FallenShip(uint32_t seed)
+{
+    Random random((static_cast<uint64_t>(seed) << 16) ^ 0xC4A54ull);
+    ShipFallen fallen;
+    SitePlan::Hull& hull = fallen.hull;
+    const auto made = std::make_shared<const AdriftPlan>(AdriftPlan::Of(1 + random.Int(0, 3), Mix(seed, 0x57A7u), true));
+    hull.ship = made;
+    const float yaw = glm::half_pi<float>() * static_cast<float>(random.Int(0, 3)) + glm::radians(random.Range(-9.0f, 9.0f));
+    // Down at the bow, the wider of them over less
+    const float over = glm::radians(random.Range(4.5f, 7.0f)) * std::min(9.5f / made->high.x, 1.0f);
+    const float down = glm::radians(random.Range(0.8f, 2.2f));
+    hull.turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(-down, glm::vec3(1.0f, 0.0f, 0.0f)) *
+                glm::angleAxis(-over * made->breach.side, glm::vec3(0.0f, 0.0f, 1.0f));
+    fallen.low = glm::vec2(1.0e9f);
+    fallen.high = glm::vec2(-1.0e9f);
+    for (int k = 0; k < 8; ++k)
+    {
+        const glm::vec3 corner = hull.turn * glm::vec3((k & 1) != 0 ? made->low.x : made->high.x, (k & 2) != 0 ? made->low.y : made->high.y, (k & 4) != 0 ? made->low.z : made->high.z);
+        fallen.low = glm::min(fallen.low, glm::vec2(corner.x, corner.z));
+        fallen.high = glm::max(fallen.high, glm::vec2(corner.x, corner.z));
+    }
+    // The torn side's deck about level with the land
+    hull.at.y = std::clamp(0.12f - (hull.turn * made->breach.at).y, 0.35f, 2.0f);
+    return fallen;
+}
+
+SitePlan::Furrow FurrowOf(const SitePlan::Hull& hull, uint32_t seed)
+{
+    const float length = 48.0f + static_cast<float>(Mix(seed, 0xF0440u) % 22u);
+    const glm::vec3 back = hull.turn * glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec3 stern = hull.World({0.0f, 0.0f, hull.ship->high.z - 5.0f});
+    SitePlan::Furrow furrow;
+    furrow.from = {stern.x, stern.z};
+    furrow.to = furrow.from + glm::normalize(glm::vec2(back.x, back.z)) * length;
+    furrow.half = hull.ship->high.x * 0.62f;
+    return furrow;
+}
+
+// What is left of a station come down on the land, lying as it was built
+struct StationFallen
+{
+    std::shared_ptr<const StationPlan> outside;
+    StationInside inside;
+};
+
+StationFallen FallenStation(uint32_t seed)
+{
+    StationFallen fallen;
+    for (uint32_t k = 0; k < 60; ++k)
+    {
+        const uint32_t shape = Mix(seed, 0x5FA11u + k);
+        const StationPlan whole = StationPlan::Make(shape);
+        fallen.inside = StationInside::Part(whole, shape, 1 + static_cast<int>(shape % 2u));
+        const size_t modules = static_cast<size_t>(std::count_if(fallen.inside.round.begin(), fallen.inside.round.end(), [&](int piece)
+                                                                 { const std::string& model = whole.pieces[static_cast<size_t>(piece)].model; return model.starts_with("st_hab") || model == "st_drum"; }));
+        if (k < 59 && (modules < 3 || fallen.inside.width > 30 || fallen.inside.depth > 28))
+        {
+            continue;
+        }
+        StationPlan part;
+        const int first = whole.hubs[static_cast<size_t>(whole.front)].piece;
+        part.pieces.push_back(whole.pieces[static_cast<size_t>(first)]);
+        for (const int piece : fallen.inside.round)
+        {
+            if (piece == first)
+            {
+                continue;
+            }
+            StationPlan::Piece one = whole.pieces[static_cast<size_t>(piece)];
+            // Out past the walls of its rooms
+            one.scale *= one.model == "st_drum" ? glm::vec3(1.08f, 1.0f, 1.0f) : one.model.starts_with("st_hab") ? glm::vec3(1.12f, 1.0f, 1.0f) : glm::vec3(1.0f);
+            if (one.model == "st_drum")
+            {
+                // Round what joins it to its hub, which its end is too narrow for
+                part.pieces.push_back({"st_spine_a", one.at + one.turn * glm::vec3(0.0f, 0.0f, -9.75f), one.turn, {1.2f, 1.0f, 0.26f}});
+            }
+            part.pieces.push_back(std::move(one));
+        }
+        fallen.outside = std::make_shared<const StationPlan>(std::move(part));
+        break;
+    }
+    return fallen;
+}
+
+// What it tore up, back from the side of it farthest from where everybody lands
+SitePlan::Furrow FurrowOf(const glm::vec2& low, const glm::vec2& high, const glm::vec2& pad, uint32_t seed)
+{
+    const glm::vec2 middle = (low + high) * 0.5f;
+    const glm::vec2 half = (high - low) * 0.5f;
+    const float lean = glm::radians(static_cast<float>(Mix(seed, 0xF0441u) % 31u) - 15.0f);
+    SitePlan::Furrow furrow;
+    float best = 0.0f;
+    for (const glm::vec2 way : {glm::vec2(0.0f, -1.0f), glm::vec2(1.0f, 0.0f), glm::vec2(-1.0f, 0.0f)})
+    {
+        const glm::vec2 out{way.x * std::cos(lean) - way.y * std::sin(lean), way.x * std::sin(lean) + way.y * std::cos(lean)};
+        const glm::vec2 from = middle + way * half;
+        const glm::vec2 to = from + out * (38.0f + static_cast<float>(Mix(seed, 0xF0440u) % 18u));
+        const glm::vec2 run = to - from;
+        const float away = glm::distance(pad, from + run * glm::clamp(glm::dot(pad - from, run) / glm::dot(run, run), 0.0f, 1.0f));
+        if (away > best)
+        {
+            best = away;
+            furrow = {from, to, 9.0f};
+        }
+    }
+    return furrow;
+}
+
 // A ship left drifting, the shuttle stopped off her port side with its ramp level with her bay
 void LayShip(SitePlan& plan)
 {
@@ -1328,27 +1486,8 @@ void LayShip(SitePlan& plan)
     hull.at = plan.origin + glm::vec3(plan.size * 0.5f, 0.0f, plan.size * 0.5f);
     hull.station = std::make_shared<const StationPlan>(StationPlan::Drifting(made));
 
-    // Nothing of a building's in her, only what is asked of one
-    FacilityLayout empty;
-    empty.seed = plan.seed;
-    empty.width = static_cast<int>(std::ceil((ship.high.x - ship.low.x) / kCell));
-    empty.depth = static_cast<int>(std::ceil((ship.high.z - ship.low.z) / kCell));
-    empty.floors = 1;
-    empty.origin = hull.at + glm::vec3(ship.low.x, 0.0f, ship.low.z);
-    const size_t cells = static_cast<size_t>(empty.width) * static_cast<size_t>(empty.depth);
-    empty.cells.assign(cells, FacilityLayout::Cell::Outside);
-    empty.roomOf.assign(cells, -1);
-    empty.heights.assign(cells, 0);
-    empty.outside.hull = true;
-    empty.outside.label = "SHIP";
-    FacilityLayout::Lamp lamp;
-    lamp.circuit = 100;
-    empty.lamps.push_back(lamp);
-    if (ship.boardRoom >= 0)
-    {
-        empty.board = {true, hull.at + ship.board, ship.boardYaw};
-    }
-    plan.buildings.push_back(std::move(empty));
+    plan.buildings.push_back(ShipBuilding(plan, {hull.at.x + ship.low.x, hull.at.z + ship.low.z},
+                                          glm::ivec2(glm::ceil(glm::vec2(ship.high.x - ship.low.x, ship.high.z - ship.low.z) / kCell))));
 
     constexpr float kOff = 13.0f;
     constexpr float kUnder = 5.0f;
@@ -1513,6 +1652,13 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     }
     const Grounds grounds = GroundsOf(plan.type, kind, underground, random.Unit());
     const int count = grounds.count;
+    // At a wreck, a ship come down there
+    const bool down = kind == SiteKind::Wreck && !submerged;
+    // Or part of a station
+    const bool stationed = down && Mix(seed, 0x57A71u) % 100u < 40u;
+    const StationFallen part = stationed ? FallenStation(seed) : StationFallen{};
+    const bool crashed = down && !stationed;
+    const ShipFallen fallen = crashed ? FallenShip(seed) : ShipFallen{};
     // The side of the first its row of halls is off, or where round it they start
     const int rowSide = random.Int(0, 3);
     const float roundFrom = random.Range(0.0f, 6.2831853f);
@@ -1547,6 +1693,14 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                 // Long halls, their ends to the first
                 const int length = random.Int(20, 24) - shrink * 3;
                 cells = rowSide < 2 ? glm::ivec2(length, 12) : glm::ivec2(12, length);
+            }
+            if (stationed)
+            {
+                cells = {part.inside.width, part.inside.depth};
+            }
+            if (crashed)
+            {
+                cells = glm::ivec2(glm::ceil((fallen.high - fallen.low) / kCell)) + glm::ivec2(1);
             }
             const glm::vec2 extent = glm::vec2(cells) * kCell;
             glm::vec2 want{random.Range(32.0f, S - 32.0f - extent.x), random.Range(32.0f, S - 32.0f - extent.y)};
@@ -1600,6 +1754,22 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             {
                 continue;
             }
+            if (crashed)
+            {
+                // Not over where everybody lands
+                Hull lies = fallen.hull;
+                lies.at = world(corner.x - fallen.low.x, corner.y - fallen.low.y) + glm::vec3(0.0f, fallen.hull.at.y, 0.0f);
+                const Furrow furrow = FurrowOf(lies, seed);
+                const glm::vec2 run = furrow.to - furrow.from;
+                const glm::vec2 pad = flat(plan.landing);
+                const float t = glm::clamp(glm::dot(pad - furrow.from, run) / glm::dot(run, run), 0.0f, 1.0f);
+                if (glm::distance(pad, furrow.from + run * t) < furrow.half + 26.0f)
+                {
+                    continue;
+                }
+                plan.hull = lies;
+                plan.furrow = furrow;
+            }
             placed = true;
             for (const auto& [min, max] : taken)
             {
@@ -1619,6 +1789,45 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         }
         const glm::vec2 extent = glm::vec2(cells) * kCell;
         taken.push_back({corner, corner + extent});
+        if (crashed)
+        {
+            plan.hull.dockLow = plan.hull.dockHigh = plan.hull.World(plan.hull.ship->breach.at);
+            plan.buildings.push_back(ShipBuilding(plan, glm::vec2(O.x, O.z) + corner, cells));
+            continue;
+        }
+
+        if (stationed)
+        {
+            const glm::vec2 at = glm::vec2(O.x, O.z) + corner;
+            plan.hull.station = part.outside;
+            plan.hull.at = glm::vec3(at.x - part.inside.corner.x, O.y, at.y - part.inside.corner.y);
+            plan.furrow = FurrowOf(at, at + extent, flat(plan.landing), seed);
+            FacilityLayout::Options options;
+            options.frame = part.inside.frame;
+            options.width = cells.x;
+            options.depth = cells.y;
+            options.exits = 1;
+            options.exitSide = 3;
+            options.basements = 0;
+            options.origin = world(corner.x, corner.y);
+            FacilityLayout building = FacilityLayout::Generate(Mix(seed, 1u), options);
+            building.exits.front().torn = true;
+            building.outside = FacilityLayout::Outside{};
+            building.outside.hull = true;
+            building.outside.surface = "ship_panel";
+            building.outside.cladding = {0.055f, 0.055f, 0.058f};
+            building.outside.windows = FacilityLayout::Outside::Windows::None;
+            building.outside.label = "BLOCK A";
+            Neglect(building, seed, 0);
+            building.condition = building.condition == FacilityLayout::Condition::Burnt ? FacilityLayout::Condition::Burnt : FacilityLayout::Condition::Abandoned;
+            for (FacilityLayout::Lamp& lamp : building.lamps)
+            {
+                lamp.circuit += 100;
+            }
+            plan.hull.dockLow = plan.hull.dockHigh = ExitPoint(building, building.exits.front(), 0.0f);
+            plan.buildings.push_back(std::move(building));
+            continue;
+        }
 
         // Its first way out faces the landing
         const glm::vec2 toLanding = landingLocal - (corner + extent * 0.5f);
@@ -1974,6 +2183,10 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
     {
         for (const FacilityLayout::Exit& exit : building.exits)
         {
+            if (exit.torn)
+            {
+                continue;
+            }
             SitePlan::Lamp lamp;
             lamp.kind = LampKind::Flood;
             const glm::vec2 out = Outward(exit.side);
@@ -2005,7 +2218,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         for (size_t b = 0; b < plan.buildings.size(); ++b)
         {
             FacilityLayout& building = plan.buildings[b];
-            if (building.exits.empty())
+            if (building.exits.empty() || building.exits.front().torn)
             {
                 continue;
             }
@@ -2136,7 +2349,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             BuildValleys(plan, seed);
         }
     }
-    if (!submerged && !caverned)
+    if (!submerged && !caverned && !down)
     {
         plan.roads = SiteRoad::Plan(plan, seed);
     }
@@ -2152,6 +2365,17 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             cover.push_back({flat(ExitPoint(building, exit, 4.0f)), 5.0f});
         }
     }
+    // Nor behind a ship come down
+    const auto offFurrow = [&]
+    {
+        for (float t = 0.0f; plan.furrow.There() && t <= 1.0f; t += 0.08f)
+        {
+            cover.push_back({glm::mix(plan.furrow.from, plan.furrow.to, t), plan.furrow.half + 1.0f});
+        }
+    };
+    const size_t ploughed = cover.size();
+    offFurrow();
+    const size_t unploughed = cover.size();
     // Nor on a lamp's post
     for (const SitePlan::Lamp& lamp : plan.lamps)
     {
@@ -2336,17 +2560,23 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
         Footprint(plan.buildings.front(), 0.0f, min, max);
         const glm::vec2 middle = (min + max) * 0.5f;
         const float trail = random.Range(0.0f, 6.2831853f);
-        const glm::vec2 along{std::cos(trail), std::sin(trail)};
-        const int pieces = random.Int(16, 24);
+        const glm::vec2 along = plan.furrow.There() ? glm::normalize(plan.furrow.to - plan.furrow.from) : glm::vec2(std::cos(trail), std::sin(trail));
+        // What came off her lies in the furrow as well
+        cover.erase(cover.begin() + static_cast<std::ptrdiff_t>(ploughed), cover.begin() + static_cast<std::ptrdiff_t>(unploughed));
+        const int pieces = random.Int(18, 26);
         for (int i = 0; i < pieces; ++i)
         {
-            const bool large = i < 4;
-            const glm::vec3 size = large ? glm::vec3(random.Range(9.0f, 15.0f), random.Range(0.6f, 1.2f), random.Range(4.0f, 7.0f))
+            const bool whole = stationed && i < static_cast<int>(std::size(SitePlan::kFallenOff));
+            const bool large = whole || i < 4;
+            const glm::vec3 size = whole ? SitePlan::kFallenOff[i].size
+                                   : large && down ? glm::vec3(random.Range(4.5f, 7.5f), 0.8f, random.Range(3.0f, 5.0f))
+                                   : large ? glm::vec3(random.Range(9.0f, 15.0f), random.Range(0.6f, 1.2f), random.Range(4.0f, 7.0f))
                                          : glm::vec3(random.Range(1.5f, 5.0f), random.Range(0.25f, 0.8f), random.Range(1.0f, 3.5f));
-            for (int attempt = 0; attempt < 20; ++attempt)
+            for (int attempt = 0; attempt < 160; ++attempt)
             {
                 const float out = glm::length(max - min) * 0.5f + random.Range(6.0f, large ? 30.0f : 70.0f);
-                const glm::vec2 at = middle + along * out * random.Range(0.3f, 1.0f) + glm::vec2(-along.y, along.x) * random.Range(-18.0f, 18.0f);
+                const float wide = 18.0f + 0.6f * static_cast<float>(attempt);
+                const glm::vec2 at = middle + along * out * random.Range(0.3f, 1.0f) + glm::vec2(-along.y, along.x) * random.Range(-wide, wide);
                 const float radius = std::max(size.x, size.z) * 0.55f;
                 if (!clear(at, radius))
                 {
@@ -2358,14 +2588,28 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                 const float tip = random.Chance(0.5f) ? lean : -lean;
                 plan.blocks.push_back({Kind::Debris, glm::vec3(at.x, O.y + size.y * 0.2f + std::sin(lean) * size.z * 0.18f, at.y), size,
                                        random.Range(0.0f, glm::pi<float>()), tip});
+                if (large)
+                {
+                    plan.burns.push_back({at, radius * random.Range(1.15f, 1.5f), random.Range(0.6f, 0.9f), plan.burns.size() < 2});
+                }
                 break;
             }
+        }
+        offFurrow();
+        // Where the hull itself burnt: by the hole in it, and behind it
+        const glm::vec2 torn{plan.hull.dockLow.x, plan.hull.dockLow.z};
+        plan.burns.push_back({torn, 7.5f, 0.75f, false});
+        if (plan.furrow.There())
+        {
+            plan.burns.push_back({glm::mix(plan.furrow.from, plan.furrow.to, 0.06f), plan.furrow.half * 1.6f, 0.92f, true});
+            plan.burns.push_back({glm::mix(plan.furrow.from, plan.furrow.to, 0.34f), plan.furrow.half * 1.1f, 0.7f, false});
+            plan.burns.push_back({glm::mix(plan.furrow.from, plan.furrow.to, 0.66f), plan.furrow.half * 0.8f, 0.5f, false});
         }
     }
     // Fuel tanks, standing beside a building
     for (const FacilityLayout& building : plan.buildings)
     {
-        if (!random.Chance(kind == SiteKind::Station ? 0.9f : kind == SiteKind::Facility ? 0.6f : 0.3f))
+        if (down || !random.Chance(kind == SiteKind::Station ? 0.9f : kind == SiteKind::Facility ? 0.6f : 0.3f))
         {
             continue;
         }

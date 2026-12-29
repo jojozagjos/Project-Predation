@@ -289,24 +289,36 @@ void PredationGame::PutSalvageOnSite()
     {
         return;
     }
-    const auto changes = m_campaign.regionChanges.find(CampaignState::RegionKey(m_campaign.system, m_campaign.body, m_campaign.travel.region));
-    if (changes != m_campaign.regionChanges.end() && changes->second.is_object() && changes->second.value("salvaged", false))
+    const std::vector<glm::vec3> lying = MissionPlan::Salvage(m_facility.Plan(), m_facility.Seed(), m_missionPlan.building);
+    const int gone = SalvageTaken(CampaignState::RegionKey(m_campaign.system, m_campaign.body, m_campaign.travel.region));
+    for (size_t k = static_cast<size_t>(gone); k < lying.size(); ++k)
     {
-        return;
+        const glm::vec3& at = lying[k];
+        const ResourceDef* def = m_resourceRules.Salvage(m_facility.Seed() + static_cast<uint32_t>(k) * 7919u);
+        const ItemId item = def != nullptr ? m_items.IdOf(def->key) : kInvalidItem;
+        if (item == kInvalidItem)
+        {
+            continue;
+        }
+        const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, item, 1, at, glm::vec3(0.0f), -1, -1);
+        if (m_sessionMode == SessionMode::Host && index >= 0)
+        {
+            m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
+        }
+        PRED_LOG_INFO(Gameplay, "Salvage: a {} at {:.1f} {:.1f} {:.1f}", def->key, at.x, at.y, at.z);
     }
-    glm::vec3 at;
-    const ResourceDef* def = m_resourceRules.Salvage(m_facility.Seed());
-    const ItemId item = def != nullptr ? m_items.IdOf(def->key) : kInvalidItem;
-    if (item == kInvalidItem || !MissionPlan::Salvage(m_facility.Plan(), m_facility.Seed(), m_missionPlan.building, at))
+}
+
+int PredationGame::SalvageTaken(const std::string& area) const
+{
+    const auto changes = m_campaign.regionChanges.find(area);
+    if (changes == m_campaign.regionChanges.end() || !changes->second.is_object() || !changes->second.contains("salvaged"))
     {
-        return;
+        return 0;
     }
-    const int index = m_world.SpawnPickup(m_scene, m_app->GetMeshes(), m_app->GetPhysics(), m_interactions, m_items, item, 1, at, glm::vec3(0.0f), -1, -1);
-    if (m_sessionMode == SessionMode::Host && index >= 0)
-    {
-        m_host.Broadcast(PickupSpawnedEvent(static_cast<uint16_t>(index), static_cast<uint16_t>(item), 1, LoadToWire(-1), LoadToWire(-1), at, glm::vec3(0.0f)));
-    }
-    PRED_LOG_INFO(Gameplay, "Salvage: a {} at {:.1f} {:.1f} {:.1f}", def->key, at.x, at.y, at.z);
+    // Once only whether any was
+    const nlohmann::json& taken = changes->second["salvaged"];
+    return taken.is_number_integer() ? std::max(taken.get<int>(), 0) : taken.is_boolean() && taken.get<bool>() ? 1 : 0;
 }
 
 void PredationGame::StowSalvage(const std::string& area)
@@ -321,7 +333,7 @@ void PredationGame::StowSalvage(const std::string& area)
             continue;
         }
         m_campaign.cargo[def.key] += count;
-        m_campaign.regionChanges[area]["salvaged"] = true;
+        m_campaign.regionChanges[area]["salvaged"] = SalvageTaken(area) + count;
         for (int slot = 0; slot < m_inventory.SlotCount(); ++slot)
         {
             if (m_inventory.At(slot).item == item)

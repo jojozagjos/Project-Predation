@@ -187,7 +187,7 @@
     {"id": "survey", "name": "Open ground", "designations": ["SURVEY SITE"],
      "category": "survey", "read": "Open ground. Readings wanted across the area."},
     {"id": "wreck", "name": "Wreck", "designations": ["CRASH SITE"],
-     "category": "wreck", "read": "Wreckage on the ground."},
+     "category": "wreck", "read": "A ship or part of a station, come down."},
     {"id": "signal", "name": "Signal source", "designations": ["SIGNAL SOURCE"],
      "category": "signal", "read": "A transmitter on the ground, still sending.",
      "read_other": "A transmitter on the ground, its signal failing."},

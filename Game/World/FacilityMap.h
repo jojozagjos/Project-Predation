@@ -6,6 +6,7 @@
 #include "Engine/Scene/Scene.h"
 #include "Game/Player/PlayerTypes.h"
 #include "Game/World/FacilityLayout.h"
+#include "Game/World/HullTear.h"
 #include "Game/World/LevelLights.h"
 #include "Game/World/WorldObjects.h"
 
@@ -306,6 +307,8 @@ public:
     // What of a building can be worked out off the main thread, for Build after it
     struct Prepared;
     static std::shared_ptr<Prepared> Prepare(const FacilityLayout& layout);
+    // The hole through its wall at a way out torn open, level with its outer face
+    static HullTear TornWay(const FacilityLayout& layout, const FacilityLayout::Exit& exit);
     void Build(FacilityLayout layout, uint32_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights,
                const std::string& prefix, uint32_t structure, std::shared_ptr<Prepared> prepared);
     void Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights);

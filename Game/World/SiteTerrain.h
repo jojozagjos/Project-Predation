@@ -90,7 +90,11 @@ public:
         std::vector<Span> spans;
     };
     const Ravine& GetRavine() const { return m_ravine; }
-    MeshData SpanMesh(size_t span) const;
+    // An arch of it, the land's own ground over its top
+    static constexpr uint32_t kSpanRound = 30;
+    MeshData SpanMesh(size_t span, const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown) const;
+    // Whether a place is on top of one, clear of its edges, and how high that is
+    bool OnSpan(float x, float z, float& top) const;
     // A rutted road lying on the land
     MeshData RoadMesh(const SitePlan::Road& road, const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown) const;
     // The cave the site stands in, where it does
@@ -164,6 +168,12 @@ public:
     const std::vector<std::pair<glm::vec2, glm::vec2>>& CaveOpenings() const { return m_openings; }
     // How worn a place is by people going to and fro, 0 to 1
     float Worn(float x, float z) const;
+    // How burnt a place is where something came down (SitePlan::burns), 0 to 1
+    float Burnt(float x, float z) const;
+    // How much of a place is torn up by it, 0 to 1
+    float Ploughed(float x, float z) const;
+    // How far past the edge of what it tore up a place is, and the way anything there was pushed over
+    float PastFurrow(const glm::vec2& at, glm::vec2& pushed) const;
     // How much of a place is road (SitePlan::roads), 0 to 1
     float Road(float x, float z) const;
     // The land round the site out to the horizon, drawn only
@@ -252,6 +262,18 @@ private:
     void PlanRavine(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, uint64_t seed);
     // How far a place is from the middle of it, and how wide and deep it is there
     float FromRavine(const glm::vec2& p, float& wide, float& down) const;
+    // The ground round a ship come down on it, heaped against her and torn up behind her
+    void LayFurrow(const SitePlan& plan);
+    // Along the furrow from the hull, and how far off the middle of it
+    glm::vec2 OnFurrow(const glm::vec2& at) const;
+    float FurrowHalf(float along) const;
+    float FurrowDepth(float along) const;
+    void HeapEarth(const SitePlan& plan);
+    // The middle of one so far over it, how far that is out from the crack's own middle (1 at its rim), and half how wide it is there
+    glm::vec2 SpanMiddle(const Span& span, float t, float& out, float& wide) const;
+    // The top of it `side` (-1 to 1) across it there
+    float SpanTop(const Span& span, float t, float side) const;
+    void LayShip(const SitePlan& plan);
     // How far a place is from all that is built, dug or levelled, and the ways between if `trails`
     float Clearance(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, const glm::vec2& p, bool trails) const;
 
@@ -290,6 +312,8 @@ private:
     std::vector<std::pair<glm::vec2, glm::vec2>> m_trails;
     // The roads, each a run of straight stretches and how wide (Road)
     std::vector<SitePlan::Road> m_roads;
+    std::vector<SitePlan::Burn> m_burns;
+    SitePlan::Furrow m_furrow;
     // How far a place is from the middle of the nearest road
     float FromRoad(float x, float z, float* made = nullptr) const;
     float m_duneAngle = 0.0f;

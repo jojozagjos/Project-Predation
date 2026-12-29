@@ -51,7 +51,7 @@ namespace pred
 {
 extern CVar<float> cv_ambienceVolume;
 // Every recording of a sound that is on disk
-SoundVariants LoadSoundVariants(AudioEngine& audio, const char* name, bool loopable = false)
+SoundVariants LoadSoundVariants(AudioEngine& audio, const char* name)
 {
     SoundVariants variants;
     const std::filesystem::path folder = Paths::AssetsRoot() / "Audio" / name;
@@ -74,7 +74,7 @@ SoundVariants LoadSoundVariants(AudioEngine& audio, const char* name, bool loopa
             }
         }
         std::sort(files.begin(), files.end());
-        const auto read = [loopable](const std::filesystem::path& path)
+        const auto read = [](const std::filesystem::path& path)
         {
             SoundData data;
             std::ifstream wav(path, std::ios::binary);
@@ -91,23 +91,6 @@ SoundVariants LoadSoundVariants(AudioEngine& audio, const char* name, bool loopa
                 return SoundData{};
             }
             TrimTrailingSilence(data);
-            if (loopable)
-            {
-                const size_t skip = std::min(static_cast<size_t>(data.sampleRate), data.samples.size() / 4);
-                const size_t fade = static_cast<size_t>(data.sampleRate * 6 / 10);
-                if (data.samples.size() > skip + fade * 3)
-                {
-                    std::vector<float> kept(data.samples.begin() + static_cast<std::ptrdiff_t>(skip), data.samples.end());
-                    const size_t n = kept.size() - fade;
-                    for (size_t i = 0; i < fade; ++i)
-                    {
-                        const float t = static_cast<float>(i) / static_cast<float>(fade);
-                        kept[i] = kept[i] * t + kept[n + i] * (1.0f - t);
-                    }
-                    kept.resize(n);
-                    data.samples = std::move(kept);
-                }
-            }
             return data;
         };
         std::vector<std::future<SoundData>> reading;
@@ -123,7 +106,7 @@ SoundVariants LoadSoundVariants(AudioEngine& audio, const char* name, bool loopa
                 continue;
             }
             const SoundId id =
-                audio.Add(std::string(loopable ? "loop/" : "recorded/") + name + "/" + files[i].filename().string(),
+                audio.Add(std::string("recorded/") + name + "/" + files[i].filename().string(),
                           std::move(data));
             if (id != kInvalidSound)
             {
@@ -250,8 +233,6 @@ bool PredationGame::OnInit(Application& app)
             m_soundBank.emplace(name, LoadSoundVariants(audio, name.c_str()));
             m_soundKeys[SoundKey(name)] = name;
         }
-        // The engines running
-        m_soundBank["World/engine_loop"] = LoadSoundVariants(audio, "World/shuttle_launch", true);
         m_sounds.gunshot = Sounds("Weapons/shot");
         m_sounds.dryFire = Sounds("Weapons/dry_fire");
         m_sounds.reloadOut = Sounds("Weapons/mag_out");
@@ -261,7 +242,6 @@ bool PredationGame::OnInit(Application& app)
         m_sounds.door = Sounds("World/door");
         m_sounds.locker = Sounds("World/locker");
         m_sounds.pickup = Sounds("World/pickup");
-        m_sounds.drop = Sounds("World/drop");
         m_sounds.hurt = Sounds("Player/hurt");
         m_sounds.death = Sounds("Player/death");
     }
@@ -2073,7 +2053,7 @@ void PredationGame::HandTo(uint8_t player, ItemId item, const glm::vec3& origin)
 
 void PredationGame::SettleDrive(int pickup, const glm::vec3& at)
 {
-    if (m_missionPlan.AtRack() || m_missionPlan.kind != MissionPlan::Kind::Download)
+    if (m_missionPlan.AtRack() || !m_missionPlan.HasDrive())
     {
         return;
     }
@@ -2269,6 +2249,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     m_world.Update(m_scene, m_app->GetPhysics(), m_interactions, dt);
     UpdateLockerStep(dt);
     UpdateFloating(dt);
+    UpdateKnocks(dt);
     // An airlock cycling (WorldObjects::SetDoorOpen)
     {
         const std::vector<WorldObjects::Door>& doors = m_world.Doors();
@@ -5516,6 +5497,8 @@ void PredationGame::OnRender()
     {
         Vents::Plumes(m_facility.GetVents(), m_facility.GetLook().biome, std::fmod(m_campaign.clock, 86400.0),
                       glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
+                      m_scene.GetEnvironment(), viewPosition, m_airSprites);
+        Vents::Plumes(m_facility.WreckSmoke(), glm::vec3(0.16f, 0.15f, 0.14f), 0.34f, std::fmod(m_campaign.clock, 86400.0), glm::vec3(m_scene.GetEnvironment().wind.x, 0.0f, m_scene.GetEnvironment().wind.y),
                       m_scene.GetEnvironment(), viewPosition, m_airSprites);
         AcidFumes(m_airSprites, viewPosition);
     }

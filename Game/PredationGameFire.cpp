@@ -1,4 +1,5 @@
 #include "Game/PredationGame.h"
+#include "Game/PredationGameShared.h"
 
 #include "Engine/Core/Log.h"
 
@@ -184,18 +185,63 @@ void PredationGame::BurnThings(float dt)
     }
 }
 
+void PredationGame::UpdateWreckFires(float dt)
+{
+    if (!m_facility.Built() || m_map != MapChoice::Facility || m_facility.Plan().burns.empty())
+    {
+        return;
+    }
+    const PhysicsWorld& physics = m_app->GetPhysics();
+    m_wreckFireIn -= dt;
+    if (m_wreckFireIn <= 0.0f)
+    {
+        m_wreckFireIn = 1.0f;
+        constexpr float kNear = 90.0f;
+        for (const glm::vec3& fire : m_facility.WreckFires())
+        {
+            bool near = glm::distance(fire, m_renderEye) < kNear;
+            for (const RemotePlayerView& remote : RemotePlayers())
+            {
+                near = near || glm::distance(fire, PlayerPosition(remote.id)) < kNear;
+            }
+            if (!near)
+            {
+                continue;
+            }
+            // On top of whatever lies there
+            const RayHit on = physics.RayCastStatic(fire + glm::vec3(0.0f, 9.0f, 0.0f), {0.0f, -1.0f, 0.0f}, 12.0f);
+            m_flames.Light(on ? on.position : fire, {0.0f, 1.0f, 0.0f}, 3.0f);
+        }
+    }
+    m_wreckSparkIn -= dt;
+    if (m_wreckSparkIn <= 0.0f)
+    {
+        m_wreckSparkIn = 0.9f + 3.2f * Random01();
+        const SitePlan::Hull& hull = m_facility.Plan().hull;
+        if (glm::distance(hull.dockLow, m_renderEye) < 35.0f)
+        {
+            // About the top of the hole torn in it
+            const glm::vec3 along = hull.ship != nullptr ? hull.turn * glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 at = hull.dockLow + along * (1.5f * (2.0f * Random01() - 1.0f)) + glm::vec3(0.0f, 2.1f + 0.4f * Random01(), 0.0f);
+            m_particles.Emit(at, {0.0f, -1.0f, 0.0f}, 8 + static_cast<int>(Random01() * 12.0f), Particles::Sparks());
+            PlayNamed("World/spark", at, 0.35f, 0.85f + 0.3f * Random01(), true);
+        }
+    }
+}
+
 void PredationGame::UpdateFire(float dt)
 {
     AudioEngine& audio = m_app->GetAudio();
+    UpdateWreckFires(dt);
     m_flames.Update(dt);
     BurnThings(dt);
 
-    const auto loop = [&](VoiceId& voice, const glm::vec3& at, float gain, float pitch, float farDistance)
+    const auto loop = [&](VoiceId& voice, const char* sound, const glm::vec3& at, float gain, float pitch, float farDistance)
     {
         if (voice == kInvalidVoice)
         {
             AudioEngine::PlayDesc desc;
-            desc.sound = Sounds("Items/flare_burn").Pick();
+            desc.sound = Sounds(sound).Pick();
             desc.position = at;
             desc.loop = true;
             desc.gain = gain;
@@ -225,10 +271,10 @@ void PredationGame::UpdateFire(float dt)
         }
         if (burner.roar == kInvalidVoice)
         {
-            PlayNamed("Items/flare_strike", burner.from, 0.7f, 0.7f, true);
+            PlayNamed("Weapons/flame_start", burner.from, 0.8f, 1.0f, true);
         }
-        loop(burner.roar, burner.from, 1.0f, 0.5f, 60.0f);
-        loop(burner.hiss, glm::mix(burner.from, burner.to, 0.6f), 0.6f, 0.85f, 40.0f);
+        loop(burner.roar, "Weapons/flame", burner.from, 0.9f, 1.0f, 60.0f);
+        loop(burner.hiss, "Weapons/flame", glm::mix(burner.from, burner.to, 0.6f), 0.4f, 0.8f, 40.0f);
         burner.noiseIn -= dt;
         if (burner.noiseIn <= 0.0f)
         {
@@ -249,7 +295,7 @@ void PredationGame::UpdateFire(float dt)
     }
     if (nearest != nullptr)
     {
-        loop(m_fireVoice, nearest->at, 0.45f * std::min(nearest->left, 1.0f), 0.65f, 20.0f);
+        loop(m_fireVoice, "World/fire", nearest->at, 0.8f * std::min(nearest->left, 1.0f), 1.0f, 20.0f);
     }
     else if (m_fireVoice != kInvalidVoice)
     {

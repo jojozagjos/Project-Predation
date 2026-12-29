@@ -8,7 +8,7 @@
     {"area": "RESEARCH FACILITY 01, HIGHLANDS", "reward": 750},
     {"area": "FIELD STATION 15, NORTH ISLANDS", "reward": 1000}
   ],
-  "rewards": {"download_data": 600, "restore": 800, "survey": 450, "signal": 550, "activate": 700, "revive": 600, "beacon": 550, "samples": 500},
+  "rewards": {"download_data": 600, "restore": 800, "survey": 450, "signal": 550, "activate": 700, "revive": 600, "beacon": 550, "samples": 500, "recorder": 750},
   "reward_per_light_year": 0.05,
   "risk_pay": [1.0, 1.15, 1.35, 1.65, 2.0],
   "offer_every": [240, 480],
@@ -40,7 +40,8 @@
     "activate": "Get the plant running.",
     "revive": "Find the weak transmitter and fix it.",
     "beacon": "Put up a beacon on the high ground and aim it.",
-    "samples": "Drill three rock cores and bring them back cold."
+    "samples": "Drill three rock cores and bring them back cold.",
+    "recorder": "Get the flight recorder's data out of the wreck."
   },
   "leads": {
     "download_data": "Coordinates in the recovered data: {place}, {body}.",
@@ -50,6 +51,7 @@
     "activate": "The plant's records list a link to {place}, {body}.",
     "revive": "Its logged contacts include {place}, {body}.",
     "beacon": "The beacon's first return came from {place}, {body}.",
-    "samples": "The cores match a deposit near {place}, {body}."
+    "samples": "The cores match a deposit near {place}, {body}.",
+    "recorder": "The flight recorder lists a stop at {place}, {body}."
   }
 }

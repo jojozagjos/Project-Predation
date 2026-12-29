@@ -22,6 +22,8 @@ void SiteMap::BuildHull(uint16_t seed, Scene& scene, MeshLibrary& meshes, Physic
     m_windsock = Entity{};
     m_farScatter = Entity{};
     m_vents.clear();
+    m_wreckSmoke.clear();
+    m_wreckFires.clear();
     m_landmarks.clear();
     m_farLand.clear();
     m_farTrees.clear();
@@ -45,7 +47,7 @@ void SiteMap::BuildHull(uint16_t seed, Scene& scene, MeshLibrary& meshes, Physic
     {
         m_floods.emplace_back(-1, 0.0f);
         const AdriftPlan& ship = *m_plan.hull.ship;
-        m_adrift.Build(scene, meshes, physics, lights, ship, m_plan.hull.at, ground, SitePlan::Dead(seed), m_plan.buildings.front().lamps.front().circuit);
+        m_adrift.Build(scene, meshes, physics, lights, ship, m_plan.hull.at, m_plan.hull.turn, ground, SitePlan::Dead(seed), m_plan.buildings.front().lamps.front().circuit);
         m_placements = m_adrift.Placements();
         // What her crew left lying about
         const size_t left = std::min<size_t>(ship.clear.size(), 5u + seed % 4u);

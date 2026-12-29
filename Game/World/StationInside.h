@@ -23,5 +23,10 @@ struct StationInside
     std::vector<int> round;
 
     static StationInside Of(const StationPlan& plan, uint32_t seed);
+    // Only so many ways out from the dock's hub, narrow and on one floor: what is left of one come down
+    static StationInside Part(const StationPlan& plan, uint32_t seed, int ways);
+
+private:
+    static StationInside Lay(const StationPlan& plan, uint32_t seed, int ways);
 };
 } // namespace pred

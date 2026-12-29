@@ -102,6 +102,16 @@ struct Sheet
 
 StationInside StationInside::Of(const StationPlan& plan, uint32_t seed)
 {
+    return Lay(plan, seed, 0);
+}
+
+StationInside StationInside::Part(const StationPlan& plan, uint32_t seed, int ways)
+{
+    return Lay(plan, seed, std::max(ways, 1));
+}
+
+StationInside StationInside::Lay(const StationPlan& plan, uint32_t seed, int ways)
+{
     Rolls rolls{0x1A51DE0Full * (static_cast<uint64_t>(seed) + 3u)};
     StationInside inside;
     // Each hub's middle cell, from the dock's
@@ -117,7 +127,7 @@ StationInside StationInside::Of(const StationPlan& plan, uint32_t seed)
     std::queue<int> todo;
     todo.push(plan.front);
     in[static_cast<size_t>(plan.front)] = true;
-    int left = rolls.Int(5, 7);
+    int left = ways > 0 ? ways : rolls.Int(5, 7);
     while (!todo.empty() && left > 0)
     {
         const int hub = todo.front();
@@ -183,7 +193,7 @@ StationInside StationInside::Of(const StationPlan& plan, uint32_t seed)
         inside.round.push_back(plan.hubs[h].piece);
     }
     // One width of spine for the whole of it, but where it is only a tube
-    const bool wide = rolls.Chance(0.6f);
+    const bool wide = rolls.Chance(0.6f) && ways == 0;
     for (const size_t which : links)
     {
         const StationPlan::Link& link = plan.links[which];
@@ -262,7 +272,7 @@ StationInside StationInside::Of(const StationPlan& plan, uint32_t seed)
             raised = static_cast<int>(h);
         }
     }
-    const int storeys = raised >= 0 && plan.hubs[static_cast<size_t>(raised)].levels > 1 ? 3 : 2;
+    const int storeys = ways > 0 ? 1 : raised >= 0 && plan.hubs[static_cast<size_t>(raised)].levels > 1 ? 3 : 2;
     if (raised >= 0)
     {
         blocks[hubBlock[static_cast<size_t>(raised)]].floors = storeys;

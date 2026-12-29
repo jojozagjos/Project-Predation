@@ -1081,6 +1081,66 @@ void PredationGame::UpdateFloating(float dt)
     }
 }
 
+void PredationGame::HearKnock(Knock& knock, BodyHandle body, float mass, float dt)
+{
+    PhysicsWorld& physics = m_app->GetPhysics();
+    knock.quiet = std::max(knock.quiet - dt, 0.0f);
+    if (!physics.IsValid(body) || !physics.IsActive(body))
+    {
+        knock.moving = false;
+        return;
+    }
+    const glm::vec3 velocity = physics.GetLinearVelocity(body);
+    const glm::vec3 at = physics.GetTransform(body).position;
+    const bool wet = m_swimWaterSet && m_swimWater.depth(at) > 0.0f && at.y < m_swimWater.SurfaceAt(at);
+    if (knock.moving)
+    {
+        // Stopped or turned by what it struck, not by its own weight or a hand
+        const float struck = glm::length(velocity - knock.velocity);
+        if (wet && !knock.wet)
+        {
+            const float speed = glm::length(knock.velocity);
+            if (speed > 1.0f)
+            {
+                PlayNamed("World/splash", at, glm::clamp(speed * 0.06f, 0.12f, 0.45f), glm::clamp(1.35f - mass * 0.05f, 0.95f, 1.3f));
+                knock.quiet = 0.25f;
+            }
+        }
+        else if (struck > 1.1f && knock.quiet <= 0.0f && glm::dot(velocity - knock.velocity, knock.velocity) < 0.0f)
+        {
+            const int surface = SurfaceIndexAt(at);
+            const std::string ground = surface >= 0 ? m_footsteps[static_cast<size_t>(surface)].name : "metal";
+            const float loud = glm::clamp(0.12f + (struck - 1.1f) * 0.13f, 0.12f, 0.8f) * (wet ? 0.3f : 1.0f);
+            PlayNamed("Items/land_" + ground, at, loud, glm::clamp(1.1f - mass * 0.035f, 0.85f, 1.08f) * (0.96f + 0.08f * glm::fract(at.x * 13.7f + at.z * 7.3f)));
+            knock.quiet = 0.09f;
+        }
+    }
+    knock.velocity = velocity;
+    knock.wet = wet;
+    knock.moving = true;
+}
+
+void PredationGame::UpdateKnocks(float dt)
+{
+    const std::vector<WorldObjects::Pickup>& pickups = m_world.Pickups();
+    m_pickupKnocks.resize(pickups.size());
+    for (size_t i = 0; i < pickups.size(); ++i)
+    {
+        const ItemDefinition* item = pickups[i].alive && pickups[i].slide < 0.0f ? m_items.Get(pickups[i].item) : nullptr;
+        if (item == nullptr)
+        {
+            m_pickupKnocks[i] = {};
+            continue;
+        }
+        HearKnock(m_pickupKnocks[i], pickups[i].body, item->mass, dt);
+    }
+    const ItemDefinition* flare = m_items.Find("flare");
+    for (BurningFlare& burning : m_burningFlares)
+    {
+        HearKnock(burning.knock, burning.body, flare != nullptr ? flare->mass : 0.5f, dt);
+    }
+}
+
 float PredationGame::FlareLightAt(const glm::vec3& point) const
 {
     // Anybody near a burning flare, with nothing between them and it

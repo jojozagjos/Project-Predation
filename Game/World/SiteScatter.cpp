@@ -686,6 +686,49 @@ void KeepApart(std::vector<Item>& items, const SitePlan& plan)
     }
     items.resize(kept);
 }
+
+// A tree where something came down: pushed over beside its furrow, or burnt
+void Knock(Item& tree, const SitePlan& plan, const SiteTerrain& terrain, Random& random)
+{
+    const glm::vec2 at{tree.at.x, tree.at.z};
+    if (terrain.Burnt(at.x, at.y) > 0.08f)
+    {
+        tree.kind = Kind::DeadTree;
+        tree.scale *= random.Range(0.6f, 0.85f);
+    }
+    glm::vec2 pushed;
+    const float past = terrain.PastFurrow(at, pushed);
+    if (past > 13.0f || random.Chance(past / 26.0f))
+    {
+        return;
+    }
+    const float turn = random.Range(-0.35f, 0.35f);
+    const glm::vec2 way{pushed.x * std::cos(turn) - pushed.y * std::sin(turn), pushed.x * std::sin(turn) + pushed.y * std::cos(turn)};
+    // Not onto the hull, nor over the way to it
+    for (float t = 0.25f; t <= 1.01f; t += 0.25f)
+    {
+        const glm::vec2 over = at + way * (tree.scale.y * t);
+        if (plan.OnBuilding(over, 3.5f, true) || (plan.ShipDown() && plan.hull.Over(over, 1.5f)) || glm::distance(over, glm::vec2(plan.hull.dockLow.x, plan.hull.dockLow.z)) < 9.0f ||
+            glm::distance(over, glm::vec2(plan.landing.x, plan.landing.z)) < 20.0f)
+        {
+            return;
+        }
+    }
+    tree.yaw = std::atan2(way.x, way.y);
+    if (past < 7.0f)
+    {
+        // Down along the ground as it lies
+        const float reach = tree.scale.y * 0.7f;
+        const glm::vec2 end = at + way * reach;
+        const float rise = std::atan2(terrain.GroundHeight(end.x, end.y) - terrain.GroundHeight(at.x, at.y), reach);
+        tree.tip = glm::half_pi<float>() - std::clamp(rise, -0.3f, 0.5f) - random.Range(0.04f, 0.12f);
+        tree.at.y += 0.25f;
+    }
+    else
+    {
+        tree.tip = random.Range(0.2f, 0.75f);
+    }
+}
 } // namespace
 
 std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& plan, const SiteTerrain& terrain, const std::vector<glm::vec3>& clearings)
@@ -764,6 +807,7 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
                     continue;
                 }
                 items.back().variant = (random.Int(0, 1) * 2) + (random.Chance(woods.broadleaf) ? 0 : 1);
+                Knock(items.back(), plan, terrain, random);
             }
         }
     }

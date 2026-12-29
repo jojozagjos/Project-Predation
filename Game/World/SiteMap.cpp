@@ -1769,13 +1769,15 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     PRED_LOG_INFO(Gameplay, "Site fauna: {}", m_fauna.Describe());
     LoadingRest();
     m_groundOnly = groundOnly;
+    const bool shipDown = m_plan.ShipDown();
+    const bool stationDown = m_plan.StationDown();
     // Its meshes by names of its own
     m_tag = groundOnly ? "outpost_ground" : "site";
     // On stilts: on a frozen world
     m_stilts.assign(m_plan.buildings.size(), 0.0f);
     // On the sea's floor, every one of them
     const bool submerged = !groundOnly && m_look.water == SiteTerrain::Water::Seabed;
-    const bool stilted = !groundOnly && !caverned && !m_look.airless && m_look.biome != "toxic" &&
+    const bool stilted = !groundOnly && !shipDown && !stationDown && !caverned && !m_look.airless && m_look.biome != "toxic" &&
                          (m_look.biome == "frozen" || m_look.biome == "jungle" || m_look.biome == "oceanic" || submerged);
     for (size_t b = 0; stilted && b < m_plan.buildings.size(); ++b)
     {
@@ -1808,7 +1810,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                            shape == Shape::Karst || shape == Shape::Highlands || shape == Shape::Mesas || shape == Shape::Pillars ||
                            shape == Shape::Cratered;
         int banked = 0;
-        for (size_t b = 0; hilly && !groundOnly && !caverned && b < m_plan.buildings.size() && banked < 2; ++b)
+        for (size_t b = 0; hilly && !shipDown && !stationDown && !groundOnly && !caverned && b < m_plan.buildings.size() && banked < 2; ++b)
         {
             LoadingRest();
             const uint32_t roll = Mix(seed, 0xBA4Cu + static_cast<uint32_t>(b));
@@ -2159,7 +2161,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                   m_plan.landing.z);
     // How high the water stands in each building (FloodTops)
     const bool coldSite = m_look.biome == "frozen" || m_look.weather == "snow" || m_look.liquid == Look::Liquid::Ice || m_look.airless;
-    std::vector<float> floodTops = FloodTops(seed, coldSite);
+    std::vector<float> floodTops = shipDown || stationDown ? std::vector<float>(m_plan.buildings.size(), -1.0e9f) : FloodTops(seed, coldSite);
     // A cave joined to a building is one with it, water and all
     for (SitePlan::Cave& cave : m_plan.caves)
     {
@@ -2207,7 +2209,16 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     };
     std::vector<Drawn> drawings;
     drawings.reserve(m_plan.buildings.size());
-    for (size_t b = 0; b < m_plan.buildings.size(); ++b)
+    if (shipDown)
+    {
+        m_floods.assign(m_plan.buildings.size(), {-1, 0.0f});
+        BuildWreck(seed, scene, meshes, physics, lights, ground);
+    }
+    if (stationDown)
+    {
+        BuildStationWreck(seed, scene, meshes, physics, ground);
+    }
+    for (size_t b = 0; !shipDown && b < m_plan.buildings.size(); ++b)
     {
         // Its windows as the world it stands on would have them
         FacilityLayout made = m_plan.buildings[b];
@@ -2242,14 +2253,14 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         // Its ways out through airlocks, where there is no air outside to breathe
         made.outside.airlocks = (m_look.airless || m_look.biome == "toxic" || m_terrain.Submerged()) && !made.ruin.Has() &&
-                                (made.condition != FacilityLayout::Condition::Burnt || m_terrain.Submerged());
+                                (made.condition != FacilityLayout::Condition::Burnt || m_terrain.Submerged()) && !stationDown;
         made.outside.sealed = m_look.airless || m_look.biome == "toxic" || m_terrain.Submerged();
         m_plan.buildings[b].outside.sealed = made.outside.sealed;
         made.outside.canopies = made.outside.canopies && !made.outside.airlocks;
         m_plan.buildings[b].outside.airlocks = made.outside.airlocks; // Kept with the plan
         m_plan.buildings[b].outside.canopies = made.outside.canopies;
         // Not sealed on the sea's floor
-        made.overgrown = neglected && !cold && !m_terrain.Submerged() && (m_look.biome == "temperate" || m_look.biome == "jungle" || m_look.biome == "oceanic");
+        made.overgrown = neglected && !cold && !stationDown && !m_terrain.Submerged() && (m_look.biome == "temperate" || m_look.biome == "jungle" || m_look.biome == "oceanic");
         // Flooded, where the water stands in it (FloodTops)
         if (b < floodTops.size() && floodTops[b] > made.origin.y + 0.02f)
         {
@@ -3369,6 +3380,10 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             break;
         }
         case Kind::Debris:
+            if (shipDown || stationDown)
+            {
+                break;
+            }
             builder.AddBox(NameOf(block.kind), transform, block.size, Mix(seed, static_cast<uint32_t>(block.centre.x * 7.0f)) % 3u == 0 ? hullDebrisLight : hullDebris);
             break;
         default:
@@ -3548,7 +3563,9 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             const size_t which = static_cast<size_t>(item.kind) * SiteScatter::kVariants + static_cast<size_t>(item.variant);
             const glm::quat turn = glm::angleAxis(item.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(item.tip, glm::vec3(1.0f, 0.0f, 0.0f));
             ready.placed = shapes[which];
-            SiteScatter::Bends(ready.placed, item.kind, item.scale.y);
+            // One lying on the ground doesn't sway
+            const float sways = std::abs(item.tip) > 1.0f ? 0.0f : item.scale.y;
+            SiteScatter::Bends(ready.placed, item.kind, sways);
             for (MeshVertex& vertex : ready.placed.vertices)
             {
                 vertex.position = turn * (vertex.position * item.scale);
@@ -3561,7 +3578,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 }
             }
             ready.leafy = foliage[which];
-            SiteScatter::Bends(ready.leafy, item.kind, item.scale.y);
+            SiteScatter::Bends(ready.leafy, item.kind, sways);
             for (MeshVertex& vertex : ready.leafy.vertices)
             {
                 vertex.position = turn * (vertex.position * item.scale);
@@ -3854,11 +3871,25 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         // The rock left over its ravine
         if (const SiteTerrain::Ravine& ravine = m_terrain.GetRavine(); !ravine.line.empty())
         {
-            const Material rock = m_look.biome == "frozen" ? Surfaces::Apply(Material::Diffuse({0.7f, 0.8f, 0.9f}, 0.35f), "ice_cliff", 3.0f, 0.4f, true) : rockMaterial;
             builder.SetBlocksSky(false); // Open to it on both sides
             for (size_t k = 0; k < ravine.spans.size(); ++k)
             {
-                builder.AddMesh("ravine_span_" + std::to_string(k), Transform{}, m_terrain.SpanMesh(k), rock, true);
+                const MeshData arch = LoadingAside([&] { return m_terrain.SpanMesh(k, m_look.ground, m_cliffColour, m_grassy ? &m_grownOver : nullptr); });
+                builder.AddMesh("ravine_span_" + std::to_string(k), Transform{}, arch, m_groundMaterial, true);
+                // What has come off it, lying under it
+                const SiteTerrain::Span& span = ravine.spans[k];
+                const glm::vec2 over = glm::normalize(span.b - span.a);
+                const auto unit = [&](uint32_t n) { return static_cast<float>(Mix(seed, 0x5BA0u + static_cast<uint32_t>(k) * 97u + n) % 10000u) / 10000.0f; };
+                for (uint32_t n = 0; n < 9u; ++n)
+                {
+                    const glm::vec2 at = (span.a + span.b) * 0.5f + over * (9.0f * (unit(n * 6u) - 0.5f)) + glm::vec2(-over.y, over.x) * ((span.half + 1.6f) * 2.0f * (unit(n * 6u + 1u) - 0.5f));
+                    const float size = 0.35f + 1.5f * unit(n * 6u + 2u) * unit(n * 6u + 3u);
+                    Transform lies;
+                    lies.position = {at.x, m_terrain.Height(at.x, at.y) - 0.16f * size, at.y};
+                    lies.rotation = glm::angleAxis(unit(n * 6u + 4u) * 6.2831853f, glm::vec3(0.0f, 1.0f, 0.0f));
+                    lies.scale = glm::vec3(size, size * (0.55f + 0.4f * unit(n * 6u + 5u)), size);
+                    builder.AddMesh("ravine_rubble", lies, SiteScatter::Shape(SiteScatter::Kind::Boulder, static_cast<int>(n % 4u), seed), rockMaterial, size > 0.6f);
+                }
             }
             builder.SetBlocksSky(true);
             const glm::vec2 middle = ravine.line[ravine.line.size() / 2];
@@ -3867,6 +3898,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         }
         // Its vents, where the world is still alive under it
         m_vents = Vents::Plan(seed, m_look.biome, m_plan, m_terrain);
+        SetAlight(static_cast<uint16_t>(seed));
         m_signs.clear();
         if (m_signStrength > 0.0f)
         {
@@ -5123,7 +5155,7 @@ void SiteMap::Bounds(glm::vec3& min, glm::vec3& max) const
     min = m_plan.origin - glm::vec3(kRock, 20.0f, kRock);
     max = m_plan.origin + glm::vec3(m_plan.size + kRock, 150.0f, m_plan.size + kRock);
     // Under it as much as over it, round a ship
-    min.y -= m_plan.hull.ship != nullptr ? 130.0f : 0.0f;
+    min.y -= m_plan.InSpace() && m_plan.hull.ship != nullptr ? 130.0f : 0.0f;
 }
 
 float SiteMap::InCavern(const glm::vec3& at) const
@@ -5210,7 +5242,7 @@ void SiteMap::PoseWindsock(Scene& scene, MeshLibrary& meshes, float angle, float
 
 glm::vec3 SiteMap::WithinRoam(const glm::vec3& at) const
 {
-    if (m_plan.hull.ship != nullptr)
+    if (m_plan.InSpace() && m_plan.hull.ship != nullptr)
     {
         constexpr float kRound = 45.0f;
         const glm::vec3 low = glm::min(m_plan.hull.at + m_plan.hull.ship->low, m_plan.landing) - kRound;
@@ -5613,6 +5645,20 @@ bool SiteMap::TuftAt(int px, int pz, int i, float spread, Tuft& out) const
     };
     const float x = (static_cast<float>(px) + hash(px, pz, static_cast<uint32_t>(i * 4))) * kPatch;
     const float z = (static_cast<float>(pz) + hash(px, pz, static_cast<uint32_t>(i * 4 + 1))) * kPatch;
+    // On an arch over the ravine, thinner than on the land
+    if (float top = 0.0f; m_terrain.OnSpan(x, z, top))
+    {
+        const float grows = hash(px, pz, static_cast<uint32_t>(i * 4 + 900));
+        if (grows < 0.35f || m_terrain.Worn(x, z) > 0.15f + 0.45f * grows)
+        {
+            return false;
+        }
+        out.size = 0.26f + 0.26f * hash(px, pz, static_cast<uint32_t>(i * 4 + 2));
+        out.yaw = hash(px, pz, static_cast<uint32_t>(i * 4 + 3)) * 6.2831853f;
+        out.pick = static_cast<size_t>(px * 7 + pz * 13 + i);
+        out.foot = {x, top - 0.05f, z};
+        return true;
+    }
     // On the site, on ground it could grow on (not too steep)
     if (m_terrain.WaterDepth(x, z) > -0.1f || m_terrain.BedAt(x, z) > 0.4f || m_terrain.NearOpening(x, z, 2.0f) || m_terrain.InRock(x, z) ||
         m_terrain.Daylight(x, z) < 0.25f + 0.5f * hash(px, pz, static_cast<uint32_t>(i * 4 + 902)))
@@ -6113,6 +6159,10 @@ bool SiteMap::InRuin(const glm::vec3& at) const
     if (!m_built)
     {
         return false;
+    }
+    if (m_plan.ShipDown() || m_plan.StationDown())
+    {
+        return m_plan.Indoors(at, 0.5f);
     }
     for (const FacilityLayout& building : m_plan.buildings)
     {

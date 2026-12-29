@@ -49,7 +49,7 @@ TEST_CASE("The shipped data files have no keys that nothing reads", "[data]")
     const std::vector<SoundPatch> patches = LoadSoundLibrary(DataFile("Sounds").string(), &errors);
     INFO("Sounds:" << Joined(errors));
     CHECK(errors.empty());
-    CHECK(patches.size() > 60);
+    CHECK(!patches.empty());
 }
 
 TEST_CASE("A misspelled key is named rather than ignored", "[data]")
@@ -86,4 +86,21 @@ TEST_CASE("creatures.json reads cleanly, and says what the code would have anywa
     CHECK(read.commitment == defaults.commitment);
     CHECK(read.ambushPatienceRange == defaults.ambushPatienceRange);
     CHECK(read.lureEvery == defaults.lureEvery);
+}
+
+TEST_CASE("Every surface has the sounds of a thing landing on it", "[data][audio]")
+{
+    std::ifstream file(DataFile("footsteps.json"));
+    REQUIRE(file.good());
+    const nlohmann::json steps = nlohmann::json::parse(file, nullptr, true, true);
+    int surfaces = 0;
+    for (const auto& [name, surface] : steps.at("surfaces").items())
+    {
+        INFO(name);
+        const std::filesystem::path folder = std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Audio" / "Items" / ("land_" + name);
+        REQUIRE(std::filesystem::is_directory(folder));
+        CHECK(std::distance(std::filesystem::directory_iterator(folder), std::filesystem::directory_iterator()) >= 3);
+        ++surfaces;
+    }
+    CHECK(surfaces >= 8);
 }

@@ -3,6 +3,7 @@
 #include "Engine/Core/Background.h"
 
 #include "Game/World/FacilityMap.h"
+#include "Game/World/ShipAdrift.h"
 #include "Game/World/SiteStructures.h"
 
 #include <glm/common.hpp>
@@ -1206,6 +1207,8 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
     // The trails worn in the ground
     m_trails = paths;
     m_roads = plan.roads;
+    m_burns = plan.burns;
+    m_furrow = plan.furrow;
     for (const SitePlan::Valley& valley : plan.valleys)
     {
         glm::vec2 from{plan.landing.x, plan.landing.z};
@@ -1504,6 +1507,18 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
             }
         }
     });
+    if (plan.furrow.There())
+    {
+        LayFurrow(plan);
+    }
+    if (plan.ShipDown())
+    {
+        LayShip(plan);
+    }
+    if (plan.furrow.There())
+    {
+        HeapEarth(plan);
+    }
     m_lake = glm::vec3(0.0f);
     if (m_water == Water::Lakes)
     {
@@ -1594,6 +1609,167 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         m_openings[c] = {lo, hi};
         m_holes.emplace_back(lo, hi);
     }
+}
+
+glm::vec2 SiteTerrain::OnFurrow(const glm::vec2& at) const
+{
+    const glm::vec2 way = glm::normalize(m_furrow.to - m_furrow.from);
+    const glm::vec2 off = at - m_furrow.from;
+    const float along = glm::dot(off, way);
+    const float wander = 1.6f * std::sin(along * 0.21f + static_cast<float>(m_seed % 97u)) * std::clamp(along / 20.0f, 0.0f, 1.0f);
+    return {along, off.x * way.y - off.y * way.x + wander};
+}
+
+float SiteTerrain::FurrowHalf(float along) const
+{
+    return m_furrow.half * glm::mix(1.0f, 0.55f, std::clamp(along / glm::distance(m_furrow.from, m_furrow.to), 0.0f, 1.0f));
+}
+
+float SiteTerrain::FurrowDepth(float along) const
+{
+    const float length = glm::distance(m_furrow.from, m_furrow.to);
+    return Smooth(-4.0f, 6.0f, along) * (1.0f - Smooth(length * 0.55f, length, along));
+}
+
+void SiteTerrain::LayFurrow(const SitePlan& plan)
+{
+    m_furrow = plan.furrow;
+    ForRows(m_cells, [&](int j)
+    {
+        for (int i = 0; i <= m_cells; ++i)
+        {
+            const glm::vec2 p = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
+            float& height = m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)];
+            const glm::vec2 on = OnFurrow(p);
+            const float half = FurrowHalf(on.x);
+            const float deep = FurrowDepth(on.x);
+            const float beside = std::abs(on.y);
+            // Thrown up in clods, more to one side and then the other
+            const float heave = 0.7f + 0.55f * std::sin(on.x * 0.9f + beside) * std::sin(on.x * 0.37f) + 0.25f * std::sin(on.x * 0.16f + (on.y > 0.0f ? 0.0f : 2.4f));
+            height -= 1.9f * deep * (0.85f + 0.15f * std::sin(on.x * 0.7f)) * (1.0f - Smooth(half * 0.35f, half, beside));
+            height += 1.55f * deep * heave * Smooth(half * 0.7f, half * 1.15f, beside) * (1.0f - Smooth(half * 1.15f, half * 1.15f + 5.5f, beside));
+        }
+    });
+}
+
+// The earth it pushed up in front of it, against its other side
+void SiteTerrain::HeapEarth(const SitePlan& plan)
+{
+    const glm::vec2 lead = glm::normalize(plan.furrow.from - plan.furrow.to);
+    const FacilityLayout& building = plan.buildings.front();
+    glm::vec2 low{building.origin.x, building.origin.z};
+    glm::vec2 high = low + glm::vec2(static_cast<float>(building.width), static_cast<float>(building.depth)) * FacilityLayout::kCell;
+    if (plan.StationDown())
+    {
+        // Its skin stands off its rooms
+        low -= 2.5f;
+        high += 2.5f;
+    }
+    const glm::vec2 middle = (low + high) * 0.5f;
+    const glm::vec2 torn{plan.hull.dockLow.x, plan.hull.dockLow.z};
+    ForRows(m_cells, [&](int j)
+    {
+        for (int i = 0; i <= m_cells; ++i)
+        {
+            const glm::vec2 p = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
+            float away = FromRect(p, low, high);
+            if (plan.ShipDown())
+            {
+                const glm::vec3 local = plan.hull.Local({p.x, plan.hull.at.y, p.y});
+                away = FromRect({local.x, local.z}, {plan.hull.ship->low.x, plan.hull.ship->low.z}, {plan.hull.ship->high.x, plan.hull.ship->high.z});
+            }
+            if (away <= 0.0f || away > 13.0f)
+            {
+                continue;
+            }
+            const float ahead = Smooth(0.45f, 0.9f, glm::dot(glm::normalize(p - middle), lead));
+            const float clods = 0.8f + 0.35f * Fbm(p.x, p.y, 5.0f, 2, m_seed + 211u);
+            m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)] +=
+                1.7f * ahead * clods * Smooth(1.0f, 3.5f, away) * (1.0f - Smooth(4.5f, 12.0f, away)) * Smooth(6.0f, 12.0f, glm::distance(p, torn));
+        }
+    });
+}
+
+float SiteTerrain::Burnt(float x, float z) const
+{
+    float burnt = 0.0f;
+    for (const SitePlan::Burn& burn : m_burns)
+    {
+        const float away = glm::distance(glm::vec2(x, z), burn.at) / burn.radius;
+        if (away < 1.5f)
+        {
+            const float edge = away + 0.45f * (Noise(x / 2.7f, z / 2.7f, m_seed + 95u) - 0.5f);
+            burnt = std::max(burnt, burn.black * (1.0f - Smooth(0.45f, 1.15f, edge)));
+        }
+    }
+    return burnt;
+}
+
+float SiteTerrain::Ploughed(float x, float z) const
+{
+    if (!m_furrow.There())
+    {
+        return 0.0f;
+    }
+    const glm::vec2 on = OnFurrow({x, z});
+    const float ragged = 1.5f * (Noise(x / 2.2f, z / 2.2f, m_seed + 96u) - 0.5f);
+    return Smooth(0.0f, 0.35f, FurrowDepth(on.x)) * (1.0f - Smooth(1.5f, 3.8f, std::abs(on.y) - FurrowHalf(on.x) * 1.15f + ragged));
+}
+
+float SiteTerrain::PastFurrow(const glm::vec2& at, glm::vec2& pushed) const
+{
+    pushed = glm::vec2(0.0f);
+    if (!m_furrow.There())
+    {
+        return 1.0e9f;
+    }
+    const glm::vec2 on = OnFurrow(at);
+    if (on.x < 2.0f || on.x > glm::distance(m_furrow.from, m_furrow.to) * 0.95f)
+    {
+        return 1.0e9f;
+    }
+    const glm::vec2 way = glm::normalize(m_furrow.to - m_furrow.from);
+    pushed = glm::normalize(-way + glm::vec2(way.y, -way.x) * (on.y > 0.0f ? 0.7f : -0.7f));
+    return std::abs(on.y) - FurrowHalf(on.x) * 1.15f;
+}
+
+void SiteTerrain::LayShip(const SitePlan& plan)
+{
+    constexpr float kUnder = 0.16f; // the ground under her deck, at the most and where there is a way through it
+    constexpr float kDeep = 1.3f;   // and at the least
+    const AdriftPlan& ship = *plan.hull.ship;
+    const glm::mat3 basis = glm::mat3_cast(plan.hull.turn);
+    const glm::vec2 across{basis[0].x, basis[0].z};
+    const glm::vec2 back{basis[2].x, basis[2].z};
+    const float turned = across.x * back.y - across.y * back.x;
+    const glm::vec2 torn{ship.breach.at.x + ship.breach.side * ship.breach.gap, ship.breach.at.z};
+    ForRows(m_cells, [&](int j)
+    {
+        for (int i = 0; i <= m_cells; ++i)
+        {
+            const glm::vec2 p = m_min + glm::vec2(static_cast<float>(i), static_cast<float>(j)) * kCell;
+            float& height = m_heights[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)];
+            // Where it is on her deck
+            const glm::vec2 off = p - glm::vec2(plan.hull.at.x, plan.hull.at.z);
+            const glm::vec2 local{(off.x * back.y - off.y * back.x) / turned, (across.x * off.y - across.y * off.x) / turned};
+            const glm::vec2 low{ship.low.x, ship.low.z};
+            const glm::vec2 high{ship.high.x, ship.high.z};
+            const float away = FromRect(local, low, high);
+            if (away > 12.0f)
+            {
+                continue;
+            }
+            const glm::vec2 on = glm::clamp(local, low, high);
+            const float deck = plan.hull.at.y + basis[0].y * on.x + basis[2].y * on.y;
+            float open = glm::distance(local, torn) - 2.5f;
+            for (const glm::vec4& hole : ship.holes)
+            {
+                open = std::min(open, FromRect(local, {hole.x, hole.y}, {hole.z, hole.w}));
+            }
+            const float least = glm::mix(kUnder, kDeep, Smooth(0.0f, 4.0f, open));
+            height = glm::mix(std::clamp(height, deck - least, deck - kUnder), height, Smooth(3.0f, 12.0f, away));
+        }
+    });
 }
 
 float SiteTerrain::Clearance(const SitePlan& plan, const std::vector<std::pair<glm::vec2, glm::vec2>>& built, const glm::vec2& p, bool trails) const
@@ -1808,7 +1984,7 @@ void SiteTerrain::PlanRavine(const SitePlan& plan, const std::vector<std::pair<g
         FromRavine(where, wide, down);
         const glm::vec2 across{-way.y, way.x};
         const float reach = wide * 1.35f + 4.2f;
-        m_ravine.spans.push_back({where - across * reach, where + across * reach, random.Range(1.3f, 1.9f)});
+        m_ravine.spans.push_back({where - across * reach, where + across * reach, random.Range(2.3f, 3.3f)});
     }
 }
 
@@ -1922,51 +2098,132 @@ MeshData SiteTerrain::RoadMesh(const SitePlan::Road& road, const glm::vec3& grou
     return mesh;
 }
 
-MeshData SiteTerrain::SpanMesh(size_t index) const
+glm::vec2 SiteTerrain::SpanMiddle(const Span& span, float t, float& out, float& wide) const
+{
+    const glm::vec2 run = span.b - span.a;
+    const float length = std::max(glm::length(run), 1.0e-3f);
+    const glm::vec2 along = run / length;
+    const uint32_t s = m_seed + 300u + static_cast<uint32_t>(std::abs(span.a.x) * 7.0f);
+    const float inner = 1.0f - std::abs(t * 2.0f - 1.0f);
+    const glm::vec2 middle = span.a + run * t + glm::vec2(-along.y, along.x) * (1.1f * Fbm(t * length, 3.0f, 11.0f, 2, s) * Smooth(0.0f, 0.5f, inner));
+    float half = 1.0f;
+    float down = 0.0f;
+    out = FromRavine(middle, half, down) / (half + 1.0f);
+    const float flare = std::clamp(out, 0.0f, 1.25f);
+    wide = span.half * (1.15f + 0.28f * flare * flare) + 0.5f * Fbm(t * length, 11.0f, 4.0f, 2, s + 1u);
+    return middle;
+}
+
+float SiteTerrain::SpanTop(const Span& span, float t, float side) const
+{
+    float out = 0.0f;
+    float wide = 0.0f;
+    const glm::vec2 middle = SpanMiddle(span, t, out, wide);
+    const glm::vec2 along = glm::normalize(span.b - span.a);
+    const glm::vec2 across{-along.y, along.x};
+    const glm::vec2 at = middle + across * (side * wide);
+    const glm::vec2 a = span.a + across * (side * wide);
+    const glm::vec2 b = span.b + across * (side * wide);
+    // Worn down along its middle, crowned to each side, and lower half way over
+    const float past = std::abs(side);
+    const float level = glm::mix(Height(a.x, a.y), Height(b.x, b.y), t) + 0.12f - 0.3f * (1.0f - Smooth(0.0f, 0.9f, out)) + 0.14f * Smooth(0.15f, 0.55f, past) +
+                        0.16f * Fbm(at.x, at.y, 2.6f, 2, m_seed + 331u);
+    const float land = Height(at.x, at.y) + 0.05f;
+    // Off its edges, and into the land at its ends
+    const float end = std::abs(t * 2.0f - 1.0f);
+    return glm::mix(land, level, Smooth(0.3f, 1.3f, level - land)) - 0.42f * Smooth(0.72f, 1.0f, past) - 0.4f * Smooth(0.86f, 1.0f, end);
+}
+
+bool SiteTerrain::OnSpan(float x, float z, float& top) const
+{
+    for (const Span& span : m_ravine.spans)
+    {
+        const glm::vec2 run = span.b - span.a;
+        const glm::vec2 off = glm::vec2(x, z) - span.a;
+        const float t = glm::dot(off, run) / std::max(glm::dot(run, run), 1.0e-3f);
+        if (t < 0.0f || t > 1.0f)
+        {
+            continue;
+        }
+        float out = 0.0f;
+        float wide = 0.0f;
+        const glm::vec2 middle = SpanMiddle(span, t, out, wide);
+        const glm::vec2 along = glm::normalize(run);
+        const float side = glm::dot(glm::vec2(x, z) - middle, glm::vec2(-along.y, along.x)) / wide;
+        if (out < 1.2f && std::abs(side) < 0.86f)
+        {
+            top = SpanTop(span, t, side);
+            return true;
+        }
+    }
+    return false;
+}
+
+MeshData SiteTerrain::SpanMesh(size_t index, const glm::vec3& ground, const glm::vec3& rock, const glm::vec3* grown) const
 {
     const Span& span = m_ravine.spans[index];
-    const auto power = [](float v, float to) { return (v < 0.0f ? -1.0f : 1.0f) * std::pow(std::abs(v), to); };
     MeshData mesh;
     const glm::vec2 run = span.b - span.a;
     const float length = glm::length(run);
     const glm::vec2 along = run / std::max(length, 1.0e-3f);
     const glm::vec2 across{-along.y, along.x};
-    const float from = Height(span.a.x, span.a.y);
-    const float to = Height(span.b.x, span.b.y);
-    const uint32_t s = m_seed + 300u + static_cast<uint32_t>(index) * 7u;
-    constexpr uint32_t kRound = 18;
-    const auto steps = static_cast<uint32_t>(std::max(length / 0.6f, 12.0f));
+    const uint32_t s = m_seed + 340u + static_cast<uint32_t>(index) * 7u;
+    float half = 1.0f;
+    float down = 0.0f;
+    const glm::vec2 over = (span.a + span.b) * 0.5f;
+    FromRavine(over, half, down);
+    // Its top from one edge to the other, then down one side, along under it and up the other
+    constexpr uint32_t kTop = 15;
+    constexpr uint32_t kUnder = kSpanRound - kTop;
+    const auto steps = static_cast<uint32_t>(std::max(length / 0.42f, 16.0f));
     for (uint32_t k = 0; k <= steps; ++k)
     {
         const float t = static_cast<float>(k) / static_cast<float>(steps);
-        const float end = std::abs(t * 2.0f - 1.0f); // 0 in the middle, 1 where it joins the ground
-        const glm::vec2 middle = span.a + run * t + across * (0.5f * Fbm(t * length, 3.0f, 7.0f, 2, s));
-        const float top = glm::mix(from, to, t) + 0.16f - 0.5f * std::pow(end, 6.0f);
-        const float thick = 0.95f + 2.6f * end * end;
-        const float wide = span.half * (1.0f + 0.6f * end * end + 0.3f * Fbm(t * length, 11.0f, 4.0f, 2, s + 1u));
-        for (uint32_t r = 0; r < kRound; ++r)
+        float out = 0.0f;
+        float wide = 0.0f;
+        const glm::vec2 middle = SpanMiddle(span, t, out, wide);
+        // Thin in the middle of the arch, and down the walls of the crack at each end of it
+        const float bow = std::min(out, 1.35f);
+        const float thick = 1.25f + 0.3f * Fbm(t * length, 5.0f, 3.5f, 2, s) + (0.2f + 0.62f * down) * bow * bow * bow;
+        const float left = SpanTop(span, t, -1.0f);
+        const float right = SpanTop(span, t, 1.0f);
+        for (uint32_t r = 0; r < kSpanRound; ++r)
         {
-            const float a = 6.2831853f * static_cast<float>(r) / static_cast<float>(kRound);
-            const float side = power(std::cos(a), 0.6f);
-            const float up = power(std::sin(a), 0.5f);
-            const float rough = Fbm(middle.x + side * 3.0f, middle.y + up * 3.0f + top, 1.7f, 3, s + 2u);
-            const float out = wide * side * (1.0f + 0.25f * rough);
             MeshVertex vertex;
-            const glm::vec2 at = middle + across * out;
-            vertex.position = {at.x, top - thick * (0.5f - 0.5f * up) - (up < 0.0f ? 0.5f * rough : 0.0f) + (up > 0.9f ? 0.12f * rough : 0.0f), at.y};
-            const float shade = std::clamp(0.82f + 0.35f * rough + (up > 0.8f ? 0.1f : -0.08f), 0.0f, 1.0f);
-            const auto byte = static_cast<uint32_t>(shade * 255.0f + 0.5f);
-            vertex.color = byte | (byte << 8) | (byte << 16) | (255u << 24);
+            if (r < kTop)
+            {
+                const float side = 1.0f - 2.0f * static_cast<float>(r) / static_cast<float>(kTop - 1u);
+                const glm::vec2 at = middle + across * (side * wide);
+                vertex.position = {at.x, SpanTop(span, t, side), at.y};
+            }
+            else
+            {
+                const float u = static_cast<float>(r - kTop + 1u) / static_cast<float>(kUnder + 1u);
+                const float angle = 3.1415927f * u;
+                // Square at its shoulders, drawn in under them
+                const float side = -std::copysign(std::pow(std::abs(std::cos(angle)), 0.5f), std::cos(angle));
+                const float deep = std::pow(std::sin(angle), 0.7f);
+                const float edge = glm::mix(left, right, side * 0.5f + 0.5f);
+                const float y = edge - thick * deep;
+                // In beds, the harder ones standing out
+                const glm::vec2 near = middle + across * (side * wide);
+                const float bed = Noise(y * 1.35f + 0.15f * near.x, 0.12f * near.y + 5.0f, s + 3u);
+                const float ledge = 0.75f * (Smooth(0.35f, 0.6f, bed) - 0.5f) * std::min(deep * 2.0f, 1.0f);
+                const float rough = Fbm(near.x + y, near.y - y * 0.7f, 1.8f, 3, s + 4u);
+                const float drawn = 1.0f - 0.3f * deep * deep * (1.0f - Smooth(0.4f, 1.1f, out));
+                const glm::vec2 at = middle + across * (side * (wide * drawn + ledge + 0.3f * rough * deep)) + along * (0.3f * rough * deep);
+                vertex.position = {at.x, y - 0.4f * rough * deep, at.y};
+            }
             mesh.vertices.push_back(vertex);
         }
     }
     for (uint32_t k = 0; k < steps; ++k)
     {
-        for (uint32_t r = 0; r < kRound; ++r)
+        for (uint32_t r = 0; r < kSpanRound; ++r)
         {
-            const uint32_t n = (r + 1) % kRound;
-            const uint32_t a = k * kRound;
-            const uint32_t b = a + kRound;
+            const uint32_t n = (r + 1) % kSpanRound;
+            const uint32_t a = k * kSpanRound;
+            const uint32_t b = a + kSpanRound;
             mesh.indices.insert(mesh.indices.end(), {a + r, b + r, a + n, a + n, b + r, b + n});
         }
     }
@@ -1980,9 +2237,23 @@ MeshData SiteTerrain::SpanMesh(size_t index) const
             normals[mesh.indices[k + c]] += face;
         }
     }
+    const glm::vec3 paint = Paint(ground, rock);
     for (size_t v = 0; v < normals.size(); ++v)
     {
-        mesh.vertices[v].normal = glm::length(normals[v]) > 1.0e-8f ? glm::normalize(normals[v]) : glm::vec3(0.0f, 1.0f, 0.0f);
+        MeshVertex& vertex = mesh.vertices[v];
+        vertex.normal = glm::length(normals[v]) > 1.0e-8f ? glm::normalize(normals[v]) : glm::vec3(0.0f, 1.0f, 0.0f);
+        // The soil of the land at each end of it carried across
+        const glm::vec2 at{vertex.position.x, vertex.position.z};
+        const float t = std::clamp(glm::dot(at - span.a, along) / std::max(length, 1.0e-3f), 0.0f, 1.0f);
+        const glm::vec2 a = at - along * (t * length + 1.5f);
+        const glm::vec2 b = at + along * ((1.0f - t) * length + 1.5f);
+        const glm::vec3 soil = glm::mix(DrawnColour(a.x, a.y, ground, rock, grown), DrawnColour(b.x, b.y, ground, rock, grown), Smooth(0.2f, 0.8f, t));
+        const float bed = Noise(vertex.position.y * 1.35f + 0.15f * at.x, 0.12f * at.y + 5.0f, s + 3u);
+        const float bare = Smooth(0.62f, 0.86f, vertex.normal.y + 0.12f * Fbm(at.x, at.y, 1.4f, 2, s + 6u));
+        const glm::vec3 stone = rock / paint * (0.72f + 0.42f * bed) * (vertex.normal.y < -0.2f ? 0.8f : 1.0f);
+        const glm::vec3 c = glm::clamp(glm::mix(stone, soil, bare), glm::vec3(0.0f), glm::vec3(1.0f));
+        const auto channel = [](float value) { return static_cast<uint32_t>(value * 255.0f + 0.5f); };
+        vertex.color = channel(c.r) | (channel(c.g) << 8) | (channel(c.b) << 16) | (255u << 24);
     }
     return mesh;
 }
@@ -2599,6 +2870,10 @@ float SiteTerrain::Wildness(float x, float z) const
     const int j = std::clamp(static_cast<int>(std::round((z - m_min.y) / kCell)), 0, m_cells);
     float wild = m_wild[static_cast<size_t>(j) * static_cast<size_t>(m_cells + 1) + static_cast<size_t>(i)];
     wild = std::min(wild, 1.0f - Worn(x, z));
+    if (!m_burns.empty())
+    {
+        wild = std::min(wild, 1.0f - std::max(Burnt(x, z), Ploughed(x, z)));
+    }
     return m_roads.empty() ? wild : std::min(wild, Smooth(1.0f, 5.0f, FromRoad(x, z)));
 }
 
@@ -3561,6 +3836,12 @@ glm::vec3 SiteTerrain::Colour(float x, float z, const glm::vec3& normal, const g
         // The trails worn bare by people going to and fro
         soil = glm::mix(soil, glm::mix(ground * 0.72f, rock * 0.85f, 0.3f) * glm::vec3(1.04f, 0.97f, 0.88f), Worn(x, z) * 0.95f);
         soil = glm::mix(soil, glm::mix(ground * 0.8f, rock * 0.9f, 0.45f) + glm::vec3(0.03f), Road(x, z));
+        if (!m_burns.empty())
+        {
+            // The earth under it turned over, and what burnt
+            soil = glm::mix(soil, glm::mix(ground, rock, 0.35f) * glm::vec3(0.5f, 0.45f, 0.4f), Ploughed(x, z) * 0.9f);
+            soil = glm::mix(soil, glm::vec3(0.018f, 0.017f, 0.016f), Burnt(x, z));
+        }
     }
     if (m_crusted && HasWater())
     {

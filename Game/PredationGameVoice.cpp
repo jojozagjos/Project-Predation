@@ -175,6 +175,8 @@ void PredationGame::UpdateVoice(float dt)
     m_radioHeard = std::max(m_radioHeard - dt, 0.0f);
     AudioEngine& audio = m_app->GetAudio();
     const bool listening = Carries(LocalPlayerId(), m_items.IdOf("radio"));
+    bool onAir = false;
+    float broken = 0.0f;
     for (size_t i = 0; i < m_speakers.size();)
     {
         Speaker& speaker = *m_speakers[i];
@@ -199,14 +201,39 @@ void PredationGame::UpdateVoice(float dt)
             audio.SetVoiceOcclusion(speaker.voice, occlusion);
             // Out of plain earshot, it is the radio that is heard, with its squelch either end
             const bool radio = !beside && listening && speaker.radioFor > 0.0f && (glm::distance(mouth, m_renderEye) > 8.0f || occlusion >= 1.0f);
-            audio.SetVoiceRadio(speaker.voice, radio, radio ? 0.65f * (1.0f - glm::smoothstep(0.15f, 0.75f, RadioStrength(mouth, m_renderEye))) : 0.0f);
+            const float lost = radio ? 0.65f * (1.0f - glm::smoothstep(0.15f, 0.75f, RadioStrength(mouth, m_renderEye))) : 0.0f;
+            audio.SetVoiceRadio(speaker.voice, radio, lost);
+            onAir = onAir || radio;
+            broken = std::max(broken, lost);
             if (radio != speaker.radioOn)
             {
                 speaker.radioOn = radio;
-                PlayNamed("UI/click", m_renderEye, 0.3f, radio ? 1.35f : 0.85f, false);
+                PlayNamed(radio ? "Items/radio_open" : "Items/radio_close", m_renderEye, 0.6f, 1.0f, false);
             }
         }
         ++i;
+    }
+    // The static under it, more of it the weaker it comes in
+    if (onAir)
+    {
+        const float loud = (0.12f + 0.4f * broken) * std::clamp(cv_voiceVolume.Get(), 0.0f, 2.0f);
+        if (m_radioStatic == kInvalidVoice)
+        {
+            AudioEngine::PlayDesc desc;
+            desc.sound = Sounds("Items/radio_static").Pick();
+            desc.positioned = false;
+            desc.helmet = true;
+            desc.loop = true;
+            desc.gain = loud;
+            desc.reverbSend = 0.0f;
+            m_radioStatic = desc.sound != kInvalidSound ? audio.Play(desc) : kInvalidVoice;
+        }
+        audio.SetVoiceGain(m_radioStatic, loud);
+    }
+    else if (m_radioStatic != kInvalidVoice)
+    {
+        audio.Stop(m_radioStatic);
+        m_radioStatic = kInvalidVoice;
     }
 }
 

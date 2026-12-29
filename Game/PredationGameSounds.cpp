@@ -217,12 +217,6 @@ void PredationGame::UpdateWorldSounds(float dt)
         }
         m_soundCycle = cycle;
     }
-    // Off the ground on purpose
-    if (m_soundGrounded && !local.grounded && local.velocity.y > 1.5f && local.alive)
-    {
-        PlayNamed("Player/jump", local.position, 0.3f, 0.95f + 0.1f * Random01(), false);
-    }
-    m_soundGrounded = local.grounded;
     // Run until there is nothing left and it is heard
     const SoundVariants& breath = Sounds("Player/out_of_breath");
     const float breathSeconds = breath.ids.empty() ? 1.2f : m_app->GetAudio().SecondsOf(breath.ids.front());
@@ -319,10 +313,6 @@ void PredationGame::UpdateWorldSounds(float dt)
         if (!remote.grounded)
         {
             heard.fall = std::max(heard.fall, -remote.velocity.y);
-        }
-        if (heard.grounded && !remote.grounded && remote.velocity.y > 1.5f && remote.alive)
-        {
-            PlayNamed("Player/jump", chest, 0.35f);
         }
         if (!heard.grounded && remote.grounded)
         {
@@ -1115,17 +1105,17 @@ void PredationGame::UpdateEngineSounds(float dt)
         Exhaust::Light(m_scene, shuttle, "fx_engine_glow", std::min(m_shuttleEngineLevel * 1.2f, 1.0f));
     }
     const float thrust = flying && shuttle.Built() ? 0.35f + 0.5f * glm::smoothstep(0.0f, 80.0f, m_shuttleEnginePace) : 0.0f;
-    keep(m_shuttleEngine, m_shuttleEngineLevel, thrust * 0.8f, at + glm::vec3(0.0f, 0.5f, 0.0f), true, 0.62f, engine);
+    keep(m_shuttleEngine, m_shuttleEngineLevel, thrust * 0.8f, at + glm::vec3(0.0f, 0.5f, 0.0f), true, 1.0f, engine);
     // The ship's, filmed coming down onto a field or going up off it
     const float burn = GroundCinematic() && m_map == MapChoice::Ship ? 0.6f : 0.0f;
-    keep(m_shipEngine, m_shipEngineLevel, burn, m_renderEye, false, 0.5f, engine);
+    keep(m_shipEngine, m_shipEngineLevel, burn, m_renderEye, false, 0.85f, engine);
     // Another ship's, coming in or going at an outpost
     float visiting = 0.0f;
     if (m_screen != Screen::Playing || m_map != MapChoice::Ship || !m_outpostLife.Loudest(m_renderEye, visiting, m_visitorEngineAt))
     {
         visiting = 0.0f;
     }
-    keep(m_visitorEngine, m_visitorEngineLevel, 0.75f * visiting, m_visitorEngineAt, true, 0.5f, engine, 26.0f, 1500.0f);
+    keep(m_visitorEngine, m_visitorEngineLevel, 0.75f * visiting, m_visitorEngineAt, true, 0.85f, engine, 26.0f, 1500.0f);
     // The nearest waterfall
     const Fall* nearest = nullptr;
     if (m_screen == Screen::Playing && WaterLand().Built() && WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Water)

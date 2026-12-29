@@ -52,7 +52,7 @@ bool PredationGame::PerformLiftInteraction(int payload, uint8_t player)
     {
         return false;
     }
-    PlayNamed("UI/confirm", m_lifts.Doorway(lift, stop), 0.35f, 1.4f, false);
+    PlayNamed("World/lift_button", m_lifts.Doorway(lift, stop), 0.8f, 1.0f, true);
     const LiftRules::Pressed pressed = LiftRules::Press(state, stop, LiftPowered(lift));
     (void)player;
     if (pressed == LiftRules::Pressed::Opened && m_sessionMode == SessionMode::Host)
@@ -234,7 +234,7 @@ void PredationGame::UpdateLifts(float dt)
         if (ticked.arrived)
         {
             CarryLiftRiders(lift, 0.0f, true);
-            PlayNamed("UI/confirm", m_lifts.Doorway(lift, state.at) + glm::vec3(0.0f, 2.4f, 0.0f), 0.5f, 1.8f, false);
+            PlayNamed("World/lift_chime", m_lifts.Doorway(lift, state.at) + glm::vec3(0.0f, 2.4f, 0.0f), 0.8f, 1.0f, true);
         }
         // Its doors, heard where they are, starting to open or to shut
         LiftState::Phase& seen = m_liftPhases[lift];

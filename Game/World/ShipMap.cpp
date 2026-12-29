@@ -16,11 +16,13 @@
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
 #include <glm/vector_relational.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <mutex>
 #include <utility>
@@ -138,10 +140,7 @@ Material Laid(const Material& material)
 class Builder
 {
 public:
-    Builder(MapBuilder& map, PhysicsWorld& physics, uint32_t group, std::vector<BodyHandle>& bodies)
-        : m_map(map), m_physics(physics), m_group(group), m_bodies(bodies)
-    {
-    }
+    explicit Builder(MapBuilder& map) : m_map(map) {}
 
     // Solid and drawn, between two corners
     void Solid(const char* name, const glm::vec3& lo, const glm::vec3& hi, const Material& material)
@@ -236,11 +235,8 @@ public:
     // Solid only
     void Barrier(const glm::vec3& lo, const glm::vec3& hi)
     {
-        const BodyHandle body = m_physics.CreateBox(glm::abs(hi - lo) * 0.5f, At((lo + hi) * 0.5f), BodyMotion::Static);
-        m_physics.SetOverlapGroup(body, m_group);
         // Glass, or the hull from outside
-        m_physics.SetTag(body, Surfaces::StepOfSet("", true));
-        m_bodies.push_back(body);
+        m_map.AddSolid(At((lo + hi) * 0.5f), glm::abs(hi - lo), Surfaces::StepOfSet("", true));
     }
 
     // A wall running across the ship (along x) between z0 and z1
@@ -281,9 +277,6 @@ private:
     }
 
     MapBuilder& m_map;
-    PhysicsWorld& m_physics;
-    uint32_t m_group = 0;
-    std::vector<BodyHandle>& m_bodies;
     std::vector<ShipPanels::Box> m_walls;
 };
 
@@ -2251,7 +2244,7 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
         map.BeginBatching();
         map.Track(&m_entities, &m_bodies, &m_meshes);
         map.SetStructure(group);
-        Builder b(map, physics, group, m_bodies);
+        Builder b(map);
         RaiseRooms(b, layout);
     }
     BuildFittings(scene, meshes);
@@ -3821,7 +3814,7 @@ glm::vec3 FacingOf(float yaw)
 }
 } // namespace
 
-AdriftPlan AdriftPlan::Of(int kind, uint32_t seed)
+AdriftPlan AdriftPlan::Of(int kind, uint32_t seed, bool crashed)
 {
     AdriftPlan plan;
     plan.seed = seed;
@@ -3840,6 +3833,7 @@ AdriftPlan AdriftPlan::Of(int kind, uint32_t seed)
     plan.low = kAdriftSizes[plan.kind].low;
     plan.high = kAdriftSizes[plan.kind].high;
 
+    plan.holes.push_back({-kDoorsHalfX, kDoorsFront, kDoorsHalfX, kDoorsBack});
     // What is in the way: what is fitted, the stairs, the holes in the decks
     std::vector<AABB> taken;
     std::vector<AABB> doors;
@@ -3899,6 +3893,7 @@ AdriftPlan AdriftPlan::Of(int kind, uint32_t seed)
         for (const ShipLayout::Ramp& ramp : layout->ramps)
         {
             taken.push_back({ramp.min - glm::vec3(0.4f), ramp.max + glm::vec3(0.4f, 2.0f, 0.4f)});
+            plan.holes.push_back({ramp.min.x, ramp.min.z, ramp.max.x, ramp.max.z});
         }
         for (const ShipPanels::Box& stair : RoomsToPanel(*layout).clear)
         {
@@ -4018,6 +4013,58 @@ AdriftPlan AdriftPlan::Of(int kind, uint32_t seed)
             break;
         }
     }
+    // Torn open in one of her sides, on her main deck, nothing against the wall there
+    if (crashed)
+    {
+        const float become = rolls.Unit();
+        plan.condition = become < 0.3f ? Condition::Recent : become < 0.7f ? Condition::Old : Condition::PickedOver;
+        for (const ModelSocket& socket : ShipModel(ship.interiorModel)->sockets)
+        {
+            if (socket.name == "locker" || socket.name.starts_with("ammo_"))
+            {
+                taken.push_back({socket.position - glm::vec3(0.6f, 0.2f, 0.6f), socket.position + glm::vec3(0.6f, 2.2f, 0.6f)});
+            }
+        }
+        if (plan.boardRoom >= 0)
+        {
+            taken.push_back({plan.board - glm::vec3(0.6f, 0.0f, 0.6f), plan.board + glm::vec3(0.6f, 2.0f, 0.6f)});
+        }
+        float best = 1.0e9f;
+        for (size_t k = 0; k < plan.rooms.size(); ++k)
+        {
+            const Room& room = plan.rooms[k];
+            if (std::abs(room.low.y) > 0.05f)
+            {
+                continue;
+            }
+            for (const float side : {-1.0f, 1.0f})
+            {
+                const float wall = side > 0.0f ? room.high.x : room.low.x;
+                const float gap = std::max(side > 0.0f ? plan.high.x - wall : wall - plan.low.x, 0.3f);
+                for (float z = room.low.z + Breach::kHalfWide + 0.15f; z < room.high.z - Breach::kHalfWide - 0.1f; z += 0.2f)
+                {
+                    const AABB inside{{std::min(wall, wall - side * 0.9f), 0.05f, z - Breach::kHalfWide}, {std::max(wall, wall - side * 0.9f), Breach::kHigh, z + Breach::kHalfWide}};
+                    const AABB through{{std::min(wall + side * 0.05f, wall + side * 30.0f), 0.05f, z - Breach::kHalfWide}, {std::max(wall + side * 0.05f, wall + side * 30.0f), Breach::kHigh, z + Breach::kHalfWide}};
+                    const auto beyond = [&](const Room& other) { return Meets(through, {other.low, other.high}); };
+                    if (!free(inside, true) || std::any_of(plan.rooms.begin(), plan.rooms.end(), beyond))
+                    {
+                        continue;
+                    }
+                    const float score = gap + 1.2f * rolls.Unit();
+                    if (score < best)
+                    {
+                        best = score;
+                        plan.breach = {static_cast<int>(k), side, {wall, 0.0f, z}, gap};
+                    }
+                }
+            }
+        }
+        if (plan.breach.room >= 0)
+        {
+            const glm::vec3 before = plan.breach.at - glm::vec3(plan.breach.side, 0.0f, 0.0f);
+            taken.push_back({glm::min(before, plan.breach.at) - glm::vec3(0.0f, 0.0f, 1.4f), glm::max(before, plan.breach.at) + glm::vec3(0.0f, 2.0f, 1.4f)});
+        }
+    }
     for (int attempt = 0; attempt < 400 && plan.clear.size() < 14; ++attempt)
     {
         const Room& room = plan.rooms[rolls.Pick(plan.rooms.size())];
@@ -4039,7 +4086,135 @@ ModelAsset AdriftPlan::Hull() const
     return hull;
 }
 
-void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, const AdriftPlan& plan, const glm::vec3& at, uint32_t group, bool dead, int circuit)
+namespace
+{
+// Torn through every piece of a model standing at `at`
+void TearModel(ModelAsset& model, const HullTear& tear, const glm::vec3& at)
+{
+    for (ModelPart& part : model.parts)
+    {
+        const glm::mat4 where = glm::translate(glm::mat4(1.0f), at) * model.PartMatrixAt(part, nullptr, 0.0f);
+        MeshData mesh = model.BuildPartMesh(part);
+        AABB box;
+        for (const MeshVertex& vertex : mesh.vertices)
+        {
+            box.Expand(glm::vec3(where * glm::vec4(vertex.position, 1.0f)));
+        }
+        if (part.visible && !mesh.vertices.empty() && tear.Touches(box))
+        {
+            part.mesh = tear.Without(mesh, where);
+            part.shape = PartShape::Mesh;
+            part.size = glm::vec3(1.0f);
+        }
+    }
+}
+
+ModelAsset AdriftHull(const AdriftPlan& plan)
+{
+    ModelAsset hull = ShipMap::HullModel(plan.look);
+    std::erase_if(hull.parts, [](const ModelPart& part) { return part.name.starts_with("fx_engine_glow") || part.name.starts_with("fx_lift_glow") || part.name.find("lettering") != std::string::npos; });
+    return hull;
+}
+} // namespace
+
+std::vector<MeshData> AdriftPlan::Torn(const std::vector<float>& across, uint32_t from) const
+{
+    ShipMap::ReadModels();
+    const AsKind as(kShipKinds[kind]);
+    const ModelAsset hull = AdriftHull(*this);
+    // Her skin in one, in its own colours
+    MeshData skin;
+    for (const ModelPart& part : hull.parts)
+    {
+        if (!part.visible || part.glass > 0.0f || part.name.starts_with("fx_"))
+        {
+            continue;
+        }
+        MeshData piece = hull.BuildPartMesh(part);
+        for (MeshVertex& vertex : piece.vertices)
+        {
+            vertex.color = glm::packUnorm4x8(glm::unpackUnorm4x8(vertex.color) * glm::vec4(glm::clamp(part.color, 0.0f, 1.0f), 1.0f));
+        }
+        skin.Append(piece, hull.PartMatrixAt(part, nullptr, 0.0f));
+    }
+    return TornOff(skin, across, from);
+}
+
+std::vector<MeshData> TornOff(const MeshData& skin, const std::vector<float>& across, uint32_t from)
+{
+    const auto areaOf = [](const MeshData& mesh, size_t t)
+    {
+        const glm::vec3& a = mesh.vertices[mesh.indices[t]].position;
+        return glm::cross(mesh.vertices[mesh.indices[t + 1]].position - a, mesh.vertices[mesh.indices[t + 2]].position - a) * 0.5f;
+    };
+    std::vector<size_t> broad;
+    for (size_t t = 0; t + 2 < skin.indices.size(); t += 3)
+    {
+        if (glm::length(areaOf(skin, t)) > 0.05f)
+        {
+            broad.push_back(t);
+        }
+    }
+    std::vector<MeshData> torn;
+    Rolls rolls{0x70A5ull * (static_cast<uint64_t>(from) + 1u)};
+    for (const float wide : across)
+    {
+        MeshData best;
+        float most = 0.0f;
+        for (int attempt = 0; attempt < 7 && !broad.empty(); ++attempt)
+        {
+            const size_t t = broad[rolls.Pick(broad.size())];
+            HullTear tear;
+            tear.out = glm::normalize(areaOf(skin, t));
+            tear.up = std::abs(tear.out.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            tear.along = glm::normalize(glm::cross(tear.up, tear.out));
+            tear.up = glm::cross(tear.out, tear.along);
+            tear.at = (skin.vertices[skin.indices[t]].position + skin.vertices[skin.indices[t + 1]].position + skin.vertices[skin.indices[t + 2]].position) / 3.0f;
+            const glm::vec2 half{wide * 0.5f, wide * (0.26f + 0.16f * rolls.Unit())};
+            tear.edge = HullTear::Ragged(half, half.y, 16, 0.45f, from * 31u + static_cast<uint32_t>(attempt));
+            tear.from = -0.12f * wide;
+            tear.to = 0.1f * wide;
+            MeshData piece = tear.Within(skin, glm::mat4(1.0f));
+            float area = 0.0f;
+            for (size_t k = 0; k + 2 < piece.indices.size(); k += 3)
+            {
+                area += std::max(glm::dot(areaOf(piece, k), tear.out), 0.0f);
+            }
+            if (area <= most)
+            {
+                continue;
+            }
+            most = area;
+            for (MeshVertex& vertex : piece.vertices)
+            {
+                const auto own = [&](const glm::vec3& v) { return glm::vec3(glm::dot(v, tear.along), glm::dot(v, tear.out), -glm::dot(v, tear.up)); };
+                vertex.position = own(vertex.position - tear.at);
+                vertex.normal = own(vertex.normal);
+            }
+            // Its back, bare
+            const auto base = static_cast<uint32_t>(piece.vertices.size());
+            const size_t corners = piece.indices.size();
+            for (uint32_t i = 0; i < base; ++i)
+            {
+                MeshVertex back = piece.vertices[i];
+                back.position -= back.normal * 0.03f;
+                back.normal = -back.normal;
+                back.color = glm::packUnorm4x8(glm::vec4(0.055f, 0.052f, 0.05f, 1.0f));
+                piece.vertices.push_back(back);
+            }
+            for (size_t k = 0; k + 2 < corners; k += 3)
+            {
+                piece.indices.insert(piece.indices.end(), {base + piece.indices[k], base + piece.indices[k + 2], base + piece.indices[k + 1]});
+            }
+            best = std::move(piece);
+        }
+        from = from * 1664525u + 1013904223u;
+        torn.push_back(std::move(best));
+    }
+    return torn;
+}
+
+void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, const AdriftPlan& plan, const glm::vec3& at, const glm::quat& turn, uint32_t group, bool dead, int circuit, const std::vector<glm::vec4>& burnt)
 {
     Clear(scene, physics);
     m_library = &meshes;
@@ -4049,17 +4224,68 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
     const AsAt there(at);
     const ShipLayout* layout = LayoutOf(kind);
     const std::shared_ptr<const ModelAsset> rooms = ShipModel(kind.interiorModel);
+    const CinePose home{at, turn};
+    // From her own frame, turned, into the world
+    const auto facing = [&](float yaw)
+    {
+        const glm::vec3 front = turn * FacingOf(yaw);
+        return std::atan2(-front.x, -front.z);
+    };
+    ModelAsset hull = AdriftHull(plan);
+    HullTear tear;
+    std::vector<float> reach;
+    const bool torn = plan.breach.room >= 0;
+    if (torn)
+    {
+        // Its foot at the deck, from inside the wall out past her skin
+        constexpr float kMiddle = 1.15f;
+        tear.at = at + plan.breach.at + glm::vec3(-0.03f * plan.breach.side, kMiddle, 0.0f);
+        tear.along = {0.0f, 0.0f, -plan.breach.side};
+        tear.out = {plan.breach.side, 0.0f, 0.0f};
+        tear.edge = HullTear::Ragged({AdriftPlan::Breach::kHalfWide, AdriftPlan::Breach::kHigh - kMiddle}, kMiddle - 0.015f, 30, 0.24f, plan.seed);
+        tear.from = -0.05f;
+        tear.to = plan.breach.gap + 1.5f;
+        MeshData skin = ShellOf(hull);
+        for (MeshVertex& vertex : skin.vertices)
+        {
+            vertex.position += at;
+        }
+        reach = LoadingAside([&] { return tear.Reach(skin, plan.breach.gap); });
+        LoadingAside([&] { TearModel(hull, tear, at); return 0; });
+    }
     {
         MapBuilder map(scene, meshes, &physics, "adrift_");
         map.BeginBatching();
         map.Track(&m_entities, &m_bodies, &m_meshes);
         map.SetStructure(group);
-        Builder b(map, physics, group, m_bodies);
+        map.SetTurn(at, turn);
+        if (torn)
+        {
+            // A smaller hole in the wall of the room than in her skin
+            constexpr float kThick = 0.16f;
+            HullTear wall = tear;
+            wall.edge = HullTear::Ragged({AdriftPlan::Breach::kHalfWide * 0.84f, AdriftPlan::Breach::kHigh - 1.15f}, 1.15f - 0.015f, 30, 0.2f, plan.seed);
+            wall.to = kThick;
+            HullTear past = tear;
+            past.from = kThick;
+            const Material scorched = Material::Diffuse(glm::vec3(1.0f), 0.75f);
+            map.AddMesh("adrift_tear", Transform{}, tear.Throat(wall.edge, 0.0f, kThick, reach, plan.seed), scorched);
+            map.AddMesh("adrift_loose", Transform{}, tear.Loose(wall.edge, 0.0f, kThick, reach, plan.seed), scorched, false);
+            const uint32_t paint = glm::packUnorm4x8(glm::vec4(plan.look.primary, 1.0f));
+            map.AddMesh("adrift_tear", Transform{}, tear.Shards(reach, 0.75f, paint, plan.seed + 3u), Material::Diffuse(glm::vec3(1.0f), 0.55f), false);
+            map.SetTears({wall, past});
+            map.SetSoot({{tear.at, 3.0f}});
+        }
+        Builder b(map);
         RaiseRooms(b, layout);
     }
     LoadingRest();
 
     ModelAsset fitted = ShipMap::FittingsModel(plan.look);
+    if (torn)
+    {
+        TearModel(fitted, tear, at);
+    }
     for (ModelPart& part : fitted.parts)
     {
         // Nothing lit on her with her power gone
@@ -4068,22 +4294,20 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
         {
             const AABB box = part.mesh.ComputeBounds();
             Transform where;
-            where.position = at + (box.min + box.max) * 0.5f;
+            where.position = home.Apply((box.min + box.max) * 0.5f);
+            where.rotation = turn;
             const BodyHandle body = physics.CreateBox(glm::max((box.max - box.min) * 0.5f, glm::vec3(0.005f)), where, BodyMotion::Static);
             physics.SetOverlapGroup(body, group);
             physics.SetTag(body, Surfaces::StepOfSet("", true));
             m_bodies.push_back(body);
         }
     }
-    const CinePose home{at, {1.0f, 0.0f, 0.0f, 0.0f}};
     m_fittings.SetMerged(true);
     m_fittings.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(fitted)), home, 0, "adrift_fittings_");
     m_fittings.SetWeathering(scene, 0.0f);
     LoadingRest();
 
     // Her outside, her legs' pods shut
-    ModelAsset hull = ShipMap::HullModel(plan.look);
-    std::erase_if(hull.parts, [](const ModelPart& part) { return part.name.starts_with("fx_engine_glow") || part.name.starts_with("fx_lift_glow") || part.name.find("lettering") != std::string::npos; });
     for (int leg = 0; leg < ShipMap::LegCount(); ++leg)
     {
         const glm::vec3 hinge = ShipMap::GearHinge(leg);
@@ -4103,10 +4327,75 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
     {
         Transform where;
         where.position = at;
+        where.rotation = turn;
         const BodyHandle body = physics.CreateMeshBody(shell, where);
         physics.SetOverlapGroup(body, group);
         physics.SetTag(body, Surfaces::StepOfSet("", true));
         m_bodies.push_back(body);
+    }
+    if (!burnt.empty())
+    {
+        MeshData gashes;
+        LoadingAside([&]
+        {
+            const glm::mat4 stands = glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turn);
+            for (ModelPart& part : hull.parts)
+            {
+                MeshData mesh = part.visible && part.glass <= 0.0f ? hull.BuildPartMesh(part) : MeshData{};
+                if (mesh.vertices.empty())
+                {
+                    continue;
+                }
+                // In her own frame, buckled there
+                const glm::mat4 own = hull.PartMatrixAt(part, nullptr, 0.0f);
+                MeshData buckled;
+                buckled.Append(mesh, own);
+                Crumple(buckled, (plan.low + plan.high) * 0.5f, (plan.high - plan.low) * 0.5f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.14f, glm::vec4(plan.breach.at + glm::vec3(0.0f, 1.15f, 0.0f), 2.2f), plan.seed);
+                mesh = MeshData{};
+                mesh.Append(buckled, glm::inverse(own));
+                Soot(mesh, stands * own, burnt);
+                part.mesh = std::move(mesh);
+                part.shape = PartShape::Mesh;
+                part.size = glm::vec3(1.0f);
+            }
+            // Torn in other places too, through her skin alone
+            const MeshData skin = ShellOf(hull);
+            std::vector<glm::vec3> gashed{{0.0f, plan.breach.at.y, plan.breach.at.z}};
+            for (uint32_t k = 0; k < 40u && gashed.size() < 7; ++k)
+            {
+                Rolls own{0x6A54ull * (static_cast<uint64_t>(plan.seed) + 1u) + k * 977ull};
+                std::array<float, 5> rolled;
+                std::generate(rolled.begin(), rolled.end(), [&] { return own.Unit(); });
+                const auto unit = [&](size_t n) { return rolled[n]; };
+                const float side = unit(0) < 0.62f ? plan.breach.side : -plan.breach.side;
+                HullTear gash;
+                gash.out = {side, 0.0f, 0.0f};
+                gash.along = {0.0f, 0.0f, -side};
+                gash.at = {0.0f, plan.breach.at.y + 0.7f + 1.6f * unit(1), glm::mix(plan.low.z + 3.0f, plan.high.z - 3.0f, unit(2))};
+                gash.to = 60.0f;
+                const glm::vec2 wide{0.8f + 1.2f * unit(3), 0.4f + 0.55f * unit(4)};
+                gash.edge = HullTear::Ragged(wide, wide.y + 1.0f, 26, 0.4f, plan.seed + k * 31u);
+                if (std::any_of(gashed.begin(), gashed.end(), [&](const glm::vec3& other) { return glm::distance(glm::vec2(other.x, other.z), glm::vec2(side * 0.01f, gash.at.z)) < 6.0f; }))
+                {
+                    continue;
+                }
+                const std::vector<float> skinAt = gash.Fit(skin);
+                if (skinAt.empty())
+                {
+                    continue;
+                }
+                TearModel(hull, gash, glm::vec3(0.0f));
+                gashes.Append(gash.Pit(skinAt, 0.28f, plan.seed + k), glm::translate(glm::mat4(1.0f), at));
+                gashes.Append(gash.Shards(skinAt, 0.55f, glm::packUnorm4x8(glm::vec4(plan.look.primary * 0.6f, 1.0f)), plan.seed + k), glm::translate(glm::mat4(1.0f), at));
+                gashed.push_back({0.0f, gash.at.y, gash.at.z});
+            }
+            return 0;
+        });
+        LoadingRest();
+        MapBuilder map(scene, meshes, nullptr, "adrift_gash_");
+        map.Track(&m_entities, &m_bodies, &m_meshes);
+        map.SetTurn(at, turn);
+        map.AddMesh("adrift_gash", Transform{}, gashes, Material::Diffuse(glm::vec3(1.0f), 0.65f), false);
     }
     m_hull.SetMerged(true);
     m_hull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(hull)), home, 0, "adrift_hull_");
@@ -4118,7 +4407,7 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
     for (size_t i = 0; layout != nullptr && i < layout->ramps.size(); ++i)
     {
         const ShipLayout::Ramp& ramp = layout->ramps[i];
-        const CinePose hinge{at + ramp.hinge, RampTurn(ramp)};
+        const CinePose hinge{home.Apply(ramp.hinge), turn * RampTurn(ramp)};
         WayIn way = WayIn::Build(ramp, RampGround(ramp), plan.look.primary);
         if (WayIn::Piece flap; i == 0 && ShipMap::WayFlap(ramp, plan.look, flap))
         {
@@ -4175,14 +4464,22 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
             const glm::vec3 high = in != nullptr ? in->high : socket.position + glm::vec3(3.0f);
             const float draw = rolls.Unit();
             const LightMood mood = draw < 0.6f ? LightMood::Steady : draw < 0.74f ? LightMood::Flicker : draw < 0.86f ? LightMood::Failing : LightMood::Dead;
-            const int lamp = lights->Add(scene, meshes, flood ? LightKind::Flood : wall ? LightKind::Wall : LightKind::Ceiling, mood, at + socket.position, {0.0f, -1.0f, 0.0f}, circuit,
+            const int lamp = lights->Add(scene, meshes, flood ? LightKind::Flood : wall ? LightKind::Wall : LightKind::Ceiling, mood, home.Apply(socket.position), {0.0f, -1.0f, 0.0f}, circuit,
                                          static_cast<uint32_t>(rolls.Unit() * 1.0e6f) | 1u, flood ? 14.0f : wall ? 6.0f : 7.5f);
             const bool along = !flood && !wall && high.x - low.x < 2.6f && high.z - low.z > high.x - low.x;
             if (along)
             {
-                lights->Refit(scene, lamp, at + socket.position, {0.0f, -1.0f, 0.0f}, 7.5f, circuit, glm::half_pi<float>());
+                lights->Refit(scene, lamp, home.Apply(socket.position), {0.0f, -1.0f, 0.0f}, 7.5f, circuit, facing(glm::half_pi<float>()));
             }
-            lights->Bound(lamp, at + low, at + high);
+            // Turned, no wider than it was by more than half of what that takes
+            const glm::vec3 half = (high - low) * 0.5f;
+            const glm::mat3 basis = glm::mat3_cast(turn);
+            const glm::vec3 round = glm::abs(basis[0]) * half.x + glm::abs(basis[1]) * half.y + glm::abs(basis[2]) * half.z;
+            const bool swapped = std::abs(basis[0].x) < 0.7f;
+            const glm::vec3 own = swapped ? glm::vec3(half.z, half.y, half.x) : half;
+            const glm::vec3 middle = home.Apply((low + high) * 0.5f);
+            const glm::vec3 wide = glm::mix(own, round, glm::vec3(0.5f, 1.0f, 0.5f));
+            lights->Bound(lamp, middle - wide, middle + wide);
             if (mood != LightMood::Dead && count++ % 2 == 0)
             {
                 lights->OnBattery(lamp, 0.35f);
@@ -4192,17 +4489,17 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
         const float yaw = std::atan2(-front.x, -front.z);
         if (socket.name == "locker")
         {
-            m_placements.lockers.push_back({at + socket.position, yaw});
+            m_placements.lockers.push_back({home.Apply(socket.position), facing(yaw)});
         }
         else if (socket.name.starts_with("ammo_") && m_placements.ammoCrates.empty())
         {
-            m_placements.ammoCrates.push_back({at + socket.position, yaw, true});
+            m_placements.ammoCrates.push_back({home.Apply(socket.position), facing(yaw), true});
         }
     }
     if (layout == nullptr)
     {
-        m_placements.lockers.push_back({at + glm::vec3(kHalf - 0.47f, kDeck, 0.75f), glm::radians(90.0f)});
-        m_placements.ammoCrates.push_back({at + glm::vec3(1.28f, kDeck, -2.45f), glm::radians(-90.0f), true});
+        m_placements.lockers.push_back({home.Apply({kHalf - 0.47f, kDeck, 0.75f}), facing(glm::radians(90.0f))});
+        m_placements.ammoCrates.push_back({home.Apply({1.28f, kDeck, -2.45f}), facing(glm::radians(-90.0f)), true});
     }
 }
 

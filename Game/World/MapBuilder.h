@@ -7,6 +7,7 @@
 #include "Engine/Render/Mesh.h"
 #include "Engine/Render/Primitives.h"
 #include "Engine/Scene/Scene.h"
+#include "Game/World/HullTear.h"
 #include "Game/World/Surfaces.h"
 
 #include <algorithm>
@@ -100,6 +101,17 @@ public:
     // What is added from here on is part of one structure
     void SetStructure(uint32_t group) { m_overlapGroup = group; }
 
+    // What is added from here on is put down turned about a place, its own frame's middle
+    void SetTurn(const glm::vec3& about, const glm::quat& turn)
+    {
+        m_about = about;
+        m_turn = turn;
+    }
+    // And has these holes torn in it, in the frame it is added in
+    void SetTears(std::vector<HullTear> tears) { m_tears = std::move(tears); }
+    // And is black round these (Soot), in that frame
+    void SetSoot(std::vector<glm::vec4> soot) { m_soot = std::move(soot); }
+
     // Whether what is added from here on casts shadows and counts as the level's own geometry
     void SetShadows(bool cast) { m_shadows = cast; }
     // Something too fine for the sun's wider maps, or what stands in for it in them, unseen
@@ -131,11 +143,19 @@ public:
         // The mesh gets a name of its own, numbered in the order the map is built
         if (m_batchCell > 0.0f)
         {
-            AddToBatch(name, m_paint.high > 0.0f ? PaintedBox(size, transform.position.y) : Primitives::Box(size), transform.Matrix(), transform.position, material);
-            if (m_physics != nullptr)
+            MeshData box = m_paint.high > 0.0f ? PaintedBox(size, transform.position.y) : Primitives::Box(size);
+            const Transform placed = Placed(transform);
+            const bool torn = Tear(box, transform);
+            if (m_physics != nullptr && torn && !box.indices.empty())
             {
-                Keep(m_physics->CreateBox(size * 0.5f, transform, BodyMotion::Static), material);
+                Keep(SolidBody(box, placed), material);
             }
+            else if (m_physics != nullptr && !torn)
+            {
+                Keep(m_physics->CreateBox(size * 0.5f, placed, BodyMotion::Static), material);
+            }
+            Blacken(box, transform);
+            AddToBatch(name, box, placed.Matrix(), placed.position, material);
             return;
         }
         const int across = std::max(1, static_cast<int>(std::ceil(size.x / tile)));
@@ -173,10 +193,20 @@ public:
     }
 
     // Arbitrary geometry
-    void AddMesh(const std::string& name, const Transform& transform, const MeshData& data,
+    void AddMesh(const std::string& name, const Transform& wanted, const MeshData& whole,
                  const Material& material, bool collide = true)
     {
         LoadingRest();
+        MeshData torn;
+        const bool cut = !m_tears.empty() && Tear(torn = whole, wanted);
+        MeshData black;
+        const bool sooty = !m_soot.empty() && Blacken(black = cut ? torn : whole, wanted);
+        const MeshData& data = sooty ? black : cut ? torn : whole;
+        const Transform transform = Placed(wanted);
+        if (data.indices.empty() && cut)
+        {
+            return;
+        }
         if (s_drawnFeet != nullptr)
         {
             RecordFeet(name, transform.Matrix(), data);
@@ -207,19 +237,41 @@ public:
     }
 
     // Felt and not seen
-    void AddSolid(const Transform& transform, const glm::vec3& size)
+    void AddSolid(const Transform& transform, const glm::vec3& size, uint32_t tag = 0)
     {
-        if (m_physics != nullptr)
+        if (m_physics == nullptr)
         {
-            Keep(m_physics->CreateBox(size * 0.5f, transform, BodyMotion::Static));
+            return;
         }
+        MeshData box;
+        if (!m_tears.empty())
+        {
+            box = Primitives::Box(size);
+        }
+        if (!box.indices.empty() && Tear(box, transform))
+        {
+            if (box.indices.empty())
+            {
+                return;
+            }
+            const BodyHandle body = SolidBody(box, Placed(transform));
+            m_physics->SetTag(body, tag);
+            Keep(body);
+            return;
+        }
+        const BodyHandle body = m_physics->CreateBox(size * 0.5f, Placed(transform), BodyMotion::Static);
+        if (tag != 0)
+        {
+            m_physics->SetTag(body, tag);
+        }
+        Keep(body);
     }
 
     void AddSolid(const Transform& transform, const MeshData& data)
     {
         if (m_physics != nullptr)
         {
-            Keep(SolidBody(data, transform));
+            Keep(SolidBody(data, Placed(transform)));
         }
     }
 
@@ -246,6 +298,54 @@ public:
     }
 
 private:
+    Transform Placed(Transform transform) const
+    {
+        transform.position = m_about + m_turn * (transform.position - m_about);
+        transform.rotation = m_turn * transform.rotation;
+        return transform;
+    }
+    // Whether any of them went through it
+    bool Tear(MeshData& mesh, const Transform& transform) const
+    {
+        bool torn = false;
+        for (const HullTear& tear : m_tears)
+        {
+            const glm::mat4 where = transform.Matrix();
+            AABB box;
+            for (const MeshVertex& vertex : mesh.vertices)
+            {
+                box.Expand(glm::vec3(where * glm::vec4(vertex.position, 1.0f)));
+            }
+            if (tear.Touches(box))
+            {
+                mesh = tear.Without(mesh, where);
+                torn = true;
+            }
+        }
+        return torn;
+    }
+
+    bool Blacken(MeshData& mesh, const Transform& transform) const
+    {
+        if (m_soot.empty() || mesh.vertices.empty())
+        {
+            return false;
+        }
+        const glm::mat4 where = transform.Matrix();
+        AABB box;
+        for (const MeshVertex& vertex : mesh.vertices)
+        {
+            box.Expand(glm::vec3(where * glm::vec4(vertex.position, 1.0f)));
+        }
+        const bool near = std::any_of(m_soot.begin(), m_soot.end(), [&](const glm::vec4& fire)
+                                      { return glm::distance(glm::clamp(glm::vec3(fire), box.min, box.max), glm::vec3(fire)) < fire.w; });
+        if (near)
+        {
+            Soot(mesh, where, m_soot);
+        }
+        return near;
+    }
+
     struct Paint
     {
         float floor = 0.0f;
@@ -480,6 +580,10 @@ private:
     bool m_blocksSky = true;
     float m_drawDistance = 0.0f;
     float m_outdoorDistance = 0.0f;
+    glm::vec3 m_about{0.0f};
+    glm::quat m_turn{1.0f, 0.0f, 0.0f, 0.0f};
+    std::vector<HullTear> m_tears;
+    std::vector<glm::vec4> m_soot;
     std::vector<Batch> m_batches;
     // The batches by their cell and whether they cast shadows
     std::unordered_map<uint64_t, std::vector<size_t>> m_batchIndex;

@@ -255,6 +255,8 @@ struct FacilityLayout
         bool tubed = false;
         bool covered = false; // by one open at the sides
         bool roomy = false;
+        // Its door gone, and the wall round it torn open
+        bool torn = false;
     };
 
     enum class Massing : uint8_t

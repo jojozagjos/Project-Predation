@@ -149,6 +149,46 @@
       ]
     },
     {
+      "id": "recorder",
+      "name": "Recover the flight recorder",
+      "brief": [
+        "FIND THE FLIGHT RECORDER",
+        "DOWNLOAD ITS DATA",
+        "BRING THE DRIVE TO THE SHUTTLE"
+      ],
+      "done": "RECORDER DATA RECOVERED",
+      "failed": "RECORDER DATA NOT RECOVERED",
+      "steps": [
+        {
+          "id": "power",
+          "kind": "restore_power",
+          "only_when_power_out": true,
+          "learnt_at_terminal": true,
+          "text": "Turn the power on at the breaker board.",
+          "hint": "The terminal has no power."
+        },
+        {
+          "id": "download",
+          "kind": "download",
+          "after": [
+            "power"
+          ],
+          "text": "Download the flight recorder at the terminal.",
+          "hint_no_map": "It is somewhere inside the ship.",
+          "working": "Downloading",
+          "paused": "Stopped. The terminal has no power."
+        },
+        {
+          "id": "carry",
+          "kind": "carry",
+          "after": [
+            "download"
+          ],
+          "text": "Bring the drive to the shuttle."
+        }
+      ]
+    },
+    {
       "id": "restore",
       "name": "Restore the station",
       "brief": [

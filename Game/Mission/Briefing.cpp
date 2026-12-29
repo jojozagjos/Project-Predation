@@ -246,6 +246,7 @@ BriefingScript BriefingScript::Default()
     script.objectives["survey"] = phrase("Briefing/Phrases/objective_survey", "Objective: set up a marker at each survey point and keep them running until the readings are done.");
     script.objectives["beacon"] = phrase("Briefing/Phrases/objective_beacon", "Objective: build the beacon on the high ground, aim it, and switch it on.");
     script.objectives["samples"] = phrase("Briefing/Phrases/objective_samples", "Objective: drill a rock core at each of the three blue flags and put them in the cold case in the shuttle.");
+    script.objectives["recorder"] = phrase("", "Objective: get aboard the wreck, download the flight recorder, and bring the drive to the shuttle.");
     script.objectives["restore_chain"] = phrase("Briefing/Phrases/objective_restore_chain", "Objective: get life support running. It needs power, a new scrubber cartridge, the pump primed and the valves set first.");
     script.objectives["restore"] = phrase("Briefing/Phrases/objective_restore", "Objective: turn the station's power on and restart life support at the console.");
     script.objectives["signal"] = phrase("Briefing/Phrases/objective_signal", "Objective: find the transmitter with the direction finder and switch it off.");

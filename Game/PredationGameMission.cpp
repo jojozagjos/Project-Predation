@@ -736,7 +736,7 @@ void PredationGame::ResetMission()
     else if (m_missionPlan.Valid() && m_missionPlan.kind != MissionPlan::Kind::Explore)
     {
         PRED_LOG_INFO(Gameplay, "Mission: {} a terminal in building {}, {}, at {:.1f} {:.1f} {:.1f}{}{}; {:.0f} s at it",
-                      m_missionPlan.kind == MissionPlan::Kind::Restore ? "the station is restarted at" : m_missionPlan.kind == MissionPlan::Kind::Activate ? "the plant is started at" : "the data is on",
+                      m_missionPlan.kind == MissionPlan::Kind::Recorder ? "the flight recorder is read at" : m_missionPlan.kind == MissionPlan::Kind::Restore ? "the station is restarted at" : m_missionPlan.kind == MissionPlan::Kind::Activate ? "the plant is started at" : "the data is on",
                       m_missionPlan.building, FloorName(m_missionPlan.floor, (m_missionPlan.building >= 0 && m_missionPlan.building < static_cast<int>(m_facility.Plan().buildings.size()) ? m_facility.Plan().buildings[static_cast<size_t>(m_missionPlan.building)].ground : 0)), m_missionPlan.terminal.x, m_missionPlan.terminal.y,
                       m_missionPlan.terminal.z, m_missionPlan.powerOut ? ", its power out" : "", m_missionPlan.mapGiven ? "" : ", no map",
                       m_missionPlan.downloadSeconds);
@@ -2116,8 +2116,8 @@ void PredationGame::UpdateMission(float dt)
         }
         bool drive = AboardShuttle(m_driveItem, aboard);
         const bool records = m_missionPlan.HasExtra() && AboardShuttle(m_recordsItem, aboard);
-        // Nothing to carry but the download's drive
-        if (m_missionPlan.kind != MissionPlan::Kind::Download)
+        // Nothing to carry but a drive
+        if (!m_missionPlan.HasDrive())
         {
             drive = m_mission.stage == Stage::Carry && aboard != 0;
         }

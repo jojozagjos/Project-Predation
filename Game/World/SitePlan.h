@@ -6,6 +6,7 @@
 #include "Game/World/SitePads.h"
 #include "Game/World/Station.h"
 
+#include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -359,10 +360,49 @@ struct SitePlan
         std::vector<std::pair<glm::vec3, glm::vec3>> held;
         std::vector<std::pair<glm::vec3, glm::vec3>> restored;
         bool Adrift(const glm::vec3& point, bool back = false) const;
-        // A ship left drifting, her frame's middle at `at` (ShipAdrift), rather than a station
+        // A ship left drifting, or one come down on the land, her frame's middle at `at` and turned so (ShipAdrift)
         std::shared_ptr<const AdriftPlan> ship;
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 World(const glm::vec3& local) const { return at + turn * local; }
+        glm::vec3 Local(const glm::vec3& world) const { return glm::conjugate(turn) * (world - at); }
+        float Facing(float yaw) const;
+        // Whether a point on the ground is under a ship or within `margin` of her
+        bool Over(const glm::vec2& xz, float margin) const;
     };
     Hull hull;
+    bool ShipDown() const { return hull.ship != nullptr && !InSpace(); }
+    // Part of a station come down: a building inside, `hull.station` only what is left round it, its dock's hub first
+    bool StationDown() const { return hull.station != nullptr && !InSpace(); }
+    // What a ship coming down tore out of the ground behind her
+    struct Furrow
+    {
+        glm::vec2 from{0.0f};
+        glm::vec2 to{0.0f};
+        float half = 0.0f;
+        bool There() const { return half > 0.0f; }
+    };
+    Furrow furrow;
+    // What came off a station whole and lies about it: the first of its debris
+    struct FallenPiece
+    {
+        const char* model;
+        glm::vec3 size;
+        float broken = 0.0f; // snapped off this far along its own z, 0 if it is whole
+    };
+    static constexpr FallenPiece kFallenOff[5] = {{"st_hab_low", {14.2f, 4.0f, 11.0f}, 1.4f},
+                                                  {"st_spine_a", {8.2f, 3.5f, 8.0f}, 1.9f},
+                                                  {"st_tanks", {7.0f, 3.0f, 12.0f}},
+                                                  {"st_truss", {6.0f, 3.0f, 12.0f}},
+                                                  {"st_radiator", {8.6f, 1.0f, 16.0f}}};
+    // Ground burnt where it came down: how far across, how black, and whether it still smokes
+    struct Burn
+    {
+        glm::vec2 at{0.0f};
+        float radius = 4.0f;
+        float black = 0.8f;
+        bool smokes = false;
+    };
+    std::vector<Burn> burns;
     // `submerged`
     bool submerged = false;
     static SitePlan Generate(uint32_t seed, bool submerged = false);

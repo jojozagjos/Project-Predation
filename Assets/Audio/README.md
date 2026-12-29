@@ -20,9 +20,8 @@ Sounds are sorted by what makes them, one folder per category and one folder per
 The game knows a sound by its category and name together -- `Creature/growl` is
 `Assets/Audio/Creature/growl/` -- so two categories can each have a `hurt` and never be confused.
 
-The files here are **placeholders**, rendered from the designs in `Assets/Data/Sounds` (see below). They
-are a stand-in until there are recordings, and every one of them can be replaced without building
-anything.
+All of it is recordings but the menus, which are rendered from the designs in `Assets/Data/Sounds/UI.json`. Any
+of it can be replaced without building anything.
 
 ## Replacing one
 
@@ -32,21 +31,18 @@ Put `.wav` files in the sound's folder. That is the whole procedure:
     Assets/Audio/Weapons/carbine_shot/carbine_02.wav
     Assets/Audio/Weapons/carbine_shot/carbine_03.wav
 
-Delete the placeholders or leave them -- the game plays **every** wav in the folder and picks a
+The game plays **every** wav in the folder and picks a
 different one each time, which is the whole of how a sound stops repeating. An empty folder means that
 sound is silent, and the log says which folder was empty.
 
 A new sound is a new folder. Nothing has to be listed anywhere and nothing has to be rebuilt: the
 folder is the registration, so somebody who does not build the game can still change its audio.
 
-## Regenerating the placeholders
+## Designed sounds
 
-Each placeholder is designed in `Assets/Data/Sounds/<Category>.json` -- one file for each folder here, `Weapons.json` for `Weapons/` and so on, each sound under its own name -- as a few layers -- noise, a tone, a
-voice, a click -- each with its own envelope, moving pitch, moving filter and repeats, summed and given
-a room. `sound_bake` in the console renders every one into `Category/sound/sound_<take>.wav`, three or
-four takes each; `sound_bake Creature/growl` does one. Only files named that way are overwritten, so a
-recording dropped in under any other name survives a bake. See `Engine/Audio/SoundDesign.h` for every
-field.
+A sound can also be designed in `Assets/Data/Sounds/<Category>.json`, as a few layers -- noise, a tone, a voice, a
+click -- each with its own envelope, pitch, filter and repeats. `sound_bake` in the console renders every one into
+`Category/sound/sound_<take>.wav`; `sound_bake UI/click` does one. See `Engine/Audio/SoundDesign.h` for every field.
 
 ## What goes where
 
@@ -54,10 +50,12 @@ field.
 
 | Folder | When it plays |
 |---|---|
-| `sidearm_shot`, `carbine_shot` | A round leaves that weapon: `<weapon key>_shot`, from `weapons.json` |
+| `sidearm_shot`, `carbine_shot`, `rifle_shot`, `shotgun_shot` | A round leaves that weapon: `<weapon key>_shot`, from `weapons.json` |
+| `sidearm_muffled`, `carbine_muffled`, `rifle_muffled` | The same with a suppressor on |
+| `flame_start`, `flame` | The flamethrower lighting, and its burning for as long as it is held on (a loop) |
 | `shot` | A round leaves a weapon with no folder of its own |
 | `dry_fire` | The trigger pulled with nothing in the magazine and nothing to reload |
-| `mag_out`, `mag_in`, `slide` | Through a reload, at the moments `reload_sounds` in `weapons.json` names |
+| `mag_out`, `mag_in`, `slide`, `shell_in`, `bolt_open`, `bolt_close`, `pump_back`, `pump_forward` | Through a reload, and between shots, at the moments `reload_sounds` and `cycle_sounds` in `weapons.json` name |
 | `draw`, `holster` | A weapon brought up, or put away |
 | `casing` | The brass hitting the floor, a moment after each shot |
 | `impact_hard`, `impact_flesh` | Where a round lands: on something solid, or in something alive |
@@ -71,13 +69,15 @@ field.
 | `swim_under` | A stroke under the water: the water pushed past |
 | `water_in` | Going into water until swimming: as hard as the body came down into it |
 | `surface` | Your own head coming up out of the water: the water streaming off |
-| `jump`, `land` | Leaving the ground on purpose, and hitting it again from a height |
+| `land` | Hitting the ground from a height |
 | `hurt`, `death` | Anybody taking damage, and dying: in your own head when it is you |
 | `out_of_breath` | After running until there is nothing left |
 | `struggle` | Fighting a creature's grip |
 | `torch_on`, `torch_off` | The torch switched |
 | `dose_note` | The suit's dose meter, out in the light of a flaring sun |
-| `suit_sealed` | A tear in the suit closing |
+| `suit_leak`, `suit_alarm`, `suit_sealed` | Air going out of a tear, the suit's warning, and a tear closed |
+| `suit_up`, `suit_air` | Getting into the suit, and the air in its helmet (a loop) |
+| `heartbeat` | Badly hurt |
 
 **World**
 
@@ -90,7 +90,17 @@ field.
 | `ice_crack`, `ice_break` | Thin ice cracking under a load, and giving way |
 | `geyser` | A geyser: 4 s coming to the boil, 9 s blowing |
 | `locker` | Somebody gets into or out of a locker |
-| `pickup`, `drop` | An item taken, or put down |
+| `pickup`, `drop` | An item taken, and something knocked about |
+| `gas_leak`, `gas_burst` | Gas or air getting out of a pipe or a window (a loop), and a pipe bursting |
+| `fire` | The nearest ground or wall burning (a loop) |
+| `breaker`, `switch`, `spark` | The breaker box thrown, a switch, and wiring sparking |
+| `airlock_open`, `airlock_shut`, `airlock_fill`, `airlock_drain`, `airlock_lever`, `airlock_cycle` | An airlock's doors, the air coming in and going out, its hand lever, and the ship's and shuttle's workings |
+| `ramp` | A ramp going down or up |
+| `engine_loop`, `shuttle_launch` | Engines running (a loop), and the shuttle leaving |
+| `terminal_beep`, `terminal_working`, `terminal_done`, `terminal_dead` | A terminal: a key, busy, finished, and refusing |
+| `transmission`, `shuttle_alarm` | A message coming in, and the shuttle's warning |
+| `vent_thump` | Something in the vents |
+| `lift_button`, `lift_chime` | An elevator called or sent, and arriving |
 | `crate_open`, `ammo_take`, `crate_close` | An ammunition crate opened and drawn from, and its lid falling shut |
 
 **Items**
@@ -103,6 +113,11 @@ field.
 | `flare_strike`, `flare_throw` | A flare struck, and thrown |
 | `flare_burn` | A thrown flare burning where it lies, looping until it is spent |
 | `inspect` | A sample container turned over in the hands |
+| `button`, `dial` | A key or a dial on something held: the trackers, the direction finder, the circuit tester |
+| `radio_knob` | The radio's knob, turned on or to another channel |
+| `radio_open`, `radio_close` | Somebody's voice coming in over the radio, and going |
+| `radio_static` | Under a voice on the radio (a loop), louder the weaker it comes in |
+| `land_<surface>` | Anything loose hitting the ground: one set for each surface in `Assets/Data/footsteps.json`, louder the harder it lands, lower the heavier it is |
 
 **Drone**
 

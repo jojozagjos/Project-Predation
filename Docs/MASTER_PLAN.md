@@ -881,6 +881,8 @@ crashed on a planet.)
   conditions (recent, old, picked over, occupied, environmental damage, unexplained); owners; the flight recorder (a factual
   log entry, plus slots for your recordings); salvage into the ship's hold with credit values and tags (upgrades, contracts,
   research). The crashed hulks seen on the land (decided 2026-10-19) come with these, so any hulk seen can be explored.
+- Built 2026-12-29: crashed ships and crashed stations, torn open, with the flight recorder job, conditions and salvage. Left:
+  slots for your recordings in the recorder, with the story.
 
 ---
 

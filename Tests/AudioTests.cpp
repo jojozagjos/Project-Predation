@@ -1054,7 +1054,7 @@ TEST_CASE("A voice over the radio is heard however far off, thinner than it was 
     CHECK(loudest > 0.05f);
     CHECK(apart < 1e-5f);
 
-    // All of it lost on the way: next to nothing but hiss
+    // All of it lost on the way: next to nothing
     mixer.SetVoiceRadio(voice, true, 1.0f);
     mixer.PushStream(stream, said.data(), said.size());
     mixer.Mix(out.data(), kSettled);

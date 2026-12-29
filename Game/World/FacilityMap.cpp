@@ -871,7 +871,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         const bool buried = wall.high <= layout.ground;
         // Inside another's shell
         const bool own = layout.outside.standalone && !layout.outside.hull;
-        const float top = Base(wall.high) + (buried ? (alongX ? -0.42f : -0.43f) : own ? kParapet : (alongX ? 0.02f : 0.015f)); // Along z a little under
+        const float top = Base(wall.high) + (buried ? (alongX ? -0.42f : -0.43f) : own ? kParapet : (alongX ? (layout.outside.hull ? 0.03f : 0.02f) : 0.015f)); // Along z a little under
         // A cap along z a centimetre under one along x
         const float capTop = top + kCapHeight - (alongX ? 0.0f : 0.01f);
         // Where the building broke away (FacilityLayout::Ruin)
@@ -1995,6 +1995,10 @@ void Doors(const FacilityLayout& layout, Blueprint& out)
     };
     for (const FacilityLayout::Exit& exit : layout.exits)
     {
+        if (exit.torn)
+        {
+            continue;
+        }
         outer(exit, layout.ground, exit.bay ? WorldObjects::PlacedDoor::Style::Heavy : WorldObjects::PlacedDoor::Style::Exit);
         if (layout.outside.airlocks && !exit.tubed) // None where a dry tube is built against it
         {
@@ -2644,7 +2648,7 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
     };
     for (const FacilityLayout::Exit& exit : layout.exits)
     {
-        if (!exit.bay) // A vehicle bay is no way out marked as one
+        if (!exit.bay && !exit.torn) // A vehicle bay is no way out marked as one
         {
             exitSign(exit, layout.ground);
         }
@@ -3511,6 +3515,21 @@ std::shared_ptr<FacilityMap::Prepared> FacilityMap::Prepare(const FacilityLayout
     return std::make_shared<Prepared>(layout);
 }
 
+HullTear FacilityMap::TornWay(const FacilityLayout& layout, const FacilityLayout::Exit& exit)
+{
+    constexpr float kMiddle = 1.4f;
+    HullTear tear;
+    tear.out = exit.side < 2 ? glm::vec3(exit.side == 0 ? -1.0f : 1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, exit.side == 2 ? -1.0f : 1.0f);
+    tear.along = glm::cross(tear.up, tear.out);
+    const glm::vec3 cell = layout.origin + glm::vec3((static_cast<float>(exit.cell.x) + 0.5f) * kCell, layout.GroundLevel() - layout.origin.y + kMiddle, (static_cast<float>(exit.cell.y) + 0.5f) * kCell);
+    // Its outer face
+    tear.at = cell + tear.out * (kCell * 0.5f + kShellThickness + kCladding - kHalfWall + 0.004f);
+    tear.edge = HullTear::Ragged({1.36f, 1.46f}, kMiddle - 0.012f, 34, 0.24f, layout.seed);
+    tear.from = -(kShellThickness + kCladding + 0.05f);
+    tear.to = 0.03f;
+    return tear;
+}
+
 void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
                         LevelLights* lights, const std::string& prefix, uint32_t structure)
 {
@@ -3533,6 +3552,15 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     if (structure == 0)
     {
         structure = physics.NewOverlapGroup();
+    }
+    for (const FacilityLayout::Exit& exit : m_layout.exits)
+    {
+        if (exit.torn)
+        {
+            const HullTear tear = TornWay(m_layout, exit);
+            builder.SetTears({tear});
+            builder.SetSoot({{tear.at - tear.out * 0.2f, 3.4f}});
+        }
     }
     const Material cladding = OutsideMaterial(Kind::Cladding, m_layout.outside);
     // Its walls dark along the foot, and in most buildings painted to the waist

@@ -92,7 +92,7 @@ std::string PredationGame::WorldName(uint64_t system, int body)
 std::string PredationGame::MissionTemplateOf(const LandingRegion& region, bool submerged)
 {
     const SitePlan::SiteKind kind = SiteKindOf(region);
-    if (kind == SitePlan::SiteKind::Wreck)
+    if (kind == SitePlan::SiteKind::Wreck && submerged)
     {
         return std::string();
     }

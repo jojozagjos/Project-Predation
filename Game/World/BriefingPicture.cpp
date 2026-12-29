@@ -1,5 +1,6 @@
 #include "Game/World/BriefingPicture.h"
 
+#include "Game/World/ShipAdrift.h"
 #include "Game/World/SitePlan.h"
 #include "Game/World/Station.h"
 
@@ -335,6 +336,35 @@ void DrawSite(ScreenCanvas& canvas, const glm::vec2& centre, float size, const S
     }
     std::sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) { return a.depth < b.depth; });
     constexpr Rgb kEdge{128, 204, 238};
+    // A ship lying there, as a box as long and as wide as she is
+    if (const float up = Ease((since - 0.7f) / 0.8f); plan.ShipDown() && up > 0.0f)
+    {
+        const AdriftPlan& ship = *plan.hull.ship;
+        std::array<glm::vec3, 8> corner;
+        for (size_t k = 0; k < corner.size(); ++k)
+        {
+            corner[k] = plan.hull.World({(k == 1 || k == 2 || k == 5 || k == 6) ? ship.high.x : ship.low.x, k > 3 ? ship.high.y : ship.low.y, (k == 2 || k == 3 || k == 6 || k == 7) ? ship.high.z : ship.low.z});
+            corner[k].y = std::max(corner[k].y - plan.origin.y, 0.0f) * up;
+        }
+        const auto shown = [&](size_t k) { return project(corner[k].x, corner[k].y, corner[k].z); };
+        for (size_t k = 0; k < 4; ++k)
+        {
+            const size_t next = (k + 1) % 4;
+            const glm::vec3 side = (corner[k] + corner[next]) * 0.5f;
+            const glm::vec3 whole = (corner[0] + corner[2]) * 0.5f;
+            if (depthOf(side.x, side.z) > depthOf(whole.x, whole.z))
+            {
+                canvas.FillQuad(shown(k), shown(next), shown(next + 4), shown(k + 4), Shade({20, 62, 86}, 0.55f + 0.45f * std::abs(std::sin(turn + static_cast<float>(k) * 1.5708f))));
+            }
+        }
+        canvas.FillQuad(shown(4), shown(5), shown(6), shown(7), {34, 92, 122});
+        for (size_t k = 4; k < 8; ++k)
+        {
+            const glm::vec2 a = shown(k);
+            const glm::vec2 b = shown(k == 7 ? 4 : k + 1);
+            canvas.Line(a.x, a.y, b.x, b.y, kEdge);
+        }
+    }
     for (const Block& block : blocks)
     {
         const glm::vec2 corners[4] = {{block.lo.x, block.lo.y}, {block.hi.x, block.lo.y}, {block.hi.x, block.hi.y}, {block.lo.x, block.hi.y}};

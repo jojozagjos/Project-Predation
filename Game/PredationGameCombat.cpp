@@ -298,6 +298,28 @@ const SoundVariants& PredationGame::GunshotFor(const WeaponDefinition* weapon) c
     return m_sounds.gunshot;
 }
 
+void PredationGame::PlayGunshot(const WeaponDefinition* weapon, const glm::vec3& at, bool own)
+{
+    const bool muffled = weapon != nullptr && weapon->hidesFlash;
+    AudioEngine::PlayDesc desc;
+    desc.sound = GunshotFor(weapon).Pick();
+    if (desc.sound == kInvalidSound)
+    {
+        return;
+    }
+    desc.position = at;
+    desc.positioned = !own;
+    desc.gain = 1.3f * std::clamp(cv_effectsVolume.Get(), 0.0f, 2.0f);
+    desc.pitch = 0.98f + 0.04f * Random01();
+    desc.occlusion = own ? 0.0f : OcclusionAt(at);
+    // Carries across a site, unless it is muffled
+    desc.nearDistance = muffled ? 3.0f : 7.0f;
+    desc.farDistance = muffled ? 50.0f : 220.0f;
+    // Dry in your own hands, and next to nothing of the room round anybody else's
+    desc.reverbSend = own ? 0.0f : 0.25f;
+    m_app->GetAudio().Play(desc);
+}
+
 const WeaponDefinition* PredationGame::WeaponHeldBy(uint8_t player) const
 {
     if (player == LocalPlayerId())
@@ -545,7 +567,7 @@ void PredationGame::ResolveShots()
         {
             continue;
         }
-        PlaySound(GunshotFor(held).Pick(), MuzzlePosition(), 0.85f, 1.0f, false);
+        PlayGunshot(held, MuzzlePosition(), true);
         MuzzleSmoke(DrawnMuzzle(), m_shots[i].direction);
         // The brass, a moment later, at your feet
         QueueSound(0.35f + 0.3f * static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX), "Weapons/casing",

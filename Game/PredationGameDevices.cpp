@@ -3,6 +3,7 @@
 #include "Game/PredationGame.h"
 
 #include "Engine/Render/TextureLibrary.h"
+#include "Game/World/ShipAdrift.h"
 #include "Game/World/ScreenCanvas.h"
 #include "Game/Items/ItemAppearance.h"
 
@@ -630,11 +631,55 @@ void PredationGame::DrawMapScreen(ImageData& out, int high, const glm::vec3& her
         {
             canvas.Ring(p, 7.0f * scale, 2.0f, face.dim);
         }
+        // A ship's rooms, those on the deck you are on
+        if (site.hull.ship != nullptr)
+        {
+            const AdriftPlan& ship = *site.hull.ship;
+            const glm::vec3 mine = site.hull.Local(here);
+            const auto inside = [&](const AdriftPlan::Room& room)
+            { return mine.x > room.low.x && mine.x < room.high.x && mine.z > room.low.z && mine.z < room.high.z && mine.y > room.low.y - 0.6f && mine.y < room.high.y; };
+            float deck = 0.0f;
+            for (const AdriftPlan::Room& room : ship.rooms)
+            {
+                if (inside(room))
+                {
+                    deck = room.low.y;
+                    title = "SHIP";
+                }
+            }
+            for (const AdriftPlan::Room& room : ship.rooms)
+            {
+                if (std::abs(room.low.y - deck) > 0.5f)
+                {
+                    continue;
+                }
+                glm::vec2 corners[4];
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    const glm::vec3 corner = site.hull.World({k == 0 || k == 3 ? room.low.x : room.high.x, room.low.y, k < 2 ? room.low.z : room.high.z});
+                    corners[k] = {corner.x, corner.z};
+                }
+                const glm::vec2 middleOf = (corners[0] + corners[2]) * 0.5f;
+                if (!shown(at(middleOf.x, middleOf.y), glm::distance(corners[0], corners[2]) * scale))
+                {
+                    continue;
+                }
+                canvas.FillQuad(at(corners[0].x, corners[0].y), at(corners[1].x, corners[1].y), at(corners[2].x, corners[2].y), at(corners[3].x, corners[3].y), inside(room) ? kMine : kRoom);
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    wall(corners[k].x, corners[k].y, corners[(k + 1) % 4].x, corners[(k + 1) % 4].y, 2.5f, face.ink);
+                }
+            }
+        }
         for (const FacilityLayout& building : site.buildings)
         {
             glm::vec2 lo;
             glm::vec2 hi;
             SitePlan::Footprint(building, 0.0f, lo, hi);
+            if (site.hull.ship != nullptr)
+            {
+                break;
+            }
             if (!shown(at((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f), glm::length(hi - lo) * 0.5f * scale))
             {
                 continue;

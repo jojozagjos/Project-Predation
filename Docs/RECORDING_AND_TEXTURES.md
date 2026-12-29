@@ -8,9 +8,7 @@ A checklist. Tick things off (`[x]`) as you add them.
 
 ### How to record
 
-- **Format:** `.wav`, mono, 16-bit, 44.1 or 48 kHz. Your `orders_01/output.wav` is exactly right. (Your
-  `Player/jump` recording is not: the game reads `jump_1.wav` as having no WAV header, so jumping is silent. Export it
-  again as a WAV.)
+- **Format:** `.wav`, mono, 16-bit, 44.1 or 48 kHz. Your `orders_01/output.wav` is exactly right.
 - **Any file name ending `.wav`** works. With several takes in one folder, the first by name is used.
 - **Record dry:** no music, no reverb, and about a quarter of a second of silence at each end. The game adds the
   intercom/radio sound itself.

@@ -757,7 +757,7 @@ TEST_CASE("A campaign is a long one: the last ship and everything else there is 
         seed = seed * 1664525u + 1013904223u;
         return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24);
     };
-    const char* kinds[] = {"download_data", "restore", "survey", "signal", "activate", "revive", "beacon", "samples"};
+    const char* kinds[] = {"download_data", "restore", "survey", "signal", "activate", "revive", "beacon", "samples", "recorder"};
     int64_t earned = 0;
     int missions = 0;
     float shipsAt = 0.0f;
@@ -772,7 +772,7 @@ TEST_CASE("A campaign is a long one: the last ship and everything else there is 
         }
         else if (dice() > 1.0f / 6.0f)
         {
-            const Contracts::Terms terms = Contracts::Draw(rules, dice, kinds[static_cast<size_t>(dice() * 7.99f)], along * 25.0f, risk, {});
+            const Contracts::Terms terms = Contracts::Draw(rules, dice, kinds[static_cast<size_t>(dice() * 8.99f)], along * 25.0f, risk, {});
             earned += terms.reward + (dice() < 0.5f ? terms.bonusPay : 0) + 220 - 130;
         }
         ++missions;

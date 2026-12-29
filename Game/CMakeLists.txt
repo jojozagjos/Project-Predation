@@ -227,8 +227,10 @@ set(PRED_GAME_SOURCES
     World/StationHalls.h
     World/StationHalls.cpp
     World/HangarGate.cpp
+    World/HullTear.cpp
     World/StationPort.cpp
     World/SiteTubes.cpp
+    World/SiteWreck.cpp
     World/Vents.cpp
     World/Signs.h
     World/SiteFauna.h

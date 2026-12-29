@@ -657,6 +657,8 @@ private:
     // A sound by the name of its folder in Assets/Audio
     const SoundVariants& Sounds(const std::string& name) const;
     const SoundVariants& GunshotFor(const WeaponDefinition* weapon) const;
+    // Somebody's shot; your own is heard in both ears
+    void PlayGunshot(const WeaponDefinition* weapon, const glm::vec3& at, bool own);
     // Where a round starts
     glm::vec3 MuzzlePosition() const;
     // Where the barrel is drawn
@@ -1370,6 +1372,7 @@ private:
     void PutRecordsOnSite();
     // Something big to carry off, on some sites (MissionPlan::Salvage), once
     void PutSalvageOnSite();
+    int SalvageTaken(const std::string& area) const;
     // What has been brought back of it, into the hold (RecordExpedition)
     void StowSalvage(const std::string& area);
     // Whether an item is aboard the shuttle as it goes
@@ -2189,6 +2192,11 @@ private:
     int m_radioStep = 1;
     uint8_t m_radioFrom = 0xFF;
     float m_radioHeard = 0.0f;
+    VoiceId m_radioStatic = kInvalidVoice;
+    // Fires left burning at a wreck, and its torn cables
+    void UpdateWreckFires(float dt);
+    float m_wreckFireIn = 0.0f;
+    float m_wreckSparkIn = 0.0f;
     void DrawRadioScreen(ImageData& out, int high, const glm::vec3& here) const;
     // How well a radio at one place is heard at another: far off, through the ground and in a storm less
     float RadioStrength(const glm::vec3& from, const glm::vec3& to) const;
@@ -2384,6 +2392,17 @@ private:
     float m_flareBurn = 0.0f;
     int m_flareSlot = -1;
     // Flares burning where they were thrown, on every machine
+    // How a loose thing was moving a tick ago, to hear it strike what it lands on
+    struct Knock
+    {
+        glm::vec3 velocity{0.0f};
+        float quiet = 0.0f;
+        bool moving = false;
+        bool wet = false;
+    };
+    std::vector<Knock> m_pickupKnocks;
+    void UpdateKnocks(float dt);
+    void HearKnock(Knock& knock, BodyHandle body, float mass, float dt);
     struct BurningFlare
     {
         // Its case, and the tip that burns
@@ -2394,6 +2413,7 @@ private:
         float spent = 0.0f;
         float noiseIn = 0.8f;
         VoiceId hiss = kInvalidVoice;
+        Knock knock;
     };
     std::vector<BurningFlare> m_burningFlares;
     // Things loose in water borne up as much as they are in it, and slowed by it
@@ -3306,7 +3326,6 @@ private:
         SoundVariants door;
         SoundVariants locker;
         SoundVariants pickup;
-        SoundVariants drop;
         SoundVariants hurt;
         SoundVariants death;
     };
@@ -3343,7 +3362,6 @@ private:
     bool m_soundReloading = false;
     float m_soundReload = 0.0f;
     float m_soundCycle = 1.0f;
-    bool m_soundGrounded = true;
     std::array<bool, kMaxPlayers> m_breathless{};  // by player: out of breath
     std::array<float, kMaxPlayers> m_breathNext{}; // and when the next breaths are heard
     bool m_dryTriggerWas = false;

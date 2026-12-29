@@ -144,6 +144,9 @@ public:
     void LightHull(Scene& scene, bool lit);
     const std::vector<Landmark::Placed>& Landmarks() const { return m_landmarks; }
     const std::vector<Vents::Vent>& GetVents() const { return m_vents; }
+    // What still smokes where something came down, and the small fires left there
+    const std::vector<Vents::Vent>& WreckSmoke() const { return m_wreckSmoke; }
+    const std::vector<glm::vec3>& WreckFires() const { return m_wreckFires; }
     // Every building's ladders, in the world
     const std::vector<Ladder>& Ladders() const { return m_ladders; }
     // Their lifts, each with its building (Lifts runs them)
@@ -243,6 +246,12 @@ private:
     bool m_hullShown = true;
     HangarGate m_gate;
     ShipAdrift m_adrift;
+    // A ship come down on the land (SiteWreck.cpp)
+    // What is left round part of a station come down, torn open where it is gone into
+    void BuildStationWreck(uint16_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, uint32_t ground);
+    void LayDebris(uint16_t seed, const std::vector<MeshData>& pieces, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, uint32_t ground);
+    void LayScraps(uint16_t seed, const std::vector<MeshData>& pieces, const glm::vec3& way, const glm::vec3& inward, const glm::vec3& up, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics);
+    void BuildWreck(uint16_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, uint32_t ground);
     VehicleProp m_shuttle;
     int m_shuttleLamp = -1;
     // What stands out on the land round it (SitePlan::outlying), solid and only to be seen
@@ -280,6 +289,9 @@ private:
     std::vector<Landmark::Placed> m_landmarks;
     // Its vents, if its world has any (Vents)
     std::vector<Vents::Vent> m_vents;
+    std::vector<Vents::Vent> m_wreckSmoke;
+    std::vector<glm::vec3> m_wreckFires;
+    void SetAlight(uint16_t seed);
     std::vector<Ladder> m_ladders;
     std::vector<FacilityMap::Lift> m_lifts;
     std::vector<FacilityMap::Blueprint::Seat> m_seats;

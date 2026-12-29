@@ -83,15 +83,18 @@ struct MissionPlan
         Revive,   // a signal gone dead
         Explore,  // no work there
         Beacon,   // survey ground's, now and then
-        Samples   // survey ground's, now and then
+        Samples,  // survey ground's, now and then
+        Recorder  // a ship come down: what her flight recorder holds
     };
     // A place gone down to with no contract and no finding there
     static MissionPlan Exploring(uint32_t seed);
-    // Something big left in one of a site's buildings
-    static bool Salvage(const SitePlan& site, uint32_t seed, int notIn, glm::vec3& at);
+    // What there is worth taking back, where each lies
+    static std::vector<glm::vec3> Salvage(const SitePlan& site, uint32_t seed, int notIn);
     Kind kind = Kind::Download;
     // Which the mission at a site is, from the site's own seed
     static Kind KindFor(uint32_t siteSeed, bool submerged = false);
+    // Carried home on a drive out of a terminal
+    bool HasDrive() const { return kind == Kind::Download || kind == Kind::Recorder; }
     // Worked at a control console, its systems started in turn (a station's, a facility's)
     static bool AtConsole(Kind kind) { return kind == Kind::Restore || kind == Kind::Activate; }
     bool AtConsole() const { return AtConsole(kind); }

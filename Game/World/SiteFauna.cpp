@@ -233,7 +233,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
         const FacilityLayout::Room& room = building.rooms[static_cast<size_t>(building.lairRoom)];
         fauna.lairAt = FacilityMap::ToWorld(building, room.floor, glm::vec2(room.min + room.max + glm::ivec2(1)) * 0.5f);
     }
-    if (site.hull.ship != nullptr)
+    if (site.hull.ship != nullptr && (site.InSpace() || (fauna.lair == Lair::None && !big)))
     {
         // In one of her rooms with some weight in it, as far in from the bay as there is
         const AdriftPlan& ship = *site.hull.ship;
@@ -242,7 +242,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
         for (const AdriftPlan::Room& room : ship.rooms)
         {
             const glm::vec3 across = room.high - room.low;
-            const glm::vec3 at = site.hull.at + glm::vec3((room.low.x + room.high.x) * 0.5f, room.low.y, (room.low.z + room.high.z) * 0.5f);
+            const glm::vec3 at = site.hull.World({(room.low.x + room.high.x) * 0.5f, room.low.y, (room.low.z + room.high.z) * 0.5f});
             if (!room.open && across.x * across.z > 7.0f && !site.hull.Adrift(at + glm::vec3(0.0f, 0.5f, 0.0f)))
             {
                 deep.emplace_back(-glm::distance(at, bay), at);
@@ -251,7 +251,7 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
         std::sort(deep.begin(), deep.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         fauna.lair = Lair::Building;
         fauna.lairBuilding = 0;
-        fauna.lairAt = deep.empty() ? site.hull.at + ship.desk : deep[static_cast<size_t>(Pick(random, static_cast<int>(std::min<size_t>(deep.size(), 3))))].second;
+        fauna.lairAt = deep.empty() ? site.hull.World(ship.desk) : deep[static_cast<size_t>(Pick(random, static_cast<int>(std::min<size_t>(deep.size(), 3))))].second;
     }
     else if (site.InSpace() && !site.buildings.empty())
     {

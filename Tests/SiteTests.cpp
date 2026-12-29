@@ -997,7 +997,8 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                     glm::vec2 min;
                     glm::vec2 max;
                     SitePlan::Footprint(building, 2.0f, min, max);
-                    for (float u = 0.0f; u <= 1.0f; u += 0.25f)
+                    // Earth lies heaped against what came down
+                    for (float u = 0.0f; u <= 1.0f && kind != SiteKind::Wreck; u += 0.25f)
                     {
                         CHECK(level(glm::mix(min.x, max.x, u), min.y));
                         CHECK(level(glm::mix(min.x, max.x, u), max.y));
@@ -1947,8 +1948,8 @@ TEST_CASE("A ravine is clear of what is built, walked out of at its ends, and cr
         for (size_t k = 0; k < ravine.spans.size(); ++k)
         {
             // Faced outwards: from its own middle line, every face looks away
-            const MeshData rock = site.Terrain().SpanMesh(k);
-            constexpr size_t kRound = 18;
+            const MeshData rock = site.Terrain().SpanMesh(k, glm::vec3(0.4f), glm::vec3(0.4f), nullptr);
+            constexpr size_t kRound = SiteTerrain::kSpanRound;
             size_t inward = 0;
             for (size_t i = 0; i + 2 < rock.indices.size(); i += 3)
             {

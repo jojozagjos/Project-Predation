@@ -57,7 +57,7 @@ void PredationGame::BuildPower()
                                             kSwitchPayload + static_cast<int>(m_switches.size()));
         }
         // Dead when they come to it
-        one.off = !one.board && SitePlan::Dead(m_facility.Seed()) && !(m_missionPlan.Valid() && m_missionPlan.building == power.building && m_mission.stage == MissionState::Stage::Over);
+        one.off = !one.board && (SitePlan::Dead(m_facility.Seed()) || m_facility.Plan().ShipDown() || m_facility.Plan().StationDown()) && !(m_missionPlan.Valid() && m_missionPlan.building == power.building && m_mission.stage == MissionState::Stage::Over);
         m_switches.push_back(std::move(one));
     }
 }

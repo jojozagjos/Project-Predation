@@ -2651,15 +2651,15 @@ TEST_CASE("Salvage stands in a building of about half the sites, the same every 
     for (uint32_t seed = 1; seed <= kSites; ++seed)
     {
         const SitePlan site = SitePlan::Generate(seed);
-        glm::vec3 at{0.0f};
-        if (!MissionPlan::Salvage(site, seed, 0, at))
+        const std::vector<glm::vec3> lying = MissionPlan::Salvage(site, seed, 0);
+        if (lying.empty() || site.hull.ship != nullptr)
         {
             continue;
         }
         ++with;
-        glm::vec3 again{0.0f};
-        REQUIRE(MissionPlan::Salvage(site, seed, 0, again));
-        CHECK(again == at);
+        REQUIRE(lying.size() == 1);
+        const glm::vec3& at = lying.front();
+        CHECK(MissionPlan::Salvage(site, seed, 0) == lying);
         CHECK(site.InBuilding({at.x, at.z}, 0.0f));
     }
     INFO(with << " of " << kSites);
