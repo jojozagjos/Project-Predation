@@ -159,6 +159,18 @@ struct CampaignState
     // Fittings bought for the guns ("suppressor:sidearm"), and which gun has which on
     std::vector<std::string> gunParts;
     std::map<std::string, std::string> gunsFitted;
+    // What is in the shuttle's own locker, a space each
+    static constexpr int kShuttleSpaces = 8;
+    struct Kept
+    {
+        std::string item;
+        int count = 0;
+        // A gun's, as it was put away (Inventory::Slot)
+        int rounds = -1;
+        int reserve = -1;
+        int side = -1;
+    };
+    std::vector<Kept> shuttleKit;
     // A job they went down to, however it went
     struct Job
     {

@@ -58,7 +58,12 @@ MeshData Tinted(MeshData mesh, const glm::vec3& tint)
     return mesh;
 }
 
-Material WoodOf() { return Surfaces::Apply(Material::Diffuse({0.75f, 0.7f, 0.65f}, 0.9f), "soil_cliff", 1.2f, 0.25f); }
+Material WoodOf()
+{
+    Material wood = Surfaces::Apply(Material::Diffuse({0.75f, 0.7f, 0.65f}, 0.9f), "soil_cliff", 1.2f, 0.25f);
+    wood.bends = true;
+    return wood;
+}
 
 Material LeavesOf()
 {
@@ -118,7 +123,13 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
     m_meshes = &meshes;
     m_hidden = false;
     {
-        MapBuilder builder(scene, meshes, physics, "outpost_thing_");
+        // Meshes are kept by name: each of these its own names
+        static int made = 0;
+        if (m_number == 0)
+        {
+            m_number = ++made;
+        }
+        MapBuilder builder(scene, meshes, physics, "outpost_thing" + std::to_string(m_number) + "_");
         builder.Track(&m_entities, &m_bodies, &m_meshHandles);
         builder.SetStructure(structure);
         builder.BeginBatching(48.0f, true);
@@ -145,12 +156,14 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
                 const bool tall = kind == Kind::Tree || kind == Kind::DeadTree;
                 builder.SetDrawDistance(tall ? 0.0f : 90.0f);
                 builder.SetShadows(true);
-                if (const MeshData body = SiteScatter::Shape(kind, variant, 7u); !body.vertices.empty())
+                if (MeshData body = SiteScatter::Shape(kind, variant, 7u); !body.vertices.empty())
                 {
+                    SiteScatter::Bends(body, kind, where.scale.y);
                     builder.AddMesh("outpost_tree", where, body, wood, false);
                 }
-                if (const MeshData crown = SiteScatter::Leaves(kind, variant, 7u, growth); !crown.vertices.empty())
+                if (MeshData crown = SiteScatter::Leaves(kind, variant, 7u, growth); !crown.vertices.empty())
                 {
+                    SiteScatter::Bends(crown, kind, where.scale.y);
                     builder.AddMesh("outpost_leaves", where, crown, leaves, false);
                 }
                 if (thing.solid && tall && physics != nullptr)
@@ -180,6 +193,14 @@ void OutpostProps::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physic
             const glm::vec3 size = (high - low) * where.scale;
             const float biggest = std::max({size.x, size.y, size.z});
             builder.SetDrawDistance(biggest > 4.0f ? 0.0f : biggest > 0.8f || thing.name.rfind("lamp_", 0) == 0 ? 130.0f : 45.0f);
+            const bool pales = thing.name.rfind("fence_", 0) == 0 && thing.name.ends_with("_panel");
+            if (pales)
+            {
+                builder.SetShadows(true);
+                builder.SetShade(MapBuilder::Shade::Coarse);
+                builder.AddMesh("outpost_fence_shade", where, PropKit::FenceShade(thing.name), Material::Diffuse(glm::vec3(0.5f), 1.0f), false);
+            }
+            builder.SetShade(pales ? MapBuilder::Shade::Fine : MapBuilder::Shade::All);
             for (const PropKit::Part& part : PropKit::Find(thing.name))
             {
                 builder.SetShadows(part.kind != FacilityMap::Piece::Kind::Glass && biggest > 0.3f);

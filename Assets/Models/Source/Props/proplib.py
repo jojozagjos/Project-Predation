@@ -21,6 +21,7 @@ KINDS = {
     "Paper": ((0.82, 0.81, 0.76), 0.9, 0), "Rubble": ((0.35, 0.33, 0.31), 0.95, 0), "Crystal": ((0.75, 0.8, 0.85), 0.15, 0),
     "Ore": ((0.5, 0.45, 0.4), 0.5, 1),
     "Own": ((0.25, 0.6, 0.35), 0.3, 0), "Print": ((0.8, 0.8, 0.8), 0.8, 0), "Display": ((0.2, 0.3, 0.35), 0.3, 0),
+    "Lit": ((1.0, 0.86, 0.6), 0.3, 0), "Beacon": ((0.9, 0.05, 0.03), 0.3, 0),
 }
 # Where each page, label and screen is on their sheet (prints/make.mjs)
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,7 @@ class Prop:
         self.name = name
         self.made = {}
         self.stack = [Matrix.Identity(4)]
+        self.order = []
         self.moving = None
         self.rng = random.Random(seed * 7919 + len(name) * 131)
 
@@ -82,7 +84,9 @@ class Prop:
             obj.data.flip_normals()
         obj.data.shade_smooth()
         obj.data.set_sharp_from_angle(angle=math.radians(sharp))
-        self.made.setdefault((kind, tuple(round(c, 4) for c in tint), self.moving), []).append(obj)
+        look = (kind, tuple(round(c, 4) for c in tint), self.moving)
+        self.made.setdefault(look, []).append(obj)
+        self.order.append((obj, look))
 
     # Shapes
     def box(self, kind, lo, hi, bevel=0.004, seg=1, tint=WHITE, pitch=0.0, yaw=0.0, roll=0.0):
@@ -335,6 +339,103 @@ class Prop:
     def bolt(self, kind, at, axis="z", r=0.009, high=0.006, tint=WHITE):
         self.cyl(kind, at, r, high, axis, 6, tint=tint)
 
+    def unstick(self, gap=0.007):
+        """Parts with a face lying in the face of an earlier one are moved off it by `gap`, so the two never flicker."""
+        cells = {}
+        near = gap * 0.8
+
+        def cut(a, b):
+            """How much of one triangle is over another, both counterclockwise."""
+            out = a
+            for i in range(3):
+                (ax, ay), (bx, by) = b[i], b[(i + 1) % 3]
+                kept = []
+                for k in range(len(out)):
+                    p, q = out[k], out[(k + 1) % len(out)]
+                    sp = (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax)
+                    sq = (bx - ax) * (q[1] - ay) - (by - ay) * (q[0] - ax)
+                    if sp >= 0:
+                        kept.append(p)
+                    if sp * sq < 0:
+                        u = sp / (sp - sq)
+                        kept.append((p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u))
+                out = kept
+                if len(out) < 3:
+                    return 0.0
+            return 0.5 * abs(sum(out[k][0] * out[(k + 1) % len(out)][1] - out[(k + 1) % len(out)][0] * out[k][1] for k in range(len(out))))
+
+        def faces(obj, look):
+            me = obj.data
+            me.calc_loop_triangles()
+            for t in me.loop_triangles:
+                if t.area < 1.0e-3:
+                    continue
+                n = t.normal
+                size = (abs(n.x), abs(n.y), abs(n.z))
+                w = size.index(max(size))
+                a, b = ((1, 2), (2, 0), (0, 1))[w]
+                pts = [me.vertices[v].co for v in t.vertices]
+                flat = [(p[a], p[b]) for p in pts]
+                if (flat[1][0] - flat[0][0]) * (flat[2][1] - flat[0][1]) - (flat[1][1] - flat[0][1]) * (flat[2][0] - flat[0][0]) < 0:
+                    flat.reverse()
+                key = (w, n[w] > 0, round(n[a] * 40), round(n[b] * 40))
+                yield key, n.dot(pts[0]), flat, n.copy(), a, b, look
+
+        def spans(flat):
+            xs, ys = [p[0] for p in flat], [p[1] for p in flat]
+            for x in range(math.floor(min(xs)), math.floor(max(xs)) + 1):
+                for y in range(math.floor(min(ys)), math.floor(max(ys)) + 1):
+                    yield x, y
+
+        def clashes(mine, by):
+            """How much of it lies in what is there already, moved by `by`, and which way those faces look."""
+            total, ways = 0.0, []
+            for key, d, flat, n, a, b, look in mine:
+                d2 = d + n.dot(by)
+                moved = [(p[0] + by[a], p[1] + by[b]) for p in flat]
+                seen = set()
+                lo = (min(p[0] for p in moved), min(p[1] for p in moved))
+                hi = (max(p[0] for p in moved), max(p[1] for p in moved))
+                for x, y in spans(moved):
+                    for bin_ in range(math.floor((d2 - near) / 0.02), math.floor((d2 + near) / 0.02) + 1):
+                        for other in cells.get((key, bin_, x, y), ()):
+                            if id(other) in seen or abs(other[1] - d2) > near or other[3] == look:
+                                continue
+                            seen.add(id(other))
+                            if other[4][0] >= hi[0] or other[4][1] >= hi[1] or other[5][0] <= lo[0] or other[5][1] <= lo[1]:
+                                continue
+                            over = cut(moved, other[2])
+                            if over > 8.0e-4:
+                                total += over
+                                if not any(abs(n.dot(w)) > 0.98 for w in ways):
+                                    ways.append(n)
+            return total, ways
+
+        moved = 0
+        for obj, look in self.order:
+            mine = list(faces(obj, look))
+            by = Vector((0, 0, 0))
+            worst, ways = clashes(mine, by)
+            for _ in range(4):
+                if worst <= 0.0:
+                    break
+                tries = [by + w * s * gap * k for w in ways for s in (1, -1) for k in (1, 2)]
+                scored = [(clashes(mine, t), t) for t in tries]
+                (least, others), to = min(scored, key=lambda one: one[0][0])
+                if least >= worst:
+                    break
+                worst, ways, by = least, others, to
+            if by.length > 0.0:
+                obj.data.transform(Matrix.Translation(by))
+                moved += 1
+            for key, d, flat, n, a, b, _ in mine:
+                d += n.dot(by)
+                flat = [(p[0] + by[a], p[1] + by[b]) for p in flat]
+                kept = (key, d, flat, look, (min(p[0] for p in flat), min(p[1] for p in flat)), (max(p[0] for p in flat), max(p[1] for p in flat)))
+                for x, y in spans(flat):
+                    cells.setdefault((key, math.floor(d / 0.02), x, y), []).append(kept)
+        return moved
+
     def finish(self):
         """Joined: one object for each thing it is made of."""
         joined = []
@@ -383,9 +484,9 @@ def args():
     argv = sys.argv
     return argv[argv.index("--") + 1:] if "--" in argv else []
 
-def export(models, title, skin=None):
+def export(models, title, skin=None, apart=0.0):
     """Every model built (those named, or all), written out, set out in rows in the .blend, and a picture of them if asked for.
-    `skin` is given them all as made, to lay them out on a picture of their own and paint it."""
+    `apart` keeps faces from lying in one another (Prop.unstick). `skin` is given them all as made, to lay them out on a picture of their own and paint it."""
     a = args()
     glb, blend = a[0], a[1]
     picture = a[2] if len(a) > 2 else None
@@ -400,6 +501,8 @@ def export(models, title, skin=None):
                     for o in objs:
                         bpy.data.objects.remove(o)
                 continue
+            if apart > 0.0:
+                prop.unstick(apart)
             objs = prop.finish()
             tris = 0
             for o in objs:

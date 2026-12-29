@@ -82,7 +82,7 @@ std::vector<std::string> ReadStrings(const nlohmann::json& object, const char* k
 // The keys this version reads
 const std::set<std::string>& KnownKeys()
 {
-    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "suitParts", "gunParts", "gunsFitted", "components",
+    static const std::set<std::string> kKeys{"version", "name",     "universeSeed",  "clock", "played",   "credits", "ship", "modules", "ships", "ownedModules", "suitParts", "gunParts", "gunsFitted", "shuttleKit", "components",
                                              "upgrades", "colors",  "location",      "travel", "known",   "regionChanges",
                                              "log",     "nextLogId", "story",        "storyComplete", "cargo",     "stock",  "studied", "plan",
                                              "contracts", "nextContractId", "setContractsDone", "nextOfferAt", "debrief", "learned", "suited", "standing", "jobs", "firsts", "history"};
@@ -198,6 +198,11 @@ nlohmann::json CampaignState::ToJson() const
     out["suitParts"] = suitParts;
     out["gunParts"] = gunParts;
     out["gunsFitted"] = gunsFitted;
+    out["shuttleKit"] = nlohmann::json::array();
+    for (const Kept& kept : shuttleKit)
+    {
+        out["shuttleKit"].push_back({{"item", kept.item}, {"count", kept.count}, {"rounds", kept.rounds}, {"reserve", kept.reserve}, {"side", kept.side}});
+    }
     out["history"] = nlohmann::json::array();
     for (const Job& job : history)
     {
@@ -345,6 +350,13 @@ bool CampaignState::FromJson(const nlohmann::json& json, CampaignState& out, std
         state.suitParts = ReadStrings(json, "suitParts");
         state.gunParts = ReadStrings(json, "gunParts");
         state.gunsFitted = ReadMap<std::string>(json, "gunsFitted");
+        for (const nlohmann::json& each : json.value("shuttleKit", nlohmann::json::array()))
+        {
+            if (each.is_object() && each.value("count", 0) > 0 && state.shuttleKit.size() < static_cast<size_t>(CampaignState::kShuttleSpaces))
+            {
+                state.shuttleKit.push_back({each.value("item", std::string()), each.value("count", 0), each.value("rounds", -1), each.value("reserve", -1), each.value("side", -1)});
+            }
+        }
         state.ownedModules = ReadMap<int>(json, "ownedModules");
         if (!json.contains("ownedModules"))
         {

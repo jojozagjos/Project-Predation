@@ -4,6 +4,7 @@
 #include "Engine/Core/SystemInfo.h"
 
 #include <algorithm>
+#include <immintrin.h>
 
 namespace pred
 {
@@ -61,8 +62,13 @@ void Workers::Loop()
         int job = 0;
         while (Take(job))
         {
+            // Read before: once the last is done the next lot may be on its way
+            const uint32_t all = static_cast<uint32_t>(m_next.load(std::memory_order_relaxed) >> 32);
             (*m_work)(job);
-            m_done.fetch_add(1, std::memory_order_release);
+            if (static_cast<uint32_t>(m_done.fetch_add(1, std::memory_order_release)) + 1u >= all)
+            {
+                m_done.notify_all();
+            }
         }
         m_round.wait(round, std::memory_order_acquire);
     }
@@ -91,9 +97,16 @@ void Workers::Run(int jobs, const std::function<void(int)>& work)
         work(job);
         m_done.fetch_add(1, std::memory_order_release);
     }
-    while (m_done.load(std::memory_order_acquire) < jobs)
+    // Never yielding: that gives this core to any other program for a whole turn of its own
+    int spins = 0;
+    for (int done = m_done.load(std::memory_order_acquire); done < jobs; done = m_done.load(std::memory_order_acquire))
     {
-        std::this_thread::yield();
+        if (++spins < 4000)
+        {
+            _mm_pause();
+            continue;
+        }
+        m_done.wait(done, std::memory_order_acquire);
     }
 }
 

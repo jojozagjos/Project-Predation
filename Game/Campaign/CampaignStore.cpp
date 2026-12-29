@@ -149,6 +149,12 @@ std::vector<CampaignSlot> CampaignStore::List() const
         slot.name = newest.campaign.value("name", folder);
         slot.played = newest.campaign.value("played", 0.0);
         slot.credits = newest.campaign.value("credits", int64_t{0});
+        slot.ship = newest.campaign.value("ship", std::string());
+        if (const auto history = newest.campaign.find("history"); history != newest.campaign.end() && history->is_array())
+        {
+            slot.jobsTried = static_cast<int>(history->size());
+            slot.jobs = static_cast<int>(std::count_if(history->begin(), history->end(), [](const nlohmann::json& job) { return job.is_object() && job.value("done", false); }));
+        }
         slot.savedAt = newest.savedAt;
         slot.newestIsAutosave = useAuto;
         slot.universeSeed = newest.campaign.value("universeSeed", uint64_t{0});

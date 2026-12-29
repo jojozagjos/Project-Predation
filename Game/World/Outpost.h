@@ -41,6 +41,7 @@ struct Layout
 {
     ModelAsset solid;
     ModelAsset dressing; // only looked at
+    ModelAsset shell;    // a station's hull round its building, seen from outside
     // Props standing about, and what grows there
     std::vector<Standing> props;
     std::vector<KestrelStation::Lamp> lamps;
@@ -121,7 +122,7 @@ struct Layout
 // The crew's ship on the pad called `berth`, at the origin
 std::shared_ptr<const Layout> Generate(uint32_t seed, const glm::vec3& ground, const glm::vec3& rock, const OutpostStyle& style = OutpostStyle{}, int berth = 0);
 // The one the crew's work starts from
-constexpr uint32_t kKestrelSeed = 0x4B35u;
+constexpr uint32_t kKestrelSeed = 1201u;
 
 } // namespace Outpost
 

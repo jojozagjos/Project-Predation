@@ -401,6 +401,9 @@ void PredationGame::RegisterSiteCommands()
                                 const std::string kind = args.size() >= 2 ? args[1] : std::string("close");
                                 m_debugCompanion = kind == "close" ? 1 : kind == "far" ? 2 : 0;
                             });
+    console.RegisterCommand("sky_eclipse", "Put a moon over the sun here, to look at: sky_eclipse <0-1>",
+                            [this](const std::vector<std::string>& args)
+                            { m_debugEclipse = args.size() >= 2 ? std::clamp(std::strtof(args[1].c_str(), nullptr), 0.0f, 1.0f) : 1.0f; });
     console.RegisterCommand("site_ruin", "Print where the half-fallen buildings of the site broke, for cam_pos: site_ruin",
                             [this](const std::vector<std::string>&)
                             {

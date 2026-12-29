@@ -56,6 +56,7 @@ private:
     std::vector<MeshHandle> m_meshHandles;
     MeshLibrary* m_meshes = nullptr;
     bool m_hidden = false;
+    int m_number = 0;
 };
 
 } // namespace pred

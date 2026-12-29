@@ -25,6 +25,8 @@ public:
     void SetCamera(const glm::vec3& eye, float exposure, float pixelsPerRadian);
     // Once a frame, before anything is drawn
     void NewFrame();
+    // A new body's face all made in the frame it is first drawn, not a little each frame
+    void SetAtOnce(bool atOnce) { m_atOnce = atOnce; }
     void SetOutput(bool linear, uint64_t depthTest);
     // A planet or moon
     void Body(bgfx::ViewId view, const glm::mat4& model, const PlanetLook& look, const glm::vec3& towardsLight,
@@ -86,6 +88,7 @@ private:
     std::vector<Baked> m_baked;
     uint64_t m_frame = 1;
     bool m_bakedThisFrame = false;
+    bool m_atOnce = false;
     float m_pixelsPerRadian = 0.0f;
     bgfx::VertexLayout m_layout;
     bgfx::VertexLayout m_lineLayout;
@@ -111,6 +114,7 @@ private:
     glm::vec4 m_behind{0.0f};
     bgfx::UniformHandle m_uBehindFog = BGFX_INVALID_HANDLE;
     glm::vec4 m_behindFog{0.0f};
+    bgfx::UniformHandle m_uTowns = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uWeather = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFar = BGFX_INVALID_HANDLE;
     glm::vec4 m_far[7]{};

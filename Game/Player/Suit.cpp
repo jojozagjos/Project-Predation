@@ -48,6 +48,8 @@ constexpr float kLeak = 0.075f;
 constexpr float kHeld = 1.0f / 25.0f;
 // The recycler fills it again, from empty in twenty seconds
 constexpr float kRefill = 0.05f;
+// Through its jets
+constexpr float kJets = 0.11f;
 // How fast the warmth goes where the conditions push it
 constexpr float kWarmthRate = 1.0f / 140.0f;
 constexpr float kBareChill = 10.0f;
@@ -119,9 +121,13 @@ SuitHarm Step(SuitState& suit, const SuitConditions& out, float seconds, const S
             worst(4.0f * (ratings.worn ? suit.breach : 1.0f), "toxic air");
         }
     }
-    else
+    else if (!out.jets)
     {
         suit.air = std::min(suit.air + kRefill * seconds, 1.0f);
+    }
+    if (out.jets && ratings.worn)
+    {
+        suit.air = std::max(suit.air - kJets / ratings.air * seconds, 0.0f);
     }
     if (exposed && suit.air <= 0.0f)
     {

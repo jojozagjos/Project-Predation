@@ -103,40 +103,40 @@ std::vector<Entity> DrawModel(Scene& scene, MeshLibrary& meshes, const std::stri
 namespace
 {
 // How far a roller shutter has rolled up, 0 to 1
-float Rolled(const WorldObjects::Door& door)
+float Rolled(const WorldObjects::Door& door, float angle)
 {
     const float span = door.openYaw - door.closedYaw;
-    return std::abs(span) > 1.0e-4f ? std::clamp((door.angle - door.closedYaw) / span, 0.0f, 1.0f) : 0.0f;
+    return std::abs(span) > 1.0e-4f ? std::clamp((angle - door.closedYaw) / span, 0.0f, 1.0f) : 0.0f;
 }
 
 // How far a pressure door has slid into its wall
-float SlidBy(const WorldObjects::Door& door)
+float SlidBy(const WorldObjects::Door& door, float angle)
 {
-    return Rolled(door) * door.panelOffset.x * 2.0f * 0.9f;
+    return Rolled(door, angle) * door.panelOffset.x * 2.0f * 0.9f;
 }
 
 } // namespace
 
-Transform WorldObjects::DoorBodyTransform(const Door& door) const
+Transform WorldObjects::DoorBodyTransform(const Door& door)
 {
-    Transform transform = DoorPanelTransform(door);
+    Transform transform = DoorPanelTransform(door, door.angle);
     if (door.rollUp)
     {
         const float high = door.panelOffset.y * 2.0f;
         transform.scale = glm::vec3(1.0f);
         transform.position = door.hinge + transform.rotation * glm::vec3(door.panelOffset.x, 0.0f, door.panelOffset.z) +
-                             glm::vec3(0.0f, door.panelOffset.y + Rolled(door) * high, 0.0f);
+                             glm::vec3(0.0f, door.panelOffset.y + Rolled(door, door.angle) * high, 0.0f);
     }
     return transform;
 }
 
-Transform WorldObjects::DoorPanelTransform(const Door& door) const
+Transform WorldObjects::DoorPanelTransform(const Door& door, float angle)
 {
     // A roller shutter
     if (door.rollUp)
     {
         const float high = door.panelOffset.y * 2.0f;
-        const float shown = 1.0f - 0.94f * Rolled(door);
+        const float shown = 1.0f - 0.94f * Rolled(door, angle);
         Transform transform;
         transform.rotation = glm::angleAxis(door.closedYaw, glm::vec3(0.0f, 1.0f, 0.0f));
         transform.position = door.hinge + transform.rotation * glm::vec3(door.panelOffset.x, 0.0f, door.panelOffset.z) +
@@ -149,11 +149,11 @@ Transform WorldObjects::DoorPanelTransform(const Door& door) const
     {
         Transform transform;
         transform.rotation = glm::angleAxis(door.closedYaw, glm::vec3(0.0f, 1.0f, 0.0f));
-        transform.position = door.hinge + transform.rotation * (door.panelOffset - glm::vec3(SlidBy(door), 0.0f, 0.0f));
+        transform.position = door.hinge + transform.rotation * (door.panelOffset - glm::vec3(SlidBy(door, angle), 0.0f, 0.0f));
         return transform;
     }
-    const glm::quat rotation = door.flat ? door.flatTurn * glm::angleAxis(door.angle, glm::vec3(0.0f, 1.0f, 0.0f))
-                                         : glm::angleAxis(door.angle, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::quat rotation = door.flat ? door.flatTurn * glm::angleAxis(angle, glm::vec3(0.0f, 1.0f, 0.0f))
+                                         : glm::angleAxis(angle, glm::vec3(0.0f, 1.0f, 0.0f));
     Transform transform;
     transform.rotation = rotation;
     transform.position = door.hinge + rotation * door.panelOffset;
@@ -169,13 +169,13 @@ int WorldObjects::AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physi
     door.hinge = hinge;
     door.closedYaw = closedYaw;
     door.openYaw = openYaw;
-    door.angle = closedYaw;
+    door.angle = door.was = door.shown = door.put = closedYaw;
     door.target = closedYaw;
     // Hinge at one edge
     door.panelOffset = glm::vec3(panelSize.x * 0.5f, panelSize.y * 0.5f, 0.0f);
 
     // Drawn as its model, made to fit it across and up, or as the shape given
-    const Transform transform = DoorPanelTransform(door);
+    const Transform transform = DoorPanelTransform(door, door.angle);
     if (shape != nullptr)
     {
         door.entity = scene.CreateMeshEntity(name, transform, meshes.Upload(*shape, name + "_panel"), kHatchMaterial);
@@ -393,7 +393,7 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
                 Door& lying = m_doors[static_cast<size_t>(index)];
                 lying.flat = true;
                 lying.flatTurn = glm::angleAxis(door.flatYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
-                const Transform placed = DoorPanelTransform(lying);
+                const Transform placed = DoorPanelTransform(lying, lying.angle);
                 if (Transform* transform = scene.GetTransform(lying.entity))
                 {
                     *transform = placed;
@@ -803,40 +803,11 @@ void WorldObjects::FitAirlock(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
     const glm::vec3 along{std::cos(door.closedYaw), 0.0f, -std::sin(door.closedYaw)};
     const glm::vec3 normal{along.z, 0.0f, -along.x};
     constexpr float kHigh = 1.32f;
-    int stations = 0;
     for (int s = 0; s < 2; ++s)
     {
-        const glm::vec3 out = normal * (s == 0 ? 1.0f : -1.0f);
-        // Beside it, away from its hinge or the wall it slides into; or the other side, where there is no wall there
-        for (const float beside : {width + 0.36f, -0.36f})
+        const glm::vec3 side = normal * (s == 0 ? 1.0f : -1.0f);
+        const auto place = [&](const glm::vec3& face, const glm::vec3& out)
         {
-            if (beside < 0.0f && door.slides)
-            {
-                continue;
-            }
-            const glm::vec3 middle = door.hinge + along * beside + glm::vec3(0.0f, kHigh, 0.0f);
-            // The whole of its back on one wall, and nothing in front of it
-            bool fits = true;
-            glm::vec3 face{0.0f};
-            for (const glm::vec2 corner : {glm::vec2(0.0f, 0.0f), glm::vec2(-0.15f, -0.28f), glm::vec2(0.15f, -0.28f), glm::vec2(-0.12f, 0.74f), glm::vec2(0.12f, 0.74f)})
-            {
-                const glm::vec3 at = middle + along * corner.x + glm::vec3(0.0f, corner.y, 0.0f);
-                const RayHit wall = physics.RayCastStatic(at + out * 0.75f, -out, 0.75f);
-                if (!wall || glm::dot(wall.normal, out) < 0.7f)
-                {
-                    fits = false;
-                    break;
-                }
-                if (corner == glm::vec2(0.0f))
-                {
-                    face = wall.position;
-                }
-                fits = fits && std::abs(glm::dot(wall.position - face, out)) < 0.02f;
-            }
-            if (!fits)
-            {
-                continue;
-            }
             Station& station = door.stations[s];
             station.rest.position = face;
             station.rest.rotation = glm::angleAxis(std::atan2(-out.x, -out.z), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -877,16 +848,70 @@ void WorldObjects::FitAirlock(Scene& scene, MeshLibrary& meshes, PhysicsWorld& p
             interactable.range = 2.2f;
             interactable.boxMin = {-0.17f, -0.3f, -0.22f};
             interactable.boxMax = {0.17f, 0.3f, 0.02f};
+            interactable.faces = out;
             interactions.Register(interactable);
-            ++stations;
-            break;
+        };
+        // The whole of its back on one wall, and nothing in front of it
+        const auto onWall = [&](const glm::vec3& middle, const glm::vec3& out, glm::vec3& face)
+        {
+            const glm::vec3 level{out.z, 0.0f, -out.x};
+            for (const glm::vec2 corner : {glm::vec2(0.0f, 0.0f), glm::vec2(-0.15f, -0.28f), glm::vec2(0.15f, -0.28f), glm::vec2(-0.12f, 0.74f), glm::vec2(0.12f, 0.74f)})
+            {
+                const glm::vec3 at = middle + level * corner.x + glm::vec3(0.0f, corner.y, 0.0f);
+                const RayHit wall = physics.RayCastStatic(at + out * 0.75f, -out, 0.95f);
+                if (!wall || glm::dot(wall.normal, out) < 0.7f)
+                {
+                    return false;
+                }
+                if (corner == glm::vec2(0.0f))
+                {
+                    face = wall.position;
+                }
+                if (std::abs(glm::dot(wall.position - face, out)) >= 0.02f)
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        // Beside it, away from its hinge or the wall it slides into; or the other side, or a little further along
+        glm::vec3 face{0.0f};
+        bool placed = false;
+        for (const float beside : {width + 0.36f, -0.36f, width + 0.6f, -0.6f, width + 0.9f, -0.9f})
+        {
+            if (!placed && onWall(door.hinge + along * beside + glm::vec3(0.0f, kHigh, 0.0f), side, face))
+            {
+                place(face, side);
+                placed = true;
+            }
+        }
+        // Or on a wall that comes out by it
+        const glm::vec3 before = door.hinge + along * (width * 0.5f) + glm::vec3(0.0f, kHigh, 0.0f);
+        for (const float ahead : {0.5f, 0.8f, 1.1f})
+        {
+            for (const float way : {1.0f, -1.0f})
+            {
+                const RayHit wall = placed ? RayHit{} : physics.RayCastStatic(before + side * ahead, along * way, width * 0.5f + 1.3f);
+                if (wall && onWall(wall.position, along * -way, face))
+                {
+                    place(face, along * -way);
+                    placed = true;
+                }
+            }
+        }
+        if (!placed)
+        {
+            // Or on a post of its own
+            const glm::vec3 at = door.hinge + along * (width + 0.4f) + side * 0.42f;
+            Transform post;
+            post.position = at + glm::vec3(0.0f, 1.03f, 0.0f) - side * 0.045f;
+            post.rotation = glm::angleAxis(std::atan2(-side.x, -side.z), glm::vec3(0.0f, 1.0f, 0.0f));
+            place(at + glm::vec3(0.0f, kHigh, 0.0f), side);
+            door.stations[s].parts.push_back(scene.CreateMeshEntity("airlock_post", post, meshes.Upload(Primitives::Box({0.3f, 2.06f, 0.09f}), "airlock_post"), Material::Metal({0.24f, 0.25f, 0.26f}, 0.5f)));
         }
     }
-    // Worked by its levers, not by hand, where there is one on each side
-    if (stations == 2)
-    {
-        interactions.Unregister(door.entity);
-    }
+    // Worked by its levers, not by hand
+    interactions.Unregister(door.entity);
 }
 
 void WorldObjects::FitChamber(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, int inner, int outer, float width)
@@ -1022,12 +1047,49 @@ void WorldObjects::UpdateAirlocks(Scene& scene, InteractionSystem& interactions,
     }
 }
 
+void WorldObjects::Show(Scene& scene, float share)
+{
+    for (Door& door : m_doors)
+    {
+        const float angle = glm::mix(door.was, door.angle, share);
+        if (angle == door.shown)
+        {
+            continue;
+        }
+        door.shown = angle;
+        const Transform transform = DoorPanelTransform(door, angle);
+        if (Transform* panel = scene.GetTransform(door.entity))
+        {
+            *panel = transform;
+        }
+        for (const Entity part : door.parts)
+        {
+            if (Transform* piece = scene.GetTransform(part))
+            {
+                *piece = transform;
+            }
+        }
+    }
+    for (size_t i = 0; i < m_pickups.size(); ++i)
+    {
+        const Pickup& pickup = m_pickups[i];
+        if (pickup.alive && pickup.moving)
+        {
+            Transform at = pickup.now;
+            at.position = glm::mix(pickup.was.position, pickup.now.position, share);
+            at.rotation = glm::slerp(pickup.was.rotation, pickup.now.rotation, share);
+            ShowPickup(scene, static_cast<int>(i), at);
+        }
+    }
+}
+
 void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions,
                           float dt)
 {
     UpdateAirlocks(scene, interactions, dt);
     for (Door& door : m_doors)
     {
+        door.was = door.angle;
         if (door.IsMoving())
         {
             // A heavy door
@@ -1041,21 +1103,13 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
             }
         }
 
-        const Transform transform = DoorPanelTransform(door);
-        if (Transform* sceneTransform = scene.GetTransform(door.entity))
+        // Left alone once it has stood a while
+        door.still = door.angle == door.put ? std::min(door.still + 1, 3) : 0;
+        door.put = door.angle;
+        if (door.still < 3)
         {
-            *sceneTransform = transform;
+            physics.MoveKinematic(door.body, DoorBodyTransform(door), dt);
         }
-        for (const Entity part : door.parts)
-        {
-            if (Transform* sceneTransform = scene.GetTransform(part))
-            {
-                *sceneTransform = transform;
-            }
-        }
-        // In the lamps' shadows as it swings too
-
-        physics.MoveKinematic(door.body, DoorBodyTransform(door), dt);
     }
 
     // Crate lids
@@ -1092,6 +1146,9 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
     {
         if (!pickup.alive || !pickup.body.IsValid() || (!physics.IsActive(pickup.body) && pickup.slide < 0.0f))
         {
+            // Drawn where it came to rest, then left alone
+            pickup.moving = pickup.moving && (pickup.was.position != pickup.now.position || pickup.was.rotation != pickup.now.rotation);
+            pickup.was = pickup.now;
             continue;
         }
         if (pickup.slide >= 0.0f)
@@ -1104,7 +1161,9 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
             physics.SetTransform(pickup.body, slid);
         }
         const Transform body = physics.GetTransform(pickup.body);
-        ShowPickup(scene, static_cast<int>(&pickup - m_pickups.data()), body);
+        pickup.was = pickup.moving ? pickup.now : body;
+        pickup.now = body;
+        pickup.moving = true;
 
         // Anything that has fallen out of the level is gone
         if (body.position.y < -25.0f)
@@ -1122,7 +1181,7 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
             // A pressure door slid away into its wall
             if (door.slides)
             {
-                interactable->focusOffset = glm::vec3(SlidBy(door), 0.0f, 0.0f);
+                interactable->focusOffset = glm::vec3(SlidBy(door, door.angle), 0.0f, 0.0f);
             }
         }
     }

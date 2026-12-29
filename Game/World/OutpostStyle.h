@@ -11,6 +11,7 @@ struct OutpostStyle
     bool mark = false;
     bool standard = false;
     bool abandoned = false;
+    bool station = false; // out in space (StationPort)
     float lit = 1.0f;
     std::string operations = "OPERATIONS";
     std::vector<std::string> blocks{"STORAGE", "WORKSHOP", "CREW QUARTERS", "MAINTENANCE", "POWER"};

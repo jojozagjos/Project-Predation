@@ -16,6 +16,7 @@ uniform vec4 u_planetBehind;
 uniform vec4 u_planetBehindFog;
 uniform mat4 u_planetFarTurn;
 uniform vec4 u_planetFar[7];     // the land past a site's rim
+uniform vec4 u_planetTowns[4]; // where people have lights on: which way, and how bright
 uniform vec4 u_planetWeather[16]; // over parts of it: which way and how much, then its colour and how wide, below nothing for a storm
 uniform vec4 u_planetSite;
 uniform vec4 u_planetSiteColor;
@@ -201,6 +202,9 @@ void main()
 		float thick = clamp(u_planetE.w, 0.0, 1.5);
 		// Its colour
 		vec3 tint = mix(u_planetE.rgb, vec3_splat(dot(u_planetE.rgb, vec3(0.3, 0.5, 0.2))) * 1.2, 0.12 * exp(-above * 10.0));
+		// Orange low down where the day ends, blue over it
+		float ends = exp(-(sun + 0.02) * (sun + 0.02) / 0.022) * clamp(thick * 1.4, 0.0, 1.0);
+		tint = mix(tint, vec3(1.0, 0.46, 0.17) * max(max(tint.r, tint.g), tint.b) * 1.15, ends * 0.85 * exp(-above * 4.5));
 		// Not so bright it is washed out white
 		vec3 starlight = mix(vec3_splat(dot(u_planetLightColor.rgb, vec3(0.3, 0.5, 0.2))), u_planetLightColor.rgb, 0.5);
 		vec3 colour = tint * starlight * u_planetLight.w * density * lit * (0.2 + 0.3 * min(thick, 1.0));
@@ -209,16 +213,31 @@ void main()
 	}
 	if (mode > 2.5 && mode < 3.5)
 	{
-		// Rings: banded across their width, thin at both edges, lit from whichever side the star is on
+		// Rings: banded across their width, lit from whichever side the star is on
 		float t = v_texcoord0.x;
-		// Their bands evened out where more of them fall in a pixel than it can show
-		float across = abs(dFdx(t * 46.0)) + abs(dFdy(t * 46.0));
-		float bands = mix(PlanetFbm(vec3(t * 46.0, u_planetMode.y, 0.5)), 0.5, smoothstep(0.3, 1.2, across));
+		float apart = abs(dFdx(t)) + abs(dFdy(t));
+		float thick = PlanetRingThick(t, u_planetMode.y, apart);
 		vec3 N = normalize(v_normal);
+		vec3 L = normalize(u_planetLight.xyz);
 		float edgeOn = smoothstep(0.02, 0.12, abs(dot(N, V)));
-		float alpha = smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.92, t) * (0.25 + 0.6 * bands) * edgeOn;
-		float lit = abs(dot(N, normalize(u_planetLight.xyz))) * 0.75 + 0.25;
-		vec3 colour = u_planetE.rgb * lit * u_planetLight.w * u_planetLightColor.rgb;
+		float alpha = thick * 0.92 * edgeOn;
+		// Seen from the side away from the star only what comes through: the thin parts bright, the thick dark
+		float up = dot(N, L);
+		float over = up * dot(N, V) > 0.0 ? 1.0 : 0.0;
+		float through = mix(1.0 - thick * 0.75, 0.55 + 0.45 * thick, over);
+		// Ice throws light on past it
+		float past = pow(max(dot(-V, L), 0.0), 8.0) * (1.0 - thick * 0.6);
+		float lit = (abs(up) * 0.7 + 0.3) * through + past * 0.9;
+		// In the planet's own shadow
+		if (u_planetRingPole.w > 0.0)
+		{
+			vec3 from = (v_worldPos - u_planetRingPole.xyz) / u_planetRingPole.w;
+			float along = dot(from, L);
+			float clear = length(from - L * along);
+			lit *= mix(1.0, smoothstep(0.97, 1.03, clear), step(along, 0.0)) * 0.98 + 0.02;
+		}
+		float hue = PlanetNoise(vec3(t * 11.0, u_planetMode.y, 12.5));
+		vec3 colour = u_planetE.rgb * mix(vec3(0.8, 0.74, 0.68), vec3(1.12, 1.1, 1.08), hue) * lit * u_planetLight.w * u_planetLightColor.rgb;
 		gl_FragColor = vec4(Develop(colour), alpha);
 		return;
 	}
@@ -359,8 +378,10 @@ void main()
 #else
 			float wisps = PlanetFbmN(cloudAt * 24.0 + offset * 3.0, 4) * 0.7 + PlanetFbmN(cloudAt * 70.0 + offset, 2) * 0.3;
 #endif
-			float broken = clamp(surface.w + (wisps - 0.5) * 0.5 * (1.0 - abs(surface.w * 2.0 - 1.0) * 0.5), 0.0, 1.0);
-			surface.w = mix(surface.w, smoothstep(0.2, 0.8, broken), close);
+			float broken = clamp(surface.w + (wisps - 0.5) * 0.9 * (1.0 - abs(surface.w * 2.0 - 1.0) * 0.5), 0.0, 1.0);
+			// Thin and streaked where it is not deep, the ground showing through it
+			float streaks = PlanetFbmN(cloudAt * vec3(34.0, 90.0, 34.0) + offset * 1.3 + vec3_splat(wisps * 3.0), 4);
+			surface.w = mix(surface.w, smoothstep(0.12, 1.0, broken) * mix(0.45 + 0.75 * streaks, 1.0, smoothstep(0.7, 1.0, broken)), close);
 			// Nearer still
 			float cloudFoot = length(fwidth(n));
 			float nearK = 1.0 - smoothstep(0.1, 0.45, 260.0 * cloudFoot);
@@ -384,7 +405,7 @@ void main()
 				vec3 puffSunAt = normalize(cloudAt + sunward * 0.005);
 				float puff = PlanetFbmN(cloudAt * 55.0 + offset * 2.0, 3);
 				float puffSun = PlanetFbmN(puffSunAt * 55.0 + offset * 2.0, 3);
-				billows = clamp((puffSun - puff) * 1.8, -0.25, 0.25) * close * heaped * smoothstep(0.1, 0.6, surface.w);
+				billows = clamp((puffSun - puff) * 0.8, -0.12, 0.12) * close * heaped * smoothstep(0.1, 0.6, surface.w);
 			}
 			float rough = PlanetFbmN(n * 240.0 + offset * 0.5, 3) - 0.5;
 			bumped = normalize(bumped + (t1 * rough - t2 * rough * 0.6) * 0.12 * close * (1.0 - sea));
@@ -491,20 +512,24 @@ void main()
 			float across = (r - u_planetRingSize.x) / max(u_planetRingSize.y - u_planetRingSize.x, 1.0e-3);
 			if (across > 0.0 && across < 1.0)
 			{
-				float bands = PlanetFbm(vec3(across * 46.0, u_planetRingSize.z, 0.5));
-				float thick = smoothstep(0.0, 0.06, across) * smoothstep(1.0, 0.92, across) * (0.25 + 0.6 * bands);
-				lit *= 1.0 - 0.85 * thick;
+				lit *= 1.0 - 0.88 * PlanetRingThick(across, u_planetRingSize.z, fwidth(across));
 			}
 		}
 	}
 	vec3 bumpedN = normalize(N + (bumped - n));
-	float relief = clamp(1.0 + (dot(bumpedN, L) - facing) * 1.8, 0.5, 1.45);
+	// The lower its sun the longer the shade of its mountains
+	float low = 1.0 - smoothstep(0.05, 0.55, facing);
+	float relief = clamp(1.0 + (dot(bumpedN, L) - facing) * mix(2.0, 5.5, low), mix(0.5, 0.22, low), mix(1.45, 2.0, low));
 	vec3 albedo = mix(surface.rgb * relief * cloudShadow, cloudColour * cloudRelief, surface.w);
 	vec3 light = u_planetLightColor.rgb * u_planetLight.w;
 	// A little light on the night side
 	float litCloud = smoothstep(-0.2, 0.25, facing) * fall;
-	vec3 colour = albedo * (mix(lit, litCloud, surface.w) * light + vec3_splat(0.05));
-	// The air over the day side
+	// Red in the last of its day, as far as it has air
+	float dusk = (1.0 - smoothstep(-0.02, 0.3, facing)) * clamp(u_planetE.w * 1.6, 0.0, 1.0) * (1.0 - siteNear);
+	vec3 low_ = mix(vec3_splat(1.0), vec3(1.25, 0.62, 0.34), dusk);
+	vec3 colour = albedo * (mix(lit, litCloud, surface.w) * light * low_ + vec3_splat(0.05));
+	// The air over the day side, a thin blue veil over all of it and thicker towards its edge
+	colour = mix(colour, u_planetE.rgb * light * 0.4, clamp(u_planetE.w, 0.0, 1.0) * 0.13 * lit * (1.0 - siteNear));
 	colour = mix(colour, u_planetE.rgb * light * 0.55, clamp(u_planetE.w, 0.0, 1.0) * pow(1.0 - max(dot(N, V), 0.0), 2.0) * 0.35 * lit * (1.0 - siteNear));
 	// A stormy world's storms flickering with lightning, seen from space on its night side
 	float storms = clamp(-u_planetD.w, 0.0, 1.0);
@@ -526,15 +551,30 @@ void main()
 		float cloudy = smoothstep(0.35, 0.75, PlanetFbm(n * 40.0 + vec3_splat(u_planetMode.y)) + surface.w * 0.3);
 		colour += vec3(0.7, 0.75, 1.0) * flash * cloudy * smoothstep(0.4, 0.8, surface.w) * (1.0 - lit) * 1.2;
 	}
+	// The lights of where people live
+	float townNight = (1.0 - smoothstep(-0.12, 0.08, facing)) * (1.0 - 0.75 * surface.w) * (1.0 - siteNear);
+	float townGrain = step(0.72, PlanetHash(floor(n * 900.0))) * 0.8;
+	float towns = 0.0;
+	LOOP
+	for (int k = 0; k < 4; ++k)
+	{
+		vec3 off = n - u_planetTowns[k].xyz;
+		float apart = dot(off, off);
+		towns += (exp(-apart * 26000.0) * 1.4 + exp(-apart * 3600.0) * townGrain + 0.08 / (1.0 + apart * 9000.0) * step(apart, 0.004)) * u_planetTowns[k].w;
+	}
+	colour += vec3(1.0, 0.72, 0.4) * towns * townNight;
 	// The sun off open water
 	float mirror = max(dot(reflect(-L, N), V), 0.0);
 	float open = sea * (1.0 - surface.w) * step(0.0, facing);
-	float glint = (pow(mirror, 400.0) * 3.0 + pow(mirror, 40.0) * 0.55 + pow(mirror, 8.0) * 0.07) * open;
+	// Smooth water and ruffled, by where the wind is
+	float ruffled = open > 0.001 && mirror > 0.6 ? PlanetFbmN(n * 24.0 + vec3_splat(u_planetMode.y), 3) : 0.5;
+	float glint = (pow(mirror, mix(620.0, 180.0, ruffled)) * 3.4 + pow(mirror, mix(70.0, 26.0, ruffled)) * 0.75 * (0.5 + ruffled) + pow(mirror, 8.0) * 0.07) * open;
 	colour += u_planetE.rgb * light * lit * open * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.35;
 	colour += light * glint * mix(0.6, 0.25, map);
 	// The air at the edge, on the lit side and a little past it
 	float edge = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-	colour += u_planetE.rgb * u_planetE.w * edge * (smoothstep(-0.3, 0.3, facing) + 0.02) * light * 0.9 * (1.0 - siteNear);
+	vec3 rimAir = mix(u_planetE.rgb, vec3(1.0, 0.46, 0.17) * max(max(u_planetE.r, u_planetE.g), u_planetE.b), 0.8 * exp(-(facing + 0.02) * (facing + 0.02) / 0.022) * clamp(u_planetE.w * 1.4, 0.0, 1.0));
+	colour += rimAir * u_planetE.w * edge * (smoothstep(-0.3, 0.3, facing) + 0.02) * light * 0.9 * (1.0 - siteNear);
 #ifdef PLANET_BEHIND
 	float siteAmount = clamp(u_planetBehindFog.w, 0.0, 1.0) * max(siteNear, clamp(u_planetBehind.z, 0.0, 1.0));
 	vec4 behind = RoundSite(v_worldPos, L, siteAmount);

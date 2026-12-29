@@ -80,6 +80,12 @@ std::string PredationGame::WorldName(uint64_t system, int body)
     {
         return std::string();
     }
+    if (world->kind == BodyKind::Station)
+    {
+        // By which planet, or only which star
+        const Body* planet = found->Find(world->parent);
+        return planet == nullptr ? found->name : system == m_campaign.system ? planet->name : planet->name + ", " + found->name;
+    }
     return system == m_campaign.system ? world->name : world->name + ", " + found->name;
 }
 
@@ -183,12 +189,12 @@ bool PredationGame::PickArea(uint64_t& system, int& body, int& region, bool forL
         const size_t first = candidates.size();
         for (const Body& world : at->bodies)
         {
-            if (!world.Landable())
-            {
-                continue;
-            }
             for (int r = 0; r < static_cast<int>(world.regions.size()); ++r)
             {
+                if (!RegionLandable(world, r))
+                {
+                    continue;
+                }
                 const LandingRegion& area = world.regions[static_cast<size_t>(r)];
                 const std::string key = CampaignState::RegionKey(id, world.index, r);
                 const auto changes = m_campaign.regionChanges.find(key);
@@ -305,6 +311,17 @@ void PredationGame::UpdateContracts(float dt)
     }
     // Offers nobody took up are taken down, and those long over forgotten
     if (Contracts::Clear(m_campaign))
+    {
+        m_terminalDirty = true;
+        CampaignChanged();
+    }
+    // One for a place there is not any more
+    if (std::erase_if(m_campaign.contracts, [this](const CampaignState::Contract& contract)
+                      {
+                          const StarSystem* system = contract.Closed() ? nullptr : m_universe.System(contract.system);
+                          const Body* world = system != nullptr ? system->Find(contract.body) : nullptr;
+                          return system != nullptr && (world == nullptr || contract.region >= static_cast<int>(world->regions.size()));
+                      }) > 0)
     {
         m_terminalDirty = true;
         CampaignChanged();
@@ -642,7 +659,8 @@ std::pair<std::string, std::string> PredationGame::Journey(uint64_t system, int 
     {
         return {far, "OUT OF RANGE"};
     }
-    return {far, time(Travel::InterstellarSeconds(away, drive) + Travel::Seconds(to->bodies[static_cast<size_t>(body)].orbit, drive))};
+    const Body& at = to->bodies[static_cast<size_t>(body)];
+    return {far, time(Travel::InterstellarSeconds(away, drive) + Travel::Seconds(at.parent >= 0 ? to->bodies[static_cast<size_t>(at.parent)].orbit : at.orbit, drive))};
 }
 
 ShipTerminal::Words PredationGame::TerminalWords()
@@ -1160,6 +1178,10 @@ void PredationGame::UpdateShuttleScreens(float dt)
         int y = 72;
         for (const std::string& row : {stats.localTime, stats.temperature, stats.wind, stats.visibility})
         {
+            if (row.empty())
+            {
+                continue;
+            }
             canvas.Text(10, y, up(row).substr(0, 24).c_str(), ink, 2);
             y += 18;
         }
@@ -1194,9 +1216,15 @@ void PredationGame::UpdateShuttleScreens(float dt)
     }
     row(which == 0 ? "CREW SEATED" : "CREW ABOARD", std::to_string(counted) + " OF " + std::to_string(everybody), counted == everybody ? good : amber);
     const std::string flight = m_cine.Active() ? m_cine.Playing().name : std::string();
-    if (flight == "ship_launch" || flight.starts_with("surface_") || flight == "ship_docking")
+    if (flight.starts_with("ship_launch") || flight.starts_with("surface_") || flight.starts_with("ship_docking"))
     {
-        row("FLIGHT", flight.starts_with("surface_extraction") ? "CLIMBING" : flight == "ship_docking" ? "DOCKING" : which == 0 && m_cine.Time() < 12.0f ? "LAUNCHING" : "DESCENDING", good);
+        const bool alongside = flight == "surface_insertion_hull" && m_facility.Plan().hull.ship != nullptr;
+        row("FLIGHT", alongside ? "ALONGSIDE"
+                      : flight.starts_with("ship_docking") || flight == "surface_insertion_hull" ? "DOCKING"
+                      : flight.starts_with("surface_extraction") ? (flight.ends_with("_hull") ? "LEAVING" : "CLIMBING")
+                      : which == 0 && m_cine.Time() < 12.0f      ? "LAUNCHING"
+                      : flight.ends_with("_hull")                ? "CROSSING"
+                                                                 : "DESCENDING", good);
     }
     else if (which == 1)
     {
@@ -1227,7 +1255,7 @@ void PredationGame::DrawMissionPanel()
     ImGui::PushTextWrapPos(0.0f);
     static const char* const kStageNames[] = {"none", "find", "working", "carry", "over"};
     static const char* const kKindNames[] = {"download", "restore", "survey", "signal", "activate", "revive", "explore"};
-    static const char* const kSiteKindNames[] = {"facility", "station", "survey", "wreck", "signal"};
+    static const char* const kSiteKindNames[] = {"facility", "station", "survey", "wreck", "signal", "hulk", "drifter", "freighter"};
     static const char* const kDeviceNames[] = {"none", "board", "console", "transmitter", "ship terminal", "keypad", "note", "fuse box", "cabinet",
                                               "rack", "donor", "filler", "pump", "valves", "beacon", "workshop", "drill", "stores", "shipyard", "fabricator", "laboratory",
                                               "marker 1", "marker 2", "marker 3", "marker 4", "marker 5", "marker 6", "cold case"};

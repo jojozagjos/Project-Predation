@@ -29,6 +29,9 @@ void Join(ModelAsset& model);
 ModelAsset Posed(const ModelAsset& model, const std::string& clip, float time);
 // The model by name, from its file or made here
 std::shared_ptr<ModelAsset> Load(const std::string& name);
+// A part's material, in a colour; and whether two are drawn alike
+Material MaterialOf(const ModelPart& part, const glm::vec3& colour);
+bool SameMaterial(const Material& a, const Material& b);
 } // namespace Vehicles
 
 // The shuttle's one door, as its model and Vehicles::Load have it
@@ -66,8 +69,12 @@ public:
     bool PartSolid(const std::string& name) const;
     // Out of sight altogether, or back
     void SetHidden(Scene& scene, bool hidden);
+    // How wide it shades the ground from the sky, about a place (MeshRenderer::skyWidth)
+    void SetSkyShade(Scene& scene, const glm::vec3& about, float width);
     bool Hidden() const { return m_hidden; }
     // Its parts whose names begin so, out of sight however it is shown after
+    // Not to be seen yet, whatever else has it shown (MeshRenderer::held)
+    void SetHeld(Scene& scene, bool held);
     void SetPartsHidden(Scene& scene, const std::string& prefix, bool hidden);
 
     // Its parts whose names begin so, this far down out of the rest when next shown (the feet of its legs)
@@ -102,8 +109,8 @@ public:
     void SetFarShadow(Scene& scene, bool cast);
     // How much it has been out in the weather (Material::weathering), on every part of it
     void SetWeathering(Scene& scene, float weathering);
-    // How hard the air goes back over its glass (Material::rushing)
-    void SetRushing(Scene& scene, float rushing);
+    // What is on its glass carried along it (Material::slid)
+    void SetSliding(Scene& scene, const glm::vec3& slid, const glm::vec3& slides);
     // Every part the model has in one colour, in another
     void Repaint(Scene& scene, const glm::vec3& from, const glm::vec3& to);
     // Its box, where it rests

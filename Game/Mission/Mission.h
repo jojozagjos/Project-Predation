@@ -114,6 +114,8 @@ struct MissionPlan
     float donorYaw = 0.0f;
     // A plant to get running (Activate) as a chain
     bool chain = false;
+    // In space, its console starting other things
+    bool hull = false;
     glm::vec3 fuelCan{0.0f};
     glm::vec3 filler{0.0f};
     float fillerYaw = 0.0f;
@@ -149,6 +151,8 @@ struct MissionPlan
     float downloadSeconds = 45.0f;
     // Down a cave
     int cave = -1;
+    // On a stand of its own, not on a bench
+    bool stand = false;
     // The terminal secured
     uint16_t code = 0;
     glm::vec3 clue{0.0f};

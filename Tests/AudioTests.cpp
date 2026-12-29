@@ -220,7 +220,7 @@ TEST_CASE("A voice that moves does not click", "[audio]")
 
     std::vector<float> out(512 * 2, 0.0f);
     audio.Mix(out.data(), 512);
-    float previous = out[0];
+    float previous = out[out.size() - 2];
     float worst = 0.0f;
 
     // Flung across the listener, ten metres a buffer
@@ -239,6 +239,67 @@ TEST_CASE("A voice that moves does not click", "[audio]")
     INFO("the biggest step between two samples was " << worst);
     // The gain is allowed to cross its whole range in about eight milliseconds
     CHECK(worst < 0.01f);
+}
+
+TEST_CASE("A loop whose ends do not meet goes round without a click, and a loud moment is not torn", "[audio]")
+{
+    const auto roughest = [](AudioEngine& audio, int buffers)
+    {
+        std::vector<float> out(256 * 2, 0.0f);
+        float was[2] = {0.0f, 0.0f};
+        float worst = 0.0f;
+        for (int b = 0; b < buffers; ++b)
+        {
+            audio.Mix(out.data(), 256);
+            for (size_t i = 0; i < 256; ++i)
+            {
+                const float at = out[i * 2];
+                worst = std::max(worst, b > 2 ? std::abs(at - 2.0f * was[0] + was[1]) : 0.0f);
+                was[1] = was[0];
+                was[0] = at;
+            }
+        }
+        return worst;
+    };
+    AudioEngine::PlayDesc desc;
+    desc.positioned = false;
+    desc.loop = true;
+    // Two and a quarter times round, so it ends far from where it begins
+    SoundData uneven;
+    uneven.sampleRate = kRate;
+    for (int i = 0; i < kRate / 4; ++i)
+    {
+        uneven.samples.push_back(0.5f * std::sin(static_cast<float>(i) * 9.0f * 2.0f * 3.14159265f / static_cast<float>(kRate)));
+    }
+    {
+        AudioEngine audio;
+        audio.SetRoom({0.4f, 0.5f, 0.0f});
+        desc.sound = audio.Add("uneven", uneven);
+        REQUIRE(audio.Play(desc) != kInvalidVoice);
+        CHECK(roughest(audio, 600) < 0.004f);
+        // Held and let go again
+        audio.SetWorldHeld(true);
+        CHECK(roughest(audio, 40) < 0.004f);
+        audio.SetWorldHeld(false);
+        CHECK(roughest(audio, 40) < 0.004f);
+    }
+    {
+        AudioEngine audio;
+        audio.SetRoom({0.4f, 0.5f, 0.0f});
+        SoundData low;
+        low.sampleRate = kRate;
+        for (int i = 0; i < kRate; ++i)
+        {
+            low.samples.push_back(0.9f * std::sin(static_cast<float>(i) * 60.0f * 2.0f * 3.14159265f / static_cast<float>(kRate)));
+        }
+        desc.sound = audio.Add("low", low);
+        for (int i = 0; i < 6; ++i)
+        {
+            REQUIRE(audio.Play(desc) != kInvalidVoice);
+        }
+        CHECK(roughest(audio, 200) < 0.004f);
+        CHECK(audio.GetStats().clipped > 0);
+    }
 }
 
 TEST_CASE("The same recipe always makes the same sound", "[audio]")
@@ -580,10 +641,11 @@ TEST_CASE("A stream plays what has arrived and waits for the rest", "[audio][str
     const auto lead = static_cast<size_t>(AudioEngine::kStreamLeadSeconds * 48000.0f);
     std::vector<float> speech(lead, 0.5f);
     mixer.PushStream(stream, speech.data(), speech.size());
-    std::fill(out.begin(), out.end(), 0.0f);
     mixer.Mix(out.data(), 64);
-    CHECK(out[0] > 0.0f);
-    CHECK(out[2 * 20] > 0.0f);
+    std::vector<float> after(AudioEngine::kLookAhead * 2, 0.0f);
+    mixer.Mix(after.data(), static_cast<int>(AudioEngine::kLookAhead));
+    CHECK(after[2 * (AudioEngine::kLookAhead - 64) + 2] > 0.0f);
+    CHECK(after[2 * (AudioEngine::kLookAhead - 44)] > 0.0f);
     CHECK(mixer.IsPlaying(voice));
 
     // What was played is not kept
@@ -625,9 +687,9 @@ TEST_CASE("A closed stream finishes what it has and then ends", "[audio][stream]
     // Closing does not cut anybody off mid-word
     CHECK(mixer.IsPlaying(voice));
 
-    std::vector<float> out(64 * 2, 0.0f);
-    mixer.Mix(out.data(), 64);
-    CHECK(out[0] > 0.0f);
+    std::vector<float> out((AudioEngine::kLookAhead + 16) * 2, 0.0f);
+    mixer.Mix(out.data(), static_cast<int>(AudioEngine::kLookAhead + 16));
+    CHECK(out[2 * (AudioEngine::kLookAhead + 2)] > 0.0f);
     CHECK_FALSE(mixer.IsPlaying(voice));
 }
 

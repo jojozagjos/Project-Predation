@@ -150,6 +150,12 @@ struct RegionKindDef : TraitEntry
     // Whether one is on the charts before anybody has been (otherwise it is found)
     bool charted = false;
     bool ship = false;
+    // Out in space by itself, a body of its own
+    bool space = false;
+    // Of those: how likely a system has one, how likely where people live, how many every home system has, and how many keep by a planet
+    glm::vec2 chance{0.0f};
+    int atHome = 0;
+    float near = 0.0f;
     // What it is called on the charts
     std::vector<std::string> designations;
     // What the orbit scan marks it as, and its one-line read
@@ -248,7 +254,8 @@ struct LandingRegion
 enum class BodyKind : uint8_t
 {
     Planet,
-    Moon
+    Moon,
+    Station // or a ship adrift: round its star, or keeping by a planet (its parent)
 };
 
 // A planet or a moon
@@ -291,8 +298,34 @@ struct Body
     glm::vec3 ringColor{0.7f, 0.66f, 0.6f};
     std::vector<LandingRegion> regions;
 
-    bool Landable() const { return !gas; }
+    bool Landable() const { return !gas && kind != BodyKind::Station; }
     bool HasSpecial(const std::string& id) const;
+};
+
+// The one great thing to be seen far off from some systems. Only to look at
+struct SkySight
+{
+    // As sky_sights.sh numbers them
+    enum class Kind : uint8_t
+    {
+        None,
+        BlackHole,
+        Pulsar,
+        Shell, // a burst star's
+        Galaxy,
+        Cluster
+    };
+    static constexpr int kKinds = 6;
+    static const char* Name(Kind kind);
+    // Of a system by its seed
+    static SkySight Of(uint64_t seed);
+    static SkySight Make(Kind kind, uint64_t seed);
+
+    Kind kind = Kind::None;
+    glm::vec3 towards{0.0f, 0.0f, -1.0f}; // among the stars
+    float size = 0.0f;                     // radians
+    float turn = 0.0f;
+    float own = 0.0f;
 };
 
 struct StarSystem

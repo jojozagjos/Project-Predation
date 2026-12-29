@@ -2924,6 +2924,48 @@ void SkinVertices(const CreatureSkin& skin, const std::vector<glm::mat4>& skinni
     SkinMesh(skin.mesh, skin.weights, skinning, out, bounds);
 }
 
+void SkinRange(const MeshData& mesh, const std::vector<SkinWeights>& skinWeights, const std::vector<glm::mat4>& skinning, const glm::vec3& origin,
+               size_t first, size_t count, MeshVertex* out, AABB& box)
+{
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(-std::numeric_limits<float>::max());
+    for (size_t v = first; v < first + count; ++v)
+    {
+        const MeshVertex& source = mesh.vertices[v];
+        const SkinWeights& weights = skinWeights[v];
+        // Its three rows are all it takes
+        const glm::mat4& own = skinning[weights.bone[0]];
+        const float by = weights.weight[0];
+        glm::vec3 x = glm::vec3(own[0]) * by;
+        glm::vec3 y = glm::vec3(own[1]) * by;
+        glm::vec3 z = glm::vec3(own[2]) * by;
+        glm::vec3 w = glm::vec3(own[3]) * by;
+        for (size_t k = 1; k < 4; ++k)
+        {
+            if (const float more = weights.weight[k]; more > 0.0f)
+            {
+                const glm::mat4& other = skinning[weights.bone[k]];
+                x += glm::vec3(other[0]) * more;
+                y += glm::vec3(other[1]) * more;
+                z += glm::vec3(other[2]) * more;
+                w += glm::vec3(other[3]) * more;
+            }
+        }
+        MeshVertex& vertex = out[v];
+        const glm::vec3& p = source.position;
+        const glm::vec3& n = source.normal;
+        vertex.position = x * p.x + y * p.y + z * p.z + w - origin;
+        const glm::vec3 normal = x * n.x + y * n.y + z * n.z;
+        const float length = glm::length(normal);
+        vertex.normal = length > 1e-8f ? normal / length : n;
+        vertex.uv = source.uv;
+        vertex.color = source.color;
+        lo = glm::min(lo, vertex.position);
+        hi = glm::max(hi, vertex.position);
+    }
+    box = {lo, hi};
+}
+
 void SkinMesh(const MeshData& mesh, const std::vector<SkinWeights>& skinWeights, const std::vector<glm::mat4>& skinning,
               std::vector<MeshVertex>& out, AABB& bounds)
 {
@@ -2935,32 +2977,8 @@ void SkinMesh(const MeshData& mesh, const std::vector<SkinWeights>& skinWeights,
     std::vector<AABB> boxes(jobs);
     const auto skin = [&](int job)
     {
-        glm::vec3 lo(std::numeric_limits<float>::max());
-        glm::vec3 hi(-std::numeric_limits<float>::max());
         const size_t first = static_cast<size_t>(job) * kAtOnce;
-        for (size_t v = first; v < std::min(first + kAtOnce, count); ++v)
-        {
-            const MeshVertex& source = mesh.vertices[v];
-            const SkinWeights& weights = skinWeights[v];
-            glm::mat4 blended = skinning[weights.bone[0]] * weights.weight[0];
-            for (size_t k = 1; k < 4; ++k)
-            {
-                if (weights.weight[k] > 0.0f)
-                {
-                    blended += skinning[weights.bone[k]] * weights.weight[k];
-                }
-            }
-            MeshVertex& vertex = out[v];
-            vertex.position = glm::vec3(blended * glm::vec4(source.position, 1.0f));
-            const glm::vec3 normal = glm::mat3(blended) * source.normal;
-            const float length = glm::length(normal);
-            vertex.normal = length > 1e-8f ? normal / length : source.normal;
-            vertex.uv = source.uv;
-            vertex.color = source.color;
-            lo = glm::min(lo, vertex.position);
-            hi = glm::max(hi, vertex.position);
-        }
-        boxes[static_cast<size_t>(job)] = {lo, hi};
+        SkinRange(mesh, skinWeights, skinning, glm::vec3(0.0f), first, std::min(kAtOnce, count - first), out.data(), boxes[static_cast<size_t>(job)]);
     };
     if (jobs > 1)
     {

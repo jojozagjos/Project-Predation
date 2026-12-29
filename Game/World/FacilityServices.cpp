@@ -611,13 +611,13 @@ struct Fitter
             constexpr float kHalf = 0.45f;
             constexpr float kBar = 0.07f;
             Box(Kind::Steel, middle + glm::vec3(-kHalf - kBar, 0.0f, -kHalf - kBar) + glm::vec3(0.0f, ceiling - middle.y - 0.03f, 0.0f),
-                middle + glm::vec3(kHalf + kBar, ceiling - middle.y + 0.005f, -kHalf));
+                middle + glm::vec3(kHalf + kBar, ceiling - middle.y, -kHalf));
             Box(Kind::Steel, middle + glm::vec3(-kHalf - kBar, ceiling - middle.y - 0.03f, kHalf),
-                middle + glm::vec3(kHalf + kBar, ceiling - middle.y + 0.005f, kHalf + kBar));
+                middle + glm::vec3(kHalf + kBar, ceiling - middle.y, kHalf + kBar));
             Box(Kind::Steel, middle + glm::vec3(-kHalf - kBar, ceiling - middle.y - 0.03f, -kHalf),
-                middle + glm::vec3(-kHalf, ceiling - middle.y + 0.005f, kHalf));
+                middle + glm::vec3(-kHalf, ceiling - middle.y, kHalf));
             Box(Kind::Steel, middle + glm::vec3(kHalf, ceiling - middle.y - 0.03f, -kHalf),
-                middle + glm::vec3(kHalf + kBar, ceiling - middle.y + 0.005f, kHalf));
+                middle + glm::vec3(kHalf + kBar, ceiling - middle.y, kHalf));
             WorldObjects::PlacedDoor grille;
             grille.hatch = true;
             grille.flat = true;
@@ -637,7 +637,11 @@ struct Fitter
 void Fit(const FacilityLayout& layout, FacilityMap::Blueprint& out)
 {
     Fitter fitter{layout, out};
-    fitter.Corridors();
+    // A hull's halls have their own overhead (StationHalls)
+    if (!layout.outside.hull)
+    {
+        fitter.Corridors();
+    }
     fitter.Rooms();
     fitter.Frames();
     fitter.Vents();

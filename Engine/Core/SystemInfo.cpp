@@ -6,6 +6,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <dxgi.h>
 #include <psapi.h>
 #else
 #include <unistd.h>
@@ -19,6 +20,43 @@
 
 namespace pred
 {
+SystemInfo::GraphicsCard SystemInfo::Graphics(uint32_t vendor, uint32_t device)
+{
+    GraphicsCard best;
+    best.asked = true;
+#ifdef _WIN32
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))))
+    {
+        return best;
+    }
+    bool matched = false;
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i)
+    {
+        DXGI_ADAPTER_DESC1 desc{};
+        if (SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0)
+        {
+            const bool same = desc.VendorId == vendor && desc.DeviceId == device;
+            if ((same && !matched) || (same == matched && desc.DedicatedVideoMemory > best.memory))
+            {
+                matched = matched || same;
+                best.memory = desc.DedicatedVideoMemory;
+                char name[256] = {};
+                WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name) - 1, nullptr, nullptr);
+                best.name = name;
+            }
+        }
+        adapter->Release();
+    }
+    factory->Release();
+#else
+    (void)vendor;
+    (void)device;
+#endif
+    return best;
+}
+
 void SystemInfo::PreferThisProcess()
 {
 #ifdef _WIN32

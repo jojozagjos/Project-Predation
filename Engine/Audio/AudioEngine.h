@@ -78,7 +78,9 @@ public:
         uint32_t starved = 0;   // times nothing was left waiting for the device
     };
 
-    AudioEngine() = default;
+    // How many frames behind what comes out is: what is mixed waits, so the limiter is already down when a peak gets there
+    static constexpr size_t kLookAhead = 96;
+    AudioEngine() { ResetLimiter(); }
     ~AudioEngine();
     AudioEngine(const AudioEngine&) = delete;
     AudioEngine& operator=(const AudioEngine&) = delete;
@@ -176,9 +178,11 @@ private:
         // Where the last mix left this voice's two channel gains
         float mixedLeft = -1.0f;
         float mixedRight = -1.0f;
+        float mixedSend = 0.0f;
         float occlusion = 0.0f;
         float occlusionMixed = -1.0f;
         float lowpass = 0.0f;   // the one-pole filter's memory
+        float felt = 0.0f;      // and a second one's, for what comes through the body
         bool primed = false;
         // A stream's
         bool buffering = true;
@@ -264,6 +268,7 @@ private:
     };
     std::vector<Voice> m_voices;
     std::vector<SoundData> m_sounds;
+    std::vector<size_t> m_loopFades; // how many samples of each go into its start again where its ends do not meet
     std::unordered_map<std::string, SoundId> m_byName;
 
     glm::vec3 m_listenerPosition{0.0f};
@@ -271,8 +276,16 @@ private:
     glm::vec3 m_listenerRight{1.0f, 0.0f, 0.0f};
     float m_masterGain = 1.0f;
     float m_hush = 1.0f;
-    // The master limiter's gain, one when nothing is being held down
-    float m_limiterGain = 1.0f;
+    void ResetLimiter();
+    void Limit(float* out, int frames);
+    std::array<float, kLookAhead * 2> m_limitWaiting{};
+    std::array<float, kLookAhead + 1> m_limitNeeds{};
+    std::array<float, kLookAhead> m_limitGains{};
+    size_t m_limitAt = 0;
+    size_t m_limitNeedAt = 0;
+    int m_limitHeld = 0; // frames still waiting that need it down
+    float m_limitEased = 1.0f;
+    double m_limitSum = static_cast<double>(kLookAhead);
     bool m_muted = false;
     bool m_outputOff = false;
     VoiceId m_nextVoice = 1;

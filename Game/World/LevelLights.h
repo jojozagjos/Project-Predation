@@ -60,6 +60,7 @@ public:
         glm::vec3 glow{0.0f}; // the fitting's own light when fully lit
         float level = 1.0f;   // how lit it is this moment, 0 to 1
         float turned = 1.0f;  // see TurnDown
+        float battery = 0.0f; // how much of itself it gives with its circuit off
         // The room it lights and nothing outside it
         bool bounded = false;
         glm::vec3 boundsMin{0.0f};
@@ -97,7 +98,17 @@ public:
     // Keeps a light to the room it is in
     // So many times as strong as its kind is
     void Brighten(int light, float times) { m_lights[static_cast<size_t>(light)].intensity *= times; }
+    // Lit so much with its circuit off, off a battery of its own
+    void OnBattery(int light, float share) { m_lights[static_cast<size_t>(light)].battery = share; }
     void Bound(int index, const glm::vec3& min, const glm::vec3& max);
+    // Every light from `first` on, so much of it bounced about its room
+    void Soften(size_t first, float bounce)
+    {
+        for (size_t i = first; i < m_lights.size(); ++i)
+        {
+            m_lights[i].bounce = bounce;
+        }
+    }
     // How much bigger than asked every box is made (see Bound)
     void SetBoundsMargin(float margin) { m_boundsMargin = margin; }
     // The light of `source` coming through a doorway
@@ -122,6 +133,8 @@ public:
     void Gather(std::vector<PunctualLight>& out) const;
     // All of them a little dimmer for a moment, whatever their power
     void SetDim(float dim) { m_dim = dim; }
+    // Failing lamps held steady instead, for whoever wants no flashing
+    void SetCalm(bool calm) { m_calm = calm; }
     // Where something is about that troubles the lamps
     void Disturb(std::vector<glm::vec3> near, float radius)
     {
@@ -141,6 +154,7 @@ private:
     float m_boundsMargin = 0.05f;
     uint32_t m_generation = 1;
     float m_dim = 1.0f;
+    bool m_calm = false;
     std::vector<glm::vec3> m_disturb;
     float m_disturbRadius = 0.0f;
     MeshHandle m_fittingMeshes[5] = {};

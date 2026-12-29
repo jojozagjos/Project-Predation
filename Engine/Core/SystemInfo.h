@@ -22,6 +22,14 @@ struct HeapUse
 class SystemInfo
 {
 public:
+    // A graphics card, by its maker's and its own number (0 for the largest there is)
+    struct GraphicsCard
+    {
+        std::string name;
+        uint64_t memory = 0; // its own, in bytes
+        bool asked = false;
+    };
+    static GraphicsCard Graphics(uint32_t vendor, uint32_t device);
     static ProcessMemoryInfo QueryProcessMemory();
     static HeapUse QueryHeaps();
     static std::string CpuName();

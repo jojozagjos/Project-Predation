@@ -3,6 +3,7 @@
 #include "Engine/Animation/IK.h"
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Workers.h"
 #include "Engine/Debug/FrameStats.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Render/DebugDraw.h"
@@ -875,12 +876,16 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
 
     const float crawlPhase =
         m_crawlDistance / std::max(m_config.crawlCycleLength, 0.05f) * glm::two_pi<float>();
-    const float crawlRoll = std::sin(crawlPhase) * glm::radians(m_config.crawlShoulderRollDegrees) *
-                            m_gaitWeight * m_flatness;
-
-    // The hips counter-rotate against the shoulders
-    const float crawlHipTwist = -std::sin(crawlPhase) * glm::radians(m_config.crawlHipTwistDegrees) *
-                                m_gaitWeight * m_flatness;
+    // Bent round the knee that is drawn up, the other shoulder reaching past
+    const float crawling = m_gaitWeight * m_flatness;
+    const float crawlSide = std::sin(crawlPhase) * crawling;
+    const float crawlBend = -crawlSide * glm::radians(m_config.crawlBendDegrees);
+    // The hip over that knee up off the floor, and the shoulder of the arm that reaches
+    const float crawlHipTwist = -crawlSide * glm::radians(m_config.crawlHipTwistDegrees);
+    const float crawlChestTwist = crawlSide * glm::radians(m_config.crawlShoulderRollDegrees) - crawlHipTwist;
+    // Carried on in pulls, a little up over each
+    const float crawlSurge = std::sin(crawlPhase * 2.0f - 0.6f) * 0.016f * crawling;
+    const float crawlHeave = (0.5f - 0.5f * std::cos(crawlPhase * 2.0f)) * 0.014f * crawling;
 
     // A prone body holding still breathes
     const float proneStill = m_flatness * (1.0f - glm::clamp(m_gaitWeight, 0.0f, 1.0f));
@@ -888,7 +893,7 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
                               glm::radians(m_config.proneBreatheDegrees) * proneStill;
 
     Transform& pelvis = m_pose.Local(m_rig.pelvis);
-    pelvis.position = glm::vec3(sway, bob, 0.0f);
+    pelvis.position = glm::vec3(glm::mix(sway, -crawlSide * 0.018f, m_flatness), bob * (1.0f - m_flatness) + crawlHeave, -crawlSurge);
     // Pelvis pitch lays the body down for prone
 
     pelvis.rotation = glm::angleAxis(-pelvisPitch, glm::vec3(1.0f, 0.0f, 0.0f)) *
@@ -926,21 +931,22 @@ void PlayerBody::UpdatePosture(const PlayerState& state, const PlayerView& view,
 
     // The breath goes in as pitch on the spine and chest
     m_pose.Local(m_rig.spine).rotation =
-        glm::angleAxis(-torsoTwist * 0.45f - carryBlade * 0.4f, glm::vec3(0.0f, 1.0f, 0.0f)) *
+        glm::angleAxis(-torsoTwist * 0.45f - carryBlade * 0.4f + crawlChestTwist * 0.45f, glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::angleAxis(-(spineLean * 0.65f + runLean * 0.6f) + proneBreath * 0.6f,
                        glm::vec3(1.0f, 0.0f, 0.0f)) *
-        glm::angleAxis(-peek * kWaist + crawlRoll * 0.4f, glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::angleAxis(-peek * kWaist + crawlBend * 0.6f, glm::vec3(0.0f, 0.0f, 1.0f));
     m_pose.Local(m_rig.chest).rotation =
-        glm::angleAxis(-torsoTwist * 0.55f - carryBlade * 0.6f, glm::vec3(0.0f, 1.0f, 0.0f)) *
+        glm::angleAxis(-torsoTwist * 0.55f - carryBlade * 0.6f + crawlChestTwist * 0.55f, glm::vec3(0.0f, 1.0f, 0.0f)) *
         glm::angleAxis(-(spineLean * 0.35f + runLean * 0.2f) + proneBreath * 0.4f,
                        glm::vec3(1.0f, 0.0f, 0.0f)) *
-        glm::angleAxis(peek * kChestBack + crawlRoll * 0.6f, glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::angleAxis(peek * kChestBack + crawlBend * 0.4f, glm::vec3(0.0f, 0.0f, 1.0f));
 
     // The neck and head undo whatever the pelvis and spine did
     const float torsoPitch = pelvisPitch + spineLean + runLean * 0.8f;
     constexpr float pitchSign = 1.0f;
     const float peekPastView = chestTip - state.leanAmount * glm::radians(playerConfig.leanAngleDegrees) * (1.0f - m_flatness);
     m_pose.Local(m_rig.neck).rotation =
+        glm::angleAxis(-(crawlChestTwist + crawlHipTwist) * 0.85f, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(-crawlBend * 0.8f, glm::vec3(0.0f, 0.0f, 1.0f)) *
         glm::angleAxis(pitchSign * torsoPitch * 0.55f + view.pitch * 0.35f, glm::vec3(1.0f, 0.0f, 0.0f)) *
         glm::angleAxis(peekPastView, glm::vec3(0.0f, 0.0f, 1.0f));
     m_pose.Local(m_rig.head).rotation =
@@ -1102,6 +1108,7 @@ void PlayerBody::SetWeaponForSimulation(const WeaponDefinition* definition)
     m_weaponVisual = BuildWeaponVisual(*definition);
     m_hasWeapon = true;
     m_supportRejoin = 0.0f;
+    m_weaponFresh = true;
 }
 
 void PlayerBody::SetWeaponModelForSimulation(const WeaponDefinition& definition,
@@ -1111,6 +1118,7 @@ void PlayerBody::SetWeaponModelForSimulation(const WeaponDefinition& definition,
     m_weaponVisual = BuildWeaponVisualFrom(model, definition, m_textures);
     m_hasWeapon = true;
     m_supportRejoin = 0.0f;
+    m_weaponFresh = true;
 }
 
 // Puts a model in the hands directly, without going through the weapon database or the disk
@@ -1231,6 +1239,7 @@ bool PlayerBody::TakeKeptWeapon(Scene& scene, const MeshLibrary& meshes, const W
     m_weaponEntity = m_weaponParts.empty() ? Entity{} : m_weaponParts.front();
     m_hasWeapon = true;
     m_supportRejoin = 0.0f;
+    m_weaponFresh = true;
     return true;
 }
 
@@ -1274,6 +1283,7 @@ void PlayerBody::BuildWeaponEntities(Scene& scene, MeshLibrary& meshes,
     m_hasWeapon = true;
     // The same here, where a weapon built from a model arrives
     m_supportRejoin = 0.0f;
+    m_weaponFresh = true;
 }
 
 void PlayerBody::BuildRoundsShown(MeshLibrary& meshes, const std::string& key)
@@ -2315,9 +2325,20 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         !handAuthored[kLeft] && (flat || (!handAuthored[kRight] && m_reloadRunning && m_reloadPlay > 0.10f && m_reloadPlay < 0.94f));
 
     // How far back onto the weapon the support hand has got since it let go
+    const glm::mat4 chestNow = m_pose.Global(m_rig.chest);
+    if (std::exchange(m_weaponFresh, false))
+    {
+        // From where the hand was seen last
+        const ArmPlace& last = m_armPosed[static_cast<size_t>(kLeft)];
+        m_rejoinAt = last.wrist;
+        m_rejoinFrom = glm::normalize(glm::inverse(rotation) * glm::normalize(glm::quat_cast(glm::mat3(chestNow))) * last.hand);
+        m_rejoinTurn = 0.0f;
+        m_hands[static_cast<size_t>(kLeft)].position = glm::vec3(chestNow * glm::vec4(m_rejoinAt, 1.0f));
+    }
     if (supportHandFree)
     {
         m_supportRejoin = 0.0f;
+        m_rejoinAt = glm::vec3(glm::inverse(chestNow) * glm::vec4(m_hands[static_cast<size_t>(kLeft)].position, 1.0f));
     }
     else
     {
@@ -2377,6 +2398,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
                         carryUp * m_reloadHandLocal.y + carryForward * m_reloadHandLocal.z;
         hand.position.y = std::max(hand.position.y, view.renderPosition.y + 0.06f);
         m_crawlHandRelease = hand.position - shoulder;
+        m_rejoinAt = glm::vec3(glm::inverse(chestNow) * glm::vec4(hand.position, 1.0f));
 
         // Where the elbow goes while the magazine is being changed
         const glm::vec3 bodyFacing{std::sin(m_bodyYaw), 0.0f, -std::cos(m_bodyYaw)};
@@ -2496,7 +2518,7 @@ bool PlayerBody::UpdateWeaponHold(const PlayerState& state, const PlayerView& vi
         }
         if (side == kLeft && m_supportRejoin < 1.0f)
         {
-            wanted = glm::mix(hand.position, wanted, glm::smoothstep(0.0f, 1.0f, m_supportRejoin));
+            wanted = glm::mix(glm::vec3(chestNow * glm::vec4(m_rejoinAt, 1.0f)), wanted, glm::smoothstep(0.0f, 1.0f, m_supportRejoin));
         }
         // Forward from the shoulder, as far as the hand on the weapon needs
         {
@@ -2699,7 +2721,7 @@ void PlayerBody::PlaceArm(int side, const ArmPlace& from, const ArmPlace& to, fl
     m_pose.SetGlobal(m_skeleton, m_rig.hand[side], frame(arm.endPosition, glm::normalize(glm::slerp(from.hand, to.hand, share))));
 }
 
-void PlayerBody::SeamArms(bool free, float dt)
+void PlayerBody::SeamArms(bool free, bool swimming, float dt)
 {
     const int carrying = m_hasWeapon ? -2 : m_hasHeldItem ? 1 + m_carried : 0;
     if (carrying != m_carriedWas && m_carriedWas != -1)
@@ -2708,8 +2730,8 @@ void PlayerBody::SeamArms(bool free, float dt)
         m_armSeam = 0.0f;
     }
     m_carriedWas = carrying;
-    // A weapon comes up with its own hands on it
-    m_armSeam = free && !m_hasWeapon ? std::min(m_armSeam + dt / kArmSeamSeconds, 1.0f) : 1.0f;
+    // A weapon comes up with its own hands on it, but for hands that were out in front of the eye
+    m_armSeam = free && (!m_hasWeapon || swimming) ? std::min(m_armSeam + dt / kArmSeamSeconds, 1.0f) : 1.0f;
     const float share = glm::smoothstep(0.0f, 1.0f, m_armSeam);
     const glm::mat4 chest = m_pose.Global(m_rig.chest);
     const glm::mat4 holdingHand = m_pose.Global(m_rig.hand[kRight]);
@@ -2814,7 +2836,7 @@ void PlayerBody::UpdateArms(const PlayerState& state, const PlayerView& view, Ph
         m_crawlHandRelease = m_pose.GlobalPosition(m_rig.hand[kLeft]) - m_pose.GlobalPosition(m_rig.shoulder[kLeft]);
     }
 
-    SeamArms(m_flatness < 0.02f && !state.swimming && m_mantleFade <= 0.001f && m_ladderFade <= 0.001f, dt);
+    SeamArms(m_mantleFade <= 0.001f && m_ladderFade <= 0.001f, state.swimming, dt);
     UpdateReach(view, dt);
 
     // Last, and blended over whatever the arms were already doing
@@ -4645,7 +4667,16 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         const float room = std::clamp((above.distance - 0.3f) / kEyeToFeet, -0.12f, 1.0f);
         lie = std::min(lie, glm::half_pi<float>() + std::asin(room));
     }
-    const float ease = 1.0f - std::exp(-3.0f * dt);
+    // Afloat with no weight: hanging loose, turning a little of itself, leaning the way it goes
+    m_swimAdrift += ((state.floating ? 1.0f : 0.0f) - m_swimAdrift) * (1.0f - std::exp(-5.0f * dt));
+    if (state.floating)
+    {
+        stroking = 0.0f;
+        const float lean = 0.24f + 0.09f * std::sin(m_swimTread * 0.55f) + std::clamp(ahead, -1.5f, 3.0f) * 0.16f;
+        lie = glm::mix(std::max(lean, std::min(lie, lean + 0.35f)), lie, std::max(m_swimFloor, glm::smoothstep(0.6f, 1.2f, -view.pitch)));
+        roll = 0.07f * std::sin(m_swimTread * 0.37f + 1.0f) - std::clamp(aside, -2.0f, 2.0f) * 0.09f;
+    }
+    const float ease = 1.0f - std::exp(-(state.floating ? 1.6f : 3.0f) * dt);
     m_swimLie += (lie - m_swimLie) * ease;
     m_swimRoll += (roll - m_swimRoll) * ease;
     m_swimStroking += (stroking - m_swimStroking) * (1.0f - std::exp(-4.0f * dt));
@@ -4724,7 +4755,11 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         const float scull = m_swimTread * 3.2f;
         const glm::vec3 tread = shoulder + front * (armSpan * 0.62f) - up * (armSpan * 0.3f) +
                                 right * (sideSign * armSpan * (0.22f + 0.17f * std::sin(scull))) + up * (armSpan * 0.06f * std::cos(scull));
-        const glm::vec3 hand = aboveFloor(glm::mix(tread, stroke, m_swimStroking));
+        // Arms out loose before it, bent, each going its own slow way
+        const float slow = m_swimTread * 0.7f + sideSign * 0.9f;
+        const glm::vec3 loose = shoulder + front * (armSpan * (0.6f + 0.05f * std::sin(slow))) - up * (armSpan * (0.36f + 0.06f * std::cos(slow * 0.8f))) +
+                                right * (sideSign * armSpan * (0.3f + 0.05f * std::sin(slow * 1.3f)));
+        const glm::vec3 hand = aboveFloor(glm::mix(glm::mix(tread, loose, m_swimAdrift), stroke, m_swimStroking));
         // The elbows out and up, behind the hands, as they pull
         const glm::vec3 elbowPole =
             glm::normalize(glm::mix(right * sideSign - up * 0.5f, right * sideSign - front * 0.5f, m_swimStroking));
@@ -4736,7 +4771,7 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
                          SegmentFrame(m_rig.hand[side], arm.endPosition, arm.endPosition + (arm.endPosition - arm.jointPosition), elbowHinge));
         m_hands[static_cast<size_t>(side)].position = arm.endPosition;
         // The palms down, treading water, sculling it
-        const glm::vec3 treadPalm = glm::vec3(0.0f, -1.0f, 0.0f);
+        const glm::vec3 treadPalm = glm::normalize(glm::mix(glm::vec3(0.0f, -1.0f, 0.0f), glm::normalize(front * 0.4f - up * 0.7f - right * (sideSign * 0.5f)), m_swimAdrift));
         const glm::vec3 strokePalm = glm::normalize(front * 0.7f + right * (sideSign * 0.7f) - up * 0.2f);
         m_palmFace[static_cast<size_t>(side)] = glm::normalize(glm::mix(treadPalm, strokePalm, m_swimStroking));
     }
@@ -4744,6 +4779,10 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     if (m_hasWeapon || m_hasHeldItem)
     {
         UpdateArms(state, view, physics, dt);
+    }
+    else
+    {
+        SeamArms(true, true, dt);
     }
     for (int side = 0; side < 2; ++side)
     {
@@ -4756,7 +4795,11 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         const glm::vec3 treading = hip - up * (legSpan * 0.7f) + front * (legSpan * 0.15f) +
                                    (right * (sideSign * std::cos(circle)) + front * std::sin(circle)) * (legSpan * 0.15f) +
                                    right * (sideSign * legSpan * 0.12f);
-        const glm::vec3 foot = aboveFloor(glm::mix(treading, kick, m_swimStroking));
+        // Legs hanging behind it, the knees bent, one more than the other
+        const float swing = m_swimTread * 0.6f + (side == kLeft ? 0.0f : 2.1f);
+        const glm::vec3 trailing = hip - up * (legSpan * (side == kLeft ? 0.83f : 0.74f)) - front * (legSpan * (0.24f + 0.05f * std::sin(swing))) +
+                                   right * (sideSign * legSpan * (0.1f + 0.03f * std::cos(swing)));
+        const glm::vec3 foot = aboveFloor(glm::mix(glm::mix(treading, trailing, m_swimAdrift), kick, m_swimStroking));
         // The knees down and out as the heels come up
         const glm::vec3 kneePole =
             glm::normalize(glm::mix(front + right * (sideSign * 0.6f), front * 0.8f + right * (sideSign * 0.6f), m_swimStroking));
@@ -4767,7 +4810,7 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         // Pointed, long and together
         const float kicking = glm::smoothstep(0.0f, 0.3f, legKey.x + 0.97f);
         const glm::vec3 pointed = glm::normalize(glm::mix(-up, front * 0.3f + right * (sideSign * 0.8f) - up * 0.2f, kicking));
-        const glm::vec3 toes = glm::normalize(glm::mix(front, pointed, m_swimStroking));
+        const glm::vec3 toes = glm::normalize(glm::mix(glm::normalize(front - up * m_swimAdrift), pointed, m_swimStroking));
         m_pose.SetGlobal(m_skeleton, m_rig.foot[side], FootFrame(leg.endPosition, toes, up + front));
         FootState& placed = m_feet[static_cast<size_t>(side)];
         placed.position = placed.plant = placed.swingFrom = leg.endPosition;
@@ -5704,6 +5747,8 @@ void PlayerBody::PushSuit(Scene& scene)
             renderer->blocksSky = false;
         }
     }
+    m_suitBends.clear();
+    size_t bent = 0;
     for (const SuitPiece& piece : m_suit)
     {
         Transform* transform = scene.GetTransform(piece.entity);
@@ -5730,9 +5775,39 @@ void PlayerBody::PushSuit(Scene& scene)
         }
         *transform = Transform{};
         transform->position = m_pose.GlobalPosition(m_rig.pelvis);
+        m_suitBends.push_back({&piece, transform->position, bent, 0});
+        bent += piece.coloured.vertices.size();
+    }
+    // All of the cloth together, some to a thread
+    constexpr size_t kAtOnce = 1024;
+    m_suitScratch.resize(std::max(m_suitScratch.size(), bent));
+    m_suitLots.clear();
+    for (size_t i = 0; i < m_suitBends.size(); ++i)
+    {
+        m_suitBends[i].lots = m_suitLots.size();
+        for (size_t first = 0; first < m_suitBends[i].piece->coloured.vertices.size(); first += kAtOnce)
+        {
+            m_suitLots.push_back({i, first, {}});
+        }
+    }
+    Workers::Get().Run(static_cast<int>(m_suitLots.size()),
+        [&](int which)
+        {
+            SuitLot& lot = m_suitLots[static_cast<size_t>(which)];
+            const SuitBend& bend = m_suitBends[lot.bend];
+            const SuitPiece& piece = *bend.piece;
+            SkinRange(piece.coloured, piece.weights.empty() ? piece.asset->weights : piece.weights, m_suitSkinning, bend.origin, lot.first,
+                      std::min(kAtOnce, piece.coloured.vertices.size() - lot.first), m_suitScratch.data() + bend.at, lot.box);
+        });
+    for (size_t i = 0; i < m_suitBends.size(); ++i)
+    {
+        const SuitBend& bend = m_suitBends[i];
         AABB bounds;
-        SkinSuitPiece(piece, transform->position, m_suitScratch, bounds);
-        m_meshes->UpdateDynamic(piece.mesh, m_suitScratch, bounds);
+        for (size_t lot = bend.lots; lot < m_suitLots.size() && m_suitLots[lot].bend == i; ++lot)
+        {
+            bounds.Expand(m_suitLots[lot].box);
+        }
+        m_meshes->UpdateDynamic(bend.piece->mesh, m_suitScratch.data() + bend.at, bend.piece->coloured.vertices.size(), bounds);
     }
 }
 

@@ -14,6 +14,13 @@ namespace pred
 {
 namespace
 {
+// How far off a ceiling lamp is drawn from out of doors, lit and dark
+constexpr float kLitFrom = 150.0f;
+constexpr float kDarkFrom = 40.0f;
+} // namespace
+
+namespace
+{
 // A number from 0 to 1 that is the same for the same seed and step on every machine
 float Hash01(uint32_t seed, int32_t step)
 {
@@ -265,7 +272,7 @@ int LevelLights::Add(Scene& scene, MeshLibrary& meshes, LightKind kind, LightMoo
     {
         // A lamp does not shadow the room it lights
         renderer->castsShadow = false;
-        renderer->outdoorDistance = kind == LightKind::Ceiling ? 150.0f : 0.0f;
+        renderer->outdoorDistance = kind == LightKind::Ceiling ? kLitFrom : 0.0f;
     }
     if (m_housingMeshes[which].IsValid())
     {
@@ -276,7 +283,7 @@ int LevelLights::Add(Scene& scene, MeshLibrary& meshes, LightKind kind, LightMoo
             renderer->castsShadow = false;
             // A dark shell round the lamp, under its glow
             renderer->drawDistance = 110.0f;
-            renderer->outdoorDistance = kind == LightKind::Ceiling ? 40.0f : 0.0f;
+            renderer->outdoorDistance = kind == LightKind::Ceiling ? kDarkFrom : 0.0f;
         }
     }
     m_lights.push_back(light);
@@ -522,7 +529,8 @@ void LevelLights::Update(Scene& scene, float time)
     {
         // On a battery, an emergency light does not care about the circuit
         const bool powered = light.kind == LightKind::Emergency || Powered(light.circuit);
-        light.level = powered ? MoodLevel(light.mood, light.seed, time) * light.turned : 0.0f;
+        const bool unsteady = light.mood == LightMood::Flicker || light.mood == LightMood::Failing;
+        light.level = powered ? (m_calm && unsteady ? 0.7f : MoodLevel(light.mood, light.seed, time)) * light.turned : light.battery;
         // Something creeping near it
         if (light.level > 0.0f && m_disturbRadius > 0.0f)
         {
@@ -546,6 +554,10 @@ void LevelLights::Update(Scene& scene, float time)
         if (MeshRenderer* renderer = scene.GetMeshRenderer(light.fitting))
         {
             renderer->material.emissive = light.glow * light.level;
+            if (light.kind == LightKind::Ceiling)
+            {
+                renderer->outdoorDistance = light.level > 0.01f ? kLitFrom : kDarkFrom;
+            }
         }
     }
 }

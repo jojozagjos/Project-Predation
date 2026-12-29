@@ -37,6 +37,9 @@ const char* TestSiteKindName(SitePlan::SiteKind kind)
     case SitePlan::SiteKind::Survey: return "survey";
     case SitePlan::SiteKind::Wreck: return "wreck";
     case SitePlan::SiteKind::Signal: return "signal";
+    case SitePlan::SiteKind::Hulk: return "hulk";
+    case SitePlan::SiteKind::Drifter: return "drifter";
+    case SitePlan::SiteKind::Freighter: return "freighter";
     }
     return "facility";
 }
@@ -52,6 +55,8 @@ constexpr TestSiteType kTestSiteTypes[] = {
     {"observatory", SitePlan::FacilityType::Observatory}, {"camp", SitePlan::FacilityType::SurveyCamp}};
 constexpr SitePlan::SiteKind kTestSiteKinds[] = {SitePlan::SiteKind::Facility, SitePlan::SiteKind::Station, SitePlan::SiteKind::Survey,
                                                  SitePlan::SiteKind::Wreck, SitePlan::SiteKind::Signal};
+// Those in space, for test_station
+constexpr SitePlan::SiteKind kTestSpaceKinds[] = {SitePlan::SiteKind::Hulk, SitePlan::SiteKind::Drifter, SitePlan::SiteKind::Freighter};
 
 std::vector<std::string> TestSiteWords()
 {
@@ -89,6 +94,13 @@ std::optional<uint16_t> TestSiteSeed(const std::string& word, uint16_t base, boo
         return seedGiven ? base : SitePlan::SeedFor(base, kTestSiteKinds[base % std::size(kTestSiteKinds)]);
     }
     for (const SitePlan::SiteKind kind : kTestSiteKinds)
+    {
+        if (word == TestSiteKindName(kind))
+        {
+            return SitePlan::SeedFor(base, kind);
+        }
+    }
+    for (const SitePlan::SiteKind kind : kTestSpaceKinds)
     {
         if (word == TestSiteKindName(kind))
         {
@@ -259,6 +271,7 @@ void PredationGame::CloseCampaign()
     m_siteKey.clear();
     m_faunaPlaced = false;
     m_portToLand = -1;
+    m_arriveBeside = false;
     m_workClothes = false;
     m_campaignFolder.clear();
     m_campaign = CampaignState{};
@@ -333,7 +346,7 @@ void PredationGame::EaseHeldWeather(SiteMap& place, float dt) const
     }
     // What falls now is over before the next begins
     look.weatherAmount = to > look.weatherAmount ? std::min(look.weatherAmount + kComes * dt, to) : std::max(look.weatherAmount - kGoes * dt, to);
-    if (!same && (look.weatherAmount <= 0.0f || Weather::KindOf(look.weather) == Weather::Kind::None))
+    if (!same && m_weatherField.Most() <= 0.0f && (look.weatherAmount <= 0.0f || Weather::KindOf(look.weather) == Weather::Kind::None))
     {
         look.weather = m_weatherWanted;
         look.weatherAmount = 0.0f;
@@ -365,17 +378,18 @@ void PredationGame::HoldSiteWeather(const std::string& kind, float amount, bool 
     m_weatherSet = true;
     // The ground as wet or snowed on as that weather would leave it, at once
     m_surfaceWeatherSite = 0;
-    SendSiteWeather();
+    m_weatherField.Clear();
+    SendSiteWeather(-1, true);
 }
 
-void PredationGame::SendSiteWeather(int player)
+void PredationGame::SendSiteWeather(int player, bool atOnce)
 {
     if (m_sessionMode != SessionMode::Host || !m_weatherSet)
     {
         return;
     }
     m_host.SendDocument(player, DocumentKind::SiteWeather,
-                        m_weatherWanted + "\n" + std::to_string(m_weatherHeld ? m_weatherWantedAmount : m_climateAmount) + (m_weatherHeld ? "" : "\nfronts"));
+                        m_weatherWanted + "\n" + std::to_string(m_weatherHeld ? m_weatherWantedAmount : m_climateAmount) + (!m_weatherHeld ? "\nfronts" : atOnce ? "\nnow" : ""));
 }
 
 void PredationGame::LetSiteWeather(const std::string& kind, float climate)
@@ -398,7 +412,7 @@ void PredationGame::ApplyDocument(DocumentKind kind, const std::string& text)
         }
         else
         {
-            HoldSiteWeather(text.substr(0, split), amount, false);
+            HoldSiteWeather(text.substr(0, split), amount, text.find("\nnow") != std::string::npos);
         }
         return;
     }
@@ -476,9 +490,9 @@ void PredationGame::ApplyCampaignDocument(const std::string& text)
     FitGuns();
     // Should the site have been made before it came, without it
     if (first && m_sessionMode == SessionMode::Client && m_map == MapChoice::Facility && m_facility.Built() &&
-        SiteLookHere().biome != m_facility.GetLook().biome)
+        SiteLookHere(m_facility.Seed()).biome != m_facility.GetLook().biome)
     {
-        PRED_LOG_WARN(Network, "The site was made before the campaign came ({} for {}): made again", m_facility.GetLook().biome, SiteLookHere().biome);
+        PRED_LOG_WARN(Network, "The site was made before the campaign came ({} for {}): made again", m_facility.GetLook().biome, SiteLookHere(m_facility.Seed()).biome);
         const uint16_t seed = static_cast<uint16_t>(m_facility.Seed());
         ChangeFacility(seed);
     }
@@ -678,6 +692,11 @@ void PredationGame::RegisterCampaignCommands()
                                           std::to_string(system->bodies.size()) + " bodies");
                                 for (const Body& body : system->bodies)
                                 {
+                                    if (body.kind == BodyKind::Station)
+                                    {
+                                        say("  " + body.name + "  " + body.regions.front().kind + ", " + StationWhere(*system, body));
+                                        continue;
+                                    }
                                     std::string line = (body.kind == BodyKind::Moon ? "    " : "  ") + body.name + "  " + body.biome;
                                     if (!body.gas)
                                     {
@@ -988,7 +1007,7 @@ void PredationGame::RegisterCampaignCommands()
             m_app->GetConsole().Print("Site " + std::to_string(seed) + ": " + TestSiteKindName(siteKind) + (siteType == SitePlan::FacilityType::None ? std::string() : std::string(", ") + SitePlan::TypeName(siteType)) +
                                       ", " + args[1] + (m_siteTerrainPreview.empty() ? "" : ", " + m_siteTerrainPreview) +
                                       (m_siteWaterPreview.empty() ? "" : ", water " + m_siteWaterPreview) + (has.empty() ? "" : "; " + has) +
-                                      ". site_weather and day_hour set the weather and the time; test_site again for another.");
+                                      (plan.InSpace() ? ". test_station again for another." : ". site_weather and day_hour set the weather and the time; test_site again for another."));
             PRED_LOG_INFO(Gameplay, "test_site: seed {} {} {}; {}", seed, TestSiteKindName(siteKind), SitePlan::TypeName(siteType), has);
         });
     // Straight to any outpost, the ship down at it
@@ -1174,6 +1193,8 @@ void PredationGame::RegisterCampaignCommands()
                                         : argument == 4 ? TestSiteWords()
                                                         : std::vector<std::string>{};
                              });
+        console.SetCompleter("test_station",
+                             [](size_t argument) { return argument == 1 ? std::vector<std::string>{"any", "dead", "running", "drifter", "freighter", "dock"} : std::vector<std::string>{}; });
         console.SetCompleter("test_outpost",
                              [this, biomes, grounds, with](size_t argument)
                              {
@@ -1223,7 +1244,7 @@ void PredationGame::RegisterCampaignCommands()
         console.SetCompleter("site_weather",
                              [](size_t argument)
                              {
-                                 return argument == 1   ? std::vector<std::string>{"none", "snow", "rain", "dust", "ash"}
+                                 return argument == 1   ? std::vector<std::string>{"none", "snow", "blizzard", "rain", "storm", "dust", "sandstorm", "ash"}
                                         : argument == 2 ? std::vector<std::string>{"0.3", "0.6", "1"}
                                         : argument == 3 ? std::vector<std::string>{"now"}
                                                         : std::vector<std::string>{};
@@ -1232,19 +1253,23 @@ void PredationGame::RegisterCampaignCommands()
                              { return argument == 1 ? std::vector<std::string>{"6", "9", "12", "15", "18", "21", "0"} : std::vector<std::string>{}; });
     }
     // Played together, the host's to set and everybody's to see
-    console.RegisterCommand("site_weather", "What falls at the site, or round the outpost, you are at, coming on over a while or at once (played together, for everybody): site_weather <none|snow|rain|dust|ash> [amount 0-1] [now]",
+    console.RegisterCommand("site_weather", "What falls at the site, or round the outpost, you are at, coming on over a while or at once (played together, for everybody): site_weather <none|snow|blizzard|rain|storm|dust|sandstorm|ash> [amount 0-1] [now]",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 2)
                                 {
-                                    m_app->GetConsole().PrintError("Usage: site_weather <none|snow|rain|dust|ash> [amount 0-1] [now]");
+                                    m_app->GetConsole().PrintError("Usage: site_weather <none|snow|blizzard|rain|storm|dust|sandstorm|ash> [amount 0-1] [now]");
                                     return;
                                 }
                                 if (ForwardToHost(args))
                                 {
                                     return;
                                 }
-                                HoldSiteWeather(args[1], args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.7f, args.size() >= 4 && args[3] == "now");
+                                const bool now = std::find(args.begin() + 2, args.end(), "now") != args.end();
+                                // The heaviest of each by its own name
+                                const bool heavy = args[1] == "storm" || args[1] == "blizzard" || args[1] == "sandstorm";
+                                const std::string falls = args[1] == "storm" ? "rain" : args[1] == "blizzard" ? "snow" : args[1] == "sandstorm" ? "dust" : args[1];
+                                HoldSiteWeather(falls, args.size() >= 3 && args[2] != "now" ? std::strtof(args[2].c_str(), nullptr) : heavy ? 1.0f : 0.7f, now);
                             });
     console.RegisterCommand("site_storm", "A storm on its way to the site you are at: site_storm [seconds until it is here] [dust|snow|rain|ash]",
                             [this](const std::vector<std::string>& args)
@@ -1424,6 +1449,80 @@ void PredationGame::RegisterCampaignCommands()
                                 m_terminalDirty = true;
                                 CampaignChanged();
                                 m_app->GetConsole().Print(std::to_string(m_campaign.setContractsDone) + " of the first " + std::to_string(all) + " contracts done, " + std::to_string(m_campaign.credits) + " credits");
+                            });
+    console.RegisterCommand("test_station",
+                            "Go straight to a station or an abandoned ship, no world needed: test_station [any|dead|running|drifter|freighter] [seed]. "
+                            "Or, aboard the ship in a campaign, have her come in to this system's nth station she docks at (travel_now ends it): test_station dock [n]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const std::string kind = args.size() > 1 ? args[1] : std::string("any");
+                                if (kind != "dock")
+                                {
+                                    const bool either = kind == "any";
+                                    if (!either && kind != "dead" && kind != "running" && kind != "drifter" && kind != "freighter")
+                                    {
+                                        m_app->GetConsole().PrintError("Usage: test_station [any|dead|running|drifter|freighter|dock] [seed]");
+                                        return;
+                                    }
+                                    uint32_t seed = args.size() > 2 ? static_cast<uint32_t>(std::max(std::atoi(args[2].c_str()), 0)) : static_cast<uint32_t>(ClockDraw());
+                                    const bool ship = kind == "drifter" || kind == "freighter";
+                                    while (!ship && !either && SitePlan::Dead(SitePlan::SeedFor(static_cast<uint16_t>(seed & 0x1FFFu), SitePlan::SiteKind::Hulk)) != (kind == "dead"))
+                                    {
+                                        ++seed;
+                                    }
+                                    m_app->GetConsole().Execute("test_site barren any any " + (ship ? kind : std::string("hulk")) + " " + std::to_string(std::max(seed & 0x1FFFu, 1u)));
+                                    return;
+                                }
+                                const StarSystem* system = CurrentSystem();
+                                if (!m_campaignOpen || system == nullptr || !IsAuthority() || m_map != MapChoice::Ship)
+                                {
+                                    m_app->GetConsole().PrintError("Only on the host, aboard the ship in a campaign");
+                                    return;
+                                }
+                                int left = args.size() > 2 ? std::max(std::atoi(args[2].c_str()), 1) : 1;
+                                for (const Body& body : system->bodies)
+                                {
+                                    if (body.kind != BodyKind::Station || !RegionIsPort(body, 0) || --left > 0)
+                                    {
+                                        continue;
+                                    }
+                                    Travel::Lift(m_campaign);
+                                    CampaignState::Travel& travel = m_campaign.travel;
+                                    travel.underway = false;
+                                    travel.interstellar = false;
+                                    travel.target = -1;
+                                    travel.from = -1;
+                                    travel.region = -1;
+                                    travel.overAt = glm::vec3(0.0f);
+                                    travel.position = system->PositionD(body.index, m_campaign.clock);
+                                    m_campaign.body = body.index;
+                                    m_campaign.region = -1;
+                                    m_campaign.doorOpen = false;
+                                    m_player.Teleport(m_ship.Spawn(LocalPlayerId()));
+                                    ArriveAtBody(false);
+                                    return;
+                                }
+                                m_app->GetConsole().PrintError("There is no such station in " + system->name);
+                            });
+    console.RegisterCommand("sky_sight", "What stands far off in the sky, whatever the system has: sky_sight <none|blackhole|pulsar|shell|galaxy|cluster|system>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                for (int i = 0; args.size() > 1 && i < SkySight::kKinds; ++i)
+                                {
+                                    if (args[1] == SkySight::Name(static_cast<SkySight::Kind>(i)))
+                                    {
+                                        m_sightTest = i;
+                                        if (const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr; system != nullptr && i > 0)
+                                        {
+                                            const glm::vec3 way = glm::transpose(m_spaceStarTurn) * SkySight::Make(static_cast<SkySight::Kind>(i), system->seed).towards;
+                                            char where[96];
+                                            std::snprintf(where, sizeof(where), "It is at yaw %.0f, pitch %.0f", glm::degrees(std::atan2(way.x, -way.z)), glm::degrees(std::asin(std::clamp(way.y, -1.0f, 1.0f))));
+                                            m_app->GetConsole().Print(where);
+                                        }
+                                        return;
+                                    }
+                                }
+                                m_sightTest = -1;
                             });
     console.RegisterCommand("orbit_here", "Put the ship in orbit of the body it is landed on, without the cinematic (the host)",
                             [this](const std::vector<std::string>&)

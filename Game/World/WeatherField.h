@@ -22,6 +22,8 @@ public:
 
     // `amountAt`: how much comes down at the middle at a time. `way`: the way the wind blows
     void Lay(const glm::vec3& middle, const glm::vec2& way, double clock, const std::function<float(double)>& amountAt);
+    // Brought to the same everywhere over a while, still going the way it went
+    void Settle(float amount, float dt);
     void Clear() { m_laid = false; }
     bool Laid() const { return m_laid; }
 
@@ -31,7 +33,9 @@ public:
     // The most of it that gets to a point within so many seconds
     float Coming(const glm::vec3& at, float seconds) const;
     // Whether any of it stands apart from how it is at the eye
-    bool Uneven(float here) const;
+    bool Uneven(float here) const { return Apart(here) > 0.0f; }
+    // The most of it anywhere
+    float Most() const;
     // How much of something at one point is seen from another through it
     float Through(const glm::vec3& eye, const glm::vec3& at, Weather::Kind kind, float here) const;
     // Drawn over the land (PostProcess::Storm)
@@ -39,6 +43,7 @@ public:
 
 private:
     float Along(float metres) const;
+    float Apart(float here) const; // how much of the rest of it is drawn, 0 to 1
     bool m_laid = false;
     glm::vec3 m_middle{0.0f};
     glm::vec2 m_way{1.0f, 0.0f};

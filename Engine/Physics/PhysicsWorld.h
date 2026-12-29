@@ -209,6 +209,11 @@ public:
     void DebugDraw(class DebugDraw& draw) const;
     const Stats& GetStats() const;
     void SetGravity(const glm::vec3& gravity);
+    // Where nothing has any weight: low and high corners
+    // but not in the boxes `except`
+    void SetWeightless(std::vector<std::pair<glm::vec3, glm::vec3>> boxes, std::vector<std::pair<glm::vec3, glm::vec3>> except = {});
+    // Everything loose in a box woken, and given a slow drift of its own
+    void Stir(const glm::vec3& low, const glm::vec3& high, float drift);
     glm::vec3 GetGravity() const;
 
     void* NativePhysicsSystem() const;

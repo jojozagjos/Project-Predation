@@ -109,7 +109,10 @@ public:
     void SetDrawRegion(const glm::vec3& centre, float radius);
     // Places not drawn at all
     void SetHiddenRegions(std::vector<std::pair<glm::vec3, glm::vec3>> regions) { m_hiddenRegions = std::move(regions); }
-    bool InHiddenRegion(const glm::vec3& centre) const;
+    // Rooms not drawn, but whatever is bigger than all of them is
+    void SetHiddenRooms(const glm::vec3& low, const glm::vec3& high) { m_hiddenRooms = {low, high}; }
+    void ShowRooms() { m_hiddenRooms = {glm::vec3(1.0f), glm::vec3(0.0f)}; }
+    bool InHiddenRegion(const glm::vec3& centre, float radius) const;
     // Nothing drawn but what stands within `radius` of here; 0 for everything
     bool OutOfReach(const glm::vec3& centre) const;
     void SetOnlyNear(const glm::vec3& centre, float radius) { m_onlyNear = glm::vec4(centre, radius); }
@@ -125,6 +128,14 @@ public:
     void SetClusterCamera(const glm::mat4& view, const glm::mat4& projection);
     // Everything its own colour, unlit
     void SetFullbright(bool on) { m_fullbright = on; }
+    // The last picture, given back by what is smooth; invalid, none
+    void SetLastPicture(bgfx::TextureHandle picture, const glm::mat4& clip, const glm::vec4& eye, const glm::vec4& depth)
+    {
+        m_lastPicture = picture;
+        m_lastClip = clip;
+        m_lastEye = eye;
+        m_lastDepth = depth;
+    }
 
     // How the lamps were shared out the last clustered Draw, for the tests and the overlay
     struct ClusterStats
@@ -173,6 +184,10 @@ public:
     void SetShadowAnchor(const glm::vec3& anchor) { m_shadowAnchor = anchor; }
     // Something as big as a ship is moving in view: every map every frame, so it is never shaded by where it was
     void SetShadowsMoving(bool moving) { m_shadowsMoving = moving; }
+    // Ships flying where somebody stands, middle and radius: only the maps they are in, every frame
+    void SetShadowMovers(const std::vector<glm::vec4>& movers) { m_shadowMovers = movers; }
+    // The world as it is before anything seen through is drawn, for the drops on glass to bend; none for invalid
+    void SetBehindGlass(bgfx::TextureHandle picture) { m_behindGlass = picture; }
     const ShadowSettings& Shadows() const { return m_shadowSettings; }
 
     // The lamps' own shadows (see LampShadows)
@@ -246,7 +261,7 @@ private:
     struct Caster
     {
         const Mesh* mesh = nullptr;
-        const Material* material = nullptr;
+        const MeshRenderer* renderer = nullptr;
         glm::mat4 model{1.0f};
         float scale = 1.0f;
         Entity entity;
@@ -298,6 +313,7 @@ private:
     bgfx::UniformHandle m_uDeck = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFogParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMist = BGFX_INVALID_HANDLE;       // Environment::mistTop, mistAmount
+    bgfx::UniformHandle m_uOwnBuilding = BGFX_INVALID_HANDLE; // SetOwnBuilding
     bgfx::UniformHandle m_uShutRoom = BGFX_INVALID_HANDLE;   // Environment::shutRoom
     bgfx::UniformHandle m_uCameraPosition = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uGrade = BGFX_INVALID_HANDLE;
@@ -305,6 +321,14 @@ private:
     bool m_linearOutput = false;
     glm::ivec2 m_outputSize{1, 1};
     bool m_reflectionLinear = false;
+    bgfx::TextureHandle m_lastPicture = BGFX_INVALID_HANDLE;
+    glm::mat4 m_lastClip{1.0f};
+    glm::vec4 m_lastEye{0.0f};
+    glm::vec4 m_lastDepth{0.0f};
+    glm::vec4 m_reflectNow{0.0f};
+    bgfx::UniformHandle m_uWasClip = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uWasEye = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uWasDepth = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uLights = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSunShadowMtx = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSunShadowAxis = BGFX_INVALID_HANDLE;
@@ -406,6 +430,8 @@ private:
     uint32_t m_shadowTurn = 0;
     glm::vec3 m_shadowAnchor{0.0f};
     bool m_shadowsMoving = false;
+    std::vector<glm::vec4> m_shadowMovers;
+    bgfx::TextureHandle m_behindGlass = BGFX_INVALID_HANDLE;
 
     // Every light that could reach something this pass, packed as the shader wants it
     static constexpr size_t kLightStride = 24;
@@ -427,12 +453,15 @@ private:
     bool m_byName = false;
     bool m_regionEnabled = false;
     std::vector<std::pair<glm::vec3, glm::vec3>> m_hiddenRegions;
+    std::pair<glm::vec3, glm::vec3> m_hiddenRooms{glm::vec3(1.0f), glm::vec3(0.0f)};
     glm::vec4 m_onlyNear{0.0f};
     bool m_outOfDoors = false;
     glm::vec2 m_ownLow{-1.0e9f};
     glm::vec2 m_ownHigh{1.0e9f};
     float m_pixelsARadian = 0.0f; // of the picture, up its middle
     float m_detail = 1.0f;
+    // How much of the usual distances the settings leave
+    float Reach() const;
     bool TooFarIndoors(const MeshRenderer& renderer, const glm::vec3& centre, float radius, const glm::vec3& eye) const;
     // Where each entity is as a sphere, worked out again when it moves or its mesh changes
     struct Placed

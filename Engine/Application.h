@@ -80,9 +80,15 @@ public:
     void RequestQuit() { m_quitRequested = true; }
     // The simulation held still
     void SetSimulationHeld(bool held) { m_simulationHeld = held; }
-    // While the game is getting ready, before its first frame
-    // From 0 again for another
+    // A loading of some kind from the beginning: how long the last of its kind took is how fast its line goes
+    void StartLoading(const std::string& kind);
+    bool Loading() const { return !m_loadingKind.empty(); }
+    // While the game is getting ready; at 1 the line is run out to its end before this returns
     void ShowLoading(const std::string& what, float progress);
+    // The game's own frames again, with the picture painted over them until the line is out (PaintLoading)
+    void CarryLoadingOn();
+    // The line taken on in one of those frames, to its end or as far as it should be by now. True once it is all the way
+    bool RunLoading(float seconds, bool out);
     // Where it says it is going, from the next one on
     void SetLoadingPlace(LoadingPlace place) { m_loadingPicture.Set(std::move(place)); }
     // How it looks, over whatever is drawn; `doing` instead of what it last said
@@ -113,6 +119,8 @@ public:
 
     bool IsConsoleOpen() const { return m_console.IsOpen(); }
     // Run from a script (--exec or --frames)
+    // Nothing was saved of the player's settings yet
+    bool FirstRun() const { return m_firstRun; }
     bool IsScripted() const { return !m_commandLine.execCommands.empty() || m_commandLine.maxFrames.has_value(); }
     // True while an ImGui window is under the cursor or has keyboard focus
     bool IsUiCapturingMouse() const;
@@ -155,6 +163,13 @@ private:
     std::function<void()> m_between;
     LoadingPicture m_loadingPicture;
     std::string m_loadingWhat;
+    // How far the line should be, and how long the last of this kind took (0 not known)
+    float LoadingGoal() const;
+    void KeepLoadingTime();
+    std::string m_loadingKind;
+    double m_loadingBegan = 0.0;
+    double m_loadingUsual = 0.0;
+    double m_loadingLongest = 0.0; // between two pictures
     float m_loadingAt = 0.0f;
     float m_loadingShown = 0.0f;
     double m_loadingSince = 0.0;
@@ -169,6 +184,7 @@ private:
     double m_execSleepUntil = 0.0;
     void RunExecQueue();
     std::filesystem::path m_userSettingsFile;
+    bool m_firstRun = false;
 
     uint64_t m_frameIndex = 0;
     double m_frameStart = 0.0;

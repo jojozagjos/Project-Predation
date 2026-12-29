@@ -5,6 +5,7 @@
 
 #include <bgfx/bgfx.h>
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,10 @@ struct LoadingPlace
     std::vector<std::string> under;
     PlanetLook look;
     glm::vec3 starColor{1.0f, 0.95f, 0.88f};
+
+    // How it looks, kept for the next time the game starts
+    bool Read(const std::filesystem::path& file);
+    void Write(const std::filesystem::path& file) const;
 };
 
 // The world being gone to, from close above its night side: its star comes up over the edge of it as the loading goes on

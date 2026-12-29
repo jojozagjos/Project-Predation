@@ -1,5 +1,7 @@
 #include "Game/World/SiteFauna.h"
 
+#include "Game/World/ShipAdrift.h"
+
 #include "Game/Creature/CreatureTraits.h"
 #include "Game/World/FacilityMap.h"
 #include "Game/World/SitePlan.h"
@@ -120,8 +122,8 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
     // A giant: on the sea's floor most of the time, a leviathan
     {
         const float giantDraw = random.Unit();
-        const float chance = farOut < 0.25f || site.cavern.There() ? 0.0f : site.submerged ? 0.75f : std::clamp(0.06f + 0.12f * farOut, 0.0f, 0.2f);
-        fauna.giant = wanted.giant >= 0 ? wanted.giant > 0 : giantDraw < chance;
+        const float chance = farOut < 0.25f || site.cavern.There() || site.InSpace() ? 0.0f : site.submerged ? 0.75f : std::clamp(0.06f + 0.12f * farOut, 0.0f, 0.2f);
+        fauna.giant = site.InSpace() ? false : wanted.giant >= 0 ? wanted.giant > 0 : giantDraw < chance;
         if (fauna.giant)
         {
             fauna.giantSwims = site.submerged;
@@ -147,6 +149,11 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
     {
         return fauna;
     }
+    // Nothing goes by outside a station
+    if (site.InSpace())
+    {
+        fauna.presence = Presence::Lives;
+    }
 
     // Its kind: colours for its world, a kind of body, a size
     const std::vector<ColourFamily> families = FamiliesFor(biome);
@@ -159,6 +166,10 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
     if (wanted.size > 0)
     {
         fauna.size = static_cast<CreatureSize>(std::clamp(wanted.size, 1, 4));
+    }
+    if (site.InSpace() && fauna.size == CreatureSize::Big)
+    {
+        fauna.size = CreatureSize::Usual;
     }
     const float grouped = random.Unit();
     fauna.count = fauna.size == CreatureSize::Tiny    ? (grouped < 0.3f ? 6 + Pick(random, 4) : grouped < 0.65f ? 3 + Pick(random, 2) : 1)
@@ -221,6 +232,49 @@ SiteFauna SiteFauna::Plan(const SitePlan& site, const std::string& biome, float 
         const FacilityLayout& building = site.buildings[static_cast<size_t>(fauna.lairBuilding)];
         const FacilityLayout::Room& room = building.rooms[static_cast<size_t>(building.lairRoom)];
         fauna.lairAt = FacilityMap::ToWorld(building, room.floor, glm::vec2(room.min + room.max + glm::ivec2(1)) * 0.5f);
+    }
+    if (site.hull.ship != nullptr)
+    {
+        // In one of her rooms with some weight in it, as far in from the bay as there is
+        const AdriftPlan& ship = *site.hull.ship;
+        const glm::vec3 bay = (site.hull.dockLow + site.hull.dockHigh) * 0.5f;
+        std::vector<std::pair<float, glm::vec3>> deep;
+        for (const AdriftPlan::Room& room : ship.rooms)
+        {
+            const glm::vec3 across = room.high - room.low;
+            const glm::vec3 at = site.hull.at + glm::vec3((room.low.x + room.high.x) * 0.5f, room.low.y, (room.low.z + room.high.z) * 0.5f);
+            if (!room.open && across.x * across.z > 7.0f && !site.hull.Adrift(at + glm::vec3(0.0f, 0.5f, 0.0f)))
+            {
+                deep.emplace_back(-glm::distance(at, bay), at);
+            }
+        }
+        std::sort(deep.begin(), deep.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        fauna.lair = Lair::Building;
+        fauna.lairBuilding = 0;
+        fauna.lairAt = deep.empty() ? site.hull.at + ship.desk : deep[static_cast<size_t>(Pick(random, static_cast<int>(std::min<size_t>(deep.size(), 3))))].second;
+    }
+    else if (site.InSpace() && !site.buildings.empty())
+    {
+        // Any of its rooms well in from the shuttle
+        const FacilityLayout& inside = site.buildings.front();
+        const glm::vec3 door = FacilityMap::ToWorld(inside, inside.ground, glm::vec2(inside.exits.front().cell) + 0.5f);
+        float furthest = 0.0f;
+        std::vector<glm::vec3> deep;
+        const auto middleOf = [&](const FacilityLayout::Room& room) { return FacilityMap::ToWorld(inside, room.floor, glm::vec2(room.min + room.max + glm::ivec2(1)) * 0.5f); };
+        for (const FacilityLayout::Room& room : inside.rooms)
+        {
+            furthest = std::max(furthest, glm::distance(door, middleOf(room)));
+        }
+        for (const FacilityLayout::Room& room : inside.rooms)
+        {
+            if (glm::distance(door, middleOf(room)) > furthest * 0.55f)
+            {
+                deep.push_back(middleOf(room));
+            }
+        }
+        fauna.lair = Lair::Building;
+        fauna.lairBuilding = 0;
+        fauna.lairAt = deep[static_cast<size_t>(Pick(random, static_cast<int>(deep.size())))];
     }
     if (fauna.lair == Lair::None)
     {

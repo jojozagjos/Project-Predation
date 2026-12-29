@@ -444,5 +444,45 @@
         "gain": 0.4
       }
     ]
+  },
+  "suit_air": {
+    "seconds": 9,
+    "variants": 1,
+    "vary": 0,
+    "seed": 9310,
+    "layers": [
+      {
+        "source": "noise",
+        "color": "brown",
+        "filter": "lowpass",
+        "cutoff": 190,
+        "attack": 0.02,
+        "hold": 8.9,
+        "decay": 0.05,
+        "length": 9,
+        "gain": 0.7
+      },
+      {
+        "source": "noise",
+        "color": "pink",
+        "filter": "bandpass",
+        "cutoff": 620,
+        "q": 0.8,
+        "attack": 0.02,
+        "hold": 8.9,
+        "decay": 0.05,
+        "length": 9,
+        "gain": 0.16
+      },
+      {
+        "source": "sine",
+        "hz": 58,
+        "attack": 0.02,
+        "hold": 8.9,
+        "decay": 0.05,
+        "length": 9,
+        "gain": 0.1
+      }
+    ]
   }
 }

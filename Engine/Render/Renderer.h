@@ -43,6 +43,8 @@ public:
     static constexpr bgfx::ViewId kViewDepth = 118;
     // Weather in the distance, before what is see-through (two)
     static constexpr bgfx::ViewId kViewStorm = 116;
+    // Between the two
+    static constexpr bgfx::ViewId kViewStormSmooth = 111;
     // The marks on its surfaces, over the solid world and under the weather
     static constexpr bgfx::ViewId kViewDecals = 115;
     // The air put into the picture, then the frames gathered (PostProcess)
@@ -120,6 +122,9 @@ public:
 
     int Width() const;
     int Height() const;
+    // The graphics card drawn with, by its maker's number and its own
+    uint32_t CardVendor() const;
+    uint32_t CardDevice() const;
     bool VSync() const;
     bool HomogeneousDepth() const; // true for OpenGL-style [-1,1] clip depth
     bool OriginBottomLeft() const;

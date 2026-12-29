@@ -540,7 +540,7 @@ TEST_CASE("The map draws planets outwards in order, moons by their planets, and 
             CHECK(out > last);
             last = out;
         }
-        else
+        else if (body.parent >= 0)
         {
             const SystemMapView::Drawn& planet = drawn[static_cast<size_t>(body.parent)];
             CHECK(glm::length(at.at - planet.at) > planet.radius + at.radius);
@@ -1096,4 +1096,98 @@ TEST_CASE("The moment a campaign was saved at is kept whole, whatever is in it",
     old["moment"] = 12;
     REQUIRE(CampaignState::FromJson(old, back));
     CHECK(back.moment.empty());
+}
+
+TEST_CASE("Stations and ships adrift are places of their own, by a planet or alone between the orbits", "[campaign][universe]")
+{
+    const UniverseData data = ShippedData();
+    int alone = 0;
+    int near = 0;
+    for (uint64_t seed = 1; seed <= 60; ++seed)
+    {
+        const SystemId id = seed <= 20 ? SystemId{} : SystemId{static_cast<int16_t>(seed), 0, 1, 0};
+        const StarSystem system = Universe::Generate(seed, id, data);
+        int here = 0;
+        bool stations = false;
+        for (const Body& body : system.bodies)
+        {
+            INFO("seed " << seed << " " << body.name);
+            // After every world, so none of those has another number for it
+            CHECK((body.kind == BodyKind::Station || !stations));
+            stations = stations || body.kind == BodyKind::Station;
+            for (const LandingRegion& region : body.regions)
+            {
+                const RegionKindDef* kind = data.RegionKind(region.kind);
+                REQUIRE(kind != nullptr);
+                CHECK(kind->space == (body.kind == BodyKind::Station));
+            }
+            if (body.kind != BodyKind::Station)
+            {
+                continue;
+            }
+            ++here;
+            CHECK(body.regions.size() == 1);
+            CHECK_FALSE(body.Landable());
+            (body.parent < 0 ? alone : near) += 1;
+            for (const double clock : {0.0, 777.0, 40000.0, 900000.0})
+            {
+                for (const Body& other : system.bodies)
+                {
+                    if (other.index != body.index)
+                    {
+                        const double apart = glm::length(system.PositionD(body.index, clock) - system.PositionD(other.index, clock));
+                        CHECK(apart > 1.3 * static_cast<double>(Travel::OrbitRadius(other)));
+                    }
+                }
+            }
+        }
+        // Enough to go to from the start
+        CHECK((seed > 20 || here >= 3));
+    }
+    CHECK(alone > 20);
+    CHECK(near > 20);
+}
+
+TEST_CASE("Some systems have something great far off in their sky, the same one every time", "[universe]")
+{
+    std::array<int, SkySight::kKinds> found{};
+    for (uint64_t i = 0; i < 4000; ++i)
+    {
+        const uint64_t seed = i * 0x9E3779B97F4A7C15ull + 77u;
+        const SkySight sight = SkySight::Of(seed);
+        ++found[static_cast<size_t>(sight.kind)];
+        const SkySight again = SkySight::Of(seed);
+        REQUIRE(again.kind == sight.kind);
+        REQUIRE(again.towards == sight.towards);
+        if (sight.kind != SkySight::Kind::None)
+        {
+            REQUIRE(std::abs(glm::length(sight.towards) - 1.0f) < 1.0e-4f);
+            REQUIRE(sight.towards.z < 0.0f);
+            REQUIRE(sight.size > 0.02f);
+        }
+    }
+    CHECK(found[0] > 2400);
+    for (int i = 1; i < SkySight::kKinds; ++i)
+    {
+        INFO(SkySight::Name(static_cast<SkySight::Kind>(i)));
+        CHECK(found[static_cast<size_t>(i)] > 80);
+    }
+}
+
+TEST_CASE("The sun is hidden as far as another world is over it, and no further", "[universe]")
+{
+    // Apart, touching, over the middle of it, and wholly behind
+    CHECK(PlanetLand::SunHidden(0.005f, 0.01f, 0.02f) == 0.0f);
+    CHECK(PlanetLand::SunHidden(0.005f, 0.01f, 0.015f) == 0.0f);
+    CHECK(PlanetLand::SunHidden(0.005f, 0.01f, 0.004f) == 1.0f);
+    CHECK(std::abs(PlanetLand::SunHidden(0.01f, 0.005f, 0.0f) - 0.25f) < 1.0e-4f);
+    // Never less as it comes over
+    float before = 0.0f;
+    for (int i = 0; i <= 100; ++i)
+    {
+        const float hidden = PlanetLand::SunHidden(0.005f, 0.0052f, 0.0102f * (1.0f - static_cast<float>(i) / 100.0f));
+        CHECK(hidden >= before - 1.0e-3f);
+        before = hidden;
+    }
+    CHECK(before == 1.0f);
 }

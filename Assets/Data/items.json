@@ -106,7 +106,7 @@
       "size": [0.18, 0.12, 0.14]
     },
     {
-      "blurb": "Shows anything moving within 25 metres in front of you. It beeps.",
+      "blurb": "Shows anything moving within 25 meters in front of you. It beeps.",
       "color": [0.18, 0.32, 0.2],
       "device": "motion",
       "emissive": 0.15,
@@ -125,7 +125,7 @@
       "size": [0.13, 0.05, 0.17]
     },
     {
-      "blurb": "Reads ore in the ground up to 90 metres off. Stronger the straighter you point it.",
+      "blurb": "Reads ore in the ground up to 90 meters off. Stronger the straighter you point it.",
       "color": [
         0.42,
         0.2,
@@ -795,7 +795,7 @@
       "size": [0.07, 0.18, 1.2]
     },
     {
-      "blurb": "Reaches 10 metres. 8 seconds of fuel. Does not work under water.",
+      "blurb": "Reaches 10 meters. 8 seconds of fuel. Does not work underwater.",
       "color": [0.15, 0.16, 0.15],
       "hold_offset": [0, 0, 0],
       "hold_rotation": [0, 0, 0],

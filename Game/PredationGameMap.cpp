@@ -4,11 +4,14 @@
 #include "Game/PredationGameShared.h"
 
 #include "Engine/Core/Loading.h"
+#include "Engine/Core/Paths.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Debug/FrameStats.h"
 #include "Engine/Debug/ImGuiLayer.h"
 #include "Engine/Render/Renderer.h"
 #include "Engine/Render/TextureLibrary.h"
+#include "Game/Campaign/PlanetLand.h"
+#include "Game/World/Lettering.h"
 #include "Game/World/KestrelStation.h"
 #include "Game/World/Outpost.h"
 #include "Game/World/ScreenCanvas.h"
@@ -44,6 +47,11 @@ uint16_t SiteSeed(uint32_t seed)
 
 } // namespace
 
+std::filesystem::path PredationGame::LastLoadingPlace()
+{
+    return Paths::UserDataDir() / "Cache" / "loading_place.txt";
+}
+
 LoadingPlace PredationGame::PlaceToLoad()
 {
     LoadingPlace place;
@@ -64,7 +72,7 @@ LoadingPlace PredationGame::PlaceToLoad()
     place.starColor = system->starColor;
     const bool air = world->air > 0.015f;
     const WeatherDef* weather = air ? m_universeData.Weather(world->weather) : nullptr;
-    place.under.emplace_back(m_campaign.travel.underway ? "Under way" : m_campaign.landed ? "Landed" : "In orbit");
+    place.under.emplace_back(m_campaign.travel.underway ? "Under way" : m_campaign.landed ? (world->kind == BodyKind::Station ? "Docked" : "Landed") : world->kind == BodyKind::Station ? "Alongside" : "In orbit");
     place.under.push_back(std::to_string(static_cast<int>(std::round(world->temperature))) + " C, " + (!air ? std::string("no air") : weather != nullptr ? weather->name : std::string("clear")));
     return place;
 }
@@ -132,6 +140,14 @@ PlanetLook PredationGame::LookOf(const Body& body)
 PlanetLook PredationGame::LookNow(const Body& body) const
 {
     PlanetLook look = LookOf(body);
+    size_t towns = 0;
+    for (const LandingRegion& region : body.regions)
+    {
+        if (region.kind == "outpost" && region.charted && towns < look.towns.size())
+        {
+            look.towns[towns++] = glm::vec4(AreaOnGlobe(region), 1.0f);
+        }
+    }
     const WeatherDef* weather = m_universeData.Weather(body.weather);
     if (body.gas || body.air <= 0.015f || weather == nullptr || Weather::KindOf(weather->particles) == Weather::Kind::None)
     {
@@ -139,8 +155,13 @@ PlanetLook PredationGame::LookNow(const Body& body) const
     }
     const double clock = m_campaign.clock;
     const float begun = FirstDaysClear(clock);
-    for (const LandingRegion& region : body.regions)
+    for (size_t r = 0; r < body.regions.size(); ++r)
     {
+        const LandingRegion& region = body.regions[r];
+        if (RegionInSpace(body, static_cast<int>(r)))
+        {
+            continue;
+        }
         const uint16_t seed = SiteSeedOf(region);
         const Weather::Kind kind = Weather::KindOf(weather->particles);
         const glm::vec3 pale = glm::mix(look.cloudColor, glm::vec3(0.9f), 0.5f);
@@ -192,9 +213,19 @@ bool PredationGame::RegionKnown(const Body& body, int region) const
     return region >= 0 && region < static_cast<int>(body.regions.size());
 }
 
+bool PredationGame::RegionInSpace(const Body& body, int region) const
+{
+    if (region < 0 || region >= static_cast<int>(body.regions.size()))
+    {
+        return false;
+    }
+    const RegionKindDef* kind = m_universeData.RegionKind(body.regions[static_cast<size_t>(region)].kind);
+    return kind != nullptr && kind->space;
+}
+
 bool PredationGame::RegionLandable(const Body& body, int region) const
 {
-    return RegionKnown(body, region) && body.Landable();
+    return RegionKnown(body, region) && (body.Landable() || RegionInSpace(body, region));
 }
 
 // What is asked of the campaign
@@ -453,24 +484,26 @@ void PredationGame::LandAtPort(const Body& body, int region)
     m_shipOrbiting = 0;
     m_groundBody = body.index;
     m_groundRegion = region;
+    m_groundStation = body.kind == BodyKind::Station;
     // Setting down
-    if (!already && m_map == MapChoice::Ship && HasCinematic("ship_land"))
+    const char* film = m_groundStation ? "ship_dock" : "ship_land";
+    if (!already && m_map == MapChoice::Ship && HasCinematic(film))
     {
         if (m_cine.Active())
         {
-            m_cineAfter = "ship_land";
+            m_cineAfter = film;
         }
         else
         {
-            PlayCinematic("ship_land", 0.0f, true);
+            PlayCinematic(film, 0.0f, true);
         }
     }
     if (!already)
     {
         m_campaign.Learn(m_campaign.system, body.index, CampaignState::kKnownVisited);
         m_campaign.AddLog("region", CampaignState::RegionKey(m_campaign.system, body.index, region),
-                          body.regions[static_cast<size_t>(region)].designation, "The ship set down on " + body.name + ".");
-        PRED_LOG_INFO(Gameplay, "Landed at {} on {}", body.regions[static_cast<size_t>(region)].designation, body.name);
+                          body.regions[static_cast<size_t>(region)].designation, m_groundStation ? "The ship docked." : "The ship set down on " + body.name + ".");
+        PRED_LOG_INFO(Gameplay, "{} at {} on {}", m_groundStation ? "Docked" : "Landed", body.regions[static_cast<size_t>(region)].designation, body.name);
     }
     CampaignChanged();
 }
@@ -500,7 +533,13 @@ void PredationGame::ChooseLandingRegion(int region)
         m_campaign.pad = OpenPad(system, body->index, region);
         m_padRegion = region;
         const glm::vec3 over = AreaOnGlobe(body->regions[static_cast<size_t>(region)]);
-        if (glm::length(m_campaign.travel.overAt) < 0.5f || glm::dot(glm::normalize(m_campaign.travel.overAt), glm::normalize(over)) < 0.9999f)
+        if (body->kind == BodyKind::Station)
+        {
+            // Nothing to go round: straight up to it
+            Travel::MoveOver(m_campaign, *system, body->index, over, ShipDrive());
+            m_campaign.travel.overSeconds = kPortApproach;
+        }
+        else if (glm::length(m_campaign.travel.overAt) < 0.5f || glm::dot(glm::normalize(m_campaign.travel.overAt), glm::normalize(over)) < 0.9999f)
         {
             Travel::MoveOver(m_campaign, *system, body->index, over, ShipDrive());
             if (m_cine.Active() && m_cine.Playing().name == "ship_arrive")
@@ -567,6 +606,10 @@ std::string PredationGame::SummaryOf(const Body& body) const
 {
     // What is known of it, in a line
     std::string text;
+    if (body.kind == BodyKind::Station)
+    {
+        return body.regions.empty() ? std::string() : RegionRead(body.regions.front());
+    }
     const auto add = [&text](const std::string& part)
     {
         if (!part.empty())
@@ -597,7 +640,7 @@ SiteTitle PredationGame::PlaceTitle()
         if (body != nullptr)
         {
             SiteTitle title;
-            title.planet = body->name;
+            title.planet = body->kind == BodyKind::Station ? WorldName(m_campaign.system, body->index) : body->name;
             // On the site, the one stood on
             const int region = m_map == MapChoice::Facility && m_campaign.region >= 0 ? m_campaign.region
                                : m_campaign.travel.region >= 0                       ? m_campaign.travel.region
@@ -648,15 +691,18 @@ void PredationGame::ArriveAtBody(bool arriving)
     {
         return;
     }
-    m_campaign.AddLog("planet", CampaignState::BodyKey(m_campaign.system, body->index), body->name, "In orbit. " + SummaryOf(*body));
-    // Coming into orbit
-    if (arriving && m_map == MapChoice::Ship && m_screen == Screen::Playing && !m_campaign.landed && HasCinematic("ship_arrive") && !m_cine.Active())
+    const bool station = body->kind == BodyKind::Station;
+    m_campaign.AddLog("planet", CampaignState::BodyKey(m_campaign.system, body->index), body->name, (station ? "Alongside. " : "In orbit. ") + SummaryOf(*body));
+    // Coming into orbit. A station that is docked at is come up to in play and then filmed going into
+    // One nobody is at is filmed once it is there to be seen (m_arriveBeside)
+    m_arriveBeside = arriving && station && !RegionIsPort(*body, 0);
+    if (arriving && !station && m_map == MapChoice::Ship && m_screen == Screen::Playing && !m_campaign.landed && HasCinematic("ship_arrive") && !m_cine.Active())
     {
         PlayCinematic("ship_arrive", 0.0f, true);
     }
-    ChooseLandingRegion(m_campaign.travel.region);
+    ChooseLandingRegion(station ? 0 : m_campaign.travel.region);
     CampaignChanged();
-    PRED_LOG_INFO(Gameplay, "In orbit of {}", body->name);
+    PRED_LOG_INFO(Gameplay, "{} {}", station ? "Alongside" : "In orbit of", body->name);
 }
 
 // Under way
@@ -794,7 +840,10 @@ void PredationGame::UpdateTravel(float dt)
                 if (!CinematicFilmed())
                 {
                     ShowPlaceCard({reached->name}, 0.6f);
-                    Say("orbit", 1.6f);
+                    if (reached->kind != BodyKind::Station)
+                    {
+                        Say("orbit", 1.6f);
+                    }
                 }
             }
         }
@@ -830,13 +879,13 @@ void PredationGame::UpdateTravel(float dt)
     {
         if (Interactable* door = m_interactions.Find(control))
         {
-            door->enabled = m_map == MapChoice::Ship && !m_cine.Active() && ShipLanded();
+            door->enabled = m_map == MapChoice::Ship && !m_cine.Active() && WayInMeets();
             door->verb = m_campaign.doorOpen ? "Close" : "Open";
         }
     }
     for (int which = 0; which < ShipMap::kHatchControls; ++which)
     {
-        const bool locked = m_cine.Active() || !ShipLanded();
+        const bool locked = m_cine.Active() || !WayInMeets();
         LightDoorControl(m_ship.HatchControlPart(which, "fx_door_lamp"), m_ship.HatchControlPart(which, "fx_door_open"),
                          m_ship.HatchControlPart(which, "fx_door_shut"), m_ship.WayInMoving(), locked, !m_campaign.doorOpen);
     }
@@ -870,7 +919,7 @@ void PredationGame::UpdateTravel(float dt)
         shuttle->SetPartSolid(m_app->GetPhysics(), "solid_supply", fitted);
         if (Interactable* locker = m_interactions.Find(shuttle->Part(Shuttle::kLocker)))
         {
-            locker->enabled = fitted && !m_cine.Active();
+            locker->enabled = fitted && !CinematicFilmed();
         }
     }
     laps.Mark("Travel: shuttles");
@@ -1004,7 +1053,20 @@ void PredationGame::MakeOutpost(const FieldLook& field, const std::vector<std::s
     LoadingAside([field] { return Outpost::Generate(field.seed, field.ground, field.rock, field.style, field.berth); });
     m_ship.MakeField(m_scene, m_app->GetMeshes(), field);
     LoadingRest();
-    if (!m_outpostStop && !(m_outpostGroundMade && m_outpostGroundLook == field))
+    if (!m_outpostStop && field.style.station)
+    {
+        // No land round one, whatever was stood on last
+        if (m_outpostGround.Built())
+        {
+            m_outpostGround.Clear(m_scene, m_app->GetPhysics(), nullptr);
+            m_outpostLife.Clear(m_scene, m_app->GetPhysics());
+        }
+        MakePort(field);
+        m_outpostGroundLook = field;
+        m_outpostGroundMade = true;
+        LoadingRest();
+    }
+    else if (!m_outpostStop && !(m_outpostGroundMade && m_outpostGroundLook == field))
     {
         m_outpostGroundMade = false;
         BuildOutpostGround(field);
@@ -1095,7 +1157,8 @@ void PredationGame::ShowOutpost()
             renderer->held = false;
         }
     }
-    if (!m_outpostWork.Running())
+    // A station's kept, to be put away as it is left
+    if (!m_outpostWork.Running() && !m_outpostGroundLook.style.station)
     {
         m_outpostMade.clear();
     }
@@ -1104,6 +1167,7 @@ void PredationGame::ShowOutpost()
 void PredationGame::ClearOutpost()
 {
     StopOutpost();
+    ClearPort();
     if (m_outpostInteriors.Planned())
     {
         ClearOutpostInteriors();
@@ -1309,6 +1373,17 @@ void PredationGame::UpdateLockouts()
     // No daylight into the nearest airlock but by its outer door
     Environment& environment = m_scene.GetEnvironment();
     environment.shutRoom = 0.0f;
+    environment.shutRoomLight = 0.0f;
+    // The shuttle's cabin with its doors shut, by its own lamps
+    if (InSiteShuttle(m_renderEye))
+    {
+        CinePose cabin;
+        m_facility.Shuttle().SocketShown("lamp", cabin);
+        ShipSpec::ShuttleCabinBounds(cabin, environment.shutRoomLow, environment.shutRoomHigh);
+        environment.shutRoom = std::clamp(m_shuttleDoors[1].at / Shuttle::kRampShut, 0.0f, 1.0f);
+        environment.shutRoomLight = 0.3f;
+        return;
+    }
     float nearest = 30.0f;
     for (const SiteMap::Lockout& room : m_facility.Airlocks())
     {
@@ -1636,6 +1711,7 @@ FieldLook PredationGame::FieldAt(const StarSystem* system, int body, int region,
     {
         field.seed = there.seed;
         field.style = StyleOf(there);
+        field.style.station = there.kind == "port";
         called = {there.designation};
         if (const std::string number = OperatorNumber(there); !number.empty())
         {
@@ -1711,9 +1787,11 @@ void PredationGame::UpdateShipGround()
     // Standing at a hub
     {
         // Not begun from a site
-        const bool down = ShipLanded() && (m_map == MapChoice::Ship || m_outpostGround.Built()) && system->Find(m_campaign.body) != nullptr;
+        const Body* at = system->Find(m_campaign.body);
+        const bool down = ShipLanded() && (m_map == MapChoice::Ship || m_outpostGround.Built()) && at != nullptr;
         if (down)
         {
+            m_groundStation = at->kind == BodyKind::Station;
             m_groundBody = m_campaign.body;
             m_groundRegion = m_campaign.travel.region;
         }
@@ -1722,11 +1800,28 @@ void PredationGame::UpdateShipGround()
         const FieldLook field = FieldAt(system, m_groundBody, m_groundRegion, &name);
         // On its way down to one
         const Body* below = !landed && m_campaignOpen && m_map == MapChoice::Ship && !m_campaign.travel.underway ? system->Find(m_campaign.body) : nullptr;
+        const bool alongside = below != nullptr && below->kind == BodyKind::Station;
         const bool coming = below != nullptr && RegionIsPort(*below, m_campaign.travel.region) &&
-                            (m_portToLand == m_campaign.travel.region || m_outpostHeld || Travel::SecondsToOver(m_campaign) > 0.0f);
-        if (!landed && !coming)
+                            (m_portToLand == m_campaign.travel.region || (m_outpostHeld && !alongside) || Travel::SecondsToOver(m_campaign) > 0.0f);
+        const bool station = m_outpostGroundMade && m_outpostGroundLook.style.station;
+        if (!landed && !coming && station && m_portMade && m_portNear > 0.0f && m_map == MapChoice::Ship)
         {
-            if (m_outpostGround.Built() || m_outpostInteriors.Planned() || m_outpostWork.Running())
+            // Left behind, what is in it put away
+            if (!m_outpostHeld)
+            {
+                m_outpostHeld = true;
+                for (const Entity entity : m_outpostMade)
+                {
+                    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
+                    {
+                        renderer->held = true;
+                    }
+                }
+            }
+        }
+        else if (!landed && !coming)
+        {
+            if (m_outpostGround.Built() || m_portMade || m_outpostInteriors.Planned() || m_outpostWork.Running())
             {
                 ClearOutpost();
             }
@@ -1759,53 +1854,144 @@ void PredationGame::UpdateShipGround()
             StepOutpost(m_outpostAtOnce ? 0.0 : coming ? 2.0 : m_outpostGroundMade ? 3.0 : 30.0);
             m_outpostAtOnce = false;
         }
-        m_ship.SetField(m_scene, m_app->GetMeshes(), landed, field);
+        const bool port = m_portMade && m_outpostGroundLook.style.station && (landed || coming || m_portNear > 0.0f);
+        UpdatePort(m_lastFrameSeconds, landed, coming && alongside);
+        m_ship.SetField(m_scene, m_app->GetMeshes(), landed || port, port ? m_outpostGroundLook : field);
         // The stage ship's gear and stair as the cutscene has them
-        m_ship.SetStageAtShip(GroundCinematic() && !m_wayInShown);
+        m_ship.SetStageAtShip(StageAtShip());
         m_ship.SetGear(landed, GroundCinematic() && m_stageGear);
         m_ship.SetStair(landed, GroundCinematic() && m_stageStair);
         // A new ship's way in opens once she is down
-        m_ship.SetHatchOpen(landed && m_campaign.doorOpen && (m_wayInShown || !GroundCinematic() || m_cine.Playing().name != "ship_new"));
+        m_ship.SetHatchOpen(landed && m_campaign.doorOpen && (m_wayInShown || !GroundCinematic() || !m_cine.Playing().name.starts_with("ship_new")));
         UpdateHubSigns(landed, field, name);
     }
 }
 
-Entity PredationGame::MakeSign(const KestrelStation::Sign& sign, const std::string& meshName, TextureHandle texture, int wide, int high, int textureWide,
-                               int textureHigh, MeshHandle& mesh)
+void PredationGame::MakeSign(const KestrelStation::Sign& sign, const std::string& name)
 {
-    MeshData quad;
-    const float w = sign.width * 0.5f;
-    const float h = sign.height * 0.5f;
-    const float u = (static_cast<float>(wide) - 0.5f) / static_cast<float>(textureWide);
-    const float v = (static_cast<float>(high) - 0.5f) / static_cast<float>(textureHigh);
-    const glm::vec3 normal{0.0f, 0.0f, 1.0f};
-    quad.vertices.push_back(MeshVertex{{-w, h, 0.0f}, normal, {0.0f, 0.0f}});
-    quad.vertices.push_back(MeshVertex{{w, h, 0.0f}, normal, {u, 0.0f}});
-    quad.vertices.push_back(MeshVertex{{w, -h, 0.0f}, normal, {u, v}});
-    quad.vertices.push_back(MeshVertex{{-w, -h, 0.0f}, normal, {0.0f, v}});
-    quad.indices = {0, 3, 2, 0, 2, 1, 0, 1, 2, 0, 2, 3};
-    mesh = m_app->GetMeshes().Upload(quad, meshName);
+    using Style = KestrelStation::Sign::Style;
     Transform at;
     at.position = ShipMap::ToWorld(sign.at);
     at.rotation = glm::angleAxis(glm::radians(sign.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
-    // Paint on the ground lies flat, its top where it faces
-    const bool floor = sign.style == KestrelStation::Sign::Style::Floor;
+    const bool floor = sign.style == Style::Floor;
     if (floor)
     {
+        // Paint on the ground lies flat, its top where it faces
         at.rotation = at.rotation * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
     }
-    const bool logo = sign.style == KestrelStation::Sign::Style::Logo;
-    const bool painted = sign.style == KestrelStation::Sign::Style::Painted || floor || sign.dark;
-    Material material = Material::Diffuse(sign.dark ? glm::vec3(0.45f) : glm::vec3(1.0f), painted ? 0.9f : 0.4f);
-    material.baseColorTexture = texture;
-    material.emissive = painted ? glm::vec3(0.0f) : glm::vec3(logo ? 1.4f : 1.1f);
-    material.emissiveTextured = !painted;
-    const Entity entity = m_scene.CreateMeshEntity("sign_" + sign.id, at, mesh, material);
-    if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
+    const float w = sign.width * 0.5f;
+    const float h = sign.height * 0.5f;
+    const auto add = [&](const MeshData& data, const char* part, const Material& material)
     {
-        renderer->castsShadow = false;
+        const MeshHandle mesh = m_app->GetMeshes().Upload(data, name + part);
+        m_outpostSignMeshes.push_back(mesh);
+        const Entity entity = m_scene.CreateMeshEntity("sign_" + sign.id, at, mesh, material);
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
+        {
+            renderer->castsShadow = false;
+        }
+        m_outpostSigns.push_back(entity);
+    };
+    // Faces seen from the front, and the sides of a box from `back` to `front`
+    const auto face = [](MeshData& data, const std::array<glm::vec3, 4>& corners, const glm::vec3& normal)
+    {
+        const auto base = static_cast<uint32_t>(data.vertices.size());
+        const std::array<glm::vec2, 4> uv{glm::vec2(0.0f, 1.0f), glm::vec2(1.0f, 1.0f), glm::vec2(1.0f, 0.0f), glm::vec2(0.0f, 0.0f)};
+        for (size_t k = 0; k < 4; ++k)
+        {
+            data.vertices.push_back(MeshVertex{corners[k], normal, uv[k]});
+        }
+        data.indices.insert(data.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    };
+    const auto box = [&](MeshData& data, const glm::vec3& low, const glm::vec3& high)
+    {
+        face(data, {glm::vec3(low.x, low.y, high.z), glm::vec3(high.x, low.y, high.z), glm::vec3(high.x, high.y, high.z), glm::vec3(low.x, high.y, high.z)}, {0.0f, 0.0f, 1.0f});
+        face(data, {glm::vec3(low.x, high.y, high.z), glm::vec3(high.x, high.y, high.z), glm::vec3(high.x, high.y, low.z), glm::vec3(low.x, high.y, low.z)}, {0.0f, 1.0f, 0.0f});
+        face(data, {glm::vec3(low.x, low.y, low.z), glm::vec3(high.x, low.y, low.z), glm::vec3(high.x, low.y, high.z), glm::vec3(low.x, low.y, high.z)}, {0.0f, -1.0f, 0.0f});
+        face(data, {glm::vec3(high.x, low.y, high.z), glm::vec3(high.x, low.y, low.z), glm::vec3(high.x, high.y, low.z), glm::vec3(high.x, high.y, high.z)}, {1.0f, 0.0f, 0.0f});
+        face(data, {glm::vec3(low.x, low.y, low.z), glm::vec3(low.x, low.y, high.z), glm::vec3(low.x, high.y, high.z), glm::vec3(low.x, high.y, low.z)}, {-1.0f, 0.0f, 0.0f});
+    };
+    constexpr float kProud = 0.035f; // how far its plate stands off where it is put
+    constexpr float kInto = 0.05f;
+    if (floor || sign.style == Style::Logo)
+    {
+        constexpr int kHigh = 192;
+        const int wide = std::clamp(static_cast<int>(static_cast<float>(kHigh) * sign.width / std::max(sign.height, 0.1f)), 64, 1536);
+        ScreenCanvas canvas(wide, kHigh);
+        KestrelStation::Draw(canvas, sign);
+        const TextureHandle texture = m_app->GetTextures().CreateDynamic(wide, kHigh, name);
+        m_app->GetTextures().Update(texture, canvas.image);
+        Material material = Material::Diffuse(glm::vec3(1.0f), floor ? 0.9f : 0.4f);
+        material.baseColorTexture = texture;
+        material.emissive = floor ? glm::vec3(0.0f) : glm::vec3(1.4f);
+        material.emissiveTextured = !floor;
+        const float out = floor ? 0.0f : kProud;
+        MeshData quad;
+        face(quad, {glm::vec3(-w, -h, out), glm::vec3(w, -h, out), glm::vec3(w, h, out), glm::vec3(-w, h, out)}, {0.0f, 0.0f, 1.0f});
+        add(quad, "_face", material);
+        if (floor)
+        {
+            return;
+        }
     }
-    return entity;
+    const bool painted = sign.style == Style::Painted;
+    const glm::vec3 plate = glm::pow(glm::vec3(sign.plate.r, sign.plate.g, sign.plate.b) / 255.0f, glm::vec3(2.2f));
+    const bool pale = painted && sign.plate.r * 0.3f + sign.plate.g * 0.59f + sign.plate.b * 0.11f > 130.0f;
+    // Its frame, standing a little further out than what it holds
+    const float rim = std::clamp(sign.height * 0.045f, 0.012f, 0.045f);
+    MeshData frame;
+    const float edge = kProud + 0.016f;
+    box(frame, {-w - rim, h, -kInto}, {w + rim, h + rim, edge});
+    box(frame, {-w - rim, -h - rim, -kInto}, {w + rim, -h, edge});
+    box(frame, {-w - rim, -h, -kInto}, {-w, h, edge});
+    box(frame, {w, -h, -kInto}, {w + rim, h, edge});
+    add(frame, "_frame", Material::Metal({0.2f, 0.21f, 0.22f}, 0.45f));
+    if (sign.style == Style::Logo)
+    {
+        return;
+    }
+    MeshData back;
+    face(back, {glm::vec3(-w, -h, kProud), glm::vec3(w, -h, kProud), glm::vec3(w, h, kProud), glm::vec3(-w, h, kProud)}, {0.0f, 0.0f, 1.0f});
+    add(back, "_plate", Material::Diffuse(painted ? plate : plate * 0.45f, 0.5f));
+    if (sign.lines.empty())
+    {
+        return;
+    }
+    // Its letters cut out and set on it, as big as fit
+    const auto lines = static_cast<float>(sign.lines.size());
+    float longest = 0.1f;
+    for (const std::string& line : sign.lines)
+    {
+        longest = std::max(longest, Lettering::Width(line, 7.0f));
+    }
+    const float dot = std::min((sign.width - sign.height * 0.36f) / longest, sign.height * 0.64f / (lines * 9.0f - 2.0f));
+    MeshData letters;
+    float y = (9.0f * lines - 2.0f) * dot * 0.5f - 3.5f * dot;
+    for (const std::string& line : sign.lines)
+    {
+        const MeshData row = Lettering::Raised(line, 7.0f * dot, std::clamp(dot * 0.45f, 0.006f, 0.05f));
+        const auto base = static_cast<uint32_t>(letters.vertices.size());
+        for (MeshVertex vertex : row.vertices)
+        {
+            vertex.position += glm::vec3(0.0f, y, kProud - 0.001f);
+            letters.vertices.push_back(vertex);
+        }
+        for (const uint32_t index : row.indices)
+        {
+            letters.indices.push_back(base + index);
+        }
+        y -= 9.0f * dot;
+    }
+    Material ink = Material::Diffuse(pale ? glm::vec3(0.012f) : glm::vec3(0.82f, 0.84f, 0.8f), 0.45f);
+    if (!painted && !sign.dark)
+    {
+        ink.emissive = glm::vec3(1.0f, 0.97f, 0.9f) * 1.5f;
+    }
+    else if (!pale && !sign.dark && sign.id == "outpost_name")
+    {
+        ink.emissive = glm::vec3(1.0f, 0.95f, 0.86f) * 0.55f;
+    }
+    add(letters, "_letters", ink);
 }
 
 OutpostStyle PredationGame::StyleOf(const LandingRegion& region) const
@@ -1858,7 +2044,7 @@ std::string PredationGame::OperatorOf(const LandingRegion& region) const
 
 std::string PredationGame::OutpostTag(const LandingRegion& region) const
 {
-    std::string tag = "OUTPOST";
+    std::string tag = region.kind == "port" ? "RESTOCK STATION" : "OUTPOST";
     if (const OwnerDef* owner = m_universeData.Owner(region.owner))
     {
         std::string name = owner->name;
@@ -1870,7 +2056,6 @@ std::string PredationGame::OutpostTag(const LandingRegion& region) const
 
 void PredationGame::MakeHubSigns(const FieldLook& field, const std::vector<std::string>& name)
 {
-    TextureLibrary& textures = m_app->GetTextures();
     // Made again whenever it is another outpost
     if ((!m_outpostSignsBuilt || !(m_outpostSignsField == field) || m_outpostSignsName != name))
     {
@@ -1887,25 +2072,15 @@ void PredationGame::MakeHubSigns(const FieldLook& field, const std::vector<std::
         m_outpostSignsBuilt = true;
         m_outpostSignsField = field;
         m_outpostSignsName = name;
-        constexpr int kTextureWide = 1536;
-        constexpr int kHigh = 192;
         std::vector<KestrelStation::Sign> signs = Outpost::Generate(field.seed, field.ground, field.rock, field.style, field.berth)->signs;
-        for (size_t i = 0; i < signs.size(); ++i)
+        for (KestrelStation::Sign& sign : signs)
         {
             LoadingRest();
-            KestrelStation::Sign& sign = signs[i];
             if (sign.id == "outpost_name")
             {
                 sign.lines = name;
             }
-            const int wide = std::clamp(static_cast<int>(static_cast<float>(kHigh) * sign.width / std::max(sign.height, 0.1f)), 64, kTextureWide);
-            ScreenCanvas canvas(wide, kHigh);
-            KestrelStation::Draw(canvas, sign);
-            const TextureHandle texture = textures.CreateDynamic(kTextureWide, kHigh, "outpost_sign_" + std::to_string(i));
-            textures.Update(texture, canvas.image);
-            MeshHandle mesh;
-            m_outpostSigns.push_back(MakeSign(sign, "outpost_sign_" + std::to_string(field.seed) + "_" + sign.id, texture, wide, kHigh, kTextureWide, kHigh, mesh));
-            m_outpostSignMeshes.push_back(mesh);
+            MakeSign(sign, "outpost_sign_" + std::to_string(field.seed) + "_" + sign.id);
         }
     }
 }
@@ -1969,7 +2144,12 @@ bool PredationGame::GroundCinematic() const
         return false;
     }
     const std::string& name = m_cine.Playing().name;
-    return name == "ship_takeoff" || name == "ship_land" || name == "ship_new";
+    return name == "ship_takeoff" || name == "ship_land" || name == "ship_dock" || name == "ship_undock" || name.starts_with("ship_new");
+}
+
+bool PredationGame::StageAtShip() const
+{
+    return (GroundCinematic() && !m_wayInShown) || (m_cine.Active() && m_cine.Playing().name == "ship_arrive_hull");
 }
 
 bool PredationGame::ShuttleFlying() const
@@ -1979,7 +2159,7 @@ bool PredationGame::ShuttleFlying() const
         return false;
     }
     const std::string& name = m_cine.Playing().name;
-    return name == "ship_launch" || name.starts_with("surface_insertion") || name.starts_with("surface_extraction") || name == "ship_docking";
+    return name.starts_with("ship_launch") || name.starts_with("surface_insertion") || name.starts_with("surface_extraction") || name.starts_with("ship_docking");
 }
 
 float PredationGame::LaunchDiveSeconds() const
@@ -2009,10 +2189,12 @@ float PredationGame::LaunchDive() const
 void PredationGame::PlayLeaving(bool fromGround)
 {
     // Up off a hub's pad
-    PRED_LOG_INFO(Gameplay, "The ship leaves {}", fromGround ? "the ground" : "orbit");
-    if (fromGround && m_map == MapChoice::Ship && HasCinematic("ship_takeoff"))
+    PRED_LOG_INFO(Gameplay, "The ship leaves {}", fromGround ? "where she stood" : "orbit");
+    const bool docked = m_outpostGroundMade && m_outpostGroundLook.style.station;
+    const char* film = docked ? "ship_undock" : "ship_takeoff";
+    if (fromGround && m_map == MapChoice::Ship && HasCinematic(film))
     {
-        PlayCinematic("ship_takeoff", 0.0f, true);
+        PlayCinematic(film, 0.0f, true);
     }
     else if (m_map == MapChoice::Ship)
     {
@@ -2103,7 +2285,7 @@ std::string PredationGame::PlanName()
     {
         return {};
     }
-    if (plan.region >= 0 && plan.region < static_cast<int>(body->regions.size()))
+    if (body->kind != BodyKind::Station && plan.region >= 0 && plan.region < static_cast<int>(body->regions.size()))
     {
         return body->name + ", " + body->regions[static_cast<size_t>(plan.region)].designation;
     }
@@ -2159,7 +2341,7 @@ float PredationGame::RegionTemperature(const Body& body, const LandingRegion& re
     return body.temperature + (std::abs(region.latLon.x) > 55.0f ? -25.0f : 0.0f);
 }
 
-SiteMap::Look PredationGame::SiteLookHere()
+SiteMap::Look PredationGame::SiteLookHere(uint16_t seed)
 {
     // The site the shuttle goes down to is on the body the ship is over
     SiteMap::Look look;
@@ -2182,6 +2364,18 @@ SiteMap::Look PredationGame::SiteLookHere()
     }
     look.flood = m_siteFloodPreview;
     look.floodLevel = m_siteFloodLevelPreview;
+    if (SitePlan::InSpace(SitePlan::KindOf(seed)))
+    {
+        look.weather = "clear";
+        look.weatherAmount = 0.0f;
+        look.biome = "barren";
+        look.airless = true;
+        look.air = "none";
+        look.temperature = -20.0f;
+        look.water = SiteTerrain::Water::None;
+        look.liquid = SiteMap::Look::Liquid::Water;
+        return look;
+    }
     const std::string biomeId = !m_siteBiomePreview.empty() ? m_siteBiomePreview : body != nullptr ? body->biome : std::string();
     if (biomeId.empty())
     {
@@ -2412,6 +2606,14 @@ int PredationGame::RegionRisk(const StarSystem& system, int body, int region) co
     }
     in.temperature = RegionTemperature(*world, area);
     in.night = system.SunHeight(body, area.latLon, m_campaign.clock) < 0.0f;
+    if (RegionInSpace(*world, region))
+    {
+        // Indoors, wherever it is going round
+        in.air = !SitePlan::Dead(SiteSeedOf(area));
+        in.weather = 0.0f;
+        in.temperature = 15.0f;
+        in.night = false;
+    }
     // Work there only with a contract or a finding
     in.work = !m_campaignOpen || ContractAt(system.id.Packed(), body, region) != nullptr || LeadAt(system.id.Packed(), body, region) != nullptr;
     return Difficulty::Rate(in);
@@ -2423,6 +2625,9 @@ SitePlan::SiteKind PredationGame::SiteKindOf(const LandingRegion& region)
            : region.kind == "survey"  ? SitePlan::SiteKind::Survey
            : region.kind == "wreck"   ? SitePlan::SiteKind::Wreck
            : region.kind == "signal"  ? SitePlan::SiteKind::Signal
+           : region.kind == "hulk"      ? SitePlan::SiteKind::Hulk
+           : region.kind == "drifter"   ? SitePlan::SiteKind::Drifter
+           : region.kind == "freighter" ? SitePlan::SiteKind::Freighter
                                       : SitePlan::SiteKind::Facility;
 }
 
@@ -2456,7 +2661,6 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     const auto overHere = [&](const glm::vec3& d) { return glm::normalize(glm::vec3(glm::dot(d, east), glm::dot(d, up), -glm::dot(d, north))); };
     const glm::vec3 towardsSun = overHere(SunOverBody(system, body));
     const float height = towardsSun.y;
-    const float day = glm::smoothstep(-0.12f, 0.2f, height);
     const float low = 1.0f - glm::smoothstep(0.04f, 0.4f, height);
     const float air = std::clamp(body.air, 0.0f, 1.0f);
     glm::vec3 ground{0.4f};
@@ -2485,6 +2689,11 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     constexpr float kEarthRadiusAu = 4.26e-5f;
     const double clock = m_campaign.clock;
     const glm::dvec3 here = system.PositionD(body.index, clock);
+    const double fromStar = std::max(glm::length(here), 1.0e-4);
+    environment.sunDisc = std::clamp(static_cast<float>(0.00465 * static_cast<double>(std::max(system.starRadius, 0.05f)) / fromStar), 0.0012f, 0.06f);
+    environment.eclipse = 0.0f;
+    const auto hides = [&](const glm::vec3& way, float angle)
+    { environment.eclipse = std::max(environment.eclipse, PlanetLand::SunHidden(environment.sunDisc, angle, std::acos(std::clamp(glm::dot(way, towardsSun), -1.0f, 1.0f)))); };
     // A second sun, where the system has a companion star
     environment.secondSun = glm::vec4(0.0f);
     environment.secondSunColor = glm::vec4(0.0f);
@@ -2518,7 +2727,8 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     for (const Body& other : system.bodies)
     {
         if (other.index == body.index || (other.parent != body.index && body.parent != other.index &&
-                                          !(body.parent >= 0 && other.parent == body.parent)))
+                                          !(body.parent >= 0 && other.parent == body.parent)) ||
+            other.kind == BodyKind::Station)
         {
             continue;
         }
@@ -2548,6 +2758,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
             environment.skyBodies[discs * 2 + 1] = glm::vec4(colour, other.air);
             ++discs;
         }
+        hides(way, angle);
         const float light = 0.9f * lit * glm::smoothstep(0.002f, 0.14f, angle) * glm::smoothstep(-0.02f, 0.12f, way.y);
         if (light > nightLight)
         {
@@ -2556,6 +2767,20 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
             nightColour = glm::mix(glm::vec3(0.62f, 0.72f, 1.0f), colour, 0.35f);
         }
     }
+    // One to look at
+    if (m_debugEclipse > 0.0f)
+    {
+        const glm::vec3 aside = glm::normalize(glm::cross(towardsSun, glm::vec3(0.0f, 1.0f, 0.01f)));
+        const float angle = environment.sunDisc * 1.06f;
+        const glm::vec3 way = glm::normalize(towardsSun + aside * ((1.0f - m_debugEclipse) * 2.06f * environment.sunDisc));
+        const int slot = std::min(discs, Environment::kSkyBodies - 1);
+        environment.skyBodies[slot * 2] = glm::vec4(way, angle);
+        environment.skyBodies[slot * 2 + 1] = glm::vec4(0.4f, 0.38f, 0.36f, 0.0f);
+        discs = slot + 1;
+        hides(way, angle);
+    }
+    // Under another world's shadow day falls away almost to night
+    const float day = glm::smoothstep(-0.12f, 0.2f, height) * glm::mix(0.035f, 1.0f, std::sqrt(1.0f - environment.eclipse));
     // By the light of a far second sun, once this one is down
     farLight *= glm::smoothstep(-0.02f, 0.12f, environment.secondSun.y);
     if (farLight > nightLight)
@@ -2598,12 +2823,10 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     const float throughMost = std::max(std::max(through.r, through.g), std::max(through.b, 1.0e-4f));
     const glm::vec3 sunColour = starLight * (through / throughMost);
     // Bright, not blinding
-    const double fromStar = std::max(glm::length(here), 1.0e-4);
     const float reaching = static_cast<float>(static_cast<double>(std::max(system.luminosity, 0.001f)) / (fromStar * fromStar));
     // Dimmer the more air it comes through
     const float sunLight = 3.6f * day * glm::mix(1.0f, std::sqrt(throughMost), 0.6f) * (1.0f - 0.35f * body.clouds) * (1.0f - 0.2f * glm::smoothstep(0.2f, 1.0f, air)) *
                            std::clamp(std::pow(reaching, 0.2f), 0.7f, 1.35f);
-    environment.sunDisc = std::clamp(static_cast<float>(0.00465 * static_cast<double>(std::max(system.starRadius, 0.05f)) / fromStar), 0.0012f, 0.06f);
     const glm::vec3 between = nightWay * (1.0f - sunUp) + towardsSun * sunUp + glm::vec3(0.0f, 1.2f * sunUp * (1.0f - sunUp), 0.0f);
     environment.sunDirection = -glm::normalize(between);
     environment.skySunDirection = -towardsSun;
@@ -2628,7 +2851,9 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     const float thick = glm::smoothstep(0.015f, 0.2f, air);
     environment.skyAir = std::max(thick, 0.25f);
     environment.skyAirColor = body.airColor;
-    environment.stars = std::clamp((1.0f - day * (0.6f + 0.4f * thick)) * (1.0f - 0.8f * body.clouds), 0.0f, 1.0f);
+    // Through air, not until the sun is well down
+    const float dark = glm::mix(1.0f - day * 0.6f, glm::smoothstep(-0.06f, -0.27f, height), thick);
+    environment.stars = std::clamp(dark * (1.0f - 0.8f * body.clouds), 0.0f, 1.0f);
     // Night not black
     const glm::vec3 night = glm::vec3(0.045f, 0.054f, 0.078f) + nightColour * nightGlow * 0.12f;
     glm::vec3 daySky = body.airColor * (0.3f + 0.25f * air) * glm::mix(0.55f, 1.0f, thick);

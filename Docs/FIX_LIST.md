@@ -1967,3 +1967,119 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 1908 | (Your note) The view on big motions | Magazines, bolts, pumps, shells, slides, canisters and item beats push the view as the part lands, each under one degree. Their sounds were moved to the same moment; several had been early or late. |
 | 1909 | (Your note) Climbing with something in hand | The hands stay on it until it is down out of sight, then take the ledge or ladder. |
 | 1910 | The tutorial list | Docs/TUTORIAL_CHECKLIST.md is written again from the game as it is, for somebody who has never seen it. |
+| 1911 | (Your note) Drops on glass are lenses | Every drop on the visor and on windows shows the picture behind it bent small and upside down, dark at its rim, light gathered at its foot, a glint on top. Windows had no picture to bend; the world before the glass is now given to them. Finer drops between the large ones, none quite round. |
+| 1912 | (Your note) The drops already there move | On the windshield they creep while parked, start to slide as the craft gathers way and go faster with it, each size at its own pace, a thin wet line behind them; they lean with it. The craft's lean was read off the dashboard, which is itself tilted, so parked glass streamed. On the visor they are left behind as the head turns and driven up it at a run. |
+| 1913 | (Your note) Rain on the right glass | None on the shuttle's windshield in the bay. Ship windshields at outposts take rain and frost. Snow no longer falls inside ships. |
+| 1914 | (Your note) Lightning forms | A bolt feels its way down in the dark, dim and forked, then strikes white all the way up and flickers out. |
+| 1915 | (Your note) Weather gone leaves nothing behind | Ground, plants, pads and footprints go back to their own colours whichever weather it was; prints pressed in snow go with it. site_weather with now is at once. |
+| 1916 | (Your note) Storm edges | The dotted pattern at a storm's edge is smoothed away, its far edge soft, and each kind thins out round you as it ends. |
+| 1917 | (Your note) The alcoves in the cliffs | One or more at each site end in a small works yard: a drill, wells, power, solar, tanks, a mast or an old pad, with a few supplies. |
+| 1918 | (Your note) Things inside each other | What is scattered over a site is checked against everything else on it; the larger rock stays. A test goes over it. |
+| 1919 | Yards at sites missing parts | Each yard was made under the same names as the last, so one took another's shapes: floors, posts and housings missing or floating. |
+| 1920 | (Your note) Toilet stalls | A back to each, rails and kick plates; pipes, brackets, a hook, hinges, a brush and a bin. |
+| 1921 | (Your note) Shadows flickering on the ship's back | The shadow maps are laid out from the craft while it flies rather than from the camera. |
+| 1922 | (Your note) Stations | Far larger, 390 to 530 metres, three layouts of the same family. |
+| 1923 | (Your note) Kestrel | The home outpost is layout 1201. |
+| 1924 | (Your note) The sky in space | A galaxy with its core, star clouds and dust lanes; stars as fine points in their own colours, a very few bright; nebulae in folds and threads. The clouds of worlds seen from space thin and streaked, a veil of air over the day side. |
+| 1925 | The test map seen from space | Its ground hung under the ship as a grey plate. It is out of sight from anywhere else. |
+| 1926 | (Your note) Rain on the visor | It stays where it is as the head turns or you move, about a quarter as many drops, and it is gone within a second under a roof, aboard the ship or in the shuttle. |
+| 1927 | (Your note) Loading bar | Its pace comes from how long the last load of that kind took, it never moves faster than the eye can follow, and it always runs out to its end before the game is shown. It waits for a slow start before its end, not at it. |
+| 1928 | (Your note) The planet on the loading screen | It changed after a few frames, once its finished map was ready: the map is now made before the first picture. The game starts up over the world last gone to, not a made-up one. |
+| 1929 | (Your note) Shadows of visiting ships | The sun's shadow maps are redrawn in turns, so a ship in the air was shaded by where it had been. Any map with a flying ship in it is redrawn every frame. |
+| 1930 | (Your note) Wind | Whole trees sway, trunk and crown together, more the taller they are, in gusts that cross the land and the grass with them. Storms blow them harder. |
+| 1931 | Speed | The suit is bent in one go across the threads; lamps are sorted only into the depths they reach. |
+| 1932 | Station pieces | Plates, windows and fittings stood 40 to 90 mm off the hull behind them. They are set into it. |
+| 1933 | Shade under ships in the air | A ship coming in or leaving kept the light of the sky off the pad right under it however high it was, a second brown shadow. That shade draws in as it climbs. |
+| 1934 | Pauses in the loading bar | Sounds are read side by side, and pictures and caves made on other threads, with the bar kept moving meanwhile. |
+| 1935 | (Your note) Flickering on stations | The dark core of every module, tower and stretch of spine ended in the same place as the plate over it, and the wide plates under the hubs lay at the same heights. They are set apart, and a test looks for faces in one place. The windows round the top of each hub were buried by the same fault and are back. |
+| 1936 | (Your note) Testing area seen from stations | It was only hidden from 600 m away. It is now only drawn in the testing area itself, and station_show stands its station far from it. |
+| 1937 | Fallen giants | A big one could still be creeping after it had fallen. It comes to rest a second sooner. |
+| 1938 | Rooms showing through a station | From outside, the rooms in a dead station had plain walls and a flat roof of their own standing out through its hull. They are drawn only from inside it. |
+| 1939 | Ice spires through a ceiling | Big things on the ground kept clear of rooms standing on it, but not of buried ones: a spire came down through a storeroom. They keep clear of both. |
+| 1940 | (Your note) Working stations | Stations people work at are on the navigation, alone in space or near a planet. The ship comes in alongside with no film: the station grows ahead of her, stops at her port side, and a bridge turns and slides out to her own way down. Behind it are a hall with a glass front, the concourse, and the three counters an outpost has. Leaving draws the bridge in and the station falls away. |
+| 1941 | Bridge for every ship | The bridge is worked out from where each ship's stair or ramp comes down, so all five can dock and no ship has a special door. Bought another ship there, it is made again for her. |
+| 1942 | Docked, not landed | The map, the ship's screens, the log and the title say docked, docking and alongside at a station. |
+| 1943 | Sights | About three systems in ten have one great thing far off in the sky: a black hole that bends the starlight round it, a pulsar, a burst star's shell, another galaxy or a cluster of stars. Only to look at. sky_sight shows any of them. |
+| 1944 | Jobs for places gone | A contract for an area that does not exist any more is taken down. |
+| 1945 | (Your note) The menu | No longer a planet, as both loading screens have one. It is a long dark hall in a dead station: one lamp stuttering, a door standing open, a red light far down, and what was left there drifting slowly past. |
+| 1946 | test_station | Puts the ship in front of a station she docks at in this system, coming in. travel_now ends the approach. |
+| 1947 | (Your note) Floating lamps and windsocks after many test sites | The graphics library holds 16,384 buffers of each kind, and an old site's are only freed at the end of the frame the next one is built in. A big site after an outpost came to 12,320; past the limit the pieces made last (poles, lamp heads, the pad) were left out, and the lamp's lens and the windsock hung in the air. The limit is 32,768 now. A mesh handle also knows which mesh it was given for, so an old one can no longer free or change what is in its slot since. |
+| 1948 | (Your note) test_site put you in a station | test_site only makes sites on the ground now, and test_station is for the ones in space: `test_station [any, dead, running, drifter, freighter] [seed]`, from anywhere. `test_station dock [n]`, aboard the ship in a campaign, has her come in to a station she docks at. |
+| 1949 | (Your note) The shuttle's own weight at a dead station | With her ramp up the shuttle keeps her weight: whoever is in her stands, and what is loose falls to her deck. With it down she shares the station's. |
+| 1950 | The docking bridge's lamps, and the station's door | The bridge's lamps shared a circuit with the ship's own lamps that are put away, and lit them all; they have one of their own, and are made before any site's so another site does not take them. The door of a station's building is straight across from the bridge. |
+| 1951 | What lives on a station | Always in its rooms, well in from the shuttle; never a giant, nothing passing by outside, nothing too big for its halls. |
+| 1952 | The station's bridge and ships let down by a ramp | The bridge's end stands clear of every ship's hull (it cut into the Longwatch's nose and under three others), and the ramp is shut in to either side and behind, up to her belly: it was open to space. The control by the ramp is inside it. Checked against all five hulls. |
+| 1953 | The burst star's shell in the sky | Thin torn veils that can be seen through, not a solid red shape with an edge. |
+| 1954 | The briefing for a station or a ship adrift | No slide of a world or of its weather: the site's slide draws the station itself, turning, with its dock marked, and the map's gives its decks. |
+| 1955 | Glass cut in one building's windows | Every building's broken panes had one mesh name between them, so breaking a window in one could change those of another. Each has its own. |
+| 1956 | Planets from space | Real coastlines with shallows, mountains that catch the light at sunrise, the sun shining off the seas. |
+| 1957 | Clouds and air round planets | Fronts and swirling storms, the clouds' shadows on the land under them, a blue edge that goes orange where day ends. |
+| 1958 | Gas giants and rings | Bands that curl into one another, storms, and rings with gaps in them and the planet's shadow across them. |
+| 1959 | Eclipses | A moon or a planet passing over the sun darkens the day as far as it covers it: a black disc, a thin crown of light round it, and the stars out. |
+| 1960 | Stars through fog | The sky was never told how thick the fog was, so the stars and the sun showed through it. |
+| 1961 | Beams of light | Torches and lamps show their beams in rain, fog and dust. |
+| 1962 | Reflections | Metal, wet ground and water give back what is round them. |
+| 1963 | The sea | Shallows go turquoise, the surf breaks in lines along the shore, and there is no pale band at the horizon. |
+| 1964 | An edge across the sky | A hard slanting line near the sun's beams is gone. |
+| 1965 | Skies | Sunrise and sunset have layers of colour, thin ice cloud very high up is lit by them, clouds have torn edges, and each place has a sky of its own. |
+| 1966 | Ground close by | Stones, cracks and ridges stand up from the ground and shade one another. |
+| 1967 | The menu | Out in space: a dead station adrift, its last lamp going and what came out of it floating past. |
+| 1968 | Rails on freighters | They reach what they are fixed to. |
+| 1969 | (Your note) Pausing | Alone, everything stops: creatures, tools, doors, weather and what is in your hands. |
+| 1970 | (Your note) "Default" | Shown as plain text, only on a row moved off the chosen quality preset. Resetting asks in the middle of the window. |
+| 1971 | (Your note) Loading a campaign | Its ship, where it is, money, jobs done, days and when it was saved, with its planet behind; deleting asks first, by name. |
+| 1972 | (Your note) Microphone test | Stops when the settings are left. |
+| 1973 | (Your note) Doors | Drawn between physics steps, so they swing and slide as smoothly as everything else. |
+| 1974 | (Your note) Outpost paths | Walks are laid only on bare ground: no more paving over a road, its kerb or a pad. |
+| 1975 | (Your note) Thruster on show | It has an inside: a thick bell, and the plate its fuel comes in by. |
+| 1976 | (Your note) Flowers | A petal somebody walks on is pressed down, not stretched. |
+| 1977 | (Your note) Old grass | The black clumps from before the new grass are gone. |
+| 1978 | (Your note) Reflections on a moving shuttle | They are looked for where the shuttle was, so they no longer trail behind it. |
+| 1979 | (Your note) Water on the visor | Gone when you are somewhere else at once; rain at an outpost gets on it, and runs off over a couple of seconds under a roof. |
+| 1980 | (Your note) Windows flickering black | What is behind a window far off was taken to be hidden by the wall round it. A window too small for that check now opens it. |
+| 1981 | (Your note) The garage door flickering | Its slats are flatter, and what is finer than a pixel settles in place of shimmering: roofs, fences and doors far off. |
+| 1982 | (Your note) Glass | A piece breaks again where it lands, into chips that bounce, skid and stay lying. |
+| 1983 | (Your note) Crawling | The body bends round the knee drawn up, the hip over it and the reaching shoulder lift, and it goes forward in pulls. |
+| 1984 | (Your note) Items | Bare metal has the colours of the place round it in it. |
+| 1985 | (Your note) Slow just after loading in | Every lamp close by drew its shadow by looking through the whole place on one thread. Now one look for all of them, shared between threads. |
+| 1986 | Stutters with other programs open | Waiting for its helpers, the game gave its turn on the processor to any other program, for up to 30 ms. It no longer does. |
+| 1987 | (Your note) Stars on the navigation map | Back, as bright as they were. |
+| 1988 | (Your note) The film of a new ship | It ends where you stand, and she comes in clear of the buildings. |
+| 1989 | (Your note) Arriving at a station | The film shows the ship coming in with the station in front of her, from a good angle and close enough to see it. |
+| 1990 | (Your note) Docking | The ship sets down in a hangar, filmed. Hangars are bigger, take a ship or a shuttle, are lit on a supply of their own and have a solid gate that rolls shut behind you. |
+| 1991 | (Your note) Station airlocks | Set into the hangar wall with a control room over it, worked only by the lever beside the door, which can no longer be reached through the wall, and with sounds of their own. |
+| 1992 | (Your note) Abandoned ships | They are the ships you can buy, at their own size, with their own rooms. The shuttle stops alongside and you float over and in through the bay or the way in. Weight holds in some rooms and not in others, and comes back where it failed when the power does. No air anywhere aboard. |
+| 1993 | (Your note) No air | What is heard without air comes through the suit: low, close and dull, with your own breathing over it. |
+| 1994 | (Your note) One sky in space | The sun and stars stay where they are through a shuttle flight to a station or a ship and back. |
+| 1995 | (Your note) Stations inside | Working ones are full of the same shops and people-less rooms an outpost has. Dead ones are dim, not black. |
+| 1996 | (Your note) Stations on the map | They have a model of their own there, and places the ship lands at to restock are marked over the top of them. |
+| 1997 | (Your note) Settings page | One column down the whole window, scrolled, with a ? on each row. |
+| 1998 | (Your note) Shiny things | Painted walls and floors give back much less, and a lamp in them is spread out in place of a hard streak. |
+| 1999 | (Your note) Ship interiors | Wall panels, frames and trim in every ship, each in its own style. |
+| 2000 | (Your note) Shuttle locker | The locker module holds eight things, chosen before a flight, and keeps them there and back. |
+| 2001 | (Your note) Static in the sound | The mixer no longer builds up tiny errors, and loops join without a click. |
+| 2002 | (Your note) Storm skies | A storm has a dark, heaped underside with ragged lumps lit from the side, lightning lights it from inside, and the hard line up the sky is gone. |
+| 2003 | (Your note) Sun through cloud | The sun is no longer a sharp disc through cloud. The rays under a gap are faint, not a spotlight. |
+| 2004 | (Your note) Rain far off | Hangs from the cloud in a few soft dark sheets, not in stripes like rays of light, and only in rain. |
+| 2005 | (Your note) High thin cloud | Drifts the same way as the cloud under it, and is not seen when the sky is closed over. |
+| 2006 | (Your note) Snow, ash, dust and fog skies | Banks going over, thicker and thinner, not one flat colour, and no line where the sky meets the land. |
+| 2007 | (Your note) Morning mist | Thin enough to see the sky over it, except on foggy worlds. |
+| 2008 | (Your note) Sunset | No stars until the sun is well down, and planets are not bright dots by day. |
+| 2009 | (Your note) A line along the horizon | The edge of the planet drew a dark strip past the land from low down. It is only drawn from high up now. |
+| 2010 | (Your note) The title | Space behind it and nothing else, the buttons further apart and every menu in the middle of the window. |
+| 2011 | (Your note) The menus | Back to their amber look. |
+| 2012 | (Your note) Flicker where walls meet floors | Door sills, vent frames and hangar walls no longer share a face with what they stand on. A test looks for it in every kind of building. |
+| 2013 | (Your note) Frame rate out of doors | The wide sun shadow no longer draws what stands inside far buildings: a third fewer things drawn, and the slowest frames faster by a quarter. |
+| 2014 | Frame rate in rain | Raindrops are only checked against the water when they are near it: about a millisecond and a half a frame back at a wet site. What hangs in the air is sorted and laid out on several threads. |
+| 2015 | The shuttle's screen in space | Flying to a station or an abandoned ship it no longer gives a local hour, a temperature, a wind of 1 m/s and a visibility: only that there is no atmosphere. It says ALONGSIDE where the shuttle stands off a ship, not DOCKING. The briefing leaves the hour out too. |
+| 2016 | A hangar gate left behind | Leaving a dead station, its hangar gate stayed in the world and hung over the next site. |
+| 2017 | Control rooms over the hangars | Their windows were solid white: dark glass now, with the lamps of the room behind seen through a few of them. |
+| 2018 | Hangar walls missing in the docking film | With the ship filmed from outside its rooms are not drawn, and the hangar's walls went with them: stars showed between the ribs. Only what is no bigger than the rooms goes now, at outposts too. |
+| 2019 | A freeze on leaving a site | Taking off, the grass was thrown away and grown again round the shuttle several times a second, which could hold the game up for half a second. It stays where it is round the pad on a flight, and is grown round the pad on the way down. |
+| 2020 | Names on the system map | Worlds, stations and ships keep their names clear of each other. |
+| 2021 | Dead stations | With the power out there is several times the light there was: enough to find the way without a flashlight. |
+| 2022 | The sun at stations | A station or an abandoned ship was lit by a fixed sky of its own in place of the space round it. It has the same sun and light as the ship beside it now. |
+| 2023 | The shuttle cabin | Its lamps light the cabin properly now. They glowed but left it nearly black at a site or beside an abandoned ship. |
+| 2024 | Reflections in the shuttle | The metal of its cabin mirrors the cabin with the doors shut, not the night outside its walls. |
+| 2025 | Frame rate at outposts | With a ship flying over, both big shadow maps were drawn again every frame. They take turns now. The small fittings on fences are left out from far off. |
+| 2026 | Outpost lamps by day | The lamps standing in the open at an outpost are off in full sun, and come on at dusk, at night and in heavy weather. Those under a roof stay on. |

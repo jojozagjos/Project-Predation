@@ -9,6 +9,8 @@ namespace pred::PlanetLand
 float Continents(const glm::vec3& n, float seed);
 float Shore(float oceanAmount);
 // Ground there, by `margin` clear of the shore
+// How much of the sun's disc another covers, both as angles on the sky and `apart` between their middles
+float SunHidden(float sun, float other, float apart);
 bool Land(const glm::vec3& n, float seed, float oceanAmount, float margin = 0.02f);
 
 // The look's seed for a body's

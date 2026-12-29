@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <chrono>
 #include <thread>
 #include <chrono>
@@ -23,6 +24,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <immintrin.h>
 #include <string>
 #include <string_view>
 
@@ -221,6 +226,7 @@ int Application::Run(Game& game, int argc, char** argv)
 
     m_userSettingsFile = Paths::UserDataDir() / "settings.json";
     Config::LoadFile(Paths::AssetsRoot() / "Config" / "defaults.json");
+    m_firstRun = !std::filesystem::exists(m_userSettingsFile);
     Config::LoadFile(m_userSettingsFile);
     ApplyCommandLineOverrides();
     if (m_commandLine.maxFrames)
@@ -381,7 +387,7 @@ int Application::Run(Game& game, int argc, char** argv)
             }
             while (m_clock.ElapsedSeconds() < target)
             {
-                std::this_thread::yield();
+                _mm_pause();
             }
             now = m_clock.ElapsedSeconds();
         }
@@ -640,17 +646,76 @@ void Application::RunExecQueue()
     }
 }
 
+namespace
+{
+std::filesystem::path LoadingTimes() { return Paths::UserDataDir() / "Cache" / "loading.txt"; }
+
+std::map<std::string, double> ReadLoadingTimes()
+{
+    std::map<std::string, double> times;
+    std::ifstream in(LoadingTimes());
+    std::string kind;
+    double seconds = 0.0;
+    while (in >> kind >> seconds)
+    {
+        times[kind] = seconds;
+    }
+    return times;
+}
+} // namespace
+
+void Application::StartLoading(const std::string& kind)
+{
+    m_loadingKind = kind;
+    const auto times = ReadLoadingTimes();
+    const auto last = times.find(kind);
+    m_loadingUsual = last != times.end() ? last->second : 0.0;
+    m_loadingBegan = m_loadingSince = m_loadingDrawn = m_clock.ElapsedSeconds();
+    m_loadingLongest = 0.0;
+    m_loadingAt = m_loadingShown = 0.0f;
+}
+
+void Application::KeepLoadingTime()
+{
+    if (m_loadingKind.empty())
+    {
+        return;
+    }
+    const double took = m_clock.ElapsedSeconds() - m_loadingBegan;
+    PRED_LOG_INFO(Engine, "Loading ({}) took {:.2f} s, {:.0f} ms at most between two pictures", m_loadingKind, took, m_loadingLongest * 1000.0);
+    auto times = ReadLoadingTimes();
+    double& kept = times[m_loadingKind];
+    kept = kept > 0.0 ? (kept + took) * 0.5 : took;
+    std::error_code ec;
+    std::filesystem::create_directories(LoadingTimes().parent_path(), ec);
+    std::ofstream out(LoadingTimes(), std::ios::trunc);
+    for (const auto& [kind, seconds] : times)
+    {
+        out << kind << ' ' << seconds << '\n';
+    }
+    m_loadingKind.clear();
+}
+
+float Application::LoadingGoal() const
+{
+    const double now = m_clock.ElapsedSeconds();
+    if (m_loadingUsual > 0.05)
+    {
+        // Slower and slower past when it should have been done
+        const auto t = static_cast<float>((now - m_loadingBegan) / m_loadingUsual);
+        return t < 0.85f ? t : 0.85f + 0.12f * (1.0f - std::exp(-(t - 0.85f) / 0.3f));
+    }
+    const auto since = static_cast<float>(now - m_loadingSince);
+    return m_loadingAt + std::min(0.12f, 0.97f - std::min(m_loadingAt, 0.97f)) * (1.0f - std::exp(-since / 1.5f));
+}
+
 void Application::ShowLoading(const std::string& what, float progress)
 {
     m_loadingWhat = what;
-    if (progress <= 0.0f)
-    {
-        m_loadingAt = m_loadingShown = 0.0f;
-    }
-    m_loadingAt = std::max(progress, m_loadingAt);
-    m_loadingSince = m_clock.ElapsedSeconds();
     if (progress < 1.0f)
     {
+        m_loadingAt = std::max(progress, m_loadingAt);
+        m_loadingSince = m_clock.ElapsedSeconds();
         SetLoadingPulse(
             [](void* context)
             {
@@ -661,16 +726,42 @@ void Application::ShowLoading(const std::string& what, float progress)
                 }
             },
             this);
+        DrawLoading();
+        return;
     }
-    else
+    KeepLoadingTime();
+    SetLoadingPulse(nullptr, nullptr);
+    double last = m_clock.ElapsedSeconds();
+    bool done = false;
+    while (!done && !m_quitRequested)
     {
-        SetLoadingPulse(nullptr, nullptr);
-        m_loadingShown = 1.0f;
-        // Into every buffer the window swaps between, so no older one shows through after
+        const double now = m_clock.ElapsedSeconds();
+        done = RunLoading(static_cast<float>(now - last), true);
+        last = now;
         DrawLoading();
-        DrawLoading();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+    // Into every buffer the window swaps between, so no older one shows through after
     DrawLoading();
+    DrawLoading();
+}
+
+void Application::CarryLoadingOn()
+{
+    SetLoadingPulse(nullptr, nullptr);
+}
+
+bool Application::RunLoading(float seconds, bool out)
+{
+    const float step = std::clamp(seconds, 0.0f, 0.05f);
+    if (out)
+    {
+        KeepLoadingTime();
+        m_loadingShown = std::min(m_loadingShown + step * 1.6f, 1.0f);
+        return m_loadingShown >= 1.0f;
+    }
+    m_loadingShown = std::max(m_loadingShown, m_loadingShown + std::min((LoadingGoal() - m_loadingShown) * std::min(step * 6.0f, 1.0f), step * 1.6f));
+    return false;
 }
 
 void Application::DrawLoading()
@@ -688,13 +779,12 @@ void Application::DrawLoading()
             m_renderer.Resize(event.window.data1, event.window.data2);
         }
     }
-    // The line: never back, and never a jump
     const double now = m_clock.ElapsedSeconds();
-    const auto since = static_cast<float>(now - m_loadingSince);
-    const float creep = std::min(0.12f, 1.0f - m_loadingAt) * (1.0f - std::exp(-since / 1.5f));
-    const float goal = m_loadingAt + creep;
-    const auto step = static_cast<float>(std::min(now - m_loadingDrawn, 0.1));
-    m_loadingShown = std::max(m_loadingShown, m_loadingShown + (goal - m_loadingShown) * std::min(step * 6.0f, 1.0f));
+    m_loadingLongest = std::max(m_loadingLongest, now - m_loadingDrawn);
+    if (!m_loadingKind.empty())
+    {
+        RunLoading(static_cast<float>(now - m_loadingDrawn), false);
+    }
     m_loadingDrawn = now;
     // A frame of its own, as the boot cards that follow it look
     m_renderer.SetSceneTarget(BGFX_INVALID_HANDLE);

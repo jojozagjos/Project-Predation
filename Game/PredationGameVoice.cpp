@@ -378,6 +378,8 @@ float PredationGame::HearVoice(uint8_t speaker, const std::vector<uint8_t>& fram
 void PredationGame::UpdateMicrophoneTest(float dt)
 {
     AudioEngine& audio = m_app->GetAudio();
+    // Only while its button is on the screen
+    m_micTest = m_micTest && m_settingsOpen && (m_paused || m_screen == Screen::Title);
     if (!m_micTest)
     {
         if (m_micTestStream != kInvalidStream)

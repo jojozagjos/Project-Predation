@@ -314,6 +314,11 @@ glm::vec3 PredationGame::ShipArrival(uint8_t player, float& yaw) const
     // The ship standing at an outpost
     if (ShipLanded())
     {
+        if (m_groundStation)
+        {
+            yaw = StationPort::SpawnYaw();
+            return StationPort::Spawn(player);
+        }
         if (ShipMap::Kind().starter)
         {
             yaw = KestrelStation::SpawnYaw();
@@ -562,7 +567,7 @@ bool PredationGame::LaunchFromShip(uint8_t player)
         return false;
     }
     PRED_LOG_INFO(Gameplay, "Player {} launched the shuttle for site {}, {} aboard", player, m_siteToBuild != 0 ? m_siteToBuild : m_facility.Seed(), aboard);
-    PlayCinematic("ship_launch");
+    PlayCinematic(SiteFlight("ship_launch"));
     // The site it goes down to, made a couple of frames into the launch
     if (m_siteToBuild != 0)
     {
@@ -653,7 +658,7 @@ std::vector<PredationGame::ObjectiveNote> PredationGame::ShipNotes()
     else if (system != nullptr && m_campaign.body >= 0 && !m_campaign.landed && !m_campaign.plan.set && system->Find(m_campaign.body) != nullptr &&
              RegionIsPort(*system->Find(m_campaign.body), m_campaign.travel.region))
     {
-        say("Landing at " + system->Find(m_campaign.body)->regions[static_cast<size_t>(m_campaign.travel.region)].designation + ".");
+        say((system->Find(m_campaign.body)->kind == BodyKind::Station ? "Docking at " : "Landing at ") + system->Find(m_campaign.body)->regions[static_cast<size_t>(m_campaign.travel.region)].designation + ".");
     }
     else if (system != nullptr && m_campaign.plan.set)
     {

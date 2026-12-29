@@ -229,6 +229,29 @@ TEST_CASE("A wipe costs a share of the credits; the armoury is kept in a save", 
     CHECK_FALSE(older.stocked);
 }
 
+TEST_CASE("The shuttle's locker holds eight spaces, keeps a gun as it was put in, and is saved", "[armoury][campaign]")
+{
+    CampaignState campaign;
+    CHECK(Armoury::Stow(campaign, {"battery", 6}, 4) == 6);
+    REQUIRE(campaign.shuttleKit.size() == 2);
+    CHECK(Armoury::Stow(campaign, {"battery", 2}, 4) == 2);
+    CHECK(campaign.shuttleKit.size() == 2);
+    CHECK(Armoury::Stow(campaign, {"sidearm", 1, 3, 12, 0}, 1) == 1);
+    CHECK(Armoury::Stow(campaign, {"medkit", 9}, 1) == 5);
+    CHECK(campaign.shuttleKit.size() == static_cast<size_t>(CampaignState::kShuttleSpaces));
+    CHECK(Armoury::Stow(campaign, {"flare", 1}, 5) == 0);
+    CampaignState back;
+    REQUIRE(CampaignState::FromJson(campaign.ToJson(), back));
+    CHECK(Armoury::Stowed(back, "medkit") == 5);
+    CHECK(Armoury::Stowed(back, "battery") == 8);
+    const CampaignState::Kept gun = Armoury::Unstow(back, "sidearm", 1);
+    CHECK(gun.rounds == 3);
+    CHECK(gun.reserve == 12);
+    CHECK(back.shuttleKit.size() == static_cast<size_t>(CampaignState::kShuttleSpaces) - 1);
+    CHECK(Armoury::Unstow(back, "sidearm", 1).count == 0);
+    CHECK(Armoury::Unstow(back, "battery", 20).count == 4);
+}
+
 TEST_CASE("An older save keeps what was paid for: the trackers, the lamp, the shuttle's locker, and samples there are no longer", "[armoury][campaign]")
 {
     nlohmann::json old = CampaignState{}.ToJson();

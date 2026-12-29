@@ -166,3 +166,33 @@ TEST_CASE("A body keeps the tag it is given: what it is made of, for a step on i
     REQUIRE(down);
     CHECK(physics.Tag(down.body) == 3u);
 }
+
+TEST_CASE("Things float where there is no weight, fall in what is held out of it, and fall again when it comes back", "[physics][weightless]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 1;
+    REQUIRE(physics.Init(settings));
+    physics.CreateBox({30.0f, 0.5f, 30.0f}, Transform{{0.0f, -0.5f, 0.0f}}, BodyMotion::Static);
+    const auto thing = [&](float x)
+    { return physics.CreateBox({0.15f, 0.15f, 0.15f}, Transform{{x, 3.0f, 0.0f}}, BodyMotion::Dynamic, 400.0f, PhysicsLayer::Debris); };
+    const BodyHandle adrift = thing(0.0f);
+    const BodyHandle held = thing(6.0f);
+    const BodyHandle outside = thing(20.0f);
+    physics.OptimizeBroadPhase();
+    physics.SetWeightless({{{-10.0f, -1.0f, -10.0f}, {10.0f, 10.0f, 10.0f}}}, {{{4.0f, -1.0f, -2.0f}, {8.0f, 10.0f, 2.0f}}});
+    const auto run = [&]
+    {
+        for (int i = 0; i < 180; ++i)
+        {
+            physics.Step(1.0f / 60.0f);
+        }
+    };
+    run();
+    CHECK(physics.GetTransform(adrift).position.y > 2.5f);
+    CHECK(physics.GetTransform(held).position.y < 0.5f);
+    CHECK(physics.GetTransform(outside).position.y < 0.5f);
+    physics.SetWeightless({});
+    run();
+    CHECK(physics.GetTransform(adrift).position.y < 0.5f);
+}

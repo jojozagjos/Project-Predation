@@ -116,6 +116,7 @@ public:
             Display,
             Glass,
             LitLetters,
+            Beacon,   // a warning lamp's red glass, lit
             // Laid over a room's floor
             Carpet,
             Tile

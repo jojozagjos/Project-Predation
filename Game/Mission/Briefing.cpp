@@ -189,7 +189,7 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
     }
     else if (segment.say == "wind")
     {
-        spoken.text = "wind " + std::to_string(facts.conditions.wind) + " metres per second";
+        spoken.text = "wind " + std::to_string(facts.conditions.wind) + " meters per second";
         spoken.clips.push_back(WordClip("wind"));
         Append(spoken.clips, NumberClips(facts.conditions.wind));
         WordsOf("metres per second", spoken.clips);
@@ -203,7 +203,7 @@ Spoken Expand(const BriefingSegment& segment, const BriefingFacts& facts, const 
             const bool near = metres < 1000;
             const int number = near ? metres : (metres + 500) / 1000;
             const std::string unit = near ? "metres" : number == 1 ? "kilometre" : "kilometres";
-            spoken.text = "visibility " + std::to_string(number) + " " + unit;
+            spoken.text = "visibility " + std::to_string(number) + " " + (near ? "meters" : number == 1 ? "kilometer" : "kilometers");
             spoken.clips.push_back(WordClip("visibility"));
             Append(spoken.clips, NumberClips(number));
             spoken.clips.push_back(WordClip(unit));
@@ -350,6 +350,10 @@ BriefingTimeline BuildBriefing(const BriefingScript& script, const BriefingFacts
     float at = 0.0f;
     for (const BriefingSlide& slide : script.slides)
     {
+        if (facts.space && (slide.show == "planet" || slide.show == "conditions"))
+        {
+            continue;
+        }
         BriefingTimeline::Part part;
         part.from = at;
         part.show = slide.show;

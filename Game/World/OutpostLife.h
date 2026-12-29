@@ -7,6 +7,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -70,6 +71,8 @@ public:
         float force = 0.0f;
     };
     const std::vector<Blast>& Blasts() const { return m_blasts; }
+    // Those in the air, each its middle and how far out it reaches
+    const std::vector<glm::vec4>& Flying() const { return m_flying; }
     size_t Ships() const { return m_ships.size(); }
     // How far on from `clock` the next one comes in, or leaves, with `before` seconds to go. False with none calling
     bool Skip(bool leaving, double clock, double before, double& shift) const;
@@ -105,5 +108,6 @@ private:
     std::vector<Ship> m_ships;
     std::vector<Turning> m_turning;
     std::vector<Blast> m_blasts;
+    std::vector<glm::vec4> m_flying;
 };
 } // namespace pred

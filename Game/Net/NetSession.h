@@ -64,6 +64,7 @@ struct RemotePlayerView
     bool climbing = false; // on a ladder, the level's `ladder`
     uint8_t ladder = 0;
     bool swimming = false;
+    bool jetting = false;
     float mantlePhase = 0.0f;
     glm::vec3 mantleEdge{0.0f};
 

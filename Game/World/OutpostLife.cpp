@@ -401,6 +401,7 @@ void OutpostLife::Clear(Scene& scene, PhysicsWorld& physics)
     m_berths.clear();
     m_uses.clear();
     m_blasts.clear();
+    m_flying.clear();
     m_built = false;
 }
 
@@ -419,6 +420,7 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
         turning.prop.Show(scene, {turning.at, faces * glm::angleAxis(round, turbine ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f))});
     }
     m_blasts.clear();
+    m_flying.clear();
     for (size_t b = 0; b < m_uses.size(); ++b)
     {
         const Visit visit = At(m_seed, m_berths[b].index, b == 0 ? 0 : static_cast<int>(m_uses[b].size()), clock);
@@ -439,6 +441,10 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
             ship.drive = here ? flight.drive : 0.0f;
             ship.lift = here ? flight.lift : 0.0f;
             ship.at = pose.Apply(ship.middle);
+            if (ship.shown && visit.stage != Stage::Down)
+            {
+                m_flying.push_back({ship.at, glm::length(ship.hi - ship.lo) * 0.5f});
+            }
             if (here)
             {
                 ship.hull.Show(scene, pose);
@@ -448,6 +454,11 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
                 legs.position += turned * glm::vec3(0.0f, 1.6f * (1.0f - flight.legs), 0.0f);
                 ship.legs.SetHidden(scene, !ship.shown || flight.legs <= 0.01f);
                 ship.legs.Show(scene, legs);
+                const float shade = 1.0f - Smoothed((flight.high - 0.3f) / 13.0f);
+                for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs})
+                {
+                    prop->SetSkyShade(scene, ship.at, shade);
+                }
                 Exhaust::Light(scene, ship.jets, "fx_engine_glow", ship.drive);
                 Exhaust::Light(scene, ship.jets, "fx_lift_glow", ship.lift);
                 if (ship.shown && ship.lift > 0.05f && flight.high < 24.0f)

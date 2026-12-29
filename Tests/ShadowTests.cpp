@@ -98,6 +98,16 @@ TEST_CASE("What is wholly behind a wall is hidden by it, and nothing that could 
     CHECK(buffer.Deepest(0.48f, 0.52f, 0.48f, 0.52f) > 1000.0f);
     CHECK(buffer.Deepest(0.25f, 0.5f, 0.48f, 0.52f) > 1000.0f);
     CHECK(buffer.Deepest(0.25f, 0.3f, 0.0f, 0.52f) > 1000.0f);
+    // A small window far off, in a wall with no other way through it
+    OcclusionBuffer far;
+    far.Begin(view, projection);
+    far.Add({-20.0f, 0.0f, -150.2f}, {-0.3f, 8.0f, -150.0f});
+    far.Add({0.3f, 0.0f, -150.2f}, {20.0f, 8.0f, -150.0f});
+    far.Add({-0.3f, 0.0f, -150.2f}, {0.3f, 1.4f, -150.0f});
+    far.Add({-0.3f, 2.0f, -150.2f}, {0.3f, 8.0f, -150.0f});
+    far.Open({-0.3f, 1.4f, -150.2f}, {0.3f, 2.0f, -150.0f});
+    CHECK_FALSE(far.Hides({0.0f, 1.7f, -154.0f}, 0.5f));
+    CHECK(far.Hides({-15.0f, 3.0f, -154.0f}, 0.5f));
     // Standing on a floor, what is under it
     OcclusionBuffer floor;
     floor.Begin(glm::lookAt(eye, eye + glm::vec3(0.0f, -0.5f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f)), projection);

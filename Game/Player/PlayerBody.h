@@ -184,7 +184,8 @@ public:
         float crawlElbowOut = 0.17f;
         float crawlHandClearance = 0.09f;
         float crawlLegDraw = 0.40f;
-        float crawlShoulderRollDegrees = 9.0f; // shoulders roll as each arm reaches and pulls
+        float crawlShoulderRollDegrees = 10.0f; // the shoulder of the arm that reaches, up
+        float crawlBendDegrees = 11.0f;
         // The hips turn the other way
         float crawlHipTwistDegrees = 6.0f;
         float proneBreatheDegrees = 1.9f;
@@ -525,7 +526,7 @@ private:
     // A hand out to what is being used
     void UpdateReach(const PlayerView& view, float dt);
     // The arms going over from what they had to what they have
-    void SeamArms(bool free, float dt);
+    void SeamArms(bool free, bool swimming, float dt);
     // Poses the right arm to carry a held item and puts the item in the hand
     bool HoldingWithBoth() const;
     void UpdateHeldItem(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics,
@@ -598,6 +599,22 @@ private:
     std::array<glm::vec3, 2> m_palmFace{};
     std::vector<glm::mat4> m_suitSkinning;  // by the asset's bones, this frame
     std::vector<MeshVertex> m_suitScratch;
+    // Its cloth being bent this frame, and that shared out
+    struct SuitBend
+    {
+        const SuitPiece* piece = nullptr;
+        glm::vec3 origin{0.0f};
+        size_t at = 0; // in m_suitScratch
+        size_t lots = 0;
+    };
+    struct SuitLot
+    {
+        size_t bend = 0;
+        size_t first = 0;
+        AABB box;
+    };
+    std::vector<SuitBend> m_suitBends;
+    std::vector<SuitLot> m_suitLots;
     SuitLook m_suitLook = SuitLook::Issued();
     bool m_suited = true;
     std::map<std::string, int> m_suitTiers;
@@ -728,6 +745,8 @@ private:
     // How far the support hand has got back onto the weapon since it let go of it, 0 to 1
     float m_supportRejoin = 1.0f;
     // How the support hand was last turned in the reload, against the weapon, to come back from smoothly
+    glm::vec3 m_rejoinAt{0.0f}; // where the support hand comes back to the weapon from, about the chest
+    bool m_weaponFresh = false; // just come up into the hands
     glm::quat m_rejoinFrom{1.0f, 0.0f, 0.0f, 0.0f};
     float m_rejoinTurn = 1.0f;
     // The same for the hand a crawl uses
@@ -797,6 +816,7 @@ private:
     glm::vec2 m_crawlWay{0.0f, 1.0f};
     // Swimming: how far over the body lies, how far it leans to the side
     float m_swimLie = 0.0f;
+    float m_swimAdrift = 0.0f; // with no weight rather than in water
     float m_swimRoll = 0.0f;
     float m_swimStroking = 0.0f;
     float m_swimStroke = 0.0f;

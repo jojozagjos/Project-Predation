@@ -87,7 +87,7 @@
       "name": "Shuttle",
       "blurb": "Takes the crew down to a site and back up.",
       "tiers": [
-        {"cost": 2400, "cargo": {"res_copper": 4}, "says": "A kit locker in the shuttle. The launch countdown is 20 seconds, not 30."},
+        {"cost": 2400, "cargo": {"res_copper": 4}, "says": "A locker in the shuttle, with 8 spaces for spare kit. The launch countdown is 20 seconds, not 30."},
         {"cost": 5200, "cargo": {"res_copper": 6}, "part": "drive_coil", "says": "The launch countdown is 10 seconds. Engines heard from half as far."}
       ]
     },
@@ -135,7 +135,7 @@
       "key": "plating",
       "group": "crew",
       "name": "Suit plating",
-      "blurb": "Armour plates.",
+      "blurb": "Armor plates.",
       "tiers": [
         {"cost": 1100, "cargo": {"res_iron": 4}, "says": "6% less damage."},
         {"cost": 2600, "cargo": {"res_iron": 6}, "says": "12% less damage."},

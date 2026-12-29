@@ -58,6 +58,7 @@ constexpr glm::vec3 kSenderAt{0.14f, kCaseTop, -0.06f};
 constexpr glm::vec3 kPowerAt{-0.14f, kCaseTop, -0.06f};
 
 const char* const kSystemLabels[MissionRules::kConsoleSystems] = {"1 SCRUBBERS", "2 PUMPS", "3 FANS"};
+const char* const kHullLabels[MissionRules::kConsoleSystems] = {"1 GRAVITY", "2 SCRUBBERS", "3 FANS"};
 
 // A secured terminal's keypad, on the bench at the terminal's right hand (in the terminal's frame)
 constexpr glm::vec3 kPadAt{-0.43f, -0.168f, -0.1f};
@@ -439,6 +440,7 @@ void MissionProps::Build(Scene& scene, MeshLibrary& meshes, TextureLibrary* text
     Clear(scene, physics, interactions);
     m_meshes = &meshes;
     m_kind = plan.kind;
+    m_hull = plan.hull;
     m_lastTime = -1.0f;
 
     BuildCrate(scene, meshes, physics, shuttle, plan);
@@ -656,8 +658,7 @@ void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibra
                                    kGlassMaterial, plan.terminal, turn, {-0.12f, -MissionSpec::kSlotDrop, face - 0.003f}, false);
     }
 
-    // Down a cave, on a stand of its own
-    if (plan.cave >= 0)
+    if (plan.stand)
     {
         const glm::vec3 stand{MissionSpec::kStandTop.x, MissionSpec::kStandHeight, MissionSpec::kStandTop.z};
         const glm::vec3 at = plan.terminal - glm::vec3(0.0f, size.y * 0.5f + stand.y * 0.5f, 0.0f);
@@ -712,7 +713,7 @@ void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
                 room = FacilityLayout::PurposeName(kept.rooms[static_cast<size_t>(plan.clueRoom)].purpose);
             }
             const int up = plan.clueFloor - kept.ground;
-            floor = up == 0 ? "GROUND FLOOR" : up > 0 ? "FLOOR " + std::to_string(up + 1) : "BASEMENT " + std::to_string(-up);
+            floor = up >= 0 ? "FLOOR " + std::to_string(up + 1) : "BASEMENT " + std::to_string(-up);
             // Said either way
             building = plan.clueBuilding != plan.building ? kept.outside.label : std::string("THIS BUILDING");
         }
@@ -1247,7 +1248,7 @@ void MissionProps::DrawScreen(TextureLibrary* textures, const MissionState& stat
             const int y = 33 + k * 30;
             const bool on = ((state.device >> k) & 1u) != 0u;
             const float pressure = std::clamp(state.progress * 3.0f - static_cast<float>(k), 0.0f, 1.0f);
-            canvas.Text(10, y, kSystemLabels[k], on ? green : dim, 2);
+            canvas.Text(10, y, m_hull ? kHullLabels[k] : kSystemLabels[k], on ? green : dim, 2);
             const char* status = !on ? "OFF" : pressure >= 1.0f ? "UP" : "RUN";
             canvas.Text(w - 10 - canvas.TextWidth(status, 2), y, status, !on ? dim : pressure >= 1.0f ? green : amber, 2);
             bar(y + 16, pressure, pressure >= 1.0f ? green : amber);

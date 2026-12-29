@@ -63,11 +63,17 @@ float DeckDensity(vec3 w, float detail, vec4 deck, float drift)
 		}
 		if (n - 0.08 * detail < least + 0.25)
 		{
-			n += (AirNoise(q * 5.7 + vec3(8.3, 2.8, 5.9)) - 0.5) * 0.16 * detail;
+			n += (AirNoise(q * 5.7 + vec3(8.3, 2.8, 5.9)) - 0.5) * 0.18 * detail;
+			// Torn at its edges, close by
+			if (detail > 0.7 && n < least + 0.22)
+			{
+				float torn = (detail - 0.7) / 0.3;
+				n += ((AirNoise(q * 14.3 + vec3(2.1, 6.7, 9.4)) - 0.5) * 0.15 + (AirNoise(q * 33.0 + vec3(5.6, 1.9, 3.3)) - 0.5) * 0.085) * torn;
+			}
 		}
 	}
 	float profile = smoothstep(0.0, 0.08, h) * smoothstep(1.0, 0.8, h);
-	return clamp((n - least) * 4.0, 0.0, 1.0) * profile;
+	return clamp((n - least) * 6.5, 0.0, 1.0) * profile;
 }
 
 // How much of the sun gets through the deck to a point under it

@@ -47,6 +47,7 @@ float PlanetFbmN(vec3 p, int octaves)
 	float value = 0.0;
 	float amount = 0.5;
 	float total = 0.0;
+	LOOP
 	for (int octave = 0; octave < 8; ++octave)
 	{
 		if (octave >= octaves)
@@ -86,12 +87,22 @@ float PlanetFbm(vec3 p)
 	return PlanetFbmN(p, 5);
 }
 
+// How finely its land is worked out, the maps of it finer than what is drawn as it is seen
+#ifdef PLANET_FINE
+#define PLANET_RIDGES 6
+#define PLANET_STEP 0.0032
+#else
+#define PLANET_RIDGES 4
+#define PLANET_STEP 0.005
+#endif
+
 // Ridges: sharp crests where the noise crosses its middle
 float PlanetRidges(vec3 p)
 {
 	float value = 0.0;
 	float amount = 0.5;
-	for (int octave = 0; octave < 4; ++octave)
+	LOOP
+	for (int octave = 0; octave < PLANET_RIDGES; ++octave)
 	{
 		// The crest rounded off a little (a soft abs)
 		float x = PlanetNoise(p) * 2.0 - 1.0;
@@ -146,14 +157,31 @@ float PlanetContinents(vec3 n, vec3 offset)
 	return PlanetFbmN(n * 2.1 + offset + (warp - vec3_splat(0.5)) * 0.9, 7);
 }
 
+// Its coast broken into bays and islands, no further than a landing place keeps from the sea (PlanetLand)
+float PlanetCoast(vec3 n, vec3 offset, float continents)
+{
+#ifdef PLANET_FINE
+	return continents + (PlanetFbmN(n * 21.0 + offset * 1.9, 6) - 0.5) * 0.05;
+#else
+	return continents;
+#endif
+}
+
+// Its mountains, in long chains with bare country between
+float PlanetRanges(vec3 n, vec3 offset)
+{
+	float belt = 1.0 - abs(PlanetFbmN(n * 1.9 + offset * 0.7 + vec3_splat(3.3), 3) * 2.0 - 1.0);
+	return smoothstep(0.62, 0.95, belt);
+}
+
 float PlanetRelief(vec3 n, vec4 a, float seed, float craters)
 {
 	vec3 offset = vec3(seed * 1.7, seed * 0.9, seed * 2.3);
-	float continents = PlanetContinents(n, offset);
+	float continents = PlanetCoast(n, offset, PlanetContinents(n, offset));
 	float shore = 0.5 + (a.w - 0.5) * 0.36;
 	float land = a.w > 0.001 ? smoothstep(shore - 0.01, shore + 0.06, continents) : 1.0;
 	float ridges = PlanetRidges(n * 6.0 + offset * 0.5);
-	float height = land * (0.35 * continents + 0.65 * ridges * smoothstep(0.35, 0.75, continents + 0.2));
+	float height = land * (0.35 * continents + 0.65 * ridges * smoothstep(0.35, 0.75, continents + 0.2) * (0.35 + 1.1 * PlanetRanges(n, offset)));
 	// The large craters only, for the light
 	if (craters > 0.0)
 	{
@@ -171,11 +199,26 @@ vec3 PlanetBump(vec3 n, vec4 a, vec4 d, float seed, float strength, float crater
 	}
 	vec3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 	vec3 t2 = cross(n, t1);
-	const float e = 0.005;
+	const float e = PLANET_STEP;
 	float h0 = PlanetRelief(n, a, seed, craters);
 	float h1 = PlanetRelief(normalize(n + t1 * e), a, seed, craters);
 	float h2 = PlanetRelief(normalize(n + t2 * e), a, seed, craters);
 	return normalize(n - (t1 * (h1 - h0) + t2 * (h2 - h0)) * (strength / e) * 0.02);
+}
+
+// How much there is in a ring at a place across it, 0 its inner edge; `apart` how much of it a pixel covers
+float PlanetRingThick(float t, float seed, float apart)
+{
+	float broad = PlanetNoise(vec3(t * 7.0, seed, 0.5));
+	float middling = mix(PlanetNoise(vec3(t * 41.0, seed, 3.5)), 0.5, smoothstep(0.3, 1.2, apart * 41.0));
+	float fine = mix(PlanetNoise(vec3(t * 170.0, seed, 7.5)), 0.5, smoothstep(0.3, 1.2, apart * 170.0));
+	float thick = 0.12 + 0.75 * smoothstep(0.3, 0.62, broad * 0.6 + middling * 0.4) + (middling - 0.5) * 0.35 + (fine - 0.5) * 0.35;
+	// Thin inside, and two gaps swept clear in it
+	thick *= mix(0.3, 1.0, smoothstep(0.05, 0.3, t));
+	float gap = 0.58 + 0.16 * PlanetHash(vec3(seed, 2.0, 5.0));
+	thick *= 1.0 - 0.95 * (1.0 - smoothstep(0.016, 0.016 + 0.006 + apart, abs(t - gap)));
+	thick *= 1.0 - 0.85 * (1.0 - smoothstep(0.004, 0.004 + 0.003 + apart, abs(t - 0.91)));
+	return clamp(thick, 0.0, 1.0) * smoothstep(0.0, 0.03, t) * smoothstep(1.0, 0.985, t);
 }
 
 // The colour of the ground or sea under the cloud (rgb), and how much cloud is over it (w)
@@ -185,28 +228,83 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 	sea = 0.0;
 	if (d.w > 0.5)
 	{
-		// A gas giant
-		vec3 flow = vec3(n.x * 3.0, n.y * 11.0, n.z * 3.0) + offset;
-		float turbulence = PlanetFbmN(flow, 6);
-		float eddies = PlanetFbmN(flow * 3.0 + vec3_splat(turbulence * 2.0), 4);
-		float band = sin(n.y * 17.0 + turbulence * 7.0 + eddies * 1.5 + seed) * 0.5 + 0.5;
-		float fine = sin(n.y * 61.0 + turbulence * 13.0 + eddies * 4.0) * 0.5 + 0.5;
+		// A gas giant: its winds run in belts, each torn into the next along its edges
+		float shear = PlanetFbmN(vec3(n.x * 3.4, n.y * 13.0, n.z * 3.4) + offset, 5) - 0.5;
+		vec3 torn = vec3(n.x * 9.0, n.y * 34.0, n.z * 9.0) + offset * 1.7 + vec3(shear * 4.0, shear * 1.5, -shear * 4.0);
+		float curls = PlanetFbmN(torn, 5) - 0.5;
+		float lat = n.y + shear * 0.075 + curls * 0.022;
+		// Its great storms, long along the belts, which part round them
+		float spot = 0.0;
+		float whirl = 0.0;
+		float pale = 0.0;
+		LOOP
+		for (int k = 0; k < 5; ++k)
+		{
+			float fk = float(k);
+			if (k > 0 && PlanetHash(vec3(seed * 0.71, fk, 3.3)) > 0.6)
+			{
+				continue;
+			}
+			float cy = (PlanetHash(vec3(fk * 2.3, seed * 0.13, 8.8)) * 0.35 + 0.2) * (PlanetHash(vec3(seed, fk, 6.1)) < 0.6 ? -1.0 : 1.0);
+			float lon = PlanetHash(vec3(fk * 1.9, seed * 0.17, 4.4)) * 6.2831853;
+			float wide = k == 0 ? mix(0.13, 0.24, PlanetHash(vec3(seed, 1.1, 2.2))) : mix(0.025, 0.06, PlanetHash(vec3(seed, fk, 2.2)));
+			float turned = atan2(n.z, n.x) - lon;
+			turned = (fract(turned / 6.2831853 + 0.5) - 0.5) * 6.2831853;
+			vec2 at = vec2(turned * sqrt(max(1.0 - n.y * n.y, 0.0)), n.y - cy) / vec2(wide, wide * 0.52);
+			float r = length(at) + curls * 0.35;
+			if (r < 3.0)
+			{
+				lat += (n.y - cy) * 0.55 * exp(-r * r * 0.7);
+				float inside = 1.0 - smoothstep(0.75, 1.05, r);
+				float wound = atan2(at.y, at.x) + 5.0 * r;
+				whirl = max(whirl, inside * (0.5 + 0.5 * sin(wound * 2.0 + r * 9.0 + curls * 7.0)));
+				pale = max(pale, smoothstep(0.8, 1.05, r) * (1.0 - smoothstep(1.1, 1.6, r)) * (k == 0 ? 0.6 : 0.35));
+				spot = max(spot, inside * (k == 0 ? 1.0 : 0.75));
+			}
+		}
+		// Belts of all widths, by how far north they are
+		float broad = PlanetNoise(vec3(lat * 6.5, seed * 3.1, 0.5));
+		float middling = PlanetNoise(vec3(lat * 17.0, seed * 1.3, 4.5));
+		float narrow = PlanetNoise(vec3(lat * 49.0, seed * 0.7, 9.5));
+		float band = smoothstep(0.36, 0.64, broad * 0.55 + middling * 0.45);
 		vec3 colour = mix(a.rgb, b.rgb, band);
-		colour = mix(colour, colour * 1.18, fine * 0.35);
-		colour *= 0.92 + 0.16 * eddies;
-		float storm = smoothstep(0.74, 0.82, PlanetFbmN(n * 5.0 + offset * 2.0, 5));
-		colour = mix(colour, b.rgb * 0.7 + vec3(0.1, 0.05, 0.03), storm * 0.6);
-		return vec4(colour, 0.0);
+		// Bright zones and dark belts besides
+		colour *= mix(0.8, 1.2, smoothstep(0.3, 0.7, middling * 0.6 + narrow * 0.4));
+		colour = mix(colour, vec3_splat(dot(colour, vec3(0.3, 0.55, 0.15))) * 1.25, smoothstep(0.6, 0.75, narrow) * 0.4);
+		colour *= 1.0 + shear * 0.35 + curls * 0.5;
+		// Bluer and greyer towards its poles, their weather in cells and not in belts
+		float cap = smoothstep(0.62, 0.95, abs(n.y));
+		colour = mix(colour, mix(a.rgb, b.rgb, 0.6) * vec3(0.72, 0.8, 0.92) * (0.75 + 0.6 * PlanetFbmN(n * 14.0 + offset, 4)), cap * 0.7);
+		vec3 stormy = mix(b.rgb * vec3(1.1, 0.72, 0.6), a.rgb * 1.05, whirl * 0.45);
+		colour = mix(colour, stormy, spot * 0.8);
+		colour = mix(colour, a.rgb * 1.15, pale);
+		return vec4(max(colour, vec3_splat(0.0)), 0.0);
 	}
 	float continents = PlanetContinents(n, offset);
 	float detail = PlanetFbmN(n * 8.5 + offset * 1.3, 6);
 	float shore = 0.5 + (a.w - 0.5) * 0.36;
-	float land = a.w > 0.001 ? smoothstep(shore - 0.004, shore + 0.004, continents) : 1.0;
-	vec3 ground = mix(a.rgb, b.rgb, smoothstep(0.3, 0.7, detail));
-	// Highlands lighter, lowlands by the coast darker and a little greener-brown
+	float coast = PlanetCoast(n, offset, continents);
+	float land = a.w > 0.001 ? smoothstep(shore - 0.004, shore + 0.004, coast) : 1.0;
+	// Wet country and dry: the middle and the coasts wet, a belt either side of the middle dry
+	float north = abs(n.y);
 	float height = smoothstep(shore, shore + 0.3, continents);
-	ground = mix(ground * 0.85, ground * 1.12, height);
+	float wetWorld = smoothstep(0.02, 0.3, a.w);
+	float dry = PlanetFbmN(n * 2.6 + offset * 1.1 + vec3_splat(6.2), 5);
+	dry += wetWorld * (0.2 * exp(-(north - 0.42) * (north - 0.42) / 0.02) - 0.16 * exp(-north * north / 0.02) - 0.08 * smoothstep(0.6, 0.85, north) + 0.14 * (height - 0.35));
+	vec3 ground = mix(a.rgb, b.rgb, smoothstep(0.34, 0.66, mix(detail, dry, 0.68)));
+	// Highlands lighter, lowlands by the coast darker
+	ground = mix(ground * 0.82, ground * 1.14, height);
+	// Its ranges bare rock, the valleys between them dark
+	float ranges = PlanetRanges(n, offset);
+	float ridges = PlanetRidges(n * 6.0 + offset * 0.5);
+	float grey = dot(b.rgb, vec3(0.3, 0.5, 0.2));
+	ground = mix(ground, mix(b.rgb, vec3_splat(grey), 0.5) * mix(0.6, 1.25, smoothstep(0.2, 0.6, ridges)), ranges * smoothstep(0.12, 0.5, ridges) * 0.7);
 	ground *= 0.84 + 0.32 * PlanetFbmN(n * 40.0 + offset, 4);
+#ifdef PLANET_FINE
+	// Rivers' country: thin dark lines running through the wet lowland
+	float veins = 1.0 - abs(PlanetFbmN(n * 13.0 + offset * 2.7 + vec3_splat(detail * 0.8), 5) * 2.0 - 1.0);
+	ground *= 1.0 - 0.3 * smoothstep(0.93, 0.99, veins) * wetWorld * (1.0 - height * 0.6);
+#endif
 	if (craters > 0.0)
 	{
 		// Dark old plains in the low ground, the craters' floors shaded and their rims and fresh rays bright
@@ -216,7 +314,10 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 		ground *= 1.0 + clamp(crater.x, -0.8, 0.6) * 0.35 * craters;
 		ground = mix(ground, ground * 1.6 + vec3_splat(0.08), crater.y * 0.5 * craters);
 	}
-	vec3 water = c.rgb * (0.6 + 0.5 * smoothstep(shore - 0.16, shore, continents));
+	// Deep water dark, the shelves off its coasts pale
+	vec3 water = c.rgb * (0.55 + 0.4 * smoothstep(shore - 0.16, shore, continents));
+	float shelf = smoothstep(shore - 0.045, shore - 0.002, coast) * (0.55 + 0.9 * (detail - 0.2));
+	water = mix(water, c.rgb * vec3(1.1, 1.5, 1.3) + vec3(0.0, 0.05, 0.05), clamp(shelf, 0.0, 1.0) * 0.6);
 	vec3 colour = mix(water, ground, land);
 	sea = 1.0 - land;
 	// Ice from the poles towards the middle, as far as there is ice
@@ -228,6 +329,9 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 		// Not one flat white
 		float drifts = PlanetFbmN(n * 15.0 + offset * 0.7, 6);
 		vec3 iceColour = mix(vec3(0.66, 0.72, 0.8), vec3(0.93, 0.95, 0.98), smoothstep(0.3, 0.7, drifts));
+		// The high ranges white well short of it
+		float snow = ranges * smoothstep(0.3, 0.55, ridges) * smoothstep(iceLine - 0.5, iceLine - 0.12, polar) * land;
+		ice = max(ice, snow * 0.9);
 		colour = mix(colour, iceColour, ice);
 		sea *= 1.0 - ice;
 	}
@@ -246,7 +350,13 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 		float polar = smoothstep(0.88, 0.97, alat);
 		// Its texture
 		vec3 swirl = vec3(PlanetFbmN(m * 2.0 + offset * 2.1, 3), PlanetFbmN(m * 2.0 + offset * 1.7, 3), 0.0) - vec3(0.5, 0.5, 0.0);
+#ifdef PLANET_FINE
+		// Drawn out into long fronts by the winds, and those curled again
+		vec3 drawn = vec3(PlanetFbmN(m * 4.6 + offset * 1.9 + swirl * 2.2, 4), PlanetFbmN(m * 4.6 + offset * 0.8 - swirl * 2.2, 4), PlanetFbmN(m * 4.6 + offset * 2.6 + swirl.yxz * 2.2, 4)) - vec3_splat(0.5);
+		float banks = PlanetFbmN(m * 3.4 + offset * 3.1 + swirl * 1.3 + drawn * 1.5, 7);
+#else
 		float banks = PlanetFbmN(m * 3.4 + offset * 3.1 + swirl * 0.8, 6);
+#endif
 		float zonal = PlanetFbmN(vec3(m.x * 2.6, m.y * 9.0, m.z * 2.6) + offset * 1.3 + swirl * 0.5, 5);
 		// The equator's belt in clumps
 		float clumps = PlanetFbmN(m * 9.0 + offset * 2.3, 4);
@@ -255,10 +365,11 @@ vec4 PlanetAlbedo(vec3 n, vec4 a, vec4 b, vec4 c, vec4 d, float seed, float drif
 		float cover = 0.72 - c.w * 0.42;
 		cloud = smoothstep(cover - 0.1, cover + 0.16, field + bias);
 		// The great storms
+		LOOP
 		for (int k = 0; k < 6; ++k)
 		{
 			float fk = float(k);
-			if (PlanetHash(vec3(seed * 0.37, fk * 3.1, 7.7)) > 0.1 + storms * 0.65)
+			if (PlanetHash(vec3(seed * 0.37, fk * 3.1, 7.7)) > 0.12 + 0.35 * c.w + storms * 0.5)
 			{
 				continue;
 			}

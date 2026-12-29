@@ -29,17 +29,21 @@ vec4 StormSeen(vec2 uv)
 vec4 StormSmall(vec2 cell)
 {
 	bool nearest = mod(cell.x + cell.y, 2.0) < 0.5;
-	vec4 best = vec4(0.0, 1.0, 0.0, nearest ? 1.0e7 : -1.0);
+	vec2 best = u_postTexel.xy * 0.5;
+	float most = nearest ? -1.0 : 2.0;
 	for (int i = 0; i < 4; ++i)
 	{
 		vec2 o = vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0);
-		vec4 seen = StormSeen((min(cell * 2.0 + o, u_postTexel.zw - vec2_splat(1.0)) + vec2_splat(0.5)) * u_postTexel.xy);
-		if (nearest ? seen.w < best.w : seen.w > best.w)
+		vec2 at = (min(cell * 2.0 + o, u_postTexel.zw - vec2_splat(1.0)) + vec2_splat(0.5)) * u_postTexel.xy;
+		// From where nothing is drawn
+		float in_ = abs(texture2DLod(s_depth, at, 0.0).r - u_aoParams.z);
+		if (nearest ? in_ > most : in_ < most)
 		{
-			best = seen;
+			best = at;
+			most = in_;
 		}
 	}
-	return best;
+	return StormSeen(best);
 }
 
 #endif

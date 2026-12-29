@@ -236,6 +236,10 @@ void PredationGame::UpdateBreakingPanes(float dt)
         if (breaking.still)
         {
             // Knocked out by whoever comes through
+            if (!breaking.pane->Standing())
+            {
+                continue;
+            }
             const FacilityMap::Glass* glass = Pane(breaking.window);
             const auto through = [&](const glm::vec3& feet)
             {
@@ -273,16 +277,14 @@ void PredationGame::UpdateBreakingPanes(float dt)
         {
             ShowPaneDown(breaking.window, falling ? static_cast<float>(after) * 0.25f : 1.0f);
         }
-        if (!falling)
-        {
-            breaking.still = breaking.pane->Standing();
-            if (!breaking.still)
-            {
-                breaking.pane.reset();
-            }
-        }
+        breaking.still = !falling;
     }
-    std::erase_if(m_breakingPanes, [](const BreakingPane& breaking) { return !breaking.pane; });
+    // Only so many left lying in pieces, the oldest of them tidied to what the window keeps under it
+    constexpr size_t kLying = 10;
+    if (m_breakingPanes.size() > kLying && m_breakingPanes.front().still)
+    {
+        m_breakingPanes.erase(m_breakingPanes.begin());
+    }
 }
 
 void PredationGame::SendWindowsTo(int player)

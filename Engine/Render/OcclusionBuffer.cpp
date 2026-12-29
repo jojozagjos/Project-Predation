@@ -54,6 +54,47 @@ void OcclusionBuffer::Add(const glm::vec3& low, const glm::vec3& high)
     }
 }
 
+void OcclusionBuffer::Open(const glm::vec3& low, const glm::vec3& high)
+{
+    float x0 = 1.0e9f;
+    float x1 = -1.0e9f;
+    float y0 = 1.0e9f;
+    float y1 = -1.0e9f;
+    float nearest = 1.0e9f;
+    for (int k = 0; k < 8; ++k)
+    {
+        const glm::vec3 from = glm::vec3((k & 1) != 0 ? high.x : low.x, (k & 2) != 0 ? high.y : low.y, (k & 4) != 0 ? high.z : low.z) - m_eye;
+        const float ahead = glm::dot(from, m_forward);
+        // Near enough to have pixels of its own
+        if (ahead < 4.0f)
+        {
+            return;
+        }
+        const float x = (glm::dot(from, m_right) / (ahead * m_wide) * 0.5f + 0.5f) * kWidth;
+        const float y = (0.5f - glm::dot(from, m_up) / (ahead * m_tall) * 0.5f) * kHeight;
+        x0 = std::min(x0, x);
+        x1 = std::max(x1, x);
+        y0 = std::min(y0, y);
+        y1 = std::max(y1, y);
+        nearest = std::min(nearest, ahead);
+    }
+    constexpr float kEnough = 1.5f;
+    if ((x1 - x0 > kEnough && y1 - y0 > kEnough) || x1 < 0.0f || y1 < 0.0f || x0 >= kWidth || y0 >= kHeight)
+    {
+        return;
+    }
+    // Not where something stands well before it
+    const float before = 1.0f / std::max(nearest - 1.0f, kNearest);
+    for (int y = std::max(static_cast<int>(y0), 0); y <= std::min(static_cast<int>(y1), kHeight - 1); ++y)
+    {
+        float* row = &m_near[static_cast<size_t>(y) * kWidth];
+        for (int x = std::max(static_cast<int>(x0), 0); x <= std::min(static_cast<int>(x1), kWidth - 1); ++x)
+        {
+            row[x] = row[x] <= before ? 0.0f : row[x];
+        }
+    }
+}
+
 void OcclusionBuffer::Face(const std::array<glm::vec3, 4>& corners, const glm::vec3& normal)
 {
     // Seen from the eye: across, up and ahead, cut off just before it

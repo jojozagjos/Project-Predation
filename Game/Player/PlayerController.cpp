@@ -399,6 +399,79 @@ void PlayerController::MoveBody(float up)
     m_view.eyeHeight -= up;
 }
 
+void PlayerController::StepFloat(const PlayerInput& input, float dt)
+{
+    m_state.swimming = true;
+    m_state.grounded = false;
+    m_state.onSteepSlope = false;
+    m_state.fallPeakSpeed = 0.0f;
+    m_state.timeSinceGrounded = 0.0f;
+    m_state.jumpBufferTimer = 0.0f;
+    m_standFromWater = true;
+    PlayerInput lying = input;
+    lying.crouchHeld = false;
+    lying.proneHeld = true;
+    UpdateStance(lying, dt);
+    m_state.stamina = std::min(m_state.stamina + dt * m_fit[SuitFit::Recovery] / std::max(m_config.staminaRecoverSeconds, 0.1f), 1.0f);
+    m_state.winded = m_state.winded && m_state.stamina < m_config.staminaSprintAgain;
+
+    const float level = std::cos(input.pitch);
+    const glm::vec3 look{std::sin(input.yaw) * level, std::sin(input.pitch), -std::cos(input.yaw) * level};
+    const glm::vec3 side{std::cos(input.yaw), 0.0f, std::sin(input.yaw)};
+    glm::vec3 way = look * input.move.y + side * input.move.x;
+    way.y += (input.jumpHeld ? 1.0f : 0.0f) - (input.crouchDown ? 1.0f : 0.0f);
+    if (glm::length(way) > 1.0f)
+    {
+        way = glm::normalize(way);
+    }
+    // Whether there is something in reach to push off or hold on to
+    const glm::vec3 middle = m_state.position + glm::vec3(0.0f, m_config.swimEyeHeight, 0.0f);
+    bool reach = false;
+    for (const glm::vec3& out : {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f),
+                                 glm::vec3(0.0f, 0.0f, -1.0f), look})
+    {
+        reach = reach || (m_physics != nullptr && m_physics->RayCastStatic(middle, out, 0.95f));
+    }
+    const bool pushing = glm::length(way) > 0.05f;
+    const float speed = reach ? m_config.floatPull * (input.sprint ? 1.4f : 1.0f) : m_config.floatJets;
+    glm::vec3 velocity = m_state.velocity;
+    m_state.jetting = false;
+    if (reach)
+    {
+        // Pulled along by the hands, and slowed by them
+        velocity += (way * speed - velocity) * (1.0f - std::exp(-(pushing ? 2.2f : 0.6f) * dt));
+    }
+    else if (pushing && m_fit[SuitFit::Jets] > 0.5f)
+    {
+        // The suit's jets, and going on at whatever that came to
+        const float most = std::max(glm::length(velocity), speed);
+        velocity += way * (m_config.floatThrust * dt);
+        if (const float now = glm::length(velocity); now > most)
+        {
+            velocity *= most / now;
+        }
+        m_state.jetting = true;
+    }
+    if (m_water->settling > 0.0f)
+    {
+        velocity.y += (-m_water->settling - velocity.y) * (1.0f - std::exp(-2.5f * dt));
+    }
+    m_state.velocity = velocity;
+
+    m_prevPosition = m_character.GetPosition();
+    m_character.SetLinearVelocity(m_state.velocity);
+    m_character.Update(dt, glm::vec3(0.0f));
+    m_state.position = m_character.GetPosition();
+    // Stopped by what it meets
+    const glm::vec3 moved = (m_state.position - m_prevPosition) / std::max(dt, 1.0e-4f);
+    if (glm::length(moved) < glm::length(velocity))
+    {
+        m_state.velocity = moved;
+    }
+    m_debug.targetSpeed = speed;
+    m_debug.horizontalSpeed = glm::length(glm::vec2(m_state.velocity.x, m_state.velocity.z));
+}
+
 void PlayerController::StepSwim(const PlayerInput& input, float dt)
 {
     m_state.swimming = true;
@@ -727,6 +800,19 @@ void PlayerController::Step(const PlayerInput& input, float dt)
         {
             effective.crouchHeld = false;
         }
+    }
+    m_state.floating = m_state.jetting = false;
+    if (Weightless())
+    {
+        m_state.climbing = false;
+        m_state.ladder = -1;
+        if (!wasSwimming)
+        {
+            MoveBody(std::max(m_view.eyeHeight - m_config.swimEyeHeight, 0.0f));
+        }
+        StepFloat(effective, dt);
+        m_state.floating = true;
+        return;
     }
     if (!m_state.climbing && InSwimmingWater(effective, wasSwimming))
     {

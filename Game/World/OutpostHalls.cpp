@@ -1039,7 +1039,8 @@ void Cabin(Works& w, float wide, float deep, Room room, const std::string& name)
     }
     if (!name.empty())
     {
-        w.Sign(name, {-door * 0.35f, kFoot + 2.42f, -0.04f}, 0.0f, 0.34f, Sign::Style::Painted, wide - 1.6f);
+        // On the wall it has, clear of its corners
+        w.Sign(name, {-door * 0.35f, kFoot + 2.42f, -0.04f}, 0.0f, 0.34f, Sign::Style::Painted, wide - std::abs(door) * 0.7f - 0.5f);
     }
     const float f = kFoot;
     const float in = half - kWall;

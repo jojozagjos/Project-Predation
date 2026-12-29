@@ -154,6 +154,11 @@ bool PutIn(CampaignState& campaign, int slots, int slot, const std::string& modu
 bool TakeOut(CampaignState& campaign, int slot);
 // Into another ship with `slots`, theirs already or just bought
 void TakeShip(CampaignState& campaign, const std::string& kind, int slots);
+// Put away in the shuttle's locker, onto what is there of it already up to `stack` and then in a space of its own. How many went in
+int Stow(CampaignState& campaign, const CampaignState::Kept& what, int stack);
+// Out of it again, a space's at most
+CampaignState::Kept Unstow(CampaignState& campaign, const std::string& item, int count);
+int Stowed(const CampaignState& campaign, const std::string& item);
 // How many samples the hold takes, at a level of it (ArmouryRules::Level)
 int HoldRoom(int level);
 

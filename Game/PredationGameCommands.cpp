@@ -16,6 +16,7 @@
 #include "Engine/Render/DebugDraw.h"
 #include "Engine/Render/Primitives.h"
 #include "Game/Weapons/WeaponAppearance.h"
+#include "Game/World/ShipAdrift.h"
 #include "Game/World/ModelYard.h"
 #include "Game/World/TestMap.h"
 #include "Game/World/KestrelStation.h"
@@ -981,6 +982,44 @@ void PredationGame::RegisterCommands()
                             [this](const std::vector<std::string>& args)
                             { m_shipOrbiting = static_cast<uint16_t>(args.size() >= 2 ? std::clamp(std::atoi(args[1].c_str()), 0, 65535) : m_facility.Seed()); });
 #endif
+
+    console.RegisterCommand("station_show", "From the ship in space, look at a station: station_show <seed> [spine|cross|works|any|freighter|drifter] [round it, degrees] [up, degrees] [how far off, 1 all of it] [dark]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const uint32_t seed = args.size() >= 2 ? static_cast<uint32_t>(std::max(std::atoi(args[1].c_str()), 0)) : 1u;
+                                StationPlan plan = StationPlan::Make(seed);
+                                for (int form = 0; args.size() >= 3 && form < static_cast<int>(StationPlan::Form::Count); ++form)
+                                {
+                                    if (args[2] == StationPlan::FormName(static_cast<StationPlan::Form>(form)))
+                                    {
+                                        plan = StationPlan::Make(seed, static_cast<StationPlan::Form>(form));
+                                    }
+                                }
+                                if (args.size() >= 3 && (args[2] == "freighter" || args[2] == "drifter"))
+                                {
+                                    plan = StationPlan::Drifting(std::make_shared<const AdriftPlan>(AdriftPlan::Of(args[2] == "freighter" ? 3 + static_cast<int>(seed % 2u) : static_cast<int>(seed % 3u), seed)));
+                                }
+                                else
+                                {
+                                    plan.Unstick();
+                                }
+                                const auto number = [&](size_t which, float otherwise) { return args.size() > which ? std::strtof(args[which].c_str(), nullptr) : otherwise; };
+                                Transform where;
+                                where.position = {-6000.0f, 0.0f, 0.0f};
+                                m_stationSeed = 0;
+                                m_stationShown.Build(m_scene, m_app->GetMeshes(), plan, where, args.size() < 7);
+                                const glm::vec3 middle = where.position + (plan.lo + plan.hi) * 0.5f;
+                                const float round = glm::radians(number(3, 40.0f));
+                                const float up = glm::radians(number(4, 15.0f));
+                                const glm::vec3 way{std::sin(round) * std::cos(up), std::sin(up), std::cos(round) * std::cos(up)};
+                                SetCameraMode(CameraMode::Fly);
+                                m_camera.position = middle + way * (glm::length(plan.hi - plan.lo) * 0.62f * number(5, 1.0f));
+                                m_editor.Camera().position = m_camera.position;
+                                m_lookYaw = -round;
+                                m_lookPitch = -up;
+                                PRED_LOG_INFO(Gameplay, "Station {}: {}, {} pieces, {:.0f} by {:.0f} by {:.0f} m", seed, StationPlan::FormName(plan.form), plan.pieces.size(),
+                                              plan.hi.x - plan.lo.x, plan.hi.y - plan.lo.y, plan.hi.z - plan.lo.z);
+                            });
 
     // On your own
     console.RegisterCommand("solo", "Leave the title screen and play on your own: your most recent campaign, or with none a world kept in memory only",

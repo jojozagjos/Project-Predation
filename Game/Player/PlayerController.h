@@ -125,6 +125,8 @@ private:
     // How deep the water is over what is under the body at (x, z), as far as standing in it goes
     float DepthUnder(const glm::vec3& at) const;
     void StepSwim(const PlayerInput& input, float dt);
+    void StepFloat(const PlayerInput& input, float dt);
+    bool Weightless() const { return m_water != nullptr && m_water->weightless && m_state.alive && m_water->weightless(m_state.position); }
     // The body moved up (or down) round an eye left where it is, eased to its height from there
     void MoveBody(float up);
     glm::vec3 ComputeWishDirection(const PlayerInput& input) const;

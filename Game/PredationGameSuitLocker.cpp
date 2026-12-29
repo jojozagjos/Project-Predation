@@ -550,7 +550,7 @@ void PredationGame::DrawSuitLockerPanel()
     // Its colours and its pattern
     const float radius = std::clamp((high - 452.0f * s) * 0.5f, 62.0f * s, 104.0f * s);
     const float rightHigh = 243.0f * s + radius * 2.0f + base * 2.0f + 64.0f * s;
-    panel(right, rightHigh, "COLOURS");
+    panel(right, rightHigh, "COLORS");
     y = right.y + 64.0f * s;
     const auto ink = [](const glm::vec3& shown, int alpha = 255)
     {

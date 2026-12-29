@@ -8,6 +8,7 @@
 #include "Game/World/OutpostProps.h"
 #include "Game/World/OutpostStyle.h"
 #include "Game/World/ShipLayout.h"
+#include "Game/World/ShipPanels.h"
 #include "Game/World/Vehicles.h"
 #include "Game/World/WayIn.h"
 #include "Game/World/WorldObjects.h"
@@ -42,13 +43,13 @@ inline constexpr glm::vec3 kShuttleHome{0.0f, 0.0f, 13.3f};
 inline constexpr glm::vec3 kTravelHeading{0.0f, -0.08f, -1.0f};
 // The shuttle's cabin, from its lamp
 inline constexpr glm::vec3 kShuttleCabinMin{-2.25f, -2.7f, -5.6f};
-inline constexpr glm::vec3 kShuttleCabinMax{2.25f, 0.08f, 4.3f};
+inline constexpr glm::vec3 kShuttleCabinMax{2.25f, 0.08f, 4.55f};
 // Round the biggest ship there is, as it stands at a pad
 inline constexpr glm::vec4 kLargestShip{-19.0f, -25.0f, 19.0f, 40.0f};
 // The light of the shuttle's cabin lamp
 inline int AddShuttleLamp(LevelLights& lights, const glm::vec3& at)
 {
-    return lights.AddLamp(at, glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f, 0.95f, 0.85f), 7.0f, 6.0f, 45.0f, 100.0f);
+    return lights.AddLamp(at, glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f, 0.95f, 0.85f), 26.0f, 9.0f, 45.0f, 100.0f);
 }
 inline void ShuttleCabinBounds(const CinePose& lamp, glm::vec3& min, glm::vec3& max)
 {
@@ -133,6 +134,19 @@ struct FieldLook
     bool operator==(const FieldLook& other) const = default;
 };
 
+// A ship's way down, in her own frame: its foot, the flat way it runs out, how high it starts over the foot, how far back from the
+// foot her skin is, and how far to one side the control by it is
+struct ShipWay
+{
+    glm::vec3 foot{0.0f};
+    glm::vec3 out{-1.0f, 0.0f, 0.0f};
+    float width = 1.4f;
+    float length = 4.0f;
+    float high = 2.4f;
+    float skin = 4.0f;
+    float control = 0.0f;
+};
+
 // The crew's own ship
 class ShipMap
 {
@@ -183,6 +197,13 @@ public:
     glm::vec3 WayOut() const;
     // The middle of the foot of a later kind's way in, on the ground; false on the first ship
     bool WayFoot(glm::vec3& foot) const;
+    // Her way down as a station's bridge meets it, in her own frame
+    ShipWay WayDown() const;
+    // How high her hull is over the ground she stands on, at a place in her own frame, and a great deal where there is none of it
+    float Under(const glm::vec2& at) const;
+    // What stands round her at a station, moved off by so much, and seen before she is there
+    void MoveField(Scene& scene, const glm::vec3& off);
+    void SetFieldHeld(Scene& scene, bool held);
     // Where each lift jet of the ship shown on the stage blows from, in the world
     std::vector<glm::vec3> LiftJets(const Scene& scene) const;
     // What her engines and lift jets are throwing out
@@ -238,6 +259,8 @@ public:
     static ModelAsset StairFlapModel(const glm::vec3& paint);
     static glm::vec3 GearHinge(int leg);
     static int LegCount();
+    // The flap over the way in, or false with none
+    static bool WayFlap(const ShipLayout::Ramp& ramp, const ShipHullLook& look, WayIn::Piece& piece);
     // The pods the legs fold into, under the belly
     static void GearHousings(ModelAsset& hull, const glm::vec3& shell);
     void PaintGear(Scene& scene);
@@ -261,6 +284,8 @@ public:
     bool InHangar(const glm::vec3& point) const;
     // Whether a point is inside the ship's rooms, and whether it is in the boarding door's way
     static bool Aboard(const glm::vec3& point);
+    // Within its hull or that close to it, where no weather gets
+    static bool Enclosed(const glm::vec3& point, float margin);
     static bool InDoorway(const glm::vec3& point);
     // Where each player stands arriving aboard
     glm::vec3 Spawn(uint8_t player) const;
@@ -287,6 +312,8 @@ public:
         glm::vec2 size{0.5f};
     };
     std::vector<Panel> Panels() const;
+    // A later ship's rooms' panelling, in the ship's frame
+    static std::vector<ShipPanels::Piece> PanelsOf(const ShipLayout& layout, const ModelAsset& fittings);
     // The middle of the helm's top, in the cockpit, between the seats
     CinePose Helm() const;
     // The ship's terminal
@@ -304,6 +331,8 @@ public:
     // The lamp in its cabin
     // The lamps of the briefing room turned down to a share
     void DimBriefing(float share);
+    // The outpost's lamps under the open sky, by how strong the sun is on the ground
+    void LightField(float sun, float dt);
     int ShuttleLamp() const { return m_shuttleLamp; }
     const VehicleProp& Shuttle() const { return m_shuttle; }
     VehicleProp& BayDoors() { return m_bayDoors; }
@@ -372,6 +401,7 @@ private:
     void BuildFittings(Scene& scene, MeshLibrary& meshes);
     void ClearFittings(Scene& scene);
     VehicleProp m_hull;
+    VehicleProp m_panes; // the glass in its windows
     // Its outside solid as it is shaped
     BodyHandle m_hullBody{};
     void MakeHullSolid(const ModelAsset& hull);
@@ -416,7 +446,6 @@ private:
     // Its ramps' props made again, each where it stands
     void BuildRamps(Scene& scene, MeshLibrary& meshes);
     // The flap over the headroom cut in her skin past the way in, as one of its pieces
-    bool WayFlap(const ShipLayout::Ramp& ramp, WayIn::Piece& piece) const;
     void ClearRamps(Scene& scene);
     std::vector<RampDoor> m_ramps;
     void UpdateRamps(Scene& scene, float dt, bool blocked);
@@ -454,6 +483,8 @@ private:
     FieldLook m_fieldLook;
     // The lamps kept ready for whichever outpost it is, round the rooms
     std::vector<int> m_fieldLamps;
+    std::vector<bool> m_fieldLampsOpen; // whether each is under the open sky, empty until looked at
+    float m_fieldLit = -1.0f;
     ShipHullLook m_look;
     std::vector<Entity> m_entities;
     // The bay's flood lamps

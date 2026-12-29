@@ -77,6 +77,7 @@ void main()
 	vec3 highest = vec3_splat(-1.0e6);
 	float over = 0.0;
 	float depth = texture2DLod(s_depth, uv, 0.0).r;
+	float own = depth;
 	vec2 from = uv;
 	for (int y = -1; y <= 1; ++y)
 	{
@@ -103,7 +104,7 @@ void main()
 		}
 	}
 	vec3 mean = sum / 9.0;
-	vec3 spread = sqrt(max(squares / 9.0 - mean * mean, vec3_splat(0.0))) * 1.25;
+	vec3 spread = sqrt(max(squares / 9.0 - mean * mean, vec3_splat(0.0)));
 
 	// Where it was
 	vec2 was = uv;
@@ -121,8 +122,12 @@ void main()
 	}
 	vec3 past = ToYcc(LastSharp(was));
 	// Nothing in it that is not there now
-	vec3 low = max(lowest, mean - spread);
-	vec3 high = min(highest, mean + spread);
+	// Freer where the picture hardly moves, so what is finer than a pixel settles in place of flickering
+	float still = share < 1.0 ? 1.0 - smoothstep(0.05, 1.0, length((was - uv) * u_postTexel.zw)) : 0.0;
+	vec3 slack = (highest - lowest) * 0.35 * still;
+	spread *= mix(1.25, 2.4, still);
+	vec3 low = max(lowest - slack, mean - spread);
+	vec3 high = min(highest + slack, mean + spread);
 	vec3 half = max((high - low) * 0.5, vec3_splat(1.0e-6));
 	vec3 heart = (high + low) * 0.5;
 	vec3 off = past - heart;
@@ -130,5 +135,5 @@ void main()
 	float outside = max(units.x, max(units.y, units.z));
 	past = outside > 1.0 ? heart + off / outside : past;
 	share = max(share, over * 0.7);
-	gl_FragColor = vec4(Release(clamp(FromYcc(mix(past, middle, share)), vec3_splat(0.0), vec3_splat(0.9999))), 1.0);
+	gl_FragColor = vec4(Release(clamp(FromYcc(mix(past, middle, share)), vec3_splat(0.0), vec3_splat(0.9999))), own);
 }

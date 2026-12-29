@@ -54,6 +54,9 @@ public:
 
     void Plan(const SitePlan& plan, Shape shape, bool dunes, Water water = Water::None, bool stream = false);
 
+    // No ground at all, in space: far down under everything
+    void Nothing(const SitePlan& plan);
+
     // Its water: whether it has a sea or a lake, the level of that (world y)
     bool HasWater() const { return m_water != Water::None; }
     // Whether something can stand at a place

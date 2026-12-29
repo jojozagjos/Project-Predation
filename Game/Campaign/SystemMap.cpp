@@ -30,12 +30,13 @@ float MoonsOut(const StarSystem& system, const Body& planet, std::vector<float>*
     std::vector<const Body*> moons;
     for (const Body& body : system.bodies)
     {
-        if (body.kind == BodyKind::Moon && body.parent == planet.index)
+        if (body.parent == planet.index)
         {
             moons.push_back(&body);
         }
     }
-    std::sort(moons.begin(), moons.end(), [](const Body* a, const Body* b) { return a->orbit < b->orbit; });
+    std::sort(moons.begin(), moons.end(), [](const Body* a, const Body* b)
+              { return a->kind != b->kind ? b->kind == BodyKind::Station : a->orbit < b->orbit; });
     float reach = radius * std::max(1.0f, planet.rings.y);
     float edge = radius * std::max(1.8f, planet.rings.y + 0.45f) + 0.2f;
     for (const Body* moon : moons)
@@ -58,7 +59,7 @@ std::vector<glm::vec3> Stops(const StarSystem& system)
     std::vector<glm::vec2> planets; // orbit, reach
     for (const Body& body : system.bodies)
     {
-        if (body.kind == BodyKind::Planet)
+        if (body.parent < 0)
         {
             planets.push_back({body.orbit, MoonsOut(system, body, nullptr)});
         }
@@ -149,6 +150,10 @@ std::vector<SystemMapView::Sun> SystemMapView::Suns(const StarSystem& system, do
 
 float SystemMapView::DrawnRadius(const Body& body)
 {
+    if (body.kind == BodyKind::Station)
+    {
+        return 0.1f;
+    }
     const float scale = body.kind == BodyKind::Moon ? 0.16f : 0.28f;
     return std::clamp(scale * std::sqrt(std::max(body.radius, 0.05f)) + 0.06f, 0.08f, 1.1f);
 }
@@ -163,7 +168,7 @@ std::vector<SystemMapView::Drawn> SystemMapView::Layout(const StarSystem& system
         Drawn& at = drawn[body.index];
         at.index = body.index;
         at.radius = DrawnRadius(body);
-        if (body.kind == BodyKind::Planet)
+        if (body.parent < 0)
         {
             at.at = PlaceAmong(stops, system.Position(body.index, clock));
             MoonsOut(system, body, &out);
@@ -171,7 +176,7 @@ std::vector<SystemMapView::Drawn> SystemMapView::Layout(const StarSystem& system
     }
     for (const Body& body : system.bodies)
     {
-        if (body.kind != BodyKind::Moon || body.parent < 0)
+        if (body.parent < 0)
         {
             continue;
         }
@@ -191,7 +196,7 @@ glm::vec3 SystemMapView::ShipAt(const StarSystem& system, const std::vector<Draw
     float weights = 0.05f;
     for (const Body& body : system.bodies)
     {
-        if (body.kind != BodyKind::Moon || body.parent < 0 || body.index >= static_cast<int>(drawn.size()))
+        if (body.parent < 0 || body.index >= static_cast<int>(drawn.size()))
         {
             continue;
         }
@@ -232,7 +237,7 @@ std::vector<glm::vec3> SystemMapView::Orbit(const StarSystem& system, int body, 
     {
         return loop;
     }
-    if (found->kind == BodyKind::Planet)
+    if (found->parent < 0)
     {
         const std::vector<glm::vec3> stops = Stops(system);
         for (int i = 0; i <= points; ++i)

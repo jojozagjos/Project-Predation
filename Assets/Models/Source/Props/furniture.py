@@ -573,9 +573,23 @@ def toilet():
     panel = (0.8, 0.86, 0.88)
     for s in (-1, 1):
         p.box("Plastic", (s * w / 2 - 0.013, 0.16, -back + 0.02), (s * w / 2 + 0.013, 2.0, back), 0.003, tint=panel)
-        for z in (-back + 0.1, back - 0.2):
+        for z in (-back + 0.1, back - 0.12):
             p.cyl("Steel", (s * (w / 2 - 0.001), 0.08, z), 0.013, 0.17, seg=10)
             p.cyl("Steel", (s * (w / 2 - 0.001), 0.006, z), 0.026, 0.012, seg=12)
+            p.box("Steel", (s * (w / 2 - 0.001) - 0.02, 0.15, z - 0.03), (s * (w / 2 - 0.001) + 0.02, 0.2, z + 0.03), 0.003)
+        # Its edges capped, and the corners it is held by at the back
+        p.box("Steel", (s * w / 2 - 0.017, 1.985, -back + 0.028), (s * w / 2 + 0.017, 2.012, back), 0.004)
+        p.box("Steel", (s * w / 2 - 0.0165, 0.15, -back + 0.028), (s * w / 2 + 0.0165, 0.172, back), 0.003)
+        for y in (0.35, 1.05, 1.75):
+            p.box("Steel", (min(s * (w / 2 - 0.013), s * (w / 2 - 0.05)), y, back - 0.044), (max(s * (w / 2 - 0.013), s * (w / 2 - 0.05)), y + 0.06, back - 0.0405), 0)
+            p.box("Steel", (min(s * (w / 2 - 0.0165), s * (w / 2 - 0.013)), y, back - 0.08), (max(s * (w / 2 - 0.0165), s * (w / 2 - 0.013)), y + 0.06, back - 0.04), 0)
+    # The back, down to the floor, with the rails it is fixed by behind it
+    p.box("Plastic", (-w / 2 + 0.013, 0.02, back - 0.04), (w / 2 - 0.013, 2.0, back - 0.018), 0.003, tint=panel)
+    p.box("Steel", (-w / 2 + 0.017, 1.99, back - 0.044), (w / 2 - 0.017, 2.012, back - 0.002), 0.003)
+    p.box("DarkSteel", (-w / 2 + 0.013, 0.0, back - 0.043), (w / 2 - 0.013, 0.09, back - 0.015), 0.003)
+    for y in (0.4, 1.1, 1.8):
+        p.box("Steel", (-w / 2 + 0.013, y, back - 0.018), (w / 2 - 0.013, y + 0.05, back - 0.003), 0.002)
+    p.cyl("Steel", (0.28, 0.98, back - 0.011), 0.008, 1.94, seg=10)
     # The front: posts, the door's hinges on the one, its keep on the other
     for x0 in (-w / 2, w / 2 - 0.14):
         p.box("Plastic", (x0, 0.16, -back), (x0 + 0.14, 2.0, -back + 0.026), 0.003, tint=panel)
@@ -589,8 +603,16 @@ def toilet():
         q.cyl("Steel", (0.285, 0.87, z + s * 0.006), 0.022, 0.014, axis="z", seg=16, bevel=0.003)
     q.box("Plastic", (0.27, 0.867, -0.0265), (0.3, 0.873, -0.0245), 0, tint=GREEN)
     q.box("Steel", (0.25, 0.84, 0.012), (0.35, 0.9, 0.022), 0.002)
+    # A plate along its foot, a hook to hang a coat by, a stop
+    for z0, z1 in ((-0.0135, -0.012), (0.012, 0.0135)):
+        q.box("Steel", (-0.34, 0.02, z0), (0.34, 0.2, z1), 0)
+    q.box("Steel", (-0.02, 1.58, 0.012), (0.02, 1.66, 0.016), 0.002)
+    q.tube("Steel", [(0, 1.64, 0.014), (0, 1.62, 0.055), (0, 1.66, 0.07)], 0.006, 8, bend=0.012)
+    q.tube("Steel", [(0, 1.6, 0.014), (0, 1.585, 0.035), (0, 1.605, 0.045)], 0.005, 8, bend=0.01)
+    for y in (0.22, 1.52):
+        q.box("Steel", (-0.356, y, -0.0145), (-0.26, y + 0.07, 0.0145), 0.002)
     # The pan: an oval bowl flowing down to its foot
-    cz = back - 0.43
+    cz = back - 0.47
     prof = [(0.11, 0.0, 0.2, 0.05), (0.108, 0.06, 0.19, 0.05), (0.1, 0.14, 0.17, 0.04), (0.125, 0.24, 0.2, 0.02), (0.17, 0.33, 0.235, 0.0), (0.185, 0.375, 0.25, 0.0), (0.185, 0.395, 0.25, 0.0),
             (0.15, 0.4, 0.21, -0.01), (0.135, 0.38, 0.19, -0.01), (0.12, 0.28, 0.16, -0.01), (0.06, 0.2, 0.08, 0.02), (0.0, 0.19, 0.0, 0.03)]
 
@@ -609,10 +631,22 @@ def toilet():
         p.cushion("Plastic", (0, 0.0, -0.22), (0.385, 0.02, 0.46), k=2.8, cuts=5)
     for s in (-1, 1):
         p.cyl("Steel", (s * 0.07, 0.418, cz + 0.22), 0.01, 0.05, axis="x", seg=8)
-    p.box("Porcelain", (-0.19, 0.42, back - 0.17), (0.19, 0.8, back - 0.005), 0.02, 3)
-    p.box("Porcelain", (-0.2, 0.8, back - 0.18), (0.2, 0.83, back - 0.002), 0.01, 2)
-    p.box("Porcelain", (-0.1, 0.2, cz + 0.2), (0.1, 0.43, back - 0.02), 0.03, 3)
-    p.cyl("Steel", (0, 0.834, back - 0.09), 0.025, 0.01, seg=16, bevel=0.002)
+    p.box("Porcelain", (-0.19, 0.42, back - 0.21), (0.19, 0.8, back - 0.045), 0.02, 3)
+    p.box("Porcelain", (-0.2, 0.8, back - 0.22), (0.2, 0.83, back - 0.042), 0.01, 2)
+    p.box("Porcelain", (-0.1, 0.2, cz + 0.2), (0.1, 0.43, back - 0.06), 0.03, 3)
+    p.cyl("Steel", (0, 0.834, back - 0.13), 0.025, 0.01, seg=16, bevel=0.002)
+    # The water to it and what it drains by, through the back
+    p.tube("Steel", [(-0.24, 0.3, back - 0.042), (-0.24, 0.3, back - 0.1), (-0.24, 0.52, back - 0.1), (-0.185, 0.52, back - 0.1)], 0.008, 10, bend=0.025)
+    p.cyl("Steel", (-0.24, 0.3, back - 0.05), 0.02, 0.014, axis="z", seg=14, bevel=0.002)
+    p.cyl("Steel", (-0.262, 0.4, back - 0.1), 0.01, 0.03, axis="x", seg=10)
+    p.cyl("Porcelain", (0, 0.16, back - 0.11), 0.05, 0.15, axis="z", seg=20)
+    p.cyl("Plastic", (0, 0.16, back - 0.05), 0.066, 0.02, axis="z", seg=20, bevel=0.004)
+    # A brush in its pot, and a bin
+    p.lathe("Plastic", [(0.0, 0.0), (0.05, 0.0), (0.054, 0.1), (0.05, 0.13), (0.03, 0.135), (0.0, 0.135)], (0.32, 0.0, back - 0.14), seg=18)
+    p.cyl("Steel", (0.32, 0.28, back - 0.14), 0.006, 0.3, seg=8)
+    p.lathe("Plastic", [(0.0, -0.05), (0.012, -0.045), (0.012, 0.04), (0.0, 0.045)], (0.32, 0.44, back - 0.14), seg=12)
+    p.box("Plastic", (-0.43, 0.0, 0.02), (-0.27, 0.36, 0.26), 0.02, 2, tint=GREY)
+    p.box("DarkPlastic", (-0.435, 0.36, 0.015), (-0.265, 0.4, 0.265), 0.012, 2)
     # A roll on its holder
     p.tube("Steel", [(w / 2 - 0.01, 0.72, 0.35), (w / 2 - 0.075, 0.72, 0.35), (w / 2 - 0.075, 0.72, 0.22)], 0.007, 8, bend=0.02)
     p.lathe("Paper", [(0.0, -0.05), (0.055, -0.05), (0.055, 0.05), (0.0, 0.05)], (w / 2 - 0.075, 0.72, 0.28), "z", 18)

@@ -1203,7 +1203,7 @@ TEST_CASE("A facility's signs: a plate at every room's door, its floors in its s
             flights += well.way == FacilityLayout::Stairwell::Way::Flight ? 2 : 0;
         }
         CHECK(count("STAIRS") == static_cast<long>(flights));
-        CHECK(count("G") >= 1);
+        CHECK(count("1") >= 1);
         const size_t roomDoors = static_cast<size_t>(std::count_if(layout.doors.begin(), layout.doors.end(), [](const FacilityLayout::Door& d) { return d.room >= 0; }));
         CHECK(words.size() > roomDoors);
         // Each word on a face
@@ -1328,7 +1328,8 @@ TEST_CASE("A facility's corridor services are one joined line: every pipe's end 
 }
 
 // How many boxes drawn in a building have a face in the same place as another's
-static std::map<std::pair<int, int>, std::pair<int, std::string>> FaceFights(const FacilityMap::Blueprint& blueprint)
+// `structure`: its walls and floors too, what shows of them
+static std::map<std::pair<int, int>, std::pair<int, std::string>> FaceFights(const FacilityMap::Blueprint& blueprint, bool structure = false)
 {
     struct Box
     {
@@ -1346,7 +1347,41 @@ static std::map<std::pair<int, int>, std::pair<int, std::string>> FaceFights(con
             boxes.push_back({centre - d.size * 0.5f, centre + d.size * 0.5f, static_cast<int>(d.kind), d.rotation});
         }
     }
+    for (size_t i = 0; structure && i < blueprint.pieces.size(); ++i)
+    {
+        const FacilityMap::Piece& piece = blueprint.pieces[i];
+        // A foundation is down in the ground
+        if (piece.Structural() && piece.kind != FacilityMap::Piece::Kind::Foundation)
+        {
+            const glm::quat turn = glm::angleAxis(piece.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::vec3 centre = glm::conjugate(turn) * piece.centre;
+            boxes.push_back({centre - piece.size * 0.5f, centre + piece.size * 0.5f, 1000 + static_cast<int>(piece.kind), turn});
+        }
+    }
     std::sort(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) { return a.lo.x < b.lo.x; });
+    // Whether any of what they share shows, not buried in something else
+    const auto seen = [&](const Box& a, const Box& b, int axis, float way)
+    {
+        const int u = (axis + 1) % 3;
+        const int v = (axis + 2) % 3;
+        for (int k = 0; k < 49; ++k)
+        {
+            glm::vec3 at;
+            at[axis] = (way > 0.0f ? a.hi[axis] : a.lo[axis]) + way * 0.003f;
+            at[u] = glm::mix(std::max(a.lo[u], b.lo[u]), std::min(a.hi[u], b.hi[u]), (static_cast<float>(k % 7) + 0.5f) / 7.0f);
+            at[v] = glm::mix(std::max(a.lo[v], b.lo[v]), std::min(a.hi[v], b.hi[v]), (static_cast<float>(k / 7) + 0.5f) / 7.0f);
+            at = a.turn * at;
+            if (std::none_of(boxes.begin(), boxes.end(), [&](const Box& other)
+                             {
+                                 const glm::vec3 there = glm::conjugate(other.turn) * at;
+                                 return glm::all(glm::greaterThanEqual(there, other.lo)) && glm::all(glm::lessThanEqual(there, other.hi));
+                             }))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
     std::map<std::pair<int, int>, std::pair<int, std::string>> fights;
     for (size_t i = 0; i < boxes.size(); ++i)
     {
@@ -1354,7 +1389,7 @@ static std::map<std::pair<int, int>, std::pair<int, std::string>> FaceFights(con
         {
             const Box& a = boxes[i];
             const Box& b = boxes[k];
-            if (std::abs(glm::dot(a.turn, b.turn)) < 0.99999f)
+            if (std::abs(glm::dot(a.turn, b.turn)) < 0.99999f || (a.kind == b.kind && a.kind >= 1000))
             {
                 continue;
             }
@@ -1370,7 +1405,9 @@ static std::map<std::pair<int, int>, std::pair<int, std::string>> FaceFights(con
                 {
                     continue;
                 }
-                if (std::abs(a.lo[axis] - b.lo[axis]) < 0.0005f || std::abs(a.hi[axis] - b.hi[axis]) < 0.0005f)
+                const bool low = std::abs(a.lo[axis] - b.lo[axis]) < 0.0005f;
+                const bool high = std::abs(a.hi[axis] - b.hi[axis]) < 0.0005f;
+                if ((low || high) && (!structure || (low && seen(a, b, axis, -1.0f)) || (high && seen(a, b, axis, 1.0f))))
                 {
                     auto& [count, where] = fights[{std::min(a.kind, b.kind), std::max(a.kind, b.kind)}];
                     if (count++ == 0)
@@ -1398,6 +1435,25 @@ TEST_CASE("In a building of any kind, nothing drawn fights another for its face"
         options.massing = static_cast<FacilityLayout::Massing>(seed % 9);
         FacilityLayout layout = FacilityLayout::Generate(seed, options);
         for (const auto& [kinds, fight] : FaceFights(FacilityMap::Draw(layout)))
+        {
+            text += "seed " + std::to_string(seed) + " k" + std::to_string(kinds.first) + " k" + std::to_string(kinds.second) + " x" + std::to_string(fight.first) + " at " + fight.second + "\n";
+        }
+    }
+    INFO(text);
+    CHECK(text.empty());
+}
+
+TEST_CASE("Nothing in a building fights its walls or floors for their faces", "[facility][wallfoot]")
+{
+    std::string text;
+    for (uint32_t seed = 1; seed <= 24; ++seed)
+    {
+        FacilityLayout::Options options;
+        options.program = static_cast<FacilityLayout::Program>(seed % 8);
+        options.basements = static_cast<int>(seed % 3 == 0);
+        options.massing = static_cast<FacilityLayout::Massing>(seed % 9);
+        const FacilityLayout layout = FacilityLayout::Generate(seed, options);
+        for (const auto& [kinds, fight] : FaceFights(FacilityMap::Draw(layout), true))
         {
             text += "seed " + std::to_string(seed) + " k" + std::to_string(kinds.first) + " k" + std::to_string(kinds.second) + " x" + std::to_string(fight.first) + " at " + fight.second + "\n";
         }

@@ -1,3 +1,4 @@
+#include "Game/MenuKit.h"
 #include "Game/PredationGame.h"
 #include "Game/OverlayLayer.h"
 #include "Game/PredationGameShared.h"
@@ -9,6 +10,7 @@
 #include "Engine/Core/CVar.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Paths.h"
+#include "Engine/Core/SystemInfo.h"
 #include "Engine/Debug/DebugCategories.h"
 #include "Engine/Assets/GltfImport.h"
 #include "Engine/Debug/ImGuiLayer.h"
@@ -67,14 +69,81 @@ namespace
 // A settings row
 bool BeginSettingsTable(const char* id)
 {
-    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX))
+    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH))
     {
         return false;
     }
-    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.42f);
-    ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.44f);
+    ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch, 0.56f);
     return true;
 }
+
+// What each of the settings a quality sets would be at the one chosen, empty for any other
+std::string PresetValue(const char* setting);
+float SettingNow(const char* setting);
+
+// What each setting does, in a few plain words, and what it costs
+struct SettingHelp
+{
+    const char* setting;
+    const char* text;
+    Menu::Cost cost;
+};
+constexpr SettingHelp kHelp[] = {
+    {"r.fullscreen", "Fullscreen fills the screen without a border, so switching to other programs is quick.", Menu::Cost::None},
+    {"Window size", "How big the game's window is. The bigger it is, the more there is to draw.", Menu::Cost::Much},
+    {"r.vsync", "Waits for the screen before showing each frame. Stops tearing, but holds the frame rate to the screen's own and adds a little delay.", Menu::Cost::None},
+    {"r.max_fps", "The most frames drawn in a second. A limit keeps the computer cooler and quieter.", Menu::Cost::None},
+    {"r.fov", "How much you see to either side. Wider draws more of the world.", Menu::Cost::Little},
+    {"r.exposure", "How bright the picture is.", Menu::Cost::None},
+    {"r.contrast", "How far apart dark and light are.", Menu::Cost::None},
+    {"Interface size", "How big menus and on-screen text are.", Menu::Cost::None},
+    {"ui.colour_safe", "Blue and orange lights in place of green and red.", Menu::Cost::None},
+    {"hud.show_fps", "Shows the frame rate in the corner.", Menu::Cost::None},
+    {"Quality", "Sets everything below at once.", Menu::Cost::Most},
+    {"3D resolution", "How sharp the world is drawn. Menus and text stay sharp. The first thing to lower if the game runs slowly.", Menu::Cost::Most},
+    {"Anti-aliasing", "Smooths jagged edges. TAA looks best for its cost. FXAA is cheaper and softer. MSAA is the most expensive, and turns ambient occlusion off.", Menu::Cost::Some},
+    {"r.shadow_distance", "How far away things still cast sun shadows.", Menu::Cost::Much},
+    {"r.lamp_shadows", "Lights cast shadows indoors.", Menu::Cost::Some},
+    {"r.ao", "Darkens corners and the gaps between things.", Menu::Cost::Some},
+    {"r.grass", "How thick grass and flowers grow around you.", Menu::Cost::Much},
+    {"r.detail", "How much detail far-off things keep.", Menu::Cost::Some},
+    {"r.weather", "How many raindrops, snowflakes and dust are drawn.", Menu::Cost::Little},
+    {"r.clouds", "Clouds with real depth in place of flat ones.", Menu::Cost::Some},
+    {"r.mirrored", "Wet ground, polished floors and metal reflect what is around them.", Menu::Cost::Much},
+    {"r.reflections", "Mirrors show the room. Only costs anything near one.", Menu::Cost::Some},
+    {"r.beams", "Light shows in dusty or foggy air.", Menu::Cost::Some},
+    {"r.bloom", "Bright lights glow at their edges.", Menu::Cost::Little},
+    {"r.flare", "The sun flares in the lens when you look at it.", Menu::Cost::None},
+    {"r.film_grain", "A fine grain over the picture.", Menu::Cost::None},
+    {"audio.volume", "Everything together.", Menu::Cost::None},
+    {"audio.effects", "Footsteps, doors, tools, weapons and creatures.", Menu::Cost::None},
+    {"audio.ambience", "Wind, rain, machines and rooms.", Menu::Cost::None},
+    {"audio.music", "Music.", Menu::Cost::None},
+    {"audio.mute_unfocused", "Silent while another window is in front.", Menu::Cost::None},
+    {"hud.subtitles", "Shows what is said as text.", Menu::Cost::None},
+    {"hud.subtitle_size", "How big that text is.", Menu::Cost::None},
+    {"audio.voice", "Crewmates hear you by how near they are.", Menu::Cost::None},
+    {"audio.voice_volume", "How loud crewmates are.", Menu::Cost::None},
+    {"audio.voice_open_mic", "Talk without holding a key.", Menu::Cost::None},
+    {"audio.voice_alone", "Creatures hear your microphone when you play alone. Nothing is recorded or sent.", Menu::Cost::None},
+    {"audio.voice_threshold", "How loud you have to be before the microphone opens. The mark on the meter shows where it is.", Menu::Cost::None},
+    {"audio.mic_meter", "Shows your microphone's level while you play.", Menu::Cost::None},
+    {"audio.voice_device", "Which microphone is used.", Menu::Cost::None},
+    {"input.mouse_sensitivity", "How fast the view turns.", Menu::Cost::None},
+    {"input.aim_sensitivity", "How fast it turns while aiming, compared to normal.", Menu::Cost::None},
+    {"input.invert_y", "Moving the mouse up looks down.", Menu::Cost::None},
+    {"input.aim_toggle", "Press once to aim and again to stop.", Menu::Cost::None},
+    {"input.sprint_toggle", "Press once to sprint and again to stop.", Menu::Cost::None},
+    {"input.crouch_toggle", "Press once to go down and again to get up.", Menu::Cost::None},
+    {"input.lean_toggle", "Press once to lean and again to straighten.", Menu::Cost::None},
+    {"cam.shake", "How much the view jolts from shots, landings and blasts.", Menu::Cost::None},
+    {"cam.head_bob", "How much the view moves with each step.", Menu::Cost::None},
+    {"r.calm_flashes", "Steadies failing lights, and softens lightning and muzzle flashes.", Menu::Cost::None},
+    {"hud.visor", "The edge of the helmet around the view.", Menu::Cost::None},
+    {"hud.crosshair", "The dot in the middle of the screen.", Menu::Cost::None},
+    {"game.friendly_fire", "Whether crewmates can hurt each other. The host decides.", Menu::Cost::None},
+};
 
 // A setting's row
 bool SettingsRow(const char* name, const char* setting = nullptr)
@@ -83,16 +152,31 @@ bool SettingsRow(const char* name, const char* setting = nullptr)
     ImGui::TableNextColumn();
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(name);
-    bool reset = false;
-    if (CVarBase* cvar = setting != nullptr ? CVarRegistry::Instance().Find(setting) : nullptr; cvar != nullptr && !cvar->IsDefault())
+    const char* const key = setting != nullptr ? setting : name;
+    if (const auto* help = std::find_if(std::begin(kHelp), std::end(kHelp), [&](const SettingHelp& one) { return std::strcmp(one.setting, key) == 0; }); help != std::end(kHelp))
     {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Default"))
+        Menu::Help(help->text, help->cost);
+    }
+    bool reset = false;
+    if (CVarBase* cvar = setting != nullptr ? CVarRegistry::Instance().Find(setting) : nullptr; cvar != nullptr)
+    {
+        // Back to what the quality chosen has it at, where that sets it
+        const std::string chosen = PresetValue(setting);
+        const std::string usual = chosen.empty() ? cvar->GetDefaultString() : chosen;
+        const bool moved = chosen.empty() ? !cvar->IsDefault() : std::abs(std::strtof(chosen.c_str(), nullptr) - SettingNow(setting)) > 0.004f;
+        if (moved)
         {
-            SetSetting(setting, cvar->GetDefaultString());
-            reset = true;
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, Menu::kAmber);
+            const bool back = ImGui::SmallButton("Default");
+            ImGui::PopStyleColor();
+            if (back)
+            {
+                SetSetting(setting, usual);
+                reset = true;
+            }
         }
-        ImGui::SetItemTooltip("Put this back to %s", cvar->GetDefaultString().c_str());
     }
     ImGui::TableNextColumn();
     ImGui::SetNextItemWidth(-1.0f);
@@ -112,16 +196,99 @@ struct QualityPreset
     float ambientOcclusion;
     bool clouds; // whether they are drawn in three dimensions (r.clouds)
     float detail; // how much things further off keep of theirs (r.detail)
+    bool mirrored; // smooth floors, metal and water giving back what is round them (r.mirrored)
+    bool beams;    // light seen in the air (r.beams)
 };
 
 // What each word means, in the settings it sets
 constexpr QualityPreset kPresets[] = {
-    {"Very low", 0.6f, 24.0f, 0.2f, 0.3f, false, 10.0f, 0, 0.0f, false, 0.5f},
-    {"Low", 0.8f, 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f, false, 0.65f},
-    {"Medium", 1.0f, 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f, true, 0.8f},
-    {"High", 1.0f, 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f, true, 1.0f},
-    {"Ultra", 1.0f, 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f, true, 1.0f},
+    {"Very low", 0.6f, 24.0f, 0.2f, 0.3f, false, 10.0f, 0, 0.0f, false, 0.5f, false, false},
+    {"Low", 0.8f, 40.0f, 0.45f, 0.5f, false, 10.0f, 0, 0.0f, false, 0.65f, false, false},
+    {"Medium", 1.0f, 52.0f, 0.7f, 0.75f, true, 18.0f, 0, 0.7f, true, 0.8f, true, false},
+    {"High", 1.0f, 64.0f, 1.0f, 1.0f, true, 30.0f, 0, 0.7f, true, 1.0f, true, true},
+    {"Ultra", 1.0f, 96.0f, 1.3f, 1.0f, true, 50.0f, 0, 0.7f, true, 1.0f, true, true},
 };
+
+struct PresetSetting
+{
+    const char* setting;
+    float value;
+};
+std::array<PresetSetting, 12> SettingsOf(const QualityPreset& preset)
+{
+    return {{{"r.scale", preset.scale}, {"r.shadow_distance", preset.shadowDistance}, {"r.grass", preset.grass}, {"r.weather", preset.weather}, {"r.reflections", preset.reflections ? 1.0f : 0.0f},
+             {"r.reflection_distance", preset.reflectionDistance}, {"r.msaa", static_cast<float>(preset.msaa)}, {"r.ao", preset.ambientOcclusion}, {"r.clouds", preset.clouds ? 1.0f : 0.0f},
+             {"r.detail", preset.detail}, {"r.mirrored", preset.mirrored ? 1.0f : 0.0f}, {"r.beams", preset.beams ? 1.0f : 0.0f}}};
+}
+
+std::string SettingText(float value)
+{
+    return value == std::round(value) ? std::to_string(static_cast<int>(value)) : std::to_string(value);
+}
+
+float SettingNow(const char* setting)
+{
+    const CVarBase* cvar = CVarRegistry::Instance().Find(setting);
+    if (cvar == nullptr)
+    {
+        return 0.0f;
+    }
+    const std::string text = cvar->GetString();
+    return text == "true" ? 1.0f : text == "false" ? 0.0f : std::strtof(text.c_str(), nullptr);
+}
+
+// The one the settings are nearest to
+const QualityPreset& NearestPreset(bool& exactly)
+{
+    const QualityPreset* best = &kPresets[3];
+    int least = 1000;
+    for (const QualityPreset& preset : kPresets)
+    {
+        int off = 0;
+        for (const PresetSetting& one : SettingsOf(preset))
+        {
+            off += std::abs(SettingNow(one.setting) - one.value) > 0.006f ? 1 : 0;
+        }
+        if (off < least)
+        {
+            least = off;
+            best = &preset;
+        }
+    }
+    exactly = least == 0;
+    return *best;
+}
+
+std::string PresetValue(const char* setting)
+{
+    bool exactly = false;
+    for (const PresetSetting& one : SettingsOf(NearestPreset(exactly)))
+    {
+        if (std::strcmp(one.setting, setting) == 0)
+        {
+            return SettingText(one.value);
+        }
+    }
+    return {};
+}
+
+// Which quality suits this computer's graphics card and the size of its picture
+int RecommendedPreset(const SystemInfo::GraphicsCard& card, int high)
+{
+    const double memory = static_cast<double>(card.memory) / (1024.0 * 1024.0 * 1024.0);
+    int best = memory < 1.4 ? 0 : memory < 3.5 ? 1 : memory < 5.5 ? 2 : memory < 11.0 ? 3 : 4;
+    // Twice the picture is a step down
+    best -= high > 1500 ? (high > 2000 ? 2 : 1) : 0;
+    return std::clamp(best, 0, static_cast<int>(std::size(kPresets)) - 1);
+}
+
+void ApplyPreset(const QualityPreset& preset)
+{
+    for (const PresetSetting& one : SettingsOf(preset))
+    {
+        SetSetting(one.setting, SettingText(one.value));
+    }
+}
 
 int GetSettingInt(const char* name, int fallback)
 {
@@ -149,16 +316,19 @@ bool AnyKeyPressed()
 
 void PredationGame::DrawTitleBrowse()
 {
-    const ImVec2 wide{-1.0f, 34.0f};
-
-    // Joining with a code, first
-    ImGui::TextUnformatted("Got a code from a friend?");
-    const float buttons = 64.0f * 2.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
-    ImGui::SetNextItemWidth(-buttons);
-    const bool entered = ImGui::InputTextWithHint("##joinwhatever", "type the code here", m_joinInput,
-                                                  sizeof(m_joinInput), ImGuiInputTextFlags_EnterReturnsTrue);
+    Menu::Heading("JOIN A GAME");
+    ImGui::TextDisabled("Code");
+    constexpr float kPaste = 84.0f;
+    constexpr float kHigh = 52.0f;
+    // As large as the code is where it is given out
+    ImGui::PushFont(nullptr, 28.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f, (kHigh - 28.0f) * 0.5f));
+    ImGui::SetNextItemWidth(-(kPaste + ImGui::GetStyle().ItemSpacing.x));
+    const bool entered = ImGui::InputText("##joinwhatever", m_joinInput, sizeof(m_joinInput), ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
     ImGui::SameLine();
-    if (ImGui::Button("Paste", {64.0f, 0.0f}))
+    if (Menu::Button("Paste", false, {kPaste, kHigh}))
     {
         if (const char* clip = ImGui::GetClipboardText(); clip != nullptr)
         {
@@ -168,74 +338,52 @@ void PredationGame::DrawTitleBrowse()
             std::snprintf(m_joinInput, sizeof(m_joinInput), "%s", text.c_str());
         }
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(m_joinInput[0] == '\0');
-    if (ImGui::Button("Join", {64.0f, 0.0f}) || (entered && m_joinInput[0] != '\0'))
+    ImGui::TextDisabled("Or the host's address, on the same network.");
+    ImGui::Dummy({0.0f, 4.0f});
+    const bool ready = m_joinInput[0] != '\0';
+    ImGui::BeginDisabled(!ready);
+    const bool pressed = Menu::Button("Join", true);
+    ImGui::EndDisabled();
+    if (ready && (pressed || entered))
     {
-        ImGui::EndDisabled();
         JoinTyped(m_joinInput);
         return;
     }
-    ImGui::EndDisabled();
-    ImGui::Spacing();
-
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("On the same network, the host's address works too (it is under \"Other ways to join\" on their screen).");
-    ImGui::PopTextWrapPos();
-
     if (!m_titleStatus.empty())
     {
-        ImGui::Spacing();
-        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextColored(kWarning, "%s", m_titleStatus.c_str());
-        ImGui::PopTextWrapPos();
     }
 }
 
 void PredationGame::DrawInvite()
 {
-    const ImVec2 wide{-1.0f, 30.0f};
     ImGui::PushTextWrapPos(0.0f);
+    Menu::Section("JOIN CODE");
     if (!LobbyServerConfigured())
     {
-        ImGui::TextUnformatted("Friends on your network join with your address (below, under \"Other ways to join\").");
+        ImGui::TextUnformatted("Friends on your network can join with your address, below.");
+    }
+    else if (m_lobby.Status() == LobbyClient::State::Failed && m_lobby.CodeText().empty())
+    {
+        ImGui::TextColored(kWarning, "%s", m_lobby.Message().c_str());
     }
     else
     {
-        const bool haveCode = !m_lobby.CodeText().empty();
-        switch (m_lobby.Status())
+        // The whole of the invitation
+        m_codeCopiedFor = std::max(m_codeCopiedFor - ImGui::GetIO().DeltaTime, 0.0f);
+        if (Menu::Code("##invitecode", m_lobby.CodeText(), "Getting a code...", m_codeCopiedFor > 0.0f ? "Copied" : "Copy"))
         {
-        case LobbyClient::State::Resolving:
-        case LobbyClient::State::Contacting:
-            ImGui::TextDisabled(haveCode ? "Opening the lobby again..." : "Getting a code...");
-            break;
-        case LobbyClient::State::Failed:
-            ImGui::TextColored(kWarning, "%s", m_lobby.Message().c_str());
-            break;
-        default:
-            break;
+            ImGui::SetClipboardText(m_lobby.CodeText().c_str());
+            m_codeCopiedFor = 1.5f;
         }
-        if (haveCode)
+        if (m_lobby.Arriving() > 0)
         {
-            // The whole of the invitation
-            ImGui::TextUnformatted("Send your friends this code:");
-            ImGui::SetWindowFontScale(2.2f);
-            ImGui::TextColored(kCodeColour, "%s", m_lobby.CodeText().c_str());
-            ImGui::SetWindowFontScale(1.0f);
-            if (ImGui::Button("Copy the code", wide))
-            {
-                ImGui::SetClipboardText(m_lobby.CodeText().c_str());
-            }
-            if (m_lobby.Arriving() > 0)
-            {
-                ImGui::TextColored({0.90f, 0.80f, 0.45f, 1.0f}, "Somebody is connecting...");
-            }
-            // Said up front rather than discovered by a friend who cannot get in
-            if (m_lobby.StrictRouter() && m_ports.Status() != PortMapper::State::Open)
-            {
-                ImGui::TextColored(kWarning, "Your router is strict, so some friends may not get "
-                                             "through to you. If they cannot, let one of them host.");
-            }
+            ImGui::TextColored({0.90f, 0.80f, 0.45f, 1.0f}, "Somebody is connecting...");
+        }
+        // Said up front rather than discovered by a friend who cannot get in
+        if (!m_lobby.CodeText().empty() && m_lobby.StrictRouter() && m_ports.Status() != PortMapper::State::Open)
+        {
+            ImGui::TextColored(kWarning, "Your router is strict: some friends may not get through. If so, let one of them host.");
         }
     }
 
@@ -286,18 +434,30 @@ void PredationGame::DrawLobbyPlayers()
         }
     }
 
-    ImGui::Text("Players  %d of %d", static_cast<int>(rows.size()), static_cast<int>(kMaxPlayers));
-    ImGui::BeginChild("##lobbyplayers", {0.0f, 24.0f * static_cast<float>(kMaxPlayers) + 8.0f}, true);
-    for (const Row& entry : rows)
+    Menu::Section(("CREW, " + std::to_string(rows.size()) + " OF " + std::to_string(kMaxPlayers)).c_str());
+    // A place for each there can be
+    constexpr float kPlace = 32.0f;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    for (size_t i = 0; i < std::max(rows.size(), static_cast<size_t>(kMaxPlayers)); ++i)
     {
-        ImGui::TextUnformatted(entry.name.empty() ? "someone" : entry.name.c_str());
-        if (entry.host || entry.you)
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float wide = ImGui::GetContentRegionAvail().x;
+        const bool taken = i < rows.size();
+        draw->AddRectFilled(at, {at.x + wide, at.y + kPlace}, taken ? IM_COL32(48, 51, 52, 255) : IM_COL32(28, 30, 31, 255));
+        const float y = at.y + (kPlace - ImGui::GetFontSize()) * 0.5f;
+        if (taken)
         {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", entry.host && entry.you ? "(you, host)" : (entry.host ? "(host)" : "(you)"));
+            draw->AddRectFilled(at, {at.x + 3.0f, at.y + kPlace}, rows[i].you ? Menu::kAmber : IM_COL32(86, 96, 102, 255));
+            draw->AddText({at.x + 14.0f, y}, Menu::kPale, rows[i].name.empty() ? "someone" : rows[i].name.c_str());
+            const char* const role = rows[i].host ? "Host" : "";
+            draw->AddText({at.x + wide - ImGui::CalcTextSize(role).x - 12.0f, y}, Menu::kQuiet, role);
         }
+        else
+        {
+            draw->AddText({at.x + 14.0f, y}, IM_COL32(84, 92, 98, 255), "Empty");
+        }
+        ImGui::Dummy({wide, kPlace - 5.0f});
     }
-    ImGui::EndChild();
 }
 
 // The key list, and the whole of rebinding
@@ -309,7 +469,7 @@ void PredationGame::DrawKeyBindings()
         const char* label;
     };
     static constexpr Row kRows[] = {
-        {nullptr, "Moving"},
+        {nullptr, "MOVING"},
         {"move_forward", "Forward"},
         {"move_back", "Back"},
         {"move_left", "Left"},
@@ -321,11 +481,11 @@ void PredationGame::DrawKeyBindings()
         {"prone", "Go prone"},
         {"lean_left", "Lean left"},
         {"lean_right", "Lean right"},
-        {nullptr, "Fighting"},
+        {nullptr, "FIGHTING"},
         {"fire", "Fire"},
         {"aim", "Aim"},
         {"reload", "Reload"},
-        {nullptr, "Carrying"},
+        {nullptr, "CARRYING"},
         {"interact", "Interact"},
         {"drop", "Drop"},
         {"inventory", "Inventory"},
@@ -337,7 +497,7 @@ void PredationGame::DrawKeyBindings()
         {"slot_6", "Slot 6"},
         {"slot_7", "Slot 7 (webbing)"},
         {"slot_8", "Slot 8 (webbing)"},
-        {nullptr, "Other"},
+        {nullptr, "OTHER"},
         {"voice", "Talk"},
         {"flashlight", "Flashlight"},
 #if PRED_DEV_TOOLS
@@ -355,30 +515,51 @@ void PredationGame::DrawKeyBindings()
 
     if (!m_rebinding.empty())
     {
-        ImGui::TextColored({0.95f, 0.85f, 0.45f, 1.0f}, "Press a key or a mouse button.");
-        ImGui::TextDisabled("Escape cancels. Backspace leaves it unbound.");
+        ImGui::TextUnformatted("Press a key or a mouse button. Escape cancels, Backspace leaves it unbound.");
     }
-    else
-    {
-        ImGui::TextDisabled("Click a key to change it.");
-    }
-    ImGui::Spacing();
 
     if (ImGui::BeginTable("##bindings", 3, ImGuiTableFlags_SizingStretchProp))
     {
+        // As the rows over them are laid out
+        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.3f);
+        ImGui::TableSetupColumn("default", ImGuiTableColumnFlags_WidthStretch, 0.14f);
+        ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthStretch, 0.56f);
         for (const Row& row : kRows)
         {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             if (row.action == nullptr)
             {
-                ImGui::Spacing();
-                ImGui::TextDisabled("%s", row.label);
+                Menu::Section(row.label);
                 ImGui::TableNextColumn();
                 ImGui::TableNextColumn();
                 continue;
             }
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(row.label);
+            ImGui::PushID(row.action);
+            // This one key back as it shipped, when it has been changed
+            ImGui::TableNextColumn();
+            const auto original = shipped.Bindings().find(row.action);
+            if (original != shipped.Bindings().end() && std::find(changed.begin(), changed.end(), row.action) != changed.end())
+            {
+                ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+                ImGui::PushStyleColor(ImGuiCol_Text, Menu::kQuiet);
+                const bool back = ImGui::Button("Default");
+                ImGui::PopStyleColor(2);
+                std::string was;
+                for (const Input::Binding& binding : original->second)
+                {
+                    was += (was.empty() ? "" : " / ") + Input::BindingName(binding);
+                }
+                ImGui::SetItemTooltip("Put it back on %s", was.c_str());
+                if (back)
+                {
+                    input.SetAction(row.action, original->second);
+                    input.SaveBindings(Paths::UserBindings(), ChangedActions());
+                    m_rebinding.clear();
+                }
+            }
             ImGui::TableNextColumn();
 
             // Every key on the action
@@ -400,11 +581,11 @@ void PredationGame::DrawKeyBindings()
                 shown = "--";
             }
 
-            ImGui::PushID(row.action);
             const bool waiting = m_rebinding == row.action;
             if (waiting)
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.45f, 0.15f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, Menu::kAmber);
+                ImGui::PushStyleColor(ImGuiCol_Text, Menu::kInk);
             }
             if (ImGui::Button(waiting ? "press a key..." : shown.c_str(), {-1.0f, 0.0f}))
             {
@@ -412,25 +593,7 @@ void PredationGame::DrawKeyBindings()
             }
             if (waiting)
             {
-                ImGui::PopStyleColor();
-            }
-            // This one key back as it shipped, when it has been changed
-            ImGui::TableNextColumn();
-            const auto original = shipped.Bindings().find(row.action);
-            if (original != shipped.Bindings().end() && std::find(changed.begin(), changed.end(), row.action) != changed.end())
-            {
-                if (ImGui::SmallButton("Default"))
-                {
-                    input.SetAction(row.action, original->second);
-                    input.SaveBindings(Paths::UserBindings(), ChangedActions());
-                    m_rebinding.clear();
-                }
-                std::string was;
-                for (const Input::Binding& binding : original->second)
-                {
-                    was += (was.empty() ? "" : " / ") + Input::BindingName(binding);
-                }
-                ImGui::SetItemTooltip("Put it back on %s", was.c_str());
+                ImGui::PopStyleColor(2);
             }
             ImGui::PopID();
         }
@@ -438,14 +601,13 @@ void PredationGame::DrawKeyBindings()
     }
 
     ImGui::Spacing();
-    if (ImGui::Button("Put all the keys back"))
+    if (Menu::Button("Reset all keys", false, {190.0f, 0.0f}))
     {
         std::error_code ec;
         std::filesystem::remove(Paths::UserBindings(), ec);
         input.LoadBindings(Paths::AssetsRoot() / "Config" / "input.json");
         m_rebinding.clear();
     }
-    ImGui::SetItemTooltip("Throws away every key you have changed and reloads the shipped set.");
 }
 
 // Takes the next key or button pressed and gives it to whatever action is waiting for one
@@ -533,7 +695,7 @@ void PredationGame::DrawLobbyRules()
 {
     // The few things about a game that are the host's to choose
     const bool hosting = m_sessionMode == SessionMode::Host;
-    ImGui::TextDisabled(hosting ? "Game settings" : "Game settings (the host's)");
+    Menu::Section(hosting ? "GAME RULES" : "GAME RULES, SET BY THE HOST");
     bool changed = false;
     if (BeginSettingsTable("##rules"))
     {
@@ -542,7 +704,7 @@ void PredationGame::DrawLobbyRules()
         ImGui::PushID("ff");
         SettingsRow("Friendly fire", hosting ? "game.friendly_fire" : nullptr);
         bool friendly = GetSettingBool("game.friendly_fire", true);
-        if (ImGui::Checkbox("##v", &friendly))
+        if (Menu::Switch("##v", friendly))
         {
             SetSetting("game.friendly_fire", friendly ? "true" : "false");
             changed = true;
@@ -561,594 +723,318 @@ void PredationGame::DrawLobbyRules()
 void PredationGame::DrawSettings()
 {
     // One panel, drawn from the menu and from the pause screen alike
-    ImGui::SetWindowFontScale(1.2f);
-    ImGui::TextUnformatted("Settings");
-    ImGui::SetWindowFontScale(1.0f);
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    // Every tab the same height, and scrolling inside it
-    ImGui::BeginChild("##settingsbody", {0.0f, 430.0f}, ImGuiChildFlags_None);
-    if (!ImGui::BeginTabBar("##settings"))
-    {
-        ImGui::EndChild();
-        return;
-    }
-
+    static constexpr const char* kTabs[] = {"Display", "Graphics", "Audio", "Controls", "Gameplay", "Multiplayer"};
     // A tab can be asked for from outside
-    const auto tab = [this](const char* name)
+    for (int i = 0; i < static_cast<int>(std::size(kTabs)); ++i)
     {
-        const bool wanted = m_settingsTab == name;
-        if (wanted)
+        if (m_settingsTab == kTabs[i])
         {
+            m_settingsPage = i;
             m_settingsTab.clear();
         }
-        return ImGui::BeginTabItem(name, nullptr, wanted ? ImGuiTabItemFlags_SetSelected : 0);
-    };
-    const auto check = [](const char* setting, bool value)
-    {
-        bool changed = value;
-        if (ImGui::Checkbox("##v", &changed))
-        {
-            SetSetting(setting, changed ? "true" : "false");
-        }
-    };
-
-    // Display
-    if (tab("Display"))
-    {
-        ImGui::BeginChild("##display");
-        if (BeginSettingsTable("##displaytable"))
-        {
-            ImGui::PushID("mode");
-            SettingsRow("Window", "r.fullscreen");
-            const bool fullscreen = GetSettingBool("r.fullscreen", false);
-            if (ImGui::BeginCombo("##v", fullscreen ? "Borderless fullscreen" : "Windowed"))
-            {
-                if (ImGui::Selectable("Borderless fullscreen", fullscreen))
-                {
-                    SetSetting("r.fullscreen", "true");
-                }
-                if (ImGui::Selectable("Windowed", !fullscreen))
-                {
-                    SetSetting("r.fullscreen", "false");
-                }
-                ImGui::EndCombo();
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("size");
-            SettingsRow("Window size");
-            ImGui::BeginDisabled(fullscreen);
-            const int width = GetSettingInt("r.width", 1600);
-            const int height = GetSettingInt("r.height", 900);
-            char current[32];
-            std::snprintf(current, sizeof(current), "%d x %d", width, height);
-            if (ImGui::BeginCombo("##v", current))
-            {
-                for (const auto& [w, h] : m_app->GetWindow().DisplaySizes())
-                {
-                    char label[32];
-                    std::snprintf(label, sizeof(label), "%d x %d", w, h);
-                    if (ImGui::Selectable(label, w == width && h == height))
-                    {
-                        SetSetting("r.width", std::to_string(w));
-                        SetSetting("r.height", std::to_string(h));
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            ImGui::EndDisabled();
-            ImGui::PopID();
-
-            ImGui::PushID("vsync");
-            SettingsRow("V-Sync", "r.vsync");
-            check("r.vsync", GetSettingBool("r.vsync", true));
-            ImGui::PopID();
-
-            ImGui::PushID("fps");
-            SettingsRow("Frame limit", "r.max_fps");
-            {
-                static const int kLimits[] = {0, 30, 60, 90, 120, 144, 165, 240};
-                const int cap = GetSettingInt("r.max_fps", 0);
-                const std::string shown = cap <= 0 ? std::string("Unlimited") : std::to_string(cap) + " fps";
-                if (ImGui::BeginCombo("##v", shown.c_str()))
-                {
-                    for (const int limit : kLimits)
-                    {
-                        const std::string label = limit == 0 ? std::string("Unlimited") : std::to_string(limit) + " fps";
-                        if (ImGui::Selectable(label.c_str(), limit == cap))
-                        {
-                            SetSetting("r.max_fps", std::to_string(limit));
-                        }
-                    }
-                    ImGui::EndCombo();
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("colour_safe");
-            SettingsRow("Colour-blind safe lamps", "ui.colour_safe");
-            check("ui.colour_safe", cv_colourSafe.Get());
-            ImGui::PopID();
-
-            ImGui::PushID("fov");
-            SettingsRow("Field of view", "r.fov");
-            float fov = cv_fov.Get();
-            if (ImGui::SliderFloat("##v", &fov, 70.0f, 120.0f, "%.0f deg"))
-            {
-                SetSetting("r.fov", std::to_string(fov));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("brightness");
-            SettingsRow("Brightness", "r.exposure");
-            float exposure = cv_exposure.Get();
-            if (ImGui::SliderFloat("##v", &exposure, 0.4f, 2.5f, "%.2f"))
-            {
-                SetSetting("r.exposure", std::to_string(exposure));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("contrast");
-            SettingsRow("Contrast", "r.contrast");
-            float contrast = cv_contrast.Get();
-            if (ImGui::SliderFloat("##v", &contrast, 0.6f, 1.8f, "%.2f"))
-            {
-                SetSetting("r.contrast", std::to_string(contrast));
-            }
-            ImGui::PopID();
-            ImGui::EndTable();
-        }
-        ImGui::EndChild();
-        ImGui::EndTabItem();
     }
 
-    // Graphics
-    if (tab("Graphics"))
+    const auto row = [](const char* name, const char* setting) { return SettingsRow(name, setting); };
+    const auto flip = [&](const char* name, const char* setting, bool usual)
     {
-        ImGui::BeginChild("##graphics");
-        const float scale = GetSettingFloat("r.scale", 1.0f);
-        const float shadowDistance = GetSettingFloat("r.shadow_distance", 64.0f);
-        const float grass = GetSettingFloat("r.grass", 1.0f);
-        const float weather = GetSettingFloat("r.weather", 1.0f);
-        const bool reflections = GetSettingBool("r.reflections", true);
-        const float reflectionDistance = GetSettingFloat("r.reflection_distance", 30.0f);
-        const int msaa = GetSettingInt("r.msaa", 0);
-        const float ambientOcclusion = GetSettingFloat("r.ao", 0.7f);
-        const bool clouds = GetSettingBool("r.clouds", true);
-        const float detail = GetSettingFloat("r.detail", 1.0f);
+        ImGui::PushID(setting);
+        row(name, setting);
+        bool on = GetSettingBool(setting, usual);
+        const bool changed = Menu::Switch("##v", on);
+        if (changed)
+        {
+            SetSetting(setting, on ? "true" : "false");
+        }
+        ImGui::PopID();
+        return changed;
+    };
+    // `as` is what one of the setting is shown as: a hundred for a share in percent
+    const auto slide = [&](const char* name, const char* setting, float usual, float low, float high, const char* format, float as = 1.0f)
+    {
+        ImGui::PushID(setting);
+        bool changed = row(name, setting);
+        float value = GetSettingFloat(setting, usual) * as;
+        if (Menu::Slider("##v", value, low * as, high * as, format))
+        {
+            SetSetting(setting, std::to_string(value / as));
+            changed = true;
+        }
+        ImGui::PopID();
+        return changed;
+    };
+    struct Choice
+    {
+        std::string label;
+        std::string value;
+    };
+    const auto pick = [&](const char* name, const char* setting, const std::string& now, const std::vector<Choice>& choices) -> int
+    {
+        ImGui::PushID(name);
+        row(name, setting);
+        int chosen = -1;
+        std::string shown = now;
+        for (const Choice& choice : choices)
+        {
+            shown = choice.value == now ? choice.label : shown;
+        }
+        std::vector<std::string> labels;
+        int at = -1;
+        for (size_t i = 0; i < choices.size(); ++i)
+        {
+            labels.push_back(choices[i].label);
+            at = choices[i].value == now ? static_cast<int>(i) : at;
+        }
+        chosen = Menu::Pick("##v", shown, labels, at);
+        if (chosen >= 0 && setting != nullptr)
+        {
+            SetSetting(setting, choices[static_cast<size_t>(chosen)].value);
+        }
+        ImGui::PopID();
+        return chosen;
+    };
+    constexpr const char* kPercent = "%.0f%%";
 
+    const float foot = ImGui::GetFrameHeight() + 26.0f;
+    ImGui::BeginChild("##settingspages", {190.0f, -foot});
+    Menu::Heading("SETTINGS");
+    if (const int tab = Menu::Tabs(kTabs, static_cast<int>(std::size(kTabs)), m_settingsPage); tab >= 0)
+    {
+        m_settingsPage = tab;
+        m_rebinding.clear();
+        PlayUiTick("UI/hover", 0.5f, 1.0f);
+    }
+    ImGui::EndChild();
+    // Room between the rows and the bar they are scrolled by
+    constexpr float kClear = 20.0f;
+    ImGui::SameLine(0.0f, 28.0f - kClear);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kClear, 0.0f));
+    ImGui::BeginChild("##settingsbody", {ImGui::GetContentRegionAvail().x + 12.0f, -foot}, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar();
+    const std::string_view page = kTabs[m_settingsPage];
+    // Larger than the menus' own, with room between the rows
+    ImGui::PushFont(nullptr, 21.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(8.0f, 8.0f));
+    if (page == "Display" && BeginSettingsTable("##displaytable"))
+    {
+        const bool fullscreen = GetSettingBool("r.fullscreen", false);
+        pick("Window", "r.fullscreen", fullscreen ? "true" : "false", {{"Borderless fullscreen", "true"}, {"Windowed", "false"}});
+
+        ImGui::BeginDisabled(fullscreen);
+        std::vector<Choice> sizes;
+        for (const auto& [w, h] : m_app->GetWindow().DisplaySizes())
+        {
+            const std::string label = std::to_string(w) + " x " + std::to_string(h);
+            sizes.push_back({label, label});
+        }
+        const std::string size = std::to_string(GetSettingInt("r.width", 1600)) + " x " + std::to_string(GetSettingInt("r.height", 900));
+        if (const int chosen = pick("Window size", nullptr, size, sizes); chosen >= 0)
+        {
+            const auto& [w, h] = m_app->GetWindow().DisplaySizes()[static_cast<size_t>(chosen)];
+            SetSetting("r.width", std::to_string(w));
+            SetSetting("r.height", std::to_string(h));
+        }
+        ImGui::EndDisabled();
+
+        flip("V-Sync", "r.vsync", true);
+        std::vector<Choice> limits{{"Unlimited", "0"}};
+        for (const int limit : {30, 40, 60, 75, 90, 120, 144, 165, 240})
+        {
+            limits.push_back({std::to_string(limit) + " fps", std::to_string(limit)});
+        }
+        pick("Frame limit", "r.max_fps", std::to_string(std::max(GetSettingInt("r.max_fps", 0), 0)), limits);
+        slide("Field of view", "r.fov", 90.0f, 70.0f, 120.0f, "%.0f");
+        slide("Brightness", "r.exposure", 1.0f, 0.4f, 2.5f, "%.2f");
+        slide("Contrast", "r.contrast", 1.05f, 0.6f, 1.8f, "%.2f");
+        // By steps: it moves under the pointer that sets it
+        std::vector<Choice> scales;
+        for (const int share : {75, 90, 100, 110, 125, 150})
+        {
+            scales.push_back({std::to_string(share) + "%", std::to_string(share)});
+        }
+        const int uiScale = static_cast<int>(std::round(GetSettingFloat("ui.scale", 1.0f) * 100.0f));
+        if (const int chosen = pick("Interface size", nullptr, std::to_string(uiScale), scales); chosen >= 0)
+        {
+            SetSetting("ui.scale", std::to_string(std::strtof(scales[static_cast<size_t>(chosen)].value.c_str(), nullptr) / 100.0f));
+        }
+        flip("Colorblind lamps", "ui.colour_safe", false);
+        flip("Show frame rate", "hud.show_fps", false);
+        ImGui::EndTable();
+    }
+    else if (page == "Graphics" && BeginSettingsTable("##graphicstable"))
+    {
         // The preset the settings amount to right now, or Custom
-        const char* presetName = "Custom";
+        bool exactly = false;
+        const QualityPreset& nearest = NearestPreset(exactly);
+        std::vector<Choice> presets;
         for (const QualityPreset& preset : kPresets)
         {
-            if (std::abs(preset.scale - scale) < 0.005f && std::abs(preset.shadowDistance - shadowDistance) < 0.5f && std::abs(preset.grass - grass) < 0.01f &&
-                std::abs(preset.weather - weather) < 0.01f && preset.reflections == reflections &&
-                std::abs(preset.reflectionDistance - reflectionDistance) < 0.5f && preset.msaa == msaa && std::abs(preset.ambientOcclusion - ambientOcclusion) < 0.01f &&
-                preset.clouds == clouds && std::abs(preset.detail - detail) < 0.01f)
-            {
-                presetName = preset.name;
-            }
+            presets.push_back({preset.name, preset.name});
         }
-        if (BeginSettingsTable("##graphicstable"))
+        const int suits = RecommendedPreset(Card(), static_cast<int>(m_app->GetRenderer().Height()));
+        presets[static_cast<size_t>(suits)].label += " (recommended)";
+        if (const int chosen = pick("Quality", nullptr, exactly ? nearest.name : "Custom", presets); chosen >= 0)
         {
-            ImGui::PushID("preset");
-            SettingsRow("Quality");
-            if (ImGui::BeginCombo("##v", presetName))
-            {
-                for (const QualityPreset& preset : kPresets)
-                {
-                    if (ImGui::Selectable(preset.name, std::strcmp(preset.name, presetName) == 0))
-                    {
-                        SetSetting("r.scale", std::to_string(preset.scale));
-                        SetSetting("r.shadow_distance", std::to_string(preset.shadowDistance));
-                        SetSetting("r.grass", std::to_string(preset.grass));
-                        SetSetting("r.weather", std::to_string(preset.weather));
-                        SetSetting("r.reflections", preset.reflections ? "1" : "0");
-                        SetSetting("r.reflection_distance", std::to_string(preset.reflectionDistance));
-                        SetSetting("r.msaa", std::to_string(preset.msaa));
-                        SetSetting("r.ao", std::to_string(preset.ambientOcclusion));
-                        SetSetting("r.clouds", preset.clouds ? "1" : "0");
-                        SetSetting("r.detail", std::to_string(preset.detail));
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("scale");
-            SettingsRow("3D resolution", "r.scale");
-            {
-                float value = scale * 100.0f;
-                if (ImGui::SliderFloat("##v", &value, 40.0f, 100.0f, "%.0f%%"))
-                {
-                    SetSetting("r.scale", std::to_string(std::round(value) / 100.0f));
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("shadowdistance");
-            SettingsRow("Shadow distance", "r.shadow_distance");
-            {
-                float value = shadowDistance;
-                if (ImGui::SliderFloat("##v", &value, 20.0f, 128.0f, "%.0f m"))
-                {
-                    SetSetting("r.shadow_distance", std::to_string(value));
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("ao");
-            SettingsRow("Ambient occlusion", "r.ao");
-            {
-                float value = ambientOcclusion;
-                if (ImGui::SliderFloat("##v", &value, 0.0f, 1.0f, "%.2f"))
-                {
-                    SetSetting("r.ao", std::to_string(value));
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("grass");
-            SettingsRow("Grass", "r.grass");
-            {
-                float value = grass;
-                if (ImGui::SliderFloat("##v", &value, 0.0f, 1.5f, "%.2f"))
-                {
-                    SetSetting("r.grass", std::to_string(value));
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("detail");
-            SettingsRow("Detail far off", "r.detail");
-            {
-                float value = detail;
-                if (ImGui::SliderFloat("##v", &value, 0.5f, 1.0f, "%.2f"))
-                {
-                    SetSetting("r.detail", std::to_string(value));
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("weather");
-            SettingsRow("Weather detail", "r.weather");
-            {
-                float value = weather;
-                if (ImGui::SliderFloat("##v", &value, 0.3f, 1.0f, "%.2f"))
-                {
-                    SetSetting("r.weather", std::to_string(value));
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("msaa");
-            SettingsRow("Anti-aliasing", "r.msaa");
-            {
-                const std::string shown = msaa <= 0 ? std::string("Off") : std::to_string(msaa) + "x MSAA";
-                if (ImGui::BeginCombo("##v", shown.c_str()))
-                {
-                    for (const int samples : {0, 2, 4, 8})
-                    {
-                        const std::string label = samples == 0 ? std::string("Off") : std::to_string(samples) + "x MSAA";
-                        if (ImGui::Selectable(label.c_str(), samples == msaa))
-                        {
-                            SetSetting("r.msaa", std::to_string(samples));
-                        }
-                    }
-                    ImGui::EndCombo();
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("bloom");
-            SettingsRow("Bloom", "r.bloom");
-            {
-                bool bloom = GetSettingFloat("r.bloom", 0.6f) > 0.01f;
-                if (ImGui::Checkbox("##v", &bloom))
-                {
-                    SetSetting("r.bloom", bloom ? "0.6" : "0");
-                }
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("grain");
-            SettingsRow("Film grain", "r.film_grain");
-            check("r.film_grain", GetSettingBool("r.film_grain", true));
-            ImGui::PopID();
-
-            ImGui::PushID("reflections");
-            SettingsRow("Mirror reflections", "r.reflections");
-            check("r.reflections", reflections);
-            ImGui::PopID();
-
-#if PRED_DEV_TOOLS
-            // Development only
-            ImGui::PushID("fullbright");
-            SettingsRow("Fullbright (dev)");
-            check("r.fullbright", GetSettingBool("r.fullbright", false));
-            ImGui::PopID();
-#endif
-
-            ImGui::EndTable();
+            ApplyPreset(kPresets[chosen]);
         }
-        ImGui::EndChild();
-        ImGui::EndTabItem();
-    }
+        std::vector<Choice> shares;
+        const int share = static_cast<int>(std::round(GetSettingFloat("r.scale", 1.0f) * 100.0f));
+        for (int one = 100; one >= 40; one -= 10)
+        {
+            shares.push_back({std::to_string(one) + "%", std::to_string(one)});
+        }
+        if (const int chosen = pick("3D resolution", nullptr, std::to_string(share), shares); chosen >= 0)
+        {
+            SetSetting("r.scale", std::to_string(std::strtof(shares[static_cast<size_t>(chosen)].value.c_str(), nullptr) / 100.0f));
+        }
 
-    if (tab("Audio"))
+        // One choice of the three ways there are
+        struct Smoothing
+        {
+            const char* label;
+            int samples;
+            bool overFrames;
+            bool edges;
+        };
+        static constexpr Smoothing kSmoothing[] = {{"Off", 0, false, false}, {"FXAA", 0, false, true},  {"TAA", 0, true, true},
+                                                   {"MSAA 2x", 2, false, false}, {"MSAA 4x", 4, false, false}, {"MSAA 8x", 8, false, false}};
+        std::vector<Choice> ways;
+        std::string way = "Custom";
+        for (const Smoothing& one : kSmoothing)
+        {
+            ways.push_back({one.label, one.label});
+            const bool same = GetSettingInt("r.msaa", 0) == one.samples && (one.samples > 0 || (GetSettingBool("r.taa", true) == one.overFrames && GetSettingBool("r.fxaa", true) == one.edges));
+            way = same ? one.label : way;
+        }
+        if (const int chosen = pick("Anti-aliasing", nullptr, way, ways); chosen >= 0)
+        {
+            SetSetting("r.msaa", std::to_string(kSmoothing[chosen].samples));
+            SetSetting("r.taa", kSmoothing[chosen].overFrames ? "true" : "false");
+            SetSetting("r.fxaa", kSmoothing[chosen].edges ? "true" : "false");
+        }
+        slide("Shadow distance", "r.shadow_distance", 64.0f, 20.0f, 128.0f, "%.0f m");
+        flip("Lamp shadows", "r.lamp_shadows", true);
+        slide("Ambient occlusion", "r.ao", 0.7f, 0.0f, 1.0f, kPercent, 100.0f);
+        slide("Grass", "r.grass", 1.0f, 0.0f, 1.5f, kPercent, 100.0f);
+        slide("Distant detail", "r.detail", 1.0f, 0.5f, 1.0f, kPercent, 100.0f);
+        slide("Weather detail", "r.weather", 1.0f, 0.3f, 1.0f, kPercent, 100.0f);
+        flip("Detailed clouds", "r.clouds", true);
+        flip("Reflections", "r.mirrored", true);
+        flip("Mirrors", "r.reflections", true);
+        flip("Light beams", "r.beams", true);
+        slide("Bloom", "r.bloom", 0.6f, 0.0f, 1.2f, kPercent, 100.0f);
+        slide("Lens flare", "r.flare", 0.35f, 0.0f, 1.0f, kPercent, 100.0f);
+        flip("Film grain", "r.film_grain", true);
+#if PRED_DEV_TOOLS
+        flip("Fullbright (dev)", "r.fullbright", false);
+#endif
+        ImGui::EndTable();
+    }
+    else if (page == "Audio")
     {
-        ImGui::BeginChild("##audio");
         AudioEngine& audio = m_app->GetAudio();
         if (BeginSettingsTable("##audiotable"))
         {
-            ImGui::PushID("master");
-            if (SettingsRow("Master volume", "audio.volume"))
+            if (slide("Master volume", "audio.volume", 0.8f, 0.0f, 1.5f, kPercent, 100.0f))
             {
-                audio.SetMasterGain(GetSettingFloat("audio.volume", 1.0f));
+                audio.SetMasterGain(GetSettingFloat("audio.volume", 0.8f));
             }
-            float volume = audio.MasterGain();
-            if (ImGui::SliderFloat("##v", &volume, 0.0f, 1.5f, "%.2f"))
-            {
-                audio.SetMasterGain(volume);
-                SetSetting("audio.volume", std::to_string(volume));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("effects");
-            SettingsRow("Effects", "audio.effects");
-            float effects = GetSettingFloat("audio.effects", 1.0f);
-            if (ImGui::SliderFloat("##v", &effects, 0.0f, 1.5f, "%.2f"))
-            {
-                SetSetting("audio.effects", std::to_string(effects));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("ambience");
-            SettingsRow("Ambience", "audio.ambience");
-            float ambience = GetSettingFloat("audio.ambience", 1.0f);
-            if (ImGui::SliderFloat("##v", &ambience, 0.0f, 2.0f, "%.2f"))
-            {
-                SetSetting("audio.ambience", std::to_string(ambience));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("music");
-            SettingsRow("Music", "audio.music");
-            float music = GetSettingFloat("audio.music", 0.7f);
-            if (ImGui::SliderFloat("##v", &music, 0.0f, 2.0f, "%.2f"))
-            {
-                SetSetting("audio.music", std::to_string(music));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("unfocused");
-            SettingsRow("Mute in background", "audio.mute_unfocused");
-            check("audio.mute_unfocused", GetSettingBool("audio.mute_unfocused", false));
-            ImGui::PopID();
+            slide("Effects", "audio.effects", 1.0f, 0.0f, 1.5f, kPercent, 100.0f);
+            slide("Ambience", "audio.ambience", 1.0f, 0.0f, 2.0f, kPercent, 100.0f);
+            slide("Music", "audio.music", 0.7f, 0.0f, 2.0f, kPercent, 100.0f);
+            flip("Mute in background", "audio.mute_unfocused", false);
+            flip("Subtitles", "hud.subtitles", true);
+            ImGui::BeginDisabled(!GetSettingBool("hud.subtitles", true));
+            pick("Subtitle size", "hud.subtitle_size", std::to_string(GetSettingInt("hud.subtitle_size", 0)), {{"Small", "0"}, {"Medium", "1"}, {"Large", "2"}});
+            ImGui::EndDisabled();
             ImGui::EndTable();
         }
         if (!audio.HasDevice())
         {
-            ImGui::TextDisabled("  no sound device on this machine");
+            ImGui::TextColored(kWarning, "No sound device found.");
         }
 
-        ImGui::Spacing();
-        ImGui::SeparatorText("Voice");
-        bool voice = cv_voiceEnabled.Get();
+        Menu::Section("VOICE");
+        const bool voice = cv_voiceEnabled.Get();
         if (BeginSettingsTable("##voicetable"))
         {
-            ImGui::PushID("voice");
-            SettingsRow("Proximity voice", "audio.voice");
-            if (ImGui::Checkbox("##v", &voice))
+            if (flip("Proximity voice", "audio.voice", true) && voice)
             {
-                SetSetting("audio.voice", voice ? "true" : "false");
-                if (!voice)
-                {
-                    StopTalking();
-                }
+                StopTalking();
             }
-            ImGui::PopID();
-
             ImGui::BeginDisabled(!voice);
-            ImGui::PushID("voicevolume");
-            SettingsRow("Voice volume", "audio.voice_volume");
-            float voiceVolume = cv_voiceVolume.Get();
-            if (ImGui::SliderFloat("##v", &voiceVolume, 0.0f, 2.0f, "%.2f"))
-            {
-                SetSetting("audio.voice_volume", std::to_string(voiceVolume));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("openmic");
-            SettingsRow("Open mic", "audio.voice_open_mic");
-            bool openMic = cv_voiceOpenMic.Get();
-            if (ImGui::Checkbox("##v", &openMic))
-            {
-                SetSetting("audio.voice_open_mic", openMic ? "true" : "false");
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("alone");
-            SettingsRow("Creatures hear you when alone", "audio.voice_alone");
-            bool alone = cv_voiceAlone.Get();
-            if (ImGui::Checkbox("##v", &alone))
-            {
-                SetSetting("audio.voice_alone", alone ? "true" : "false");
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("threshold");
-            SettingsRow("Open mic sensitivity", "audio.voice_threshold");
-            ImGui::BeginDisabled(!openMic && !alone);
-            float threshold = cv_voiceThreshold.Get();
-            if (ImGui::SliderFloat("##v", &threshold, 0.005f, 0.30f, "%.3f"))
-            {
-                SetSetting("audio.voice_threshold", std::to_string(threshold));
-            }
+            slide("Voice volume", "audio.voice_volume", 1.0f, 0.0f, 2.0f, kPercent, 100.0f);
+            flip("Open mic", "audio.voice_open_mic", false);
+            flip("Creatures hear you when alone", "audio.voice_alone", true);
+            ImGui::BeginDisabled(!cv_voiceOpenMic.Get() && !cv_voiceAlone.Get());
+            slide("Open mic sensitivity", "audio.voice_threshold", 0.04f, 0.005f, 0.30f, kPercent, 100.0f);
             ImGui::EndDisabled();
-            ImGui::PopID();
+            flip("Show microphone level", "audio.mic_meter", true);
 
             // Which microphone, listed fresh
-            ImGui::PushID("device");
-            SettingsRow("Microphone", "audio.voice_device");
-            const std::vector<VoiceCapture::Device> devices = VoiceCapture::Devices();
-            const int chosen = cv_voiceDevice.Get();
-            std::string current = "System default";
-            for (const VoiceCapture::Device& device : devices)
+            std::vector<Choice> devices{{"System default", "0"}};
+            for (const VoiceCapture::Device& device : VoiceCapture::Devices())
             {
-                if (static_cast<int>(device.id) == chosen)
-                {
-                    current = device.name;
-                }
+                devices.push_back({device.name, std::to_string(device.id)});
             }
-            if (ImGui::BeginCombo("##v", current.c_str()))
-            {
-                if (ImGui::Selectable("System default", chosen == 0))
-                {
-                    SetSetting("audio.voice_device", "0");
-                }
-                for (const VoiceCapture::Device& device : devices)
-                {
-                    if (ImGui::Selectable(device.name.c_str(), static_cast<int>(device.id) == chosen))
-                    {
-                        SetSetting("audio.voice_device", std::to_string(device.id));
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            if (devices.empty())
-            {
-                ImGui::TextDisabled("no microphone found");
-            }
-            ImGui::PopID();
+            const std::string now = std::to_string(cv_voiceDevice.Get());
+            const bool there = std::any_of(devices.begin(), devices.end(), [&](const Choice& device) { return device.value == now; });
+            pick("Microphone", "audio.voice_device", there ? now : "0", devices);
             ImGui::EndDisabled();
             ImGui::EndTable();
         }
 
         // The level meter, with the threshold drawn on it
         ImGui::BeginDisabled(!voice);
-        ImGui::ProgressBar(std::clamp(m_voiceLevel, 0.0f, 1.0f), ImVec2(-1.0f, 12.0f), "");
+        ImGui::Dummy({0.0f, 4.0f});
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 18.0f);
+        ImGui::ProgressBar(std::clamp(m_voiceLevel, 0.0f, 1.0f), ImVec2(-18.0f, 10.0f), "");
         if (cv_voiceOpenMic.Get())
         {
             const ImVec2 bar = ImGui::GetItemRectMin();
             const ImVec2 far = ImGui::GetItemRectMax();
             const float x = bar.x + (far.x - bar.x) * std::clamp(cv_voiceThreshold.Get(), 0.0f, 1.0f);
-            ImGui::GetWindowDrawList()->AddLine({x, bar.y}, {x, far.y}, IM_COL32(240, 200, 120, 255), 2.0f);
+            ImGui::GetWindowDrawList()->AddLine({x, bar.y - 3.0f}, {x, far.y + 3.0f}, Menu::kPale, 2.0f);
         }
-        if (ImGui::Button(m_micTest ? "Stop test" : "Test microphone", {-1.0f, 0.0f}))
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 18.0f);
+        if (Menu::Button(m_micTest ? "Stop test" : "Test microphone", false, {190.0f, 0.0f}))
         {
             m_micTest = !m_micTest;
         }
         ImGui::EndDisabled();
-        ImGui::EndChild();
-        ImGui::EndTabItem();
+        m_micTest = m_micTest && voice;
     }
-
-    // Controls
-    if (tab("Controls"))
+    else if (page == "Controls")
     {
-        ImGui::BeginChild("##controls");
         if (BeginSettingsTable("##controlstable"))
         {
-            ImGui::PushID("sensitivity");
-            SettingsRow("Mouse sensitivity", "input.mouse_sensitivity");
-            float sensitivity = cv_mouseSensitivity.Get();
-            if (ImGui::SliderFloat("##v", &sensitivity, 0.02f, 0.60f, "%.3f"))
-            {
-                SetSetting("input.mouse_sensitivity", std::to_string(sensitivity));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("aimsensitivity");
-            SettingsRow("Aiming sensitivity", "input.aim_sensitivity");
-            float aimSensitivity = GetSettingFloat("input.aim_sensitivity", 0.75f);
-            if (ImGui::SliderFloat("##v", &aimSensitivity, 0.2f, 1.5f, "x%.2f"))
-            {
-                SetSetting("input.aim_sensitivity", std::to_string(aimSensitivity));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("invert");
-            SettingsRow("Invert up and down", "input.invert_y");
-            check("input.invert_y", cv_invertY.Get());
-            ImGui::PopID();
-
-            ImGui::PushID("crouch");
-            SettingsRow("Toggle crouch and prone", "input.crouch_toggle");
-            check("input.crouch_toggle", cv_crouchToggle.Get());
-            ImGui::PopID();
-
-            ImGui::PushID("sprint");
-            SettingsRow("Toggle sprint", "input.sprint_toggle");
-            check("input.sprint_toggle", cv_sprintToggle.Get());
-            ImGui::PopID();
+            slide("Mouse sensitivity", "input.mouse_sensitivity", 0.12f, 0.02f, 0.60f, "%.3f");
+            slide("Aiming sensitivity", "input.aim_sensitivity", 0.75f, 0.2f, 1.5f, "%.2fx");
+            flip("Invert up and down", "input.invert_y", false);
+            flip("Toggle aim", "input.aim_toggle", false);
+            flip("Toggle sprint", "input.sprint_toggle", false);
+            flip("Toggle crouch and prone", "input.crouch_toggle", true);
+            flip("Toggle lean", "input.lean_toggle", false);
             ImGui::EndTable();
         }
-        ImGui::Spacing();
-        ImGui::SeparatorText("Keys");
-        // A table rather than a paragraph
         DrawKeyBindings();
-        ImGui::EndChild();
-        ImGui::EndTabItem();
     }
-
-    // Gameplay
-    if (tab("Gameplay"))
+    else if (page == "Gameplay" && BeginSettingsTable("##gameplaytable"))
     {
-        ImGui::BeginChild("##gameplay");
-        if (BeginSettingsTable("##gameplaytable"))
-        {
-            ImGui::PushID("shake");
-            SettingsRow("Camera shake", "cam.shake");
-            float shake = GetSettingFloat("cam.shake", 1.0f);
-            if (ImGui::SliderFloat("##v", &shake, 0.0f, 1.0f, "%.2f"))
-            {
-                SetSetting("cam.shake", std::to_string(shake));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("bob");
-            SettingsRow("Head bob", "cam.head_bob");
-            float bob = GetSettingFloat("cam.head_bob", 1.0f);
-            if (ImGui::SliderFloat("##v", &bob, 0.0f, 1.0f, "%.2f"))
-            {
-                SetSetting("cam.head_bob", std::to_string(bob));
-            }
-            ImGui::PopID();
-
-            ImGui::PushID("visor");
-            SettingsRow("Helmet visor", "hud.visor");
-            check("hud.visor", GetSettingBool("hud.visor", true));
-            ImGui::PopID();
-
-            ImGui::PushID("crosshair");
-            SettingsRow("Crosshair", "hud.crosshair");
-            check("hud.crosshair", GetSettingBool("hud.crosshair", true));
-            ImGui::PopID();
-
-            ImGui::PushID("fps");
-            SettingsRow("Show frame rate", "hud.show_fps");
-            check("hud.show_fps", GetSettingBool("hud.show_fps", false));
-            ImGui::PopID();
-            ImGui::EndTable();
-        }
-        ImGui::EndChild();
-        ImGui::EndTabItem();
+        slide("Camera shake", "cam.shake", 1.0f, 0.0f, 1.0f, kPercent, 100.0f);
+        slide("Head bob", "cam.head_bob", 1.0f, 0.0f, 1.0f, kPercent, 100.0f);
+        flip("Reduce flashing lights", "r.calm_flashes", false);
+        flip("Helmet visor", "hud.visor", true);
+        flip("Crosshair", "hud.crosshair", true);
+        ImGui::EndTable();
     }
-
-    // Multiplayer
-    if (tab("Multiplayer"))
+    else if (page == "Multiplayer")
     {
-        ImGui::BeginChild("##multiplayer");
         // Not once a game is running, for the same reason the title screen refuses
-        const bool inSession = m_sessionMode != SessionMode::Offline;
         if (BeginSettingsTable("##multiplayertable"))
         {
             ImGui::PushID("name");
-            SettingsRow("Your name");
-            ImGui::BeginDisabled(inSession);
+            row("Your name", nullptr);
+            ImGui::BeginDisabled(m_sessionMode != SessionMode::Offline);
             if (ImGui::InputText("##v", m_playerName, sizeof(m_playerName)))
             {
                 cv_playerName.Set(m_playerName);
@@ -1158,126 +1044,150 @@ void PredationGame::DrawSettings()
             ImGui::EndTable();
         }
         // The lobby server is net.lobby_server, from the console
-        ImGui::EndChild();
-        ImGui::EndTabItem();
+        DrawLobbyRules();
     }
-
-    ImGui::EndTabBar();
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
     ImGui::EndChild();
-    ImGui::Spacing();
-    if (ImGui::Button("Reset to defaults"))
+
+    ImGui::Dummy({0.0f, 4.0f});
+    if (Menu::Button("Back", true, {190.0f, 0.0f}))
+    {
+        m_settingsOpen = false;
+        m_rebinding.clear();
+    }
+    ImGui::SameLine(0.0f, 28.0f);
+    if (Menu::Button("Reset to defaults", false, {190.0f, 0.0f}))
     {
         ImGui::OpenPopup("##resetsettings");
     }
-    if (ImGui::BeginPopupModal("##resetsettings", nullptr,
-                               ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar))
+    if (page == "Graphics")
     {
-        ImGui::TextUnformatted("Put every setting back the way it shipped?");
-        ImGui::Spacing();
-        if (ImGui::Button("Reset", {120.0f, 0.0f}))
-        {
-            ResetSettingsToDefaults();
-            m_app->GetAudio().SetMasterGain(GetSettingFloat("audio.volume", 1.0f));
-            std::snprintf(m_playerName, sizeof(m_playerName), "%s", cv_playerName.Get().c_str());
-            ImGui::CloseCurrentPopup();
-        }
         ImGui::SameLine();
-        if (ImGui::Button("Keep mine", {120.0f, 0.0f}))
+        if (Menu::Button("Use recommended", false, {190.0f, 0.0f}))
         {
-            ImGui::CloseCurrentPopup();
+            UseRecommendedGraphics();
         }
-        ImGui::EndPopup();
+        if (!Card().name.empty() && ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("For your %s", Card().name.c_str());
+        }
     }
+    if (Menu::Confirm("##resetsettings", "Reset all settings?", "Everything on every page goes back to how the game came, with the graphics set to what suits this computer. Your keys and your campaigns are not touched.", "Reset") == 1)
+    {
+        ResetSettingsToDefaults();
+        UseRecommendedGraphics();
+        m_app->GetAudio().SetMasterGain(GetSettingFloat("audio.volume", 1.0f));
+        std::snprintf(m_playerName, sizeof(m_playerName), "%s", cv_playerName.Get().c_str());
+    }
+}
+
+const SystemInfo::GraphicsCard& PredationGame::Card()
+{
+    if (!m_card.asked)
+    {
+        m_card = SystemInfo::Graphics(m_app->GetRenderer().CardVendor(), m_app->GetRenderer().CardDevice());
+        PRED_LOG_INFO(Gameplay, "Graphics card: {}, {:.1f} GB", m_card.name.empty() ? "unknown" : m_card.name, static_cast<double>(m_card.memory) / (1024.0 * 1024.0 * 1024.0));
+    }
+    return m_card;
+}
+
+void PredationGame::UseRecommendedGraphics()
+{
+    const QualityPreset& preset = kPresets[RecommendedPreset(Card(), static_cast<int>(m_app->GetRenderer().Height()))];
+    ApplyPreset(preset);
+    PRED_LOG_INFO(Gameplay, "Graphics set to {}", preset.name);
 }
 
 void PredationGame::DrawPauseMenu()
 {
+    const Menu::Look look;
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const ImVec2 centre{viewport->Pos.x + viewport->Size.x * 0.5f,
-                        viewport->Pos.y + viewport->Size.y * 0.5f};
-    ImGui::SetNextWindowPos(centre, ImGuiCond_Always, {0.5f, 0.5f});
-    // The settings panel keeps one size whichever tab is showing
-    ImGui::SetNextWindowSize({m_settingsOpen ? 700.0f : 320.0f, m_settingsOpen ? 580.0f : 0.0f},
-                             ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(0.92f);
-    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings;
-    if (!ImGui::Begin("##pause", nullptr, flags))
+    // The world behind it dimmed, and its choices where the title has its own
+    ImGui::SetNextWindowPos(viewport->Pos);
+    ImGui::SetNextWindowSize(viewport->Size);
+    constexpr ImGuiWindowFlags kFull = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                       ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse;
+    const bool open = ImGui::Begin("##pause", nullptr, kFull);
+    int chosen = -1;
+    if (open)
     {
-        ImGui::End();
-        return;
+        Menu::Shade(ImGui::GetWindowDrawList(), 1.0f);
+        if (!m_settingsOpen)
+        {
+            const float x = viewport->WorkPos.x + viewport->WorkSize.x * 0.07f;
+            float y = viewport->WorkPos.y + viewport->WorkSize.y * 0.28f;
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            draw->AddText(Menu::Font(), 46.0f, {x, y}, Menu::kPale, "PAUSED");
+            draw->AddRectFilled({x + 2.0f, y + 56.0f}, {x + 60.0f, y + 59.0f}, Menu::kAmber);
+            y += 92.0f;
+            std::vector<Menu::Entry> entries{{"RESUME", 1, {}}, {"SETTINGS", 2, {}}};
+            if (m_campaignOpen && !m_campaignFolder.empty())
+            {
+                entries.push_back({"SAVE", 3, {}});
+            }
+            entries.push_back({"LEAVE TO MENU", 4, m_sessionMode == SessionMode::Host ? "Ends the game for everyone" : ""});
+            entries.push_back({"QUIT TO DESKTOP", 5, {}});
+            chosen = Menu::List(entries, {x, y}, m_titleHover, m_titleHoveredEntry, [this] { PlayUiTick("UI/hover", 0.5f, 1.0f); });
+        }
     }
-    const WrapText wrap;
-
-    const ImVec2 wide{-1.0f, 32.0f};
+    ImGui::End();
 
     if (m_settingsOpen)
     {
-        DrawSettings();
-        ImGui::Spacing();
-        if (ImGui::Button("Back", wide))
+        if (Menu::Page("##pausesettings"))
         {
-            m_settingsOpen = false;
+            DrawSettings();
         }
+        ImGui::End();
         return;
     }
 
-    ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextUnformatted("Paused");
-    ImGui::SetWindowFontScale(1.0f);
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (ImGui::Button("Resume", wide))
-    {
-        m_paused = false;
-        m_wantMouseCaptured = true;
-    }
-    ImGui::Spacing();
-    if (ImGui::Button("Settings", wide))
-    {
-        m_settingsOpen = true;
-    }
-    if (m_campaignOpen && !m_campaignFolder.empty())
-    {
-        ImGui::Spacing();
-        if (ImGui::Button("Save the campaign", wide))
-        {
-            SaveCampaign(false, "from the pause menu");
-        }
-    }
-    else if (m_campaignOpen)
-    {
-        ImGui::TextDisabled("The host saves the campaign.");
-    }
-
-    // Begun from MULTIPLAYER, it is open to others
-    if (m_sessionMode == SessionMode::Host)
-    {
-        ImGui::Spacing();
-        DrawInvite();
-    }
-    // In a session the world carries on without you
+    // Who is in it and how others come in, at the right
     if (m_sessionMode != SessionMode::Offline)
     {
-        ImGui::TextDisabled("The others are still playing.");
+        ImGui::SetNextWindowPos({viewport->WorkPos.x + viewport->WorkSize.x * 0.93f, viewport->WorkPos.y + viewport->WorkSize.y * 0.28f}, ImGuiCond_Always, {1.0f, 0.0f});
+        ImGui::SetNextWindowSize({430.0f, 0.0f}, ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.88f);
+        if (ImGui::Begin("##pausecrew", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings))
+        {
+            ImGui::PushTextWrapPos(0.0f);
+            if (m_sessionMode == SessionMode::Host)
+            {
+                DrawInvite();
+            }
+            DrawLobbyPlayers();
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::End();
     }
+    ActOnPause(chosen);
+}
 
-    ImGui::Spacing();
-    if (ImGui::Button(m_sessionMode == SessionMode::Offline ? "Leave to menu" : "Leave the game", wide))
+void PredationGame::ActOnPause(int chosen)
+{
+    switch (chosen)
     {
+    case 1:
+        m_paused = false;
+        m_wantMouseCaptured = true;
+        break;
+    case 2:
+        m_settingsOpen = true;
+        break;
+    case 3:
+        SaveCampaign(false, "from the pause menu");
+        break;
+    case 4:
         m_paused = false;
         ReturnToTitle();
-        return;
-    }
-
-    ImGui::Spacing();
-    if (ImGui::Button("Quit to desktop", wide))
-    {
+        break;
+    case 5:
         m_app->RequestQuit();
+        break;
+    default:
+        break;
     }
-
 }
 
 void PredationGame::ReturnToTitle()
@@ -1332,13 +1242,13 @@ void PredationGame::UpdateTitleCamera(float frameDeltaSeconds)
     m_titleStep = m_titleStep <= 0.0f ? frameDeltaSeconds : glm::mix(m_titleStep, std::min(frameDeltaSeconds, 0.05f), 0.02f);
     m_titleClock += m_titleStep;
 
-    // Out in orbit
+    // Out in orbit, swinging slowly
     const glm::vec3 centre = ShipSpec::kStage + glm::vec3(0.0f, 2.5f, 4.0f);
     const float angle = kTitleAngle + 0.32f * std::sin(m_titleClock * 0.018f);
     const float lift = 11.0f + 3.5f * std::sin(m_titleClock * 0.013f + 0.7f);
     m_camera.position = centre + glm::vec3(std::sin(angle), 0.0f, std::cos(angle)) * 66.0f + glm::vec3(0.0f, lift, 0.0f);
-    const glm::vec3 toShip = glm::normalize(centre - m_camera.position);
-    const glm::vec3 across = glm::normalize(glm::cross(toShip, glm::vec3(0.0f, 1.0f, 0.0f)));
+    const glm::vec3 toCentre = glm::normalize(centre - m_camera.position);
+    const glm::vec3 across = glm::normalize(glm::cross(toCentre, glm::vec3(0.0f, 1.0f, 0.0f)));
     const glm::vec3 look = glm::normalize(centre - across * 19.0f + glm::vec3(0.0f, -6.5f, 0.0f) - m_camera.position);
     m_camera.yaw = std::atan2(look.x, -look.z);
     m_camera.pitch = std::asin(glm::clamp(look.y, -1.0f, 1.0f));
@@ -1349,13 +1259,12 @@ void PredationGame::DrawTitleScreen()
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImVec2 size = viewport->WorkSize;
 
-    // The planet behind it is the sky's (UpdateTitleCamera)
     ImDrawList* backdrop = ImGui::GetBackgroundDrawList();
     const ImVec2 topLeft = viewport->WorkPos;
     m_titleShownFor += ImGui::GetIO().DeltaTime;
     const float titleFade = glm::smoothstep(0.0f, 1.2f, m_titleShownFor);
-    const int shade = static_cast<int>(175.0f * titleFade);
-    backdrop->AddRectFilledMultiColor(topLeft, {topLeft.x + size.x * 0.5f, topLeft.y + size.y}, IM_COL32(0, 0, 0, shade),
+    const int shade = static_cast<int>(200.0f * titleFade);
+    backdrop->AddRectFilledMultiColor(topLeft, {topLeft.x + size.x * 0.55f, topLeft.y + size.y}, IM_COL32(0, 0, 0, shade),
                                       IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, shade));
     // Who made it and which version, in the corner, on every page of it
     {
@@ -1363,8 +1272,8 @@ void PredationGame::DrawTitleScreen()
 #if PRED_DEV_TOOLS
         foot += "  |  developer build";
 #endif
-        const float footSize = ImGui::GetFontSize() * 0.9f;
-        OverlayLayer("##titlefoot").Draw()->AddText(ImGui::GetFont(), footSize, {topLeft.x + 16.0f, topLeft.y + size.y - footSize - 14.0f},
+        constexpr float footSize = 14.0f;
+        OverlayLayer("##titlefoot").Draw()->AddText(Menu::Font(), footSize, {topLeft.x + 18.0f, topLeft.y + size.y - footSize - 14.0f},
                                                 IM_COL32(150, 158, 164, static_cast<int>(255.0f * titleFade)), foot.c_str());
     }
 
@@ -1375,7 +1284,7 @@ void PredationGame::DrawTitleScreen()
         return;
     }
 
-    // The first page is the title's own menu, drawn over the planet
+    // The first page is the title's own menu, over the stars
     const bool waitingForHost =
         m_sessionMode == SessionMode::Client && m_client.Connected() && !m_client.HostStarted();
     const bool joining = m_sessionMode == SessionMode::Client && !m_client.Connected();
@@ -1384,28 +1293,21 @@ void PredationGame::DrawTitleScreen()
         DrawTitleMenu();
         return;
     }
-    const TitleStyle style;
+    const Menu::Look look;
 
-    ImGui::SetNextWindowPos({viewport->WorkPos.x + size.x * 0.07f, viewport->WorkPos.y + size.y * 0.5f}, ImGuiCond_Always,
-                            {0.0f, 0.5f});
     const bool lobby = m_inLobby || m_joinTransport != nullptr || waitingForHost;
-    ImGui::SetNextWindowSize({m_settingsOpen ? 700.0f : lobby ? 680.0f : m_titlePage == TitlePage::Browse ? 440.0f : 520.0f, 0.0f},
-                             ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(0.88f);
-
-    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize;
-    if (!ImGui::Begin("##title", nullptr, flags))
+    // Its own window each, so none starts at another's size
+    const bool loading = !m_settingsOpen && m_titlePage == TitlePage::LoadCampaign;
+    if (!(!lobby && m_settingsOpen ? Menu::Page("##titlesettings")
+          : !lobby && loading      ? Menu::Panel("##titleload", {1100.0f, 660.0f})
+                                   : Menu::Panel(lobby ? "##titlelobby" : "##title", lobby ? ImVec2(860.0f, 0.0f) : ImVec2(560.0f, 0.0f))))
     {
         ImGui::End();
         return;
     }
     const WrapText wrap;
 
-    const ImVec2 wide{-1.0f, 34.0f};
-
-    if (m_inLobby || m_joinTransport != nullptr || waitingForHost)
+    if (lobby)
     {
         DrawLobby();
         return;
@@ -1414,17 +1316,12 @@ void PredationGame::DrawTitleScreen()
     if (m_settingsOpen)
     {
         DrawSettings();
-        ImGui::Spacing();
-        if (ImGui::Button("Back", wide))
-        {
-            m_settingsOpen = false;
-        }
         return;
     }
 
     if (m_sessionMode == SessionMode::Client && !m_client.Connected())
     {
-        ImGui::TextUnformatted("Joining...");
+        Menu::Heading("JOINING");
         if (m_client.Rejection() == JoinRejection::ServerFull)
         {
             ImGui::TextColored({0.90f, 0.55f, 0.35f, 1.0f}, "That game is full.");
@@ -1433,7 +1330,7 @@ void PredationGame::DrawTitleScreen()
         {
             ImGui::TextColored({0.90f, 0.55f, 0.35f, 1.0f}, "That host is running a different version.");
         }
-        if (ImGui::Button("Cancel", wide))
+        if (Menu::Button("Cancel"))
         {
             StopSession();
         }
@@ -1449,6 +1346,7 @@ void PredationGame::DrawTitleScreen()
         else if (m_titlePage == TitlePage::LoadCampaign)
         {
             DrawTitleLoadCampaign();
+            return;
         }
         else
         {
@@ -1459,8 +1357,7 @@ void PredationGame::DrawTitleScreen()
             ImGui::Spacing();
             ImGui::TextColored(kWarning, "%s", m_titleStatus.c_str());
         }
-        ImGui::Spacing();
-        if (ImGui::Button("Back", wide))
+        if (Menu::Button("Back"))
         {
             // Nothing to listen for from the root menu
             StopBrowsing();
@@ -1496,7 +1393,7 @@ bool PredationGame::DrawBootScreen()
         ++m_bootCard;
         m_bootClock = 0.0f;
     }
-    // After the last card, the black itself lifts off the planet
+    // After the last card, the black itself lifts off the stars
     constexpr float kLift = 1.2f;
     if (m_bootCard >= kCount && m_bootClock >= kLift)
     {
@@ -1509,21 +1406,6 @@ bool PredationGame::DrawBootScreen()
     const OverlayLayer layer("##boot");
     ImDrawList* draw = layer.Draw();
     const auto alpha = [](float a) { return static_cast<int>(std::clamp(a, 0.0f, 1.0f) * 255.0f); };
-    // The name as the title sets it
-    const float bigSize = ImGui::GetFontSize() * 3.2f;
-    const float midSize = ImGui::GetFontSize() * 1.6f;
-    const std::string project = std::string("PROJECT");
-    const std::string predation = std::string("PREDATION");
-    const auto name = [&](const ImVec2& at, float fade)
-    {
-        ImFont* nameFont = ImGui::GetFont();
-        draw->AddText(nameFont, bigSize, at, IM_COL32(236, 240, 242, alpha(fade)), project.c_str());
-        draw->AddText(nameFont, midSize, {at.x + 2.0f, at.y + bigSize * 1.02f}, IM_COL32(200, 208, 212, alpha(fade)), predation.c_str());
-    };
-    const ImVec2 nameExtent = ImGui::GetFont()->CalcTextSizeA(bigSize, FLT_MAX, 0.0f, project.c_str());
-    const ImVec2 work = viewport->WorkPos;
-    const ImVec2 workSize = viewport->WorkSize;
-    const ImVec2 centred{work.x + (workSize.x - nameExtent.x) * 0.5f, work.y + (workSize.y - bigSize * 1.02f - midSize) * 0.5f};
 
     const float lifted = m_bootCard >= kCount ? std::clamp(m_bootClock / kLift, 0.0f, 1.0f) : 0.0f;
     const float black = m_bootCard >= kCount ? 1.0f - glm::smoothstep(0.0f, 1.0f, lifted) : 1.0f;
@@ -1537,11 +1419,11 @@ bool PredationGame::DrawBootScreen()
     const float length = kCards[m_bootCard];
     // Each card up out of the black and back into it
     const float shown = std::min(std::clamp(t / 0.6f, 0.0f, 1.0f), std::clamp((length - t) / 0.6f, 0.0f, 1.0f));
-    ImFont* font = ImGui::GetFont();
+    ImFont* font = Menu::Font();
     const ImVec2 centre{origin.x + size.x * 0.5f, origin.y + size.y * 0.5f};
     const auto text = [&](const std::string& words, float y, float scale, float fade)
     {
-        const float fontSize = ImGui::GetFontSize() * scale;
+        const float fontSize = 16.0f * scale;
         const ImVec2 extent = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, words.c_str());
         draw->AddText(font, fontSize, {centre.x - extent.x * 0.5f, y - extent.y * 0.5f}, IM_COL32(236, 236, 236, alpha(fade)), words.c_str());
     };
@@ -1565,7 +1447,7 @@ bool PredationGame::DrawBootScreen()
         break;
     }
     default:
-        name(centred, shown);
+        Menu::Name(draw, {centre.x - Menu::NameSize().x * 0.5f, centre.y - Menu::NameSize().y * 0.5f}, shown);
         break;
     }
     return true;
@@ -1588,104 +1470,47 @@ void PredationGame::DrawTitleMenu()
         return;
     }
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    ImFont* font = ImGui::GetFont();
-    const float dt = ImGui::GetIO().DeltaTime;
     const float x = origin.x + size.x * 0.07f;
-    const float top = origin.y + size.y * 0.12f;
-    const float big = ImGui::GetFontSize() * 3.2f;
-    const float mid = ImGui::GetFontSize() * 1.6f;
-    draw->AddText(font, big, {x, top}, IM_COL32(236, 240, 242, 255), "PROJECT");
-    draw->AddText(font, mid, {x + 2.0f, top + big * 1.02f}, IM_COL32(200, 208, 212, 255), "PREDATION");
-    draw->AddRectFilled({x + 2.0f, top + big * 1.02f + mid + 14.0f}, {x + 64.0f, top + big * 1.02f + mid + 16.0f}, IM_COL32(230, 150, 60, 230));
+    Menu::Name(draw, {x, origin.y + size.y * 0.14f}, 1.0f);
 
-    struct Entry
-    {
-        const char* label;
-        int action;
-    };
     // First, on your own or with others
     ReadCampaignSlots();
-    std::vector<Entry> entries;
+    std::vector<Menu::Entry> entries;
     if (m_titleMode == TitleMode::Choose)
     {
-        entries.push_back({"SOLO", 7});
-        entries.push_back({"MULTIPLAYER", 8});
-        entries.push_back({"SETTINGS", 1});
+        entries.push_back({"SOLO", 7, {}});
+        entries.push_back({"MULTIPLAYER", 8, {}});
+        entries.push_back({"SETTINGS", 1, {}});
 #if PRED_DEV_TOOLS
-        entries.push_back({"MODEL EDITOR", 2});
+        entries.push_back({"MODEL EDITOR", 2, {}});
 #endif
-        entries.push_back({"QUIT", 3});
+        entries.push_back({"QUIT", 3, {}});
     }
     else
     {
         if (!m_campaignSlots.empty())
         {
-            entries.push_back({"CONTINUE", 4});
+            entries.push_back({"CONTINUE", 4, m_campaignSlots.front().name + (m_campaignSlotShown.empty() ? std::string() : "   " + m_campaignSlotShown.front().where)});
         }
-        entries.push_back({"NEW CAMPAIGN", 5});
+        entries.push_back({"NEW CAMPAIGN", 5, {}});
         if (!m_campaignSlots.empty())
         {
-            entries.push_back({"LOAD CAMPAIGN", 6});
+            entries.push_back({"LOAD CAMPAIGN", 6, {}});
         }
         if (m_titleMode == TitleMode::Multiplayer)
         {
-            entries.push_back({"JOIN A GAME", 0});
+            entries.push_back({"JOIN A GAME", 0, {}});
         }
-        entries.push_back({"BACK", 9});
+        entries.push_back({"BACK", 9, {}});
     }
 
-    const float entrySize = ImGui::GetFontSize() * 1.55f;
-    bool anyHovered = false;
-    float y = origin.y + size.y * 0.44f;
+    const float y = origin.y + size.y * 0.44f;
     // Which it is, over its choices
     if (m_titleMode != TitleMode::Choose)
     {
-        const char* which = m_titleMode == TitleMode::Solo ? "SOLO" : "MULTIPLAYER";
-        draw->AddText(font, ImGui::GetFontSize() * 0.95f, {x, y - ImGui::GetFontSize() * 1.6f}, IM_COL32(230, 150, 60, 230), which);
-        if (m_titleMode == TitleMode::Multiplayer)
-        {
-            draw->AddText(font, ImGui::GetFontSize() * 0.85f, {x + font->CalcTextSizeA(ImGui::GetFontSize() * 0.95f, FLT_MAX, 0.0f, which).x + 14.0f, y - ImGui::GetFontSize() * 1.5f},
-                          IM_COL32(150, 158, 164, 255), "friends join with its code, or from your own network");
-        }
+        draw->AddText(Menu::Font(), 16.0f, {x, y - 30.0f}, Menu::kAmber, m_titleMode == TitleMode::Solo ? "SOLO" : "MULTIPLAYER");
     }
-    int chosen = -1;
-    for (const Entry& entry : entries)
-    {
-        // Plain words, not spaced out letter by letter
-        const std::string text = entry.label;
-        const ImVec2 extent = font->CalcTextSizeA(entrySize, FLT_MAX, 0.0f, text.c_str());
-        ImGui::SetCursorScreenPos({x - 14.0f, y});
-        if (ImGui::InvisibleButton(entry.label, {extent.x + 60.0f, entrySize + 16.0f}))
-        {
-            chosen = entry.action;
-        }
-        const bool hovered = ImGui::IsItemHovered();
-        // A tick as the pointer comes onto an entry
-        if (hovered && m_titleHoveredEntry != entry.label)
-        {
-            m_titleHoveredEntry = entry.label;
-            PlayUiTick("UI/hover", 0.5f, 1.0f);
-        }
-        anyHovered = anyHovered || hovered;
-        float& shown = m_titleHover[entry.label];
-        shown += ((hovered ? 1.0f : 0.0f) - shown) * std::min(dt * 14.0f, 1.0f);
-        const auto mix = [&](int a, int b) { return static_cast<int>(static_cast<float>(a) + static_cast<float>(b - a) * shown); };
-        draw->AddRectFilled({x - 14.0f, y + 6.0f}, {x - 11.0f, y + entrySize + 8.0f}, IM_COL32(230, 150, 60, static_cast<int>(230.0f * shown)));
-        draw->AddText(font, entrySize, {x + 12.0f * shown + 2.0f, y + 9.0f}, IM_COL32(0, 0, 0, 200), text.c_str());
-        draw->AddText(font, entrySize, {x + 12.0f * shown, y + 7.0f}, IM_COL32(mix(200, 255), mix(206, 250), mix(212, 244), 255), text.c_str());
-        y += entrySize + 20.0f;
-        if (entry.action == 4 && !m_campaignSlots.empty())
-        {
-            const std::string what = m_campaignSlots.front().name + "  -  " + (m_campaignSlotWhere.empty() ? std::string() : m_campaignSlotWhere.front());
-            draw->AddText(font, ImGui::GetFontSize() * 0.85f, {x + 12.0f * shown + 1.0f, y - 12.0f}, IM_COL32(150, 158, 164, 255), what.c_str());
-            y += 14.0f;
-        }
-    }
-
-    if (!anyHovered)
-    {
-        m_titleHoveredEntry.clear();
-    }
+    const int chosen = Menu::List(entries, {x, y}, m_titleHover, m_titleHoveredEntry, [this] { PlayUiTick("UI/hover", 0.5f, 1.0f); });
 
     ImGui::End();
 
@@ -1742,21 +1567,14 @@ void PredationGame::DrawTitleSplash()
     const ImVec2 size = viewport->WorkSize;
     const OverlayLayer layer("##splash");
     ImDrawList* draw = layer.Draw();
-    ImFont* font = ImGui::GetFont();
-    const float x = origin.x + size.x * 0.07f;
-    const float y = origin.y + size.y * 0.12f;
-    const float big = ImGui::GetFontSize() * 3.2f;
-    const float mid = ImGui::GetFontSize() * 1.6f;
     const float appear = glm::smoothstep(0.0f, 1.2f, m_titleShownFor);
-    const auto a = [&](float v) { return static_cast<int>(std::clamp(v, 0.0f, 1.0f) * 255.0f); };
-    draw->AddText(font, big, {x, y}, IM_COL32(236, 240, 242, a(appear)), "PROJECT");
-    draw->AddText(font, mid, {x + 2.0f, y + big * 1.02f}, IM_COL32(200, 208, 212, a(appear)), "PREDATION");
+    Menu::Name(draw, {origin.x + size.x * 0.07f, origin.y + size.y * 0.14f}, appear);
     const float breathe = 0.45f + 0.55f * (0.5f + 0.5f * std::sin(m_titleClock * 2.4f));
-    const char* const prompt = "Press any key";
-    const float promptSize = ImGui::GetFontSize() * 1.1f;
-    const ImVec2 promptExtent = font->CalcTextSizeA(promptSize, FLT_MAX, 0.0f, prompt);
-    draw->AddText(font, promptSize, {origin.x + (size.x - promptExtent.x) * 0.5f, origin.y + size.y * 0.8f}, IM_COL32(220, 226, 230, a(appear * breathe)),
-                  prompt);
+    constexpr const char* kPrompt = "PRESS ANY KEY";
+    constexpr float kPromptSize = 18.0f;
+    const ImVec2 extent = Menu::Font()->CalcTextSizeA(kPromptSize, FLT_MAX, 0.0f, kPrompt);
+    draw->AddText(Menu::Font(), kPromptSize, {origin.x + (size.x - extent.x) * 0.5f, origin.y + size.y * 0.84f},
+                  IM_COL32(224, 230, 234, static_cast<int>(255.0f * std::clamp(appear * breathe, 0.0f, 1.0f))), kPrompt);
 
     if (m_titleClock > 0.6f && AnyKeyPressed())
     {

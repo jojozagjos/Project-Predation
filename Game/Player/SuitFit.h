@@ -28,6 +28,7 @@ struct SuitFit
         LampCell,  // how long the lamp's charge lasts
         View,
         Haze,      // how far is seen through fog and weather
+        Jets,      // none without the air for them
         kStats
     };
     std::array<float, kStats> times;

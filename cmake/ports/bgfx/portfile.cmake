@@ -42,13 +42,12 @@ else ()
   set(BGFX_LIBRARY_TYPE "STATIC")
 endif ()
 
-# Project Predation's own copy of vcpkg's bgfx port, the same but for this: bgfx's handle limits raised from 4096 apiece. Every
-# mesh is a vertex buffer and an index buffer of its own, a site is a couple of thousand of them, and while one place is
-# taken down and the next built (in one frame, the old ones freed only at its end) both are held -- with the detailed
-# models to come, 4096 is too few. The handles are 16-bit; these are a few hundred kilobytes of bookkeeping in all.
+# Project Predation's own copy of vcpkg's bgfx port, the same but for this: bgfx's handle limits raised from 4096 apiece.
+# Every mesh is a vertex buffer and an index buffer of its own, a big site and its models are up to nine thousand, and the
+# old site's are only freed at the end of the frame the next is built in. Past the limit the last pieces made are missing.
 set(PRED_BGFX_LIMITS
-  "-DBGFX_CONFIG_MAX_VERTEX_BUFFERS=16384"
-  "-DBGFX_CONFIG_MAX_INDEX_BUFFERS=16384"
+  "-DBGFX_CONFIG_MAX_VERTEX_BUFFERS=32768"
+  "-DBGFX_CONFIG_MAX_INDEX_BUFFERS=32768"
   "-DBGFX_CONFIG_MAX_DYNAMIC_VERTEX_BUFFERS=8192"
   "-DBGFX_CONFIG_MAX_DYNAMIC_INDEX_BUFFERS=8192"
   "-DBGFX_CONFIG_MAX_TEXTURES=8192"

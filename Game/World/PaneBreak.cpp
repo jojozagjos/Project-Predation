@@ -5,6 +5,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtx/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
@@ -50,6 +51,54 @@ float Area(const std::vector<glm::vec2>& shape)
         twice += a.x * b.y - a.y * b.x;
     }
     return twice * 0.5f;
+}
+
+// `shape` about its own middle, broken across so many times
+std::vector<std::vector<glm::vec2>> Broken(const std::vector<glm::vec2>& shape, int times, float reach, SeededRandom& random)
+{
+    std::vector<std::vector<glm::vec2>> parts{shape};
+    float way = random.Range(0.0f, glm::pi<float>());
+    for (int cut = 0; cut < times; ++cut)
+    {
+        const glm::vec2 keep{std::cos(way), std::sin(way)};
+        const glm::vec2 on = keep * (random.Range(-0.22f, 0.22f) * reach);
+        way += glm::pi<float>() / static_cast<float>(times) + random.Range(-0.3f, 0.3f);
+        std::vector<std::vector<glm::vec2>> next;
+        for (const std::vector<glm::vec2>& part : parts)
+        {
+            for (const float side : {1.0f, -1.0f})
+            {
+                std::vector<glm::vec2> half = Cut(part, on, keep * side);
+                if (half.size() >= 3 && std::abs(Area(half)) > 1.0e-6f)
+                {
+                    next.push_back(std::move(half));
+                }
+            }
+        }
+        parts = std::move(next);
+    }
+    return parts;
+}
+
+// Whether both are on one side of `shape`
+bool OnOutline(const std::vector<glm::vec2>& shape, const glm::vec2& p, const glm::vec2& q)
+{
+    for (size_t k = 0; k < shape.size(); ++k)
+    {
+        const glm::vec2& a = shape[k];
+        const glm::vec2 along = shape[(k + 1) % shape.size()] - a;
+        const float length = glm::length(along);
+        if (length < 1.0e-5f)
+        {
+            continue;
+        }
+        const auto off = [&](const glm::vec2& v) { return std::abs((v.x - a.x) * along.y - (v.y - a.y) * along.x) / length; };
+        if (off(p) < 1.0e-4f && off(q) < 1.0e-4f)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 } // namespace
 
@@ -139,18 +188,12 @@ PaneBreak::PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, cons
         }
         Piece piece;
         piece.at = sheet.centre + across * middle.x + up * middle.y;
-        piece.face = static_cast<uint32_t>(m_faces.vertices.size());
-        piece.edge = static_cast<uint32_t>(m_edges.vertices.size());
-        const size_t n = shape.size();
-        std::vector<glm::vec3> rim(n);
-        std::vector<glm::vec3> inset(n);
-        for (size_t k = 0; k < n; ++k)
+        std::vector<glm::vec2> outline;
+        piece.reach = 0.0f;
+        for (const glm::vec2& p : shape)
         {
-            const glm::vec2 off = shape[k] - middle;
-            const float length = glm::length(off);
-            piece.reach = std::max(piece.reach * (k > 0 ? 1.0f : 0.0f), length);
-            rim[k] = across * off.x + up * off.y;
-            inset[k] = rim[k] * std::max(1.0f - kBevel * 1.6f / std::max(length, 1.0e-4f), 0.3f);
+            outline.push_back(p - middle);
+            piece.reach = std::max(piece.reach, glm::length(outline.back()));
         }
         const auto put = [&](MeshData& mesh, const std::array<glm::vec3, 3>& corners, const glm::vec3& normal)
         {
@@ -165,30 +208,50 @@ PaneBreak::PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, cons
             }
             mesh.indices.insert(mesh.indices.end(), {first, first + (out ? 1u : 2u), first + (out ? 2u : 1u)});
         };
-        for (const float side : {1.0f, -1.0f})
+        piece.chip = m_chips.size();
+        const int breaks = piece.reach < 0.06f ? 0 : piece.reach < 0.14f ? 1 : piece.reach < 0.28f ? 2 : 3;
+        for (const std::vector<glm::vec2>& part : Broken(outline, breaks, piece.reach, random))
         {
-            const glm::vec3 deep = through * (side * kThick * 0.5f);
-            for (size_t k = 1; k + 1 < n; ++k)
-            {
-                put(m_faces, {inset[0] + deep, inset[k] + deep, inset[k + 1] + deep}, through * side);
-            }
+            Chip chip;
+            chip.face = static_cast<uint32_t>(m_faces.vertices.size());
+            chip.edge = static_cast<uint32_t>(m_edges.vertices.size());
+            const size_t n = part.size();
+            std::vector<glm::vec3> rim(n);
+            std::vector<glm::vec3> inset(n);
             for (size_t k = 0; k < n; ++k)
             {
-                const size_t next = (k + 1) % n;
-                const glm::vec3 along = rim[next] - rim[k];
-                if (glm::length(along) < 1.0e-4f)
-                {
-                    continue;
-                }
-                glm::vec3 beside = glm::normalize(glm::cross(along, through));
-                beside = glm::dot(beside, rim[k] + rim[next]) < 0.0f ? -beside : beside;
-                const glm::vec3 normal = glm::normalize(beside + through * (side * 0.8f));
-                put(m_edges, {rim[k], rim[next], inset[next] + deep}, normal);
-                put(m_edges, {rim[k], inset[next] + deep, inset[k] + deep}, normal);
+                const float length = glm::length(part[k]);
+                rim[k] = across * part[k].x + up * part[k].y;
+                inset[k] = OnOutline(outline, part[k], part[k]) ? rim[k] * std::max(1.0f - kBevel * 1.6f / std::max(length, 1.0e-4f), 0.3f) : rim[k];
+                chip.off += rim[k] / static_cast<float>(n);
             }
+            for (const float side : {1.0f, -1.0f})
+            {
+                const glm::vec3 deep = through * (side * kThick * 0.5f);
+                for (size_t k = 1; k + 1 < n; ++k)
+                {
+                    put(m_faces, {inset[0] + deep, inset[k] + deep, inset[k + 1] + deep}, through * side);
+                }
+                for (size_t k = 0; k < n; ++k)
+                {
+                    const size_t next = (k + 1) % n;
+                    const glm::vec3 along = rim[next] - rim[k];
+                    if (glm::length(along) < 1.0e-4f || !OnOutline(outline, part[k], part[next]))
+                    {
+                        continue;
+                    }
+                    glm::vec3 beside = glm::normalize(glm::cross(along, through));
+                    beside = glm::dot(beside, rim[k] + rim[next]) < 0.0f ? -beside : beside;
+                    const glm::vec3 normal = glm::normalize(beside + through * (side * 0.8f));
+                    put(m_edges, {rim[k], rim[next], inset[next] + deep}, normal);
+                    put(m_edges, {rim[k], inset[next] + deep, inset[k] + deep}, normal);
+                }
+            }
+            chip.faces = static_cast<uint32_t>(m_faces.vertices.size()) - chip.face;
+            chip.edges = static_cast<uint32_t>(m_edges.vertices.size()) - chip.edge;
+            m_chips.push_back(chip);
         }
-        piece.faces = static_cast<uint32_t>(m_faces.vertices.size()) - piece.face;
-        piece.edges = static_cast<uint32_t>(m_edges.vertices.size()) - piece.edge;
+        piece.chips = m_chips.size() - piece.chip;
 
         // Knocked clean out where it was struck; the rest holds a moment, then lets go from there outward
         const float off = glm::distance(middle, struck);
@@ -266,7 +329,15 @@ bool PaneBreak::Update(float dt, float gravity, std::vector<Landing>& landed)
     bool any = false;
     for (Piece& piece : m_pieces)
     {
-        if (piece.down || piece.stays)
+        if (piece.down)
+        {
+            for (size_t k = piece.chip; k < piece.chip + piece.chips; ++k)
+            {
+                any = Tumble(m_chips[k], dt, gravity) || any;
+            }
+            continue;
+        }
+        if (piece.stays)
         {
             continue;
         }
@@ -299,11 +370,73 @@ bool PaneBreak::Update(float dt, float gravity, std::vector<Landing>& landed)
         if (piece.at.y < floor + piece.reach * 0.35f || m_age > 8.0f)
         {
             piece.down = true;
+            Smash(piece, floor);
             landed.push_back({{piece.at.x, floor + 0.02f, piece.at.z}, piece.reach * 2.0f});
         }
     }
     Pose();
     return any;
+}
+
+void PaneBreak::Smash(const Piece& piece, float floor)
+{
+    SeededRandom random(++m_shaken * 7919u);
+    const float fell = std::min(std::abs(piece.velocity.y), 7.0f);
+    const float round = random.Range(0.0f, glm::two_pi<float>());
+    for (size_t k = piece.chip; k < piece.chip + piece.chips; ++k)
+    {
+        Chip& chip = m_chips[k];
+        chip.floor = floor;
+        chip.at = piece.at + piece.turn * chip.off;
+        chip.at.y = std::max(chip.at.y, floor + 0.02f);
+        chip.turn = piece.turn;
+        const float way = round + glm::two_pi<float>() * static_cast<float>(k - piece.chip) / static_cast<float>(piece.chips) + random.Range(-0.5f, 0.5f);
+        const float out = fell * random.Range(0.08f, 0.32f);
+        chip.velocity = glm::vec3(piece.velocity.x, 0.0f, piece.velocity.z) * 0.55f + glm::vec3(std::cos(way) * out, fell * random.Range(0.06f, 0.26f), std::sin(way) * out);
+        chip.spin = piece.spin * 0.4f + glm::vec3(random.Range(-1.0f, 1.0f), random.Range(-1.0f, 1.0f), random.Range(-1.0f, 1.0f)) * (2.0f + fell * 1.6f);
+    }
+}
+
+bool PaneBreak::Tumble(Chip& chip, float dt, float gravity) const
+{
+    constexpr float kSettles = 0.16f;
+    if (chip.settling >= kSettles)
+    {
+        return false;
+    }
+    if (chip.settling > 0.0f)
+    {
+        chip.settling = std::min(chip.settling + dt, kSettles);
+        chip.velocity *= std::exp(-14.0f * dt);
+        chip.at += chip.velocity * dt;
+        chip.at.y = glm::mix(chip.at.y, chip.floor + kThick * 0.6f, std::min(dt * 18.0f, 1.0f));
+        chip.turn = glm::normalize(glm::slerp(chip.turn, chip.lies, std::min(dt / std::max(kSettles - chip.settling + dt, 1.0e-4f), 1.0f)));
+        return true;
+    }
+    chip.velocity.y -= gravity * dt;
+    chip.at += chip.velocity * dt;
+    if (const float turned = glm::length(chip.spin) * dt; turned > 1.0e-5f)
+    {
+        chip.turn = glm::normalize(glm::angleAxis(turned, glm::normalize(chip.spin)) * chip.turn);
+    }
+    if (chip.at.y < chip.floor + 0.02f)
+    {
+        chip.at.y = chip.floor + 0.02f;
+        if (chip.velocity.y < -0.7f)
+        {
+            chip.velocity = glm::vec3(chip.velocity.x * 0.7f, -chip.velocity.y * 0.28f, chip.velocity.z * 0.7f);
+            chip.spin *= 0.6f;
+        }
+        else
+        {
+            // Down flat, on whichever face is nearer the floor
+            const glm::vec3 face = chip.turn * glm::normalize(m_sheet.through);
+            chip.lies = glm::normalize(glm::rotation(face, glm::vec3(0.0f, face.y < 0.0f ? -1.0f : 1.0f, 0.0f)) * chip.turn);
+            chip.velocity.y = 0.0f;
+            chip.settling = 1.0e-4f;
+        }
+    }
+    return true;
 }
 
 bool PaneBreak::Standing() const
@@ -357,17 +490,23 @@ void PaneBreak::Pose()
         bool first = true;
         for (const Piece& piece : m_pieces)
         {
-            const uint32_t from = edges ? piece.edge : piece.face;
-            const uint32_t count = edges ? piece.edges : piece.faces;
-            const glm::vec3 at = piece.at - m_sheet.centre;
-            for (uint32_t v = from; v < from + count; ++v)
+            for (size_t k = piece.chip; k < piece.chip + piece.chips; ++k)
             {
-                MeshVertex& vertex = m_posed[v];
-                vertex.position = piece.down ? at : at + piece.turn * vertex.position;
-                vertex.normal = piece.turn * vertex.normal;
-                bounds.min = first ? vertex.position : glm::min(bounds.min, vertex.position);
-                bounds.max = first ? vertex.position : glm::max(bounds.max, vertex.position);
-                first = false;
+                const Chip& chip = m_chips[k];
+                const uint32_t from = edges ? chip.edge : chip.face;
+                const uint32_t count = edges ? chip.edges : chip.faces;
+                const glm::vec3 at = (piece.down ? chip.at : piece.at) - m_sheet.centre;
+                const glm::quat& turn = piece.down ? chip.turn : piece.turn;
+                const glm::vec3 about = piece.down ? chip.off : glm::vec3(0.0f);
+                for (uint32_t v = from; v < from + count; ++v)
+                {
+                    MeshVertex& vertex = m_posed[v];
+                    vertex.position = at + turn * (vertex.position - about);
+                    vertex.normal = turn * vertex.normal;
+                    bounds.min = first ? vertex.position : glm::min(bounds.min, vertex.position);
+                    bounds.max = first ? vertex.position : glm::max(bounds.max, vertex.position);
+                    first = false;
+                }
             }
         }
         m_meshes.UpdateDynamic(mesh, m_posed, bounds);

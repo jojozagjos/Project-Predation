@@ -1,15 +1,18 @@
 // The title's campaign pages
 
+#include "Game/MenuKit.h"
 #include "Game/PredationGame.h"
 
 #include "Engine/Core/Log.h"
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <random>
+#include <ctime>
 #include <string>
+#include <utility>
 
 namespace pred
 {
@@ -22,9 +25,33 @@ std::string PlayedFor(double seconds)
     const int minutes = static_cast<int>(seconds / 60.0);
     if (minutes < 60)
     {
-        return std::to_string(minutes) + " min played";
+        return std::to_string(minutes) + " min";
     }
-    return std::to_string(minutes / 60) + " h " + std::to_string(minutes % 60) + " min played";
+    return std::to_string(minutes / 60) + " h " + std::to_string(minutes % 60) + " min";
+}
+
+std::string SavedOn(int64_t savedAt)
+{
+    const std::time_t when = static_cast<std::time_t>(savedAt);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &when);
+#else
+    localtime_r(&when, &local);
+#endif
+    char text[64] = {};
+    std::strftime(text, sizeof(text), "%B %d, %Y, %I:%M %p", &local);
+    return text;
+}
+
+std::string Thousands(int64_t number)
+{
+    std::string text = std::to_string(number);
+    for (int at = static_cast<int>(text.size()) - 3; at > (number < 0 ? 1 : 0); at -= 3)
+    {
+        text.insert(static_cast<size_t>(at), ",");
+    }
+    return text;
 }
 
 std::string SavedAgo(int64_t savedAt)
@@ -33,28 +60,17 @@ std::string SavedAgo(int64_t savedAt)
     const int64_t ago = std::max<int64_t>(now - savedAt, 0);
     if (ago < 60)
     {
-        return "saved just now";
+        return "just now";
     }
     if (ago < 3600)
     {
-        return "saved " + std::to_string(ago / 60) + " min ago";
+        return std::to_string(ago / 60) + " min ago";
     }
     if (ago < 86400)
     {
-        return "saved " + std::to_string(ago / 3600) + " h ago";
+        return std::to_string(ago / 3600) + " h ago";
     }
-    return "saved " + std::to_string(ago / 86400) + " days ago";
-}
-
-// A heading as the title sets one
-void Heading(const char* text)
-{
-    ImGui::SetWindowFontScale(1.35f);
-    ImGui::TextUnformatted(text);
-    ImGui::SetWindowFontScale(1.0f);
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddRectFilled({at.x, at.y + 2.0f}, {at.x + 56.0f, at.y + 4.0f}, IM_COL32(230, 150, 60, 230));
-    ImGui::Dummy({1.0f, 10.0f});
+    return ago < 172800 ? std::string("yesterday") : std::to_string(ago / 86400) + " days ago";
 }
 
 void Label(const char* text)
@@ -87,9 +103,9 @@ std::string PredationGame::WhereIs(uint64_t universeSeed, uint64_t system, int b
     }
     if (at != nullptr && landed)
     {
-        return "Landed on " + at->name;
+        return (at->kind == BodyKind::Station ? "Docked at " : "Landed on ") + at->name;
     }
-    return at != nullptr ? "In orbit of " + at->name : "Between the planets of " + found->name;
+    return at != nullptr ? (at->kind == BodyKind::Station ? "Alongside " : "In orbit of ") + at->name : "Between the planets of " + found->name;
 }
 
 void PredationGame::ReadCampaignSlots()
@@ -101,23 +117,28 @@ void PredationGame::ReadCampaignSlots()
     m_campaignSlots = m_campaignStore->List();
     m_campaignSlotsRead = true;
     m_campaignChoice = m_campaignSlots.empty() ? -1 : 0;
-    m_campaignDeleteArmed.clear();
-    m_campaignSlotWhere.clear();
+    m_campaignSlotShown.clear();
     for (const CampaignSlot& slot : m_campaignSlots)
     {
-        m_campaignSlotWhere.push_back(WhereIs(slot.universeSeed, slot.system, slot.body, slot.underway, slot.landed && !slot.underway));
+        SlotShown shown;
+        shown.where = WhereIs(slot.universeSeed, slot.system, slot.body, slot.underway, slot.landed && !slot.underway);
+        Universe theirs;
+        theirs.Reset(slot.universeSeed, &m_universeData);
+        if (const StarSystem* system = theirs.System(slot.system))
+        {
+            shown.system = system->name;
+        }
+        m_campaignSlotShown.push_back(std::move(shown));
     }
 }
 
 void PredationGame::DrawHostingChoice()
 {
     // Who can come in
-    ImGui::Spacing();
-    ImGui::TextDisabled(m_titleMode == TitleMode::Multiplayer ? "WITH OTHERS" : "SOLO");
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s", m_titleMode == TitleMode::Multiplayer ? "Open to friends from the start: they join with its code (in the pause menu), or from your own network."
-                                                                     : "Just you. To play it with friends, begin it from MULTIPLAYER on the title.");
-    ImGui::PopTextWrapPos();
+    if (m_titleMode == TitleMode::Multiplayer)
+    {
+        ImGui::TextDisabled("The join code is in the pause menu.");
+    }
 }
 
 void PredationGame::PlayChosenCampaign()
@@ -155,10 +176,7 @@ void PredationGame::OpenToMultiplayer()
 
 void PredationGame::DrawTitleNewCampaign()
 {
-    const ImVec2 wide{-1.0f, 38.0f};
-    Heading("NEW CAMPAIGN");
-    ImGui::TextDisabled("A ship of your own, a system to start in, and as far as you care to go.");
-    ImGui::Spacing();
+    Menu::Heading("NEW CAMPAIGN");
     Label("Name");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##campaignname", "Campaign", m_newCampaignName, sizeof(m_newCampaignName));
@@ -167,10 +185,9 @@ void PredationGame::DrawTitleNewCampaign()
     ImGui::InputTextWithHint("##campaignseed", "random", m_newCampaignSeed, sizeof(m_newCampaignSeed), ImGuiInputTextFlags_CharsDecimal);
     ImGui::SameLine();
     ImGui::Dummy({0.0f, 0.0f});
-    ImGui::TextDisabled("The same seed is the same universe. Leave it empty for a new one.");
     DrawHostingChoice();
     ImGui::Spacing();
-    if (ImGui::Button("Create it and play", wide))
+    if (Menu::Button("Create", true))
     {
         m_campaignChoice = -1;
         PlayChosenCampaign();
@@ -179,91 +196,147 @@ void PredationGame::DrawTitleNewCampaign()
 
 void PredationGame::DrawTitleLoadCampaign()
 {
-    const ImVec2 wide{-1.0f, 38.0f};
     ReadCampaignSlots();
-    Heading("LOAD CAMPAIGN");
+    Menu::Heading("LOAD CAMPAIGN");
+    constexpr float kFoot = 74.0f;
+    const float high = ImGui::GetContentRegionAvail().y - kFoot;
+    const float wide = ImGui::GetContentRegionAvail().x;
     if (m_campaignSlots.empty())
     {
-        ImGui::TextDisabled("No campaigns saved on this computer yet.");
-        return;
+        ImGui::TextDisabled("No saved campaigns.");
+        ImGui::Dummy({0.0f, high - ImGui::GetTextLineHeightWithSpacing() * 2.0f});
     }
-    // A card a campaign
-    const float cardHeight = ImGui::GetTextLineHeightWithSpacing() * 3.0f + 10.0f;
-    const float listHeight = std::min(static_cast<float>(m_campaignSlots.size()), 4.0f) * (cardHeight + 4.0f) + 6.0f;
-    if (ImGui::BeginChild("##campaigncards", {-1.0f, listHeight}, ImGuiChildFlags_None))
+    else
     {
-        for (size_t i = 0; i < m_campaignSlots.size(); ++i)
+        // All of them down the left
+        constexpr float kCard = 92.0f;
+        const float left = std::floor(wide * 0.42f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        const bool list = ImGui::BeginChild("##campaigns", {left, high});
+        ImGui::PopStyleVar();
+        bool play = false;
+        for (size_t i = 0; list && i < m_campaignSlots.size(); ++i)
         {
             const CampaignSlot& slot = m_campaignSlots[i];
+            const SlotShown& shown = m_campaignSlotShown[i];
             ImGui::PushID(static_cast<int>(i));
-            const bool chosen = m_campaignChoice == static_cast<int>(i);
-            const ImVec2 corner = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable("##card", chosen, ImGuiSelectableFlags_AllowDoubleClick, {0.0f, cardHeight}))
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const float across = ImGui::GetContentRegionAvail().x - 6.0f;
+            if (ImGui::InvisibleButton("##card", {across, kCard}))
             {
                 m_campaignChoice = static_cast<int>(i);
-                m_campaignDeleteArmed.clear();
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                {
-                    PlayChosenCampaign();
-                    ImGui::PopID();
-                    ImGui::EndChild();
-                    return;
-                }
             }
+            play = play || (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+            const bool chosen = m_campaignChoice == static_cast<int>(i);
             ImDrawList* draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled(at, {at.x + across, at.y + kCard}, chosen ? IM_COL32(78, 54, 26, 220) : ImGui::IsItemHovered() ? IM_COL32(42, 46, 52, 255) : IM_COL32(24, 28, 32, 255));
             if (chosen)
             {
-                draw->AddRectFilled({corner.x, corner.y}, {corner.x + 3.0f, corner.y + cardHeight}, IM_COL32(230, 150, 60, 230));
+                draw->AddRectFilled(at, {at.x + 3.0f, at.y + kCard}, Menu::kAmber);
             }
-            const float line = ImGui::GetTextLineHeightWithSpacing();
-            draw->AddText({corner.x + 14.0f, corner.y + 5.0f}, IM_COL32(232, 236, 238, 255), slot.name.c_str());
-            const std::string where = (i < m_campaignSlotWhere.size() ? m_campaignSlotWhere[i] : std::string()) + "   " +
-                                      std::to_string(slot.credits) + " credits";
-            draw->AddText({corner.x + 14.0f, corner.y + 5.0f + line}, IM_COL32(170, 178, 184, 255), where.c_str());
-            const std::string when = PlayedFor(slot.played) + ", " + SavedAgo(slot.savedAt) + (slot.newestIsAutosave ? " (autosave)" : "");
-            draw->AddText({corner.x + 14.0f, corner.y + 5.0f + line * 2.0f}, IM_COL32(120, 128, 134, 255), when.c_str());
-            ImGui::Dummy({0.0f, 4.0f});
+            const ImU32 strong = Menu::kPale;
+            const ImU32 weak = chosen ? IM_COL32(196, 190, 182, 255) : Menu::kQuiet;
+            draw->PushClipRect(at, {at.x + across - 14.0f, at.y + kCard}, true);
+            draw->AddText(Menu::Font(), 24.0f, {at.x + 20.0f, at.y + 14.0f}, strong, slot.name.c_str());
+            draw->AddText({at.x + 20.0f, at.y + 45.0f}, weak, shown.where.c_str());
+            draw->AddText(Menu::Font(), 16.0f, {at.x + 20.0f, at.y + 66.0f}, weak, ("Saved " + SavedAgo(slot.savedAt)).c_str());
+            draw->PopClipRect();
             ImGui::PopID();
         }
-    }
-    ImGui::EndChild();
-    if (m_campaignChoice >= 0 && m_campaignChoice < static_cast<int>(m_campaignSlots.size()))
-    {
-        // Deleting is for good
-        const CampaignSlot& slot = m_campaignSlots[static_cast<size_t>(m_campaignChoice)];
-        const bool armed = m_campaignDeleteArmed == slot.folder;
-        ImGui::PushStyleColor(ImGuiCol_Text, armed ? kWarningText : ImVec4(0.6f, 0.63f, 0.66f, 1.0f));
-        if (ImGui::SmallButton(armed ? "Delete it for good? Click again" : "Delete this campaign"))
+        ImGui::EndChild();
+        if (play)
         {
-            if (armed)
+            PlayChosenCampaign();
+            return;
+        }
+        ImGui::SameLine(0.0f, 24.0f);
+        // Everything about the one picked
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(32.0f, 26.0f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(18, 21, 25, 255));
+        const bool about = ImGui::BeginChild("##about", {0.0f, high}, ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        if (about && m_campaignChoice >= 0 && m_campaignChoice < static_cast<int>(m_campaignSlots.size()))
+        {
+            const CampaignSlot& slot = m_campaignSlots[static_cast<size_t>(m_campaignChoice)];
+            const SlotShown& shown = m_campaignSlotShown[static_cast<size_t>(m_campaignChoice)];
+            Menu::Heading(slot.name.c_str());
+            const ShipKind* ship = FindShipKind(slot.ship);
+            const std::pair<const char*, std::string> facts[] = {
+                {"Location", shown.where},
+                {"System", shown.system.empty() ? "Unknown" : shown.system},
+                {"Ship", ship != nullptr ? std::string(ship->registered) : "Unknown"},
+                {"Credits", Thousands(slot.credits)},
+                {"Jobs finished", std::to_string(slot.jobs) + (slot.jobsTried > slot.jobs ? " of " + std::to_string(slot.jobsTried) : std::string())},
+                {"Time played", PlayedFor(slot.played)},
+                {"Last saved", SavedOn(slot.savedAt)},
+                {"Save", slot.newestIsAutosave ? "Autosave" : "Saved by hand"},
+            };
+            if (ImGui::BeginTable("##facts", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
             {
-                m_campaignStore->Delete(slot.folder);
-                m_campaignSlotsRead = false;
-            }
-            else
-            {
-                m_campaignDeleteArmed = slot.folder;
+                ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch, 0.34f);
+                ImGui::TableSetupColumn("is", ImGuiTableColumnFlags_WidthStretch, 0.66f);
+                for (const auto& [what, is] : facts)
+                {
+                    ImGui::TableNextRow(ImGuiTableRowFlags_None, 38.0f);
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", what);
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(is.c_str());
+                }
+                ImGui::EndTable();
             }
         }
-        ImGui::PopStyleColor();
+        ImGui::EndChild();
     }
-    DrawHostingChoice();
-    ImGui::Spacing();
-    ImGui::BeginDisabled(m_campaignChoice < 0);
-    if (ImGui::Button("Play", wide))
+
+    // Along the foot: back at the left, what is done with the one picked at the right
+    const bool any = m_campaignChoice >= 0 && m_campaignChoice < static_cast<int>(m_campaignSlots.size());
+    constexpr float kWide = 200.0f;
+    const float start = ImGui::GetCursorPosX();
+    ImGui::Dummy({0.0f, 14.0f});
+    if (Menu::Button("Back", false, {kWide, 42.0f}))
+    {
+        m_titlePage = TitlePage::Root;
+        m_titleStatus.clear();
+        return;
+    }
+    if (!m_titleStatus.empty())
+    {
+        ImGui::SameLine();
+        ImGui::TextColored(kWarningText, "%s", m_titleStatus.c_str());
+    }
+    ImGui::BeginDisabled(!any);
+    ImGui::SameLine(start + wide - kWide * 2.0f - ImGui::GetStyle().ItemSpacing.x);
+    if (Menu::Button("Delete", false, {kWide, 42.0f}))
+    {
+        ImGui::OpenPopup("##deletecampaign");
+    }
+    ImGui::SameLine();
+    const bool pressed = Menu::Button("Play", true, {kWide, 42.0f});
+    ImGui::EndDisabled();
+    if (any)
+    {
+        const CampaignSlot slot = m_campaignSlots[static_cast<size_t>(m_campaignChoice)];
+        if (Menu::Confirm("##deletecampaign", ("Delete " + slot.name + "?").c_str(),
+                          PlayedFor(slot.played) + " played, " + Thousands(slot.credits) + " credits. Its save and its autosave are both removed, and cannot be brought back.", "Delete") == 1)
+        {
+            m_campaignStore->Delete(slot.folder);
+            m_campaignSlotsRead = false;
+            return;
+        }
+    }
+    if (pressed)
     {
         PlayChosenCampaign();
     }
-    ImGui::EndDisabled();
 }
 
 void PredationGame::DrawLobby()
 {
-    const ImVec2 wide{-1.0f, 34.0f};
-
     if (m_joinTransport != nullptr)
     {
-        Heading("JOINING");
+        Menu::Heading("JOINING");
         switch (m_lobby.Status())
         {
         case LobbyClient::State::Punching:
@@ -277,7 +350,7 @@ void PredationGame::DrawLobby()
             break;
         }
         ImGui::Spacing();
-        if (ImGui::Button("Back", wide))
+        if (Menu::Button("Back"))
         {
             StopSession();
         }
@@ -286,12 +359,10 @@ void PredationGame::DrawLobby()
 
     const bool hosting = m_sessionMode == SessionMode::Host;
     // Whose game, and which campaign
-    Heading(hosting ? "LOBBY" : "LOBBY");
+    Menu::Heading("LOBBY");
     if (m_campaignOpen)
     {
-        ImGui::SetWindowFontScale(1.2f);
         ImGui::TextUnformatted(m_campaign.name.c_str());
-        ImGui::SetWindowFontScale(1.0f);
         ImGui::TextDisabled("%s   %lld credits   %s", WhereIs(m_campaign.universeSeed, m_campaign.system, m_campaign.travel.underway ? m_campaign.travel.target : m_campaign.body,
                                                               m_campaign.travel.underway, ShipLanded()).c_str(),
                             static_cast<long long>(m_campaign.credits), PlayedFor(m_campaign.played).c_str());
@@ -315,7 +386,6 @@ void PredationGame::DrawLobby()
         if (hosting)
         {
             ImGui::TableNextColumn();
-            ImGui::TextDisabled("INVITE");
             DrawInvite();
         }
         ImGui::EndTable();
@@ -326,13 +396,13 @@ void PredationGame::DrawLobby()
 
     if (hosting)
     {
-        if (ImGui::Button("Start", {-1.0f, 42.0f}))
+        if (Menu::Button("Start", true))
         {
             StartTheGame();
             return;
         }
         ImGui::Spacing();
-        if (ImGui::Button("Close the lobby", wide))
+        if (Menu::Button("Close the lobby"))
         {
             StopSession();
             CloseCampaign();
@@ -343,7 +413,7 @@ void PredationGame::DrawLobby()
     {
         ImGui::TextDisabled("Waiting for %s to start the game...", m_client.NameOf(0).c_str());
         ImGui::Spacing();
-        if (ImGui::Button("Leave", wide))
+        if (Menu::Button("Leave"))
         {
             StopSession();
             m_titlePage = TitlePage::Browse;

@@ -22,39 +22,6 @@ namespace pred
 // A number from the clock, mixed
 uint64_t ClockDraw();
 
-struct TitleStyle
-{
-    TitleStyle()
-    {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(6, 8, 10, 255));
-        ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(90, 98, 104, 160));
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(16, 18, 22, 255));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(64, 42, 18, 255));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(110, 70, 26, 255));
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(18, 20, 24, 255));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(30, 32, 36, 255));
-        ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(64, 42, 18, 200));
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(84, 54, 22, 220));
-        ImGui::PushStyleColor(ImGuiCol_SliderGrab, IM_COL32(230, 150, 60, 230));
-        ImGui::PushStyleColor(ImGuiCol_CheckMark, IM_COL32(230, 150, 60, 255));
-        ImGui::PushStyleColor(ImGuiCol_Separator, IM_COL32(60, 64, 70, 200));
-        ImGui::PushStyleColor(ImGuiCol_Tab, IM_COL32(16, 18, 22, 255));
-        ImGui::PushStyleColor(ImGuiCol_TabHovered, IM_COL32(84, 54, 22, 255));
-        ImGui::PushStyleColor(ImGuiCol_TabActive, IM_COL32(64, 42, 18, 255));
-    }
-    ~TitleStyle()
-    {
-        ImGui::PopStyleColor(15);
-        ImGui::PopStyleVar(4);
-    }
-    TitleStyle(const TitleStyle&) = delete;
-    TitleStyle& operator=(const TitleStyle&) = delete;
-};
-
 struct WrapText
 {
     WrapText() { ImGui::PushTextWrapPos(0.0f); }
@@ -76,6 +43,11 @@ extern CVar<bool> cv_colourSafe;
 extern CVar<bool> cv_aiMimic;
 extern CVar<bool> cv_crouchToggle;
 extern CVar<bool> cv_sprintToggle;
+extern CVar<bool> cv_aimToggle;
+extern CVar<bool> cv_leanToggle;
+extern CVar<bool> cv_subtitles;
+extern CVar<int> cv_subtitleSize;
+extern CVar<bool> cv_calmFlashes;
 extern CVar<float> cv_flySpeed;
 extern CVar<float> cv_exposure;
 extern CVar<float> cv_contrast;
@@ -114,6 +86,8 @@ extern CVar<float> cv_cameraShake;
 extern CVar<float> cv_headBob;
 extern CVar<float> cv_aimSensitivity;
 extern CVar<float> cv_lampScale;
+extern CVar<bool> cv_beams;
+extern CVar<bool> cv_mirrored;
 extern CVar<bool> cv_post;
 extern CVar<float> cv_bloom;
 extern CVar<bool> cv_grain;

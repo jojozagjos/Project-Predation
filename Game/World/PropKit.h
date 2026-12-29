@@ -23,6 +23,9 @@ struct Part
 // The parts of the model called `name`
 const std::vector<Part>& Find(const std::string& name);
 
+// What stands in for a fence's panel in the sun's wider maps: as much shade, in fewer and wider pales
+MeshData FenceShade(const std::string& panel);
+
 // Whether there is one of that name
 bool Has(const std::string& name);
 

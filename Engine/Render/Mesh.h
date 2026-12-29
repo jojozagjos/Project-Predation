@@ -73,6 +73,8 @@ struct MeshHandle
 {
     static constexpr uint16_t kInvalid = 0xffff;
     uint16_t index = kInvalid;
+    // Which mesh in that slot, a slot given back being used again
+    uint16_t generation = 0;
 
     bool IsValid() const { return index != kInvalid; }
     bool operator==(const MeshHandle& other) const = default;
@@ -97,11 +99,14 @@ public:
     MeshHandle CreateDynamic(const MeshData& data, std::string name);
     // The same, keeping the shape it is given as its rest
     MeshHandle CreateSkinned(const MeshData& data, std::string name);
-    bool UpdateDynamic(MeshHandle handle, const std::vector<MeshVertex>& vertices, const AABB& bounds);
+    bool UpdateDynamic(MeshHandle handle, const std::vector<MeshVertex>& vertices, const AABB& bounds) { return UpdateDynamic(handle, vertices.data(), vertices.size(), bounds); }
+    bool UpdateDynamic(MeshHandle handle, const MeshVertex* vertices, size_t count, const AABB& bounds);
     // Gives a mesh back
     void Release(MeshHandle handle);
     const Mesh* Get(MeshHandle handle) const;
     size_t Count() const { return m_meshes.size(); }
+    // The most buffers held at once since last asked, of vertices and of indices, those given back this frame with them
+    std::pair<uint32_t, uint32_t> MostBuffers() { return std::exchange(m_most, {}); }
     // Those a simpler version is still to be made of
     size_t LevelsWaiting() const { return m_levels.Waiting(); }
     const std::vector<Mesh>& All() const { return m_meshes; }
@@ -120,11 +125,17 @@ private:
     std::unordered_map<std::string, uint16_t> m_byName;
     // Slots given back by Release, taken again before the list grows
     std::vector<uint16_t> m_free;
+    // How many meshes each slot has had before the one in it
+    std::vector<uint16_t> m_generations;
+    MeshHandle HandleOf(uint16_t index) const { return MeshHandle{index, m_generations[index]}; }
+    // Whether what it was given for is still there
+    bool Held(MeshHandle handle) const { return handle.IsValid() && handle.index < m_meshes.size() && m_generations[handle.index] == handle.generation; }
     // A mesh put in a slot given back, or a new one at the end
     uint16_t Place(Mesh&& mesh);
     // A slot's buffers destroyed and the slot given back, whoever else held it
     void Free(uint16_t index);
     bool m_headless = false;
+    std::pair<uint32_t, uint32_t> m_most{};
 };
 
 } // namespace pred

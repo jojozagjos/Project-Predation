@@ -69,9 +69,23 @@ private:
     int Take(const PunctualLight& light, bool fine);
     static void Aim(Slot& slot, const PunctualLight& light);
     // Draws the faces it wants drawn, into as many views from `firstView`
-    int Draw(int slot, bgfx::ViewId firstView, const Scene& scene, const MeshLibrary& meshes);
+    int Draw(int slot, bgfx::ViewId firstView, int lamp);
+
+    // What one of this frame's lamps might see
+    struct Reached
+    {
+        const Mesh* mesh = nullptr;
+        glm::mat4 model{1.0f};
+        glm::vec3 centre{0.0f};
+        float radius = 0.0f;
+        float scale = 1.0f;
+        int lamp = 0;
+    };
+    void Gather(const Scene& scene, const MeshLibrary& meshes);
 
     std::vector<Slot> m_slots;
+    std::vector<int> m_drawing; // the slots drawn this frame
+    std::vector<std::vector<Reached>> m_reached;
     std::unordered_map<uint32_t, std::array<int, 2>> m_slotsOf; // by key: its fine slot and its coarse one, -1 for none
     bgfx::FrameBufferHandle m_frameBuffer = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_texture = BGFX_INVALID_HANDLE;

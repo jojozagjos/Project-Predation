@@ -123,7 +123,12 @@ bool PostProcess::Init(ShaderLibrary& shaders)
     m_airNoise = MakeAirNoise();
     m_stormProgram = shaders.LoadProgram("vs_post", "fs_post_storm");
     m_shaftProgram = shaders.LoadProgram("vs_post", "fs_post_shaft");
+    m_beamProgram = shaders.LoadProgram("vs_post", "fs_post_beams");
+    m_uBeams = bgfx::createUniform("u_beams", bgfx::UniformType::Vec4, kBeams * 5);
+    m_uBeamHow = bgfx::createUniform("u_beamHow", bgfx::UniformType::Vec4);
+    m_uBeamEye = bgfx::createUniform("u_beamEye", bgfx::UniformType::Vec4);
     m_stormUpProgram = shaders.LoadProgram("vs_post", "fs_post_stormup");
+    m_stormSmoothProgram = shaders.LoadProgram("vs_post", "fs_post_stormsmooth");
     m_stormOnProgram = shaders.LoadProgram("vs_post", "fs_post_stormon");
     {
         constexpr std::array<const char*, 9> kNames{"u_stormAmounts", "u_stormWay", "u_stormMiddle", "u_stormAt", "u_stormBody", "u_stormThick", "u_stormLight", "u_stormSun", "u_stormHaze"};
@@ -185,7 +190,7 @@ void PostProcess::DestroyTargets()
         *handle = BGFX_INVALID_HANDLE;
     }
     m_aoColor = m_aoBlurColor = BGFX_INVALID_HANDLE;
-    for (bgfx::FrameBufferHandle* handle : {&m_storm, &m_stormUp})
+    for (bgfx::FrameBufferHandle* handle : {&m_storm, &m_stormSmooth, &m_stormUp})
     {
         if (bgfx::isValid(*handle))
         {
@@ -193,7 +198,7 @@ void PostProcess::DestroyTargets()
         }
         *handle = BGFX_INVALID_HANDLE;
     }
-    m_stormColor = m_stormUpColor = BGFX_INVALID_HANDLE;
+    m_stormColor = m_stormSmoothColor = m_stormUpColor = BGFX_INVALID_HANDLE;
     for (bgfx::FrameBufferHandle* handle : {&m_solid, &m_composed, &m_gathered[0], &m_gathered[1]})
     {
         if (bgfx::isValid(*handle))
@@ -270,7 +275,15 @@ void PostProcess::Shutdown()
         }
         handle = BGFX_INVALID_HANDLE;
     }
-    m_shaftProgram = m_stormProgram = m_stormUpProgram = m_stormOnProgram = BGFX_INVALID_HANDLE;
+    for (bgfx::UniformHandle* handle : {&m_uBeams, &m_uBeamHow, &m_uBeamEye})
+    {
+        if (bgfx::isValid(*handle))
+        {
+            bgfx::destroy(*handle);
+        }
+        *handle = BGFX_INVALID_HANDLE;
+    }
+    m_beamProgram = m_shaftProgram = m_stormProgram = m_stormUpProgram = m_stormSmoothProgram = m_stormOnProgram = BGFX_INVALID_HANDLE;
     m_copyProgram = m_composeProgram = m_resolveProgram = BGFX_INVALID_HANDLE;
     for (bgfx::UniformHandle* handle : {&m_uFire, &m_sAirNoise, &m_sStorm, &m_uStormOn, &m_uTaa, &m_uTaaPast, &m_uTaaCarried})
     {
@@ -337,6 +350,9 @@ bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa, in
         m_stormColor = bgfx::createTexture2D(static_cast<uint16_t>((width + 1) / 2), static_cast<uint16_t>((height + 1) / 2), false, 1, bgfx::TextureFormat::RGBA16F,
                                              BGFX_TEXTURE_RT | sampling | BGFX_SAMPLER_POINT);
         m_storm = bgfx::createFrameBuffer(1, &m_stormColor, true);
+        m_stormSmoothColor = bgfx::createTexture2D(static_cast<uint16_t>((width + 1) / 2), static_cast<uint16_t>((height + 1) / 2), false, 1, bgfx::TextureFormat::RGBA16F,
+                                                   BGFX_TEXTURE_RT | sampling | BGFX_SAMPLER_POINT);
+        m_stormSmooth = bgfx::createFrameBuffer(1, &m_stormSmoothColor, true);
         m_stormUpColor = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | sampling);
         m_stormUp = bgfx::createFrameBuffer(1, &m_stormUpColor, true);
         if (bgfx::isValid(m_copyProgram) && bgfx::isValid(m_composeProgram) && bgfx::isValid(m_resolveProgram))
@@ -413,10 +429,23 @@ bgfx::TextureHandle PostProcess::DrawDayShaft(const DayShaft& shaft)
     return DrawInAir(m_shaftProgram, values, {}, shaft.drift);
 }
 
+bool PostProcess::AirShows() const
+{
+    return Active() && bgfx::isValid(m_sceneDepth) && bgfx::isValid(m_storm) && bgfx::isValid(m_stormUp) && bgfx::isValid(m_stormUpProgram) &&
+           bgfx::isValid(m_stormSmoothProgram) && bgfx::isValid(m_stormSmooth) && bgfx::isValid(m_stormOnProgram) && bgfx::isValid(m_beamProgram);
+}
+
+void PostProcess::DrawBeams()
+{
+    if (!m_air.beams.empty())
+    {
+        DrawInAir(m_beamProgram, {}, {}, 0.0f);
+    }
+}
+
 bgfx::TextureHandle PostProcess::DrawInAir(bgfx::ProgramHandle program, const glm::vec4 (&values)[8], const std::array<glm::vec4, 16>& amounts, float rolled)
 {
-    if (!Active() || !bgfx::isValid(m_sceneDepth) || !bgfx::isValid(m_storm) || !bgfx::isValid(m_stormUp) || !bgfx::isValid(program) ||
-        !bgfx::isValid(m_stormUpProgram) || !bgfx::isValid(m_stormOnProgram))
+    if (!AirShows() || !bgfx::isValid(program))
     {
         return BGFX_INVALID_HANDLE;
     }
@@ -446,15 +475,38 @@ bgfx::TextureHandle PostProcess::DrawInAir(bgfx::ProgramHandle program, const gl
     {
         bgfx::setUniform(m_uStorm[i + 1], glm::value_ptr(values[i]));
     }
+    {
+        std::array<glm::vec4, kBeams * 5> beams{};
+        const size_t count = std::min(m_air.beams.size(), kBeams);
+        for (size_t i = 0; i < count; ++i)
+        {
+            const Beam& beam = m_air.beams[i];
+            beams[i * 5] = glm::vec4(beam.at, beam.range);
+            beams[i * 5 + 1] = glm::vec4(beam.light, beam.cosInner);
+            beams[i * 5 + 2] = glm::vec4(beam.way, beam.cosOuter);
+            beams[i * 5 + 3] = glm::vec4(beam.low, beam.size);
+            beams[i * 5 + 4] = glm::vec4(beam.high, 0.0f);
+        }
+        const glm::vec4 how{static_cast<float>(count), m_air.thick, m_air.drift, m_air.water};
+        const glm::vec4 eye{m_air.eye, m_air.waterReach};
+        bgfx::setUniform(m_uBeams, beams.data(), static_cast<uint16_t>(beams.size()));
+        bgfx::setUniform(m_uBeamHow, glm::value_ptr(how));
+        bgfx::setUniform(m_uBeamEye, glm::value_ptr(eye));
+    }
     bgfx::setTexture(5, m_sAirNoise, m_airNoise);
     FullScreen(Renderer::kViewStorm, program, write);
 
-    bgfx::setViewFrameBuffer(Renderer::kViewStorm + 1, m_stormUp);
-    bgfx::setViewRect(Renderer::kViewStorm + 1, 0, 0, static_cast<uint16_t>(m_width), static_cast<uint16_t>(m_height));
-    bgfx::setViewClear(Renderer::kViewStorm + 1, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
-    frame();
-    bgfx::setTexture(0, m_sScene, m_stormColor);
-    FullScreen(Renderer::kViewStorm + 1, m_stormUpProgram, write);
+    const auto after = [&](bgfx::ViewId id, bgfx::FrameBufferHandle into, int width, int height, bgfx::TextureHandle from, bgfx::ProgramHandle with)
+    {
+        bgfx::setViewFrameBuffer(id, into);
+        bgfx::setViewRect(id, 0, 0, static_cast<uint16_t>(width), static_cast<uint16_t>(height));
+        bgfx::setViewClear(id, BGFX_CLEAR_NONE, 0x00000000, 1.0f, 0);
+        frame();
+        bgfx::setTexture(0, m_sScene, from);
+        FullScreen(id, with, write);
+    };
+    after(Renderer::kViewStormSmooth, m_stormSmooth, (m_width + 1) / 2, (m_height + 1) / 2, m_stormColor, m_stormSmoothProgram);
+    after(Renderer::kViewStorm + 1, m_stormUp, m_width, m_height, m_stormSmoothColor, m_stormUpProgram);
 
     bgfx::setUniform(m_uFlip, flip);
     bgfx::setTexture(0, m_sScene, m_stormUpColor);
@@ -466,6 +518,32 @@ bool PostProcess::Gathering() const
 {
     return Active() && m_settings.temporal && bgfx::isValid(m_sceneDepth) && bgfx::isValid(m_solid) && bgfx::isValid(m_composed) && bgfx::isValid(m_gathered[0]) &&
            bgfx::isValid(m_gathered[1]);
+}
+
+PostProcess::Last PostProcess::LastPicture() const
+{
+    Last last;
+    if (!Gathering() || m_gatheredFresh)
+    {
+        return last;
+    }
+    last.picture = m_gatheredColor[static_cast<size_t>(m_gatheredNow)];
+    last.clip = m_wasProjection * m_wasView;
+    last.eye = glm::vec4(m_wasEye, 1.0f);
+    const float a = m_wasProjection[2][2];
+    const float b = m_wasProjection[3][2];
+    last.depth = bgfx::getCaps()->homogeneousDepth ? glm::vec4(b * 0.5f, (1.0f - a) * 0.5f, 0.0f, 0.0f) : glm::vec4(b, -a, 0.0f, 0.0f);
+    last.depth.z = bgfx::getCaps()->originBottomLeft ? 1.0f : 0.0f;
+    last.depth.w = static_cast<float>(m_frame % 8u) * 0.618034f;
+    return last;
+}
+
+PostProcess::Last PostProcess::Carried(Last last) const
+{
+    const glm::dmat3 turned{m_settings.carry};
+    last.clip = glm::mat4(glm::dmat4(last.clip) * glm::dmat4(turned));
+    last.eye = glm::vec4(glm::vec3(glm::transpose(turned) * (glm::dvec3(last.eye) - glm::dvec3(m_settings.carry[3]))), last.eye.w);
+    return last;
 }
 
 glm::vec2 PostProcess::NextJitter()
@@ -512,7 +590,7 @@ void PostProcess::SetAir(bool stormy, bool occlusion)
     }
     bgfx::setTexture(5, m_sAirNoise, m_airNoise);
     // What of the clouds the weather in front of them hides
-    const float stormOn[4] = {stormy ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+    const float stormOn[4] = {stormy ? 1.0f : 0.0f, std::clamp(s.cloudRain, 0.0f, 1.0f), std::clamp(s.skyBanks, 0.0f, 1.0f), std::clamp(s.skyDust, 0.0f, 1.0f)};
     bgfx::setUniform(m_uStormOn, stormOn);
     if (stormy)
     {
@@ -543,7 +621,7 @@ void PostProcess::SetAir(bool stormy, bool occlusion)
         const float light[4] = {s.cloudSunColour.x, s.cloudSunColour.y, s.cloudSunColour.z, s.cloudDrift};
         const float ambient[4] = {s.cloudAmbient.x, s.cloudAmbient.y, s.cloudAmbient.z, s.cloudGround};
         const float at[4] = {s.cloudEye.x, s.cloudEye.y, s.cloudEye.z, std::max(s.cloudFlash, 0.0f)};
-        const float middle[4] = {std::clamp(s.cloudAmount, 0.0f, 1.0f), 0.0f, s.cloudBoltYaw, std::max(s.cloudWorldRadius, 0.0f)};
+        const float middle[4] = {std::clamp(s.cloudAmount, 0.0f, 1.0f), std::clamp(s.cloudStorm, 0.0f, 1.0f), s.cloudBoltYaw, std::max(s.cloudWorldRadius, 0.0f)};
         bgfx::setUniform(m_uCloudSun, sunWay);
         bgfx::setUniform(m_uCloudLight, light);
         bgfx::setUniform(m_uCloudAmbient, ambient);
@@ -585,7 +663,8 @@ bgfx::TextureHandle PostProcess::Gather(const float (&flip)[4], bool stormy, boo
     const glm::dmat4 back = glm::inverse(glm::dmat4(s.projection) * glm::dmat4(turned));
     const glm::dmat4 was = glm::dmat4(m_wasProjection) * glm::dmat4(m_wasView);
     const glm::mat4 past{was * glm::translate(glm::dmat4(1.0), glm::dvec3(s.eye - m_wasEye)) * back};
-    const glm::mat4 carried{was * back};
+    const glm::dvec3 cameFrom = glm::dvec3(s.carry * glm::dvec4(glm::dvec3(s.eye), 1.0)) - glm::dvec3(m_wasEye);
+    const glm::mat4 carried{was * glm::translate(glm::dmat4(1.0), cameFrom) * glm::dmat4(glm::dmat3(s.carry)) * back};
     const auto depthAt = [&](float reach)
     {
         // Nearer than which there is nothing, for none

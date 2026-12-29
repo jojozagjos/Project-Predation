@@ -325,7 +325,7 @@ void Lifts::Build(const std::vector<FacilityMap::Lift>& lifts, Scene& scene, Mes
             Interactable interactable;
             interactable.entity = entity;
             interactable.kind = InteractionKind::Lift;
-            interactable.verb = "Call lift";
+            interactable.verb = "Call elevator";
             interactable.name = "";
             interactable.range = 2.0f;
             interactable.payload = Payload(m_lifts.size(), static_cast<int>(s), true);
@@ -581,13 +581,13 @@ glm::vec3 Lifts::Doorway(size_t lift, int stop) const
 std::string Lifts::StopLabel(const FacilityMap::Lift& def, int stop)
 {
     const int floor = def.lowest + stop - def.ground;
-    return floor == 0 ? std::string("G") : floor < 0 ? "B" + std::to_string(-floor) : std::to_string(floor);
+    return floor < 0 ? "B" + std::to_string(-floor) : std::to_string(floor + 1);
 }
 
 std::string Lifts::StopNameOf(const FacilityMap::Lift& def, int stop)
 {
     const int floor = def.lowest + stop - def.ground;
-    return floor == 0 ? "the ground floor" : floor < 0 ? "basement " + std::to_string(-floor) : "floor " + std::to_string(floor);
+    return floor < 0 ? "basement " + std::to_string(-floor) : "floor " + std::to_string(floor + 1);
 }
 
 std::string Lifts::StopName(size_t lift, int stop) const

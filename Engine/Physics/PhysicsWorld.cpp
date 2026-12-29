@@ -295,6 +295,16 @@ struct PhysicsWorld::Impl
         uint32_t tag = 0;
     };
     uint32_t nextOverlapGroup = 1;
+    // PhysicsWorld::SetWeightless
+    std::vector<std::pair<glm::vec3, glm::vec3>> weightless;
+    std::vector<std::pair<glm::vec3, glm::vec3>> weighted;
+    JPH::BodyIDVector awake;
+    bool Weightless(const glm::vec3& at) const
+    {
+        const auto in = [&](const std::vector<std::pair<glm::vec3, glm::vec3>>& boxes)
+        { return std::any_of(boxes.begin(), boxes.end(), [&](const auto& box) { return glm::all(glm::greaterThanEqual(at, box.first)) && glm::all(glm::lessThanEqual(at, box.second)); }); };
+        return in(weightless) && !in(weighted);
+    }
 
     bool initialized = false;
     Settings settings;
@@ -396,6 +406,23 @@ void PhysicsWorld::Step(float deltaSeconds)
         return;
     }
 
+    if (!impl.weightless.empty())
+    {
+        impl.system->GetActiveBodies(JPH::EBodyType::RigidBody, impl.awake);
+        JPH::BodyInterface& bodies = impl.system->GetBodyInterface();
+        for (const JPH::BodyID& body : impl.awake)
+        {
+            if (bodies.GetMotionType(body) != JPH::EMotionType::Dynamic)
+            {
+                continue;
+            }
+            const float wanted = impl.Weightless(FromJoltR(bodies.GetCenterOfMassPosition(body))) ? 0.0f : 1.0f;
+            if (bodies.GetGravityFactor(body) != wanted)
+            {
+                bodies.SetGravityFactor(body, wanted);
+            }
+        }
+    }
     const auto start = std::chrono::steady_clock::now();
     const JPH::EPhysicsUpdateError error = impl.system->Update(
         deltaSeconds, impl.settings.collisionSteps, impl.tempAllocator.get(), impl.jobSystem.get());
@@ -1364,6 +1391,60 @@ void PhysicsWorld::DebugDraw(class DebugDraw& draw) const
 const PhysicsWorld::Stats& PhysicsWorld::GetStats() const
 {
     return m_impl->stats;
+}
+
+void PhysicsWorld::Stir(const glm::vec3& low, const glm::vec3& high, float drift)
+{
+    if (!m_impl->initialized)
+    {
+        return;
+    }
+    JPH::BodyInterface& bodies = m_impl->system->GetBodyInterface();
+    for (const auto& [id, record] : m_impl->records)
+    {
+        const JPH::BodyID body(id);
+        if (record.motion != BodyMotion::Dynamic || !bodies.IsAdded(body) || bodies.GetMotionType(body) != JPH::EMotionType::Dynamic)
+        {
+            continue;
+        }
+        const glm::vec3 at = FromJoltR(bodies.GetPosition(body));
+        if (glm::any(glm::lessThan(at, low)) || glm::any(glm::greaterThan(at, high)))
+        {
+            continue;
+        }
+        bodies.ActivateBody(body);
+        if (drift > 0.0f)
+        {
+            const uint32_t roll = id * 2654435761u;
+            const auto way = [&](int shift) { return static_cast<float>((roll >> shift) & 0xFFu) / 127.5f - 1.0f; };
+            bodies.AddLinearAndAngularVelocity(body, ToJolt(glm::vec3(way(0), 0.6f + 0.4f * way(8), way(16)) * drift), ToJolt(glm::vec3(way(4), way(12), way(20)) * drift * 2.0f));
+        }
+    }
+}
+
+void PhysicsWorld::SetWeightless(std::vector<std::pair<glm::vec3, glm::vec3>> boxes, std::vector<std::pair<glm::vec3, glm::vec3>> except)
+{
+    Impl& impl = *m_impl;
+    if (!impl.initialized || (boxes == impl.weightless && except == impl.weighted))
+    {
+        return;
+    }
+    impl.weightless = std::move(boxes);
+    impl.weighted = std::move(except);
+    JPH::BodyInterface& bodies = impl.system->GetBodyInterface();
+    for (const auto& [id, record] : impl.records)
+    {
+        const JPH::BodyID body(id);
+        if (record.motion == BodyMotion::Dynamic && bodies.IsAdded(body) && bodies.GetMotionType(body) == JPH::EMotionType::Dynamic)
+        {
+            const float wanted = impl.Weightless(FromJoltR(bodies.GetCenterOfMassPosition(body))) ? 0.0f : 1.0f;
+            if (bodies.GetGravityFactor(body) != wanted)
+            {
+                bodies.SetGravityFactor(body, wanted);
+                bodies.ActivateBody(body);
+            }
+        }
+    }
 }
 
 void PhysicsWorld::SetGravity(const glm::vec3& gravity)

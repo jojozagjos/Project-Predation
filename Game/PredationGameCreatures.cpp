@@ -1277,7 +1277,7 @@ void PredationGame::UpdateCreatures(float dt)
         {
             const double now = m_campaign.clock;
             const GroundMarks::Mark* mark = m_groundMarks.Newest({near.x, near.z}, 6.0f, now - within,
-                                                                   [this, player](const GroundMarks::Mark& each) { return each.owner == player && GroundMarks::Fresh(each, m_groundAge) > 0.25f; });
+                                                                   [this, player](const GroundMarks::Mark& each) { return each.owner == player && m_groundMarks.Fresh(each, m_groundAge) > 0.25f; });
             if (mark == nullptr)
             {
                 return false;

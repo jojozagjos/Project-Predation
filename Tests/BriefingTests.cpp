@@ -3,6 +3,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 using namespace pred;
 
 namespace
@@ -83,4 +85,24 @@ TEST_CASE("A briefing is laid out as long as what is said takes, recorded yet or
     const BriefingTimeline slow = BuildBriefing(script, facts, [](const std::string& clip) { return clip == "Briefing/Words/kepler" ? 9.0f : -1.0f; });
     CHECK(slow.parts[1].to - slow.parts[1].from > 9.0f);
     CHECK(slow.parts[0].to - slow.parts[0].from == Catch::Approx(silent.parts[0].to - silent.parts[0].from));
+}
+
+TEST_CASE("A briefing for a station has no slide of a world or of its weather", "[briefing][station]")
+{
+    const BriefingScript script = BriefingScript::Default();
+    BriefingFacts facts;
+    facts.title.catalogue = "KEPLER";
+    const auto shows = [&](const char* what)
+    {
+        const BriefingTimeline timeline = BuildBriefing(script, facts, {});
+        return std::any_of(timeline.parts.begin(), timeline.parts.end(), [&](const BriefingTimeline::Part& part) { return part.show == what; });
+    };
+    CHECK(shows("planet"));
+    CHECK(shows("conditions"));
+    facts.space = true;
+    CHECK_FALSE(shows("planet"));
+    CHECK_FALSE(shows("conditions"));
+    CHECK(shows("site"));
+    CHECK(shows("map"));
+    CHECK(shows("objective"));
 }

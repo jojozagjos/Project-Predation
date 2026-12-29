@@ -812,8 +812,8 @@ void PredationGame::UpdateAmbience(float dt)
         }
     }
     const float outside = (1.0f - shut) + (0.05f + 0.07f * roofOver) * shut;
-    const bool airless = m_map == MapChoice::Facility && m_facility.Built() && !PlaceConditions(m_facility.Plan().sky.fogEnd).air;
-    const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed)) || (airless && under < 0.5f) ? 0.0f : 1.0f;
+    const bool airless = m_map == MapChoice::Facility && m_facility.Built() && (m_facility.Plan().InSpace() || !PlaceConditions(m_facility.Plan().sky.fogEnd).air);
+    const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed && !m_groundStation)) || (airless && under < 0.5f) ? 0.0f : 1.0f;
     const bool brokenOpen = airless && (m_facility.InRuin(m_renderEye) || (m_openAir > 0.05f && m_airRushes.empty()));
     m_earInVacuum = air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen) && !riding;
     audio.SetVacuum(inGame > 0.5f ? (m_earInVacuum ? 1.0f : airless ? AirlockEmptied(m_renderEye) : 0.0f) : 0.0f);
@@ -837,10 +837,11 @@ void PredationGame::UpdateAmbience(float dt)
         m_zoneShore * ((1.0f - under) + 0.1f * under) * air * dulled,         // water lapping at the shore
         m_zoneFlood * dulled,
         m_underwater,                                                         // under water
+        m_earInVacuum ? 1.0f : 0.0f,                                          // the air going round in the suit
     };
     // Muffled under a roof or a hull
     const float muffled = std::clamp(shut * 0.92f + m_zoneTight * 0.05f, 0.0f, 0.97f);
-    const float occlusion[kAmbienceLoops] = {0.0f, 0.0f, muffled, 0.0f, muffled, muffled, 0.15f, 0.1f, muffled, muffled, muffled, muffled, 0.0f, 0.0f};
+    const float occlusion[kAmbienceLoops] = {0.0f, 0.0f, muffled, 0.0f, muffled, muffled, 0.15f, 0.1f, muffled, muffled, muffled, muffled, 0.0f, 0.0f, 0.0f};
     const float ease = 1.0f - std::exp(-1.6f * dt);
     for (int i = 0; i < kAmbienceLoops; ++i)
     {
@@ -870,6 +871,7 @@ void PredationGame::UpdateAmbience(float dt)
             desc.loop = true;
             desc.positioned = false;
             desc.gain = 0.0f;
+            desc.helmet = i == kAmbienceLoops - 1;
             loop.voice = audio.Play(desc);
         }
         if (loop.voice != kInvalidVoice)

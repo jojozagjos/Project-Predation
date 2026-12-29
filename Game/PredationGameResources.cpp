@@ -59,6 +59,10 @@ void PredationGame::BuildDeposits()
         return;
     }
     const SiteMap::Look& look = m_facility.GetLook();
+    if (m_facility.Plan().InSpace())
+    {
+        return;
+    }
     m_deposits = m_resourceRules.Place(m_facility.Plan(), m_facility.Seed(), look.biome, m_missionPlan.markers);
     if (m_deposits.empty())
     {

@@ -1709,7 +1709,16 @@ void EngineBell(Works& w, const glm::vec3& at, float tip, float turn, float radi
         const float k = radius * 0.03f;
         w.Mesh(Finish::Steel, Lathe({{r, y - k}, {r + k * 1.6f, y - k * 0.6f}, {r + k * 1.6f, y + k * 0.6f}, {r, y + k}, {r, y - k}}, glm::vec3(0.0f), 0.0f, 28), place, false);
     }
-    w.Mesh(Finish::Rust, Lathe({{radius * 0.42f, -radius * 0.42f}, {radius * 0.42f, -radius * 0.1f}, {radius * 0.3f, 0.02f}}, glm::vec3(0.0f), 0.0f, 20), place, true);
+    w.Mesh(Finish::Rust, Lathe({{radius * 0.42f, -radius * 0.42f}, {radius * 0.42f, -radius * 0.1f}, {radius * 0.3f, 0.02f}}, glm::vec3(0.0f), radius * 0.03f, 20), place, true);
+    // The plate its fuel came in through, closing the throat
+    w.Mesh(Finish::Steel, Lathe({{0.0f, -radius * 0.3f}, {radius * 0.4f, -radius * 0.3f}, {radius * 0.4f, -radius * 0.24f}, {0.0f, -radius * 0.24f}}, glm::vec3(0.0f), 0.0f, 20), place, false);
+    for (int i = 0; i < 9; ++i)
+    {
+        const float a = kTau * static_cast<float>(i) / 8.0f;
+        const float out = i == 8 ? 0.0f : radius * 0.24f;
+        const glm::vec3 port{out * std::sin(a), -radius * 0.32f, out * std::cos(a)};
+        w.Mesh(Finish::DarkSteel, Lathe({{0.0f, -0.04f}, {radius * 0.06f, -0.04f}, {radius * 0.06f, 0.04f}, {0.0f, 0.04f}}, port, 0.0f, 10), place, false);
+    }
 }
 
 void HullPiece(Works& w, const glm::vec3& at, float turn, float radius, float length, float open, const glm::vec3& paint)

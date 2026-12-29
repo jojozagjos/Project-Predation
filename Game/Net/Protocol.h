@@ -15,7 +15,7 @@ namespace pred
 // The wire format
 
 // Bumped whenever the wire changes shape
-inline constexpr uint16_t kProtocolVersion = 91;
+inline constexpr uint16_t kProtocolVersion = 92;
 // How many bits name a message type
 inline constexpr uint32_t kMessageTypeBits = 5;
 inline constexpr uint8_t kMaxPlayers = 4;
@@ -575,6 +575,7 @@ struct PlayerSnapshot
     uint8_t ladder = 0;
     // Swimming: drawn lying forward in the water, stroking (PlayerBody)
     bool swimming = false;
+    bool jetting = false; // afloat, on its suit's jets
     float mantlePhase = 0.0f;
     glm::vec3 mantleEdge{0.0f};
 

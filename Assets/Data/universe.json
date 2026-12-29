@@ -190,8 +190,20 @@
      "category": "wreck", "read": "Wreckage on the ground."},
     {"id": "signal", "name": "Signal source", "designations": ["SIGNAL SOURCE"],
      "category": "signal", "read": "A transmitter on the ground, still sending.",
-     "read_other": "A transmitter on the ground, its signal failing."}
+     "read_other": "A transmitter on the ground, its signal failing."},
+    {"id": "hulk", "name": "Abandoned station", "weight": 0, "charted": true, "space": true, "chance": 0.55, "chance_settled": 0.8, "at_home": 2, "near_planet": 0.5,
+     "designations": ["TRANSFER STATION", "WAY STATION", "FREIGHT PLATFORM"], "category": "station",
+     "read": "Station. Running, nobody aboard.", "read_other": "Station. No power, no air, no gravity."},
+    {"id": "drifter", "name": "Abandoned ship", "weight": 0, "charted": true, "space": true, "chance": 0.45, "chance_settled": 0.55, "at_home": 1, "near_planet": 0.25,
+     "designations": ["ABANDONED SHIP"], "category": "drifter",
+     "read": "Ship. Running, no answer.", "read_other": "Ship. No power, no air, no gravity."},
+    {"id": "freighter", "name": "Abandoned freighter", "weight": 0, "charted": true, "space": true, "chance": 0.12, "chance_settled": 0.15, "near_planet": 0.15,
+     "designations": ["ABANDONED FREIGHTER"], "category": "drifter",
+     "read": "Freighter. Running, no answer.", "read_other": "Freighter. No power, no air, no gravity."},
+    {"id": "port", "name": "Station", "weight": 0, "charted": true, "space": true, "ship": true, "chance": 0.22, "chance_settled": 0.4, "at_home": 1, "near_planet": 0.5,
+     "designations": ["STATION", "TRADE STATION", "ORBITAL YARD"], "category": "port"}
   ],
+  "_space": "Regions with space are places of their own out in a system: chance is how likely a system has one, chance_settled one with an outpost (a second and a third each less likely), at_home how many the home system always has, near_planet how many keep by a planet and not alone.",
 
   "_owners": "Who runs an outpost, one picked by weight for each system's outpost (Kestrel is always CIRRA's). name: what it is called; map: what the map says runs it ({operator} is the outpost's operator number); mark: CIRRA's mark on it; standard: CIRRA's standard outpost, its paint, walls and fence the same everywhere; operator: a neutral operator number on its signs; abandoned: nobody there; lit: how many of its lamps work; signs: what its buildings are called; uses: how often each kind of building or yard is put along its street.",
   "owners": [

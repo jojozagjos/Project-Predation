@@ -44,7 +44,7 @@
           "only_when_feed_cut": true,
           "not_at_pulled_rack": true,
           "text": "Switch the building to standby power.",
-          "hint": "It is a grey cabinet outside, next to one of the doors.",
+          "hint": "It is a gray cabinet outside, next to one of the doors.",
           "learnt_at_terminal": true
         },
         {
@@ -179,7 +179,7 @@
           "kind": "route",
           "only_when_feed_cut": true,
           "text": "Switch the building to standby power.",
-          "hint": "It is a grey cabinet outside, next to one of the doors."
+          "hint": "It is a gray cabinet outside, next to one of the doors."
         },
         {
           "id": "repair",
@@ -332,7 +332,7 @@
           "kind": "route",
           "only_when_feed_cut": true,
           "text": "Switch the building to standby power.",
-          "hint": "It is a grey cabinet outside, next to one of the doors.",
+          "hint": "It is a gray cabinet outside, next to one of the doors.",
           "learnt_at_terminal": true
         },
         {

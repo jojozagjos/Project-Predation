@@ -314,9 +314,7 @@ std::shared_ptr<ModelAsset> Load(const std::string& name)
 
 // One standing in the world
 
-namespace
-{
-bool SameMaterial(const Material& a, const Material& b)
+bool Vehicles::SameMaterial(const Material& a, const Material& b)
 {
     return a.baseColor == b.baseColor && a.metallic == b.metallic && a.roughness == b.roughness && a.emissive == b.emissive && a.cutout == b.cutout && a.cover == b.cover && a.weathering == b.weathering &&
            a.emissiveTextured == b.emissiveTextured && a.reflectivity == b.reflectivity && a.baseColorTexture == b.baseColorTexture &&
@@ -325,8 +323,7 @@ bool SameMaterial(const Material& a, const Material& b)
            a.steepColorTexture == b.steepColorTexture && a.steepScale == b.steepScale && a.organic == b.organic;
 }
 
-// A part's material, in a colour
-Material MaterialOf(const ModelPart& part, const glm::vec3& colour)
+Material Vehicles::MaterialOf(const ModelPart& part, const glm::vec3& colour)
 {
     Material material = Material::Diffuse(colour, part.roughness);
     material.metallic = part.metallic;
@@ -345,6 +342,11 @@ Material MaterialOf(const ModelPart& part, const glm::vec3& colour)
     }
     return material;
 }
+
+namespace
+{
+using Vehicles::MaterialOf;
+using Vehicles::SameMaterial;
 
 glm::mat4 Matrix(const CinePose& pose)
 {
@@ -498,7 +500,7 @@ bool VehicleProp::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics
     }
     for (size_t i = 0; i < gathered.size(); ++i)
     {
-        const MeshHandle mesh = meshes.Upload(gathered[i].mesh, "vehicle_" + m_model->name + "_merged#" + std::to_string(i));
+        const MeshHandle mesh = meshes.Upload(gathered[i].mesh, "vehicle_" + prefix + m_model->name + "_merged#" + std::to_string(i));
         m_parts.push_back(scene.CreateMeshEntity(prefix + "merged", Transform{}, mesh, gathered[i].material));
         if (MeshRenderer* renderer = scene.GetMeshRenderer(m_parts.back()))
         {
@@ -711,6 +713,29 @@ void VehicleProp::SetHidden(Scene& scene, bool hidden)
     Show(scene, m_shown);
 }
 
+void VehicleProp::SetHeld(Scene& scene, bool held)
+{
+    for (const Entity part : m_parts)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->held = held;
+        }
+    }
+}
+
+void VehicleProp::SetSkyShade(Scene& scene, const glm::vec3& about, float width)
+{
+    for (const Entity part : m_parts)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->skyAbout = about;
+            renderer->skyWidth = width;
+        }
+    }
+}
+
 Entity VehicleProp::Part(const std::string& name) const
 {
     if (m_model == nullptr || m_merged)
@@ -813,13 +838,16 @@ void VehicleProp::SetWeathering(Scene& scene, float weathering)
     }
 }
 
-void VehicleProp::SetRushing(Scene& scene, float rushing)
+void VehicleProp::SetSliding(Scene& scene, const glm::vec3& slid, const glm::vec3& slides)
 {
     for (const Entity part : m_parts)
     {
         if (MeshRenderer* renderer = scene.GetMeshRenderer(part); renderer != nullptr && renderer->material.glass > 0.0f)
         {
-            renderer->material.rushing = rushing;
+            const Transform* place = scene.GetTransform(part);
+            const glm::quat own = place != nullptr ? glm::inverse(place->rotation) * m_shown.rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            renderer->material.slid = own * slid;
+            renderer->material.slides = own * slides;
         }
     }
 }

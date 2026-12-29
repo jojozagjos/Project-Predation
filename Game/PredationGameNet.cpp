@@ -852,7 +852,7 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
         {
             if (SoundKey(entry.first) == event.item)
             {
-                if (entry.first == "ship_new" && event.index < std::size(kShipKinds))
+                if (entry.first.starts_with("ship_new") && event.index < std::size(kShipKinds))
                 {
                     // Which ship, should the campaign not have been read yet
                     m_campaign.ship = kShipKinds[event.index].id;
@@ -982,7 +982,8 @@ void PredationGame::ApplyWorldEvent(const WorldEventMessage& event)
             RespawnLocalPlayer(event.position);
             if (m_joinVeil < 0.0f)
             {
-                m_joinVeil = 1.0f;
+                // The line run out first
+                m_joinVeil = -1.0e-3f;
             }
         }
         break;
@@ -1212,10 +1213,16 @@ void PredationGame::StartTheGame()
     m_app->BetweenFrames(
         [this]
         {
-            m_app->SetLoadingPlace(PlaceToLoad());
+            const LoadingPlace place = PlaceToLoad();
+            if (m_campaignOpen)
+            {
+                place.Write(LastLoadingPlace());
+            }
+            m_app->SetLoadingPlace(place);
+            m_app->StartLoading(!m_campaignOpen ? "world" : m_campaign.landed ? "campaign_landed" : "campaign_orbit");
             m_app->ShowLoading("Loading", 0.0f);
             StartTheGameNow();
-            m_app->ShowLoading("Loading", 1.0f);
+            m_app->CarryLoadingOn();
         });
 }
 
@@ -1589,6 +1596,8 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         }
         avatar->state.mantling = remote.mantling;
         avatar->state.swimming = remote.swimming;
+        avatar->state.jetting = remote.jetting;
+        avatar->state.floating = remote.swimming && m_swimWater.weightless && m_swimWater.weightless(remote.position);
         // On a ladder
         const std::vector<Ladder>& ladders = m_ladders;
         avatar->state.climbing = remote.climbing && remote.ladder < ladders.size();

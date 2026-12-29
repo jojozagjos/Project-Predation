@@ -17,6 +17,9 @@ struct CampaignSlot
     std::string name;
     double played = 0.0;
     int64_t credits = 0;
+    std::string ship; // its kind
+    int jobs = 0;     // finished, and all there have been
+    int jobsTried = 0;
     int64_t savedAt = 0; // seconds since 1970, of its newest save
     bool newestIsAutosave = false;
     uint64_t universeSeed = 0;

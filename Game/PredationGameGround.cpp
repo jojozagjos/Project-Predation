@@ -97,6 +97,7 @@ PredationGame::Soft PredationGame::SoftAt(const glm::vec3& at) const
     if (const float lies = (m_coverSnowy ? kInSnow : kInSand) * std::min(m_surfaceSnow, 1.0f); m_surfaceSnow > 0.15f && lies > soft.depth)
     {
         soft.depth = lies;
+        soft.fallen = std::min(m_surfaceSnow, 1.0f);
         m_coverSnowy ? snow() : sand();
     }
     soft.lasts = kFillsIn;
@@ -796,7 +797,8 @@ void PredationGame::PressOldSteps(float dt)
         mark.way = turned(soles[side].way);
         mark.depth = std::min(under[i].depth * hard, GroundMarks::kDeepest);
         // Some while ago, and slow to go
-        mark.lasts = under[i].lasts * 4.0;
+        under[i].Give(mark);
+        mark.lasts *= 4.0;
         mark.made = m_groundAge - mark.lasts * static_cast<double>(0.1f + 0.35f * Random01());
         mark.when = -1.0e9;
         m_groundMarks.Leave(mark);
@@ -864,6 +866,7 @@ void PredationGame::UpdateGroundMarks(float dt)
         PressCrawling(avatar->id, avatar->state);
     }
     SceneRenderer& renderer = m_app->GetSceneRenderer();
+    m_groundMarks.SetFallen(look.biome == "frozen" ? 1.0f : m_surfaceSnow);
     m_groundMarks.Update(m_renderEye, m_groundAge, [&renderer](int x, int y, const uint16_t* texels)
                          { renderer.UpdateGroundMap(GroundMarks::kSize, x, y, GroundMarks::kTile, texels); });
     environment.marked = m_groundMarks.Any();

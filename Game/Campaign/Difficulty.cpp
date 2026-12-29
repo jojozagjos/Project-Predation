@@ -17,6 +17,9 @@ int Rate(const Inputs& inputs)
         case SitePlan::SiteKind::Facility: score = 1.4f; break;
         case SitePlan::SiteKind::Wreck: score = 1.6f; break;
         case SitePlan::SiteKind::Station: score = 1.8f; break;
+        case SitePlan::SiteKind::Drifter: score = 1.0f; break;
+        case SitePlan::SiteKind::Hulk: score = 1.7f; break;
+        case SitePlan::SiteKind::Freighter: score = 1.9f; break;
         }
     }
     score += inputs.charted ? 0.0f : 0.5f;

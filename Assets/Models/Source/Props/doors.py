@@ -283,8 +283,8 @@ def door_shutter():
     outline = []
     for k in range(n):
         y = 0.1 + k * pitch
-        outline += [(-0.012, y), (-0.026, y + pitch * 0.22), (-0.03, y + pitch * 0.5), (-0.026, y + pitch * 0.78)]
-    outline.append((-0.012, h))
+        outline += [(-0.018, y), (-0.027, y + pitch * 0.09), (-0.028, y + pitch * 0.5), (-0.027, y + pitch * 0.91)]
+    outline.append((-0.018, h))
     back = [(-z - 0.0, y) for z, y in reversed(outline)]
     p.prism("Enamel", outline + back, "x", -w / 2, w / 2, 0, tint=(0.52, 0.56, 0.54))
     p.box("DarkSteel", (-w / 2, 0.0, -0.04), (w / 2, 0.11, 0.04), 0.008, 2)

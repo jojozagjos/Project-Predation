@@ -76,7 +76,11 @@ public:
             {
                 renderer->castsShadow = batch.shadows;
                 renderer->levelGeometry = batch.shadows;
-                renderer->blocksSky = batch.blocksSky;
+                renderer->blocksSky = batch.blocksSky && batch.shade != Shade::Coarse;
+                renderer->castsNearShadow = batch.shade != Shade::Coarse;
+                renderer->castsWideShadow = batch.shade != Shade::Fine;
+                renderer->castsFarShadow = batch.shade == Shade::All;
+                renderer->hiddenFromCamera = batch.shade == Shade::Coarse;
                 renderer->drawDistance = batch.drawDistance;
                 renderer->outdoorDistance = batch.outdoorDistance;
             }
@@ -98,6 +102,14 @@ public:
 
     // Whether what is added from here on casts shadows and counts as the level's own geometry
     void SetShadows(bool cast) { m_shadows = cast; }
+    // Something too fine for the sun's wider maps, or what stands in for it in them, unseen
+    enum class Shade : uint8_t
+    {
+        All,
+        Fine,
+        Coarse
+    };
+    void SetShade(Shade shade) { m_shade = shade; }
     // Whether it counts as a roof over what is under it
     void SetBlocksSky(bool blocks) { m_blocksSky = blocks; }
     // What boxes are painted, up to so high over each floor (floors `storey` apart, the first at `floor`), and the line over it, dark along the foot; high 0: none
@@ -359,6 +371,7 @@ private:
         float cellSize = 0.0f;
         MeshData mesh;
         bool shadows = true;
+        Shade shade = Shade::All;
         bool blocksSky = true;
         float drawDistance = 0.0f;
         float outdoorDistance = 0.0f;
@@ -382,12 +395,12 @@ private:
                               static_cast<int>(std::floor(at.z / m_batchCell))};
         const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cell.x)) * 0x9E3779B97F4A7C15ull) ^
                              (static_cast<uint64_t>(static_cast<uint32_t>(cell.y)) * 0xBF58476D1CE4E5B9ull) ^
-                             (static_cast<uint64_t>(static_cast<uint32_t>(cell.z)) * 0x94D049BB133111EBull) ^ (m_shadows ? 1ull : 0ull) ^ (m_blocksSky ? 2ull : 0ull);
+                             (static_cast<uint64_t>(static_cast<uint32_t>(cell.z)) * 0x94D049BB133111EBull) ^ (m_shadows ? 1ull : 0ull) ^ (m_blocksSky ? 2ull : 0ull) ^ (static_cast<uint64_t>(m_shade) << 2);
         std::vector<size_t>& here = m_batchIndex[key];
         for (const size_t index : here)
         {
             Batch& batch = m_batches[index];
-            if (batch.cell == cell && batch.cellSize == m_batchCell && batch.shadows == m_shadows && batch.blocksSky == m_blocksSky &&
+            if (batch.cell == cell && batch.cellSize == m_batchCell && batch.shadows == m_shadows && batch.shade == m_shade && batch.blocksSky == m_blocksSky &&
                 batch.drawDistance == m_drawDistance && batch.outdoorDistance == m_outdoorDistance && SameMaterial(batch.material, material))
             {
                 batch.mesh.Append(data, transform);
@@ -400,6 +413,7 @@ private:
         batch.cell = cell;
         batch.cellSize = m_batchCell;
         batch.shadows = m_shadows;
+        batch.shade = m_shade;
         batch.blocksSky = m_blocksSky;
         batch.drawDistance = m_drawDistance;
         batch.outdoorDistance = m_outdoorDistance;
@@ -462,6 +476,7 @@ private:
     Paint m_paint;
     uint32_t m_overlapGroup = 0;
     bool m_shadows = true;
+    Shade m_shade = Shade::All;
     bool m_blocksSky = true;
     float m_drawDistance = 0.0f;
     float m_outdoorDistance = 0.0f;

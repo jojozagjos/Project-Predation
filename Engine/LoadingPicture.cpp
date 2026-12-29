@@ -17,6 +17,8 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
+#include <system_error>
 
 namespace pred
 {
@@ -86,7 +88,49 @@ void Glow(ImDrawList* draw, const ImVec2& at, float radius, const glm::vec3& col
         }
     }
 }
+// Every number of how a place looks, in turn
+template <typename Place, typename Each>
+void EachNumber(Place& place, const Each& each)
+{
+    auto& look = place.look;
+    for (auto* colour : {&look.groundA, &look.groundB, &look.ocean, &look.cloudColor, &look.airColor, &look.ringColor, &place.starColor})
+    {
+        each(colour->x);
+        each(colour->y);
+        each(colour->z);
+    }
+    for (auto* number : {&look.oceanAmount, &look.ice, &look.clouds, &look.storms, &look.air, &look.airHeight, &look.seed, &look.rings.x, &look.rings.y})
+    {
+        each(*number);
+    }
+}
 } // namespace
+
+bool LoadingPlace::Read(const std::filesystem::path& file)
+{
+    std::ifstream in(file);
+    LoadingPlace read = *this;
+    int gas = 0;
+    in >> gas;
+    EachNumber(read, [&in](float& number) { in >> number; });
+    if (!in)
+    {
+        return false;
+    }
+    read.look.gas = gas != 0;
+    *this = read;
+    return true;
+}
+
+void LoadingPlace::Write(const std::filesystem::path& file) const
+{
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::trunc);
+    out.precision(9);
+    out << (look.gas ? 1 : 0);
+    EachNumber(*this, [&out](const float& number) { out << ' ' << number; });
+}
 
 void LoadingPicture::Set(LoadingPlace place)
 {
@@ -181,6 +225,7 @@ void LoadingPicture::Draw(Renderer& renderer, ShaderLibrary& shaders, ImDrawList
         bgfx::setViewClear(id, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x020304ff, 1.0f, 0);
         bgfx::touch(id);
         m_planet.NewFrame();
+        m_planet.SetAtOnce(true);
         m_planet.SetCamera(eye, 1.35f, static_cast<float>(m_height) / kFieldOfView);
         m_planet.SetOutput(false, BGFX_STATE_DEPTH_TEST_LESS);
         glm::mat4 model = glm::rotate(glm::mat4(1.0f), 0.9f, glm::vec3(1.0f, 0.0f, 0.25f));

@@ -3,6 +3,7 @@ $input v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_loc
 #include <bgfx_shader.sh>
 #include "planet/far_land.sh"
 #include "post/cloud_deck.sh"
+#include "post/glass_rain.sh"
 
 SAMPLER2D(s_baseColor, 0);     // multiplied into the albedo
 SAMPLER2D(s_normalMap, 10);    // a surface set's normal map (OpenGL style)
@@ -28,6 +29,7 @@ uniform vec4 u_ambientGround;   // rgb = bounce from below
 uniform vec4 u_fogColor;
 uniform vec4 u_mist;
 // A room shut off from outside: its low and high corners, w of the first how far it is shut
+uniform vec4 u_ownBuilding; // the building the eye is in: x and z from, and to
 uniform vec4 u_shutRoom[2];
 uniform vec4 u_fogFrom;
 uniform vec4 u_deck;            // the cloud deck over the place (cloud_deck.sh)
@@ -43,7 +45,7 @@ uniform vec4 u_shelter;
 uniform vec4 u_marks[3];
 uniform vec4 u_groundParams;    // x = 1 with anything pressed into the ground
 uniform vec4 u_cameraPosition;
-uniform vec4 u_output;          // zw = one over the picture's size
+uniform vec4 u_output;          // y = 1 with the picture behind glass in s_blendColor for it, zw = one over the picture's size
 uniform mat4 u_thing;           // how the thing lies, where a surface is laid on the thing itself
 uniform vec4 u_grade;
 
@@ -85,87 +87,6 @@ float SurfacePatches(vec2 p)
 	float c = SurfaceHash(i + vec2(0.0, 1.0));
 	float d = SurfaceHash(i + vec2(1.0, 1.0));
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-// Beads of water in squares: xy where in one, z how much of one is here
-vec3 GlassBeads(vec2 cell, float pixel, float many, float least, float most, float time)
-{
-	vec2 id = mod(floor(cell), 512.0);
-	// Each lands, grows and is gone again, another somewhere else after it
-	float own = SurfaceHash(id + vec2(17.0, 5.0));
-	float turn = time * mix(0.09, 0.2, own) + own * 61.0;
-	float age = fract(turn);
-	// Without a sine, which goes to pieces on a site's large coordinates
-	vec4 h = fract((id + mod(floor(turn), 97.0) * vec2(3.0, 7.0)).xyxy * vec4(0.1031, 0.1030, 0.0973, 0.1099));
-	h += dot(h, h.wzxy + vec4_splat(33.33));
-	h = fract((h.xxyz + h.yzzw) * h.zywx);
-	float size = mix(least, most, h.z * h.z) * smoothstep(0.0, 0.05, age) * mix(0.75, 1.0, age) * (1.0 - smoothstep(0.9, 1.0, age));
-	// Kept inside its square, a large one hanging lower and longer
-	vec2 d = fract(cell) - 0.5 - (h.xy - 0.5) * (1.0 - 2.6 * size);
-	float hang = h.z * h.z * 0.45;
-	d.y *= d.y > 0.0 ? 1.0 - hang * 0.8 : 1.0 - hang * 0.2;
-	d.x *= 1.0 + hang * 0.3 + 0.25 * (h.x - 0.5);
-	float soft = clamp(pixel, size * 0.12, 0.3);
-	return vec3(d / max(size, 0.004), (1.0 - smoothstep(size - soft, size + soft, length(d))) * step(1.0 - many, h.w) * step(0.004, size));
-}
-
-// Rain on a pane, in metres across it and up it: xy where in a drop, z how much of one is here
-vec3 GlassRain(vec2 at, float rain, float time)
-{
-	float pixel = max(length(fwidth(at)), 1.0e-5);
-	// Beads standing on it, more of them the wetter it is
-	vec3 water = GlassBeads(at * 27.0 + vec2(3.7, 1.9), pixel * 27.0, rain * 0.5, 0.08, 0.2, time);
-	water.z *= 0.8;
-	vec3 large = GlassBeads(at * 11.0, pixel * 11.0, rain * 0.6, 0.07, 0.22, time);
-	water = large.z > water.z ? large : water;
-	// Runs down it, each line its own pace and only ever down
-	float lane = floor(at.x * 9.0);
-	float hl = fract(sin(lane * 91.7) * 43758.5453);
-	if (hl > 0.6 && rain > 0.3)
-	{
-		float along = fract(hl * 5.0 - at.y * 0.8 - time * (0.08 + 0.2 * hl));
-		float x = (fract(at.x * 9.0) - 0.5 - 0.1 * sin(at.y * 11.0 + hl * 40.0)) / 9.0;
-		float r = 0.0045;
-		// Its foot, and the wet line it leaves thinning up behind it
-		float up = (1.0 - along) / 0.8;
-		float wide = r * mix(1.0, 0.25, smoothstep(0.0, 0.03, up)) * (1.0 - smoothstep(0.05, 0.26, up));
-		float run = (1.0 - smoothstep(wide - pixel * 0.5, wide + pixel * 0.5, abs(x))) * step(0.0005, wide) * smoothstep(0.3, 0.6, rain);
-		float foot = 1.0 - smoothstep(r - pixel * 0.5, r + pixel * 0.5, length(vec2(x, up - r)));
-		water = mix(water, vec3(clamp(x / r, -1.0, 1.0), 0.0, 1.0), run * 0.35);
-		water = mix(water, vec3(vec2(x, up - r) / r, 1.0), foot * smoothstep(0.3, 0.6, rain));
-	}
-	// Too far off to tell one bead from the next
-	water.z *= 1.0 - smoothstep(0.006, 0.03, pixel);
-	return water;
-}
-
-// Rain driven back over a pane going fast: x the way it is driven, y across that, in metres
-vec3 GlassDriven(vec2 at, float rain, float time)
-{
-	float pixel = max(length(fwidth(at)), 1.0e-5);
-	vec3 water = vec3_splat(0.0);
-	for (int i = 0; i < 2; ++i)
-	{
-		float many = i == 0 ? 34.0 : 61.0;
-		float lane = floor(at.y * many);
-		float h = SurfaceHash(vec2(mod(lane, 512.0), 3.0 + float(i) * 9.0));
-		float g = fract(h * 37.7);
-		// Each lane its own pace and spacing, in fits and starts
-		float along = at.x * mix(1.6, 2.6, g) - time * mix(1.4, 3.2, h) - 0.12 * sin(time * mix(3.0, 7.0, g) + h * 40.0) + h * 17.0;
-		float id = floor(along);
-		float here = SurfaceHash(vec2(mod(id, 512.0), mod(lane, 512.0) + float(i) * 31.0));
-		float f = fract(along);
-		float r = mix(0.0016, 0.0034, fract(here * 7.3)) * (i == 0 ? 1.0 : 0.7);
-		float y = (fract(at.y * many) - 0.5) / many + 0.0012 * sin(at.x * 23.0 + h * 50.0);
-		// The bead at its front, and the line of water drawn out behind it
-		float tail = smoothstep(0.25, 0.97, f) * (1.0 - smoothstep(0.97, 1.0, f));
-		float wide = r * mix(0.25, 1.0, tail);
-		float body = tail * (1.0 - smoothstep(wide - pixel * 0.5, wide + pixel * 0.5, abs(y))) * step(1.0 - 0.75 * smoothstep(0.1, 0.8, rain), here);
-		body *= mix(0.35, 1.0, smoothstep(0.86, 0.95, f));
-		water = body > water.z ? vec3(clamp(y / max(wide, 1.0e-4), -1.0, 1.0), 0.15, body) : water;
-	}
-	water.z *= 1.0 - smoothstep(0.004, 0.02, pixel);
-	return water;
 }
 
 // The same, without the squares it is made on showing
@@ -262,8 +183,7 @@ float PaneFilm(vec2 at)
 {
 	float haze = smoothstep(0.35, 0.85, SurfaceClouds(at * 1.1 + vec2(3.0, 8.0)));
 	float runs = smoothstep(0.52, 0.8, SurfaceClouds(vec2(at.x * 17.0, at.y * 0.9)));
-	float spots = smoothstep(0.62, 0.8, SurfacePatches(at * 26.0)) * (1.0 - smoothstep(0.003, 0.012, length(fwidth(at))));
-	return haze * 0.13 + runs * (0.05 + 0.1 * haze) + spots * 0.09 * haze + 0.025;
+	return haze * 0.1 + runs * (0.02 + 0.07 * haze) + 0.02;
 }
 
 // The planar reflection
@@ -283,6 +203,13 @@ SAMPLER2D(s_sunFarShadow, 15);
 uniform vec4 u_clipPlane;
 // x = whether a reflection is available to sample at all
 uniform vec4 u_reflectParams;
+#define LAST_PICTURE s_reflection
+#include "post/last_mirror.sh"
+
+float PlainHash(vec2 p)
+{
+	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
 uniform vec4 u_mirrorPlane; // the plane the reflection was drawn across
 
 // On soft ground (materialParams.z -1) the same slot holds the map of what is pressed into it.
@@ -353,6 +280,16 @@ float skyMapReaching(vec3 P, vec3 N, float slack)
 		if (max(off.x, off.y) > 0.49)
 		{
 			return 1.0 - smoothstep(u_sunFarShadowTexel.w * 0.8, u_sunFarShadowTexel.w * 1.2, length(P.xz - u_sunFarShadowTexel.yz));
+		}
+	}
+	// Past the map's edge there is still the roof of the building the eye is in
+	if (u_ownBuilding.z > u_ownBuilding.x && P.x > u_ownBuilding.x && P.z > u_ownBuilding.y && P.x < u_ownBuilding.z && P.z < u_ownBuilding.w)
+	{
+		vec4 on = mul(u_skyShadowMtx, vec4(P, 1.0));
+		vec2 off = abs(on.xy / on.w - vec2_splat(0.5));
+		if (max(off.x, off.y) > 0.44)
+		{
+			return 0.0;
 		}
 	}
 	// A wall or the underside of a slope, judged from a little out in front of it: not by its own skin
@@ -753,6 +690,26 @@ vec3 clusteredLights(vec3 P, vec3 N, vec3 V, float NoV, float roughness, vec3 f0
 	return color;
 }
 
+// How deep natural ground lies under its own top here, in metres: its three copies as the colours are laid
+#define GROUND_DEEP 0.1
+float GroundDeep(vec2 uv, vec3 w, float lod)
+{
+	float deep = 0.0;
+	BRANCH if (w.x > 0.02)
+	{
+		deep += (1.0 - texture2DLod(s_normalMap, uv, lod).a) * w.x;
+	}
+	BRANCH if (w.y > 0.02)
+	{
+		deep += (1.0 - texture2DLod(s_normalMap, mul(mat2(0.788, -0.616, 0.616, 0.788), uv) * 0.41 + vec2(0.37, 0.71), lod - 1.29).a) * w.y;
+	}
+	BRANCH if (w.z > 0.02)
+	{
+		deep += (1.0 - texture2DLod(s_normalMap, mul(mat2(0.326, 0.946, -0.946, 0.326), uv) * 0.67 + vec2(0.13, 0.29), lod - 0.58).a) * w.z;
+	}
+	return deep * GROUND_DEEP;
+}
+
 // The set on a side of something, its colour linear; on rock, a second larger copy across the first in patches so that no repeat shows
 vec4 OnSide(vec2 uv, vec2 dx, vec2 dy, vec2 place, out vec3 bump)
 {
@@ -818,6 +775,7 @@ void main()
 	}
 	// Glass (u_materialParams.w below nought)
 	vec3 glassWater = vec3_splat(0.0);
+	vec4 glassWays = vec4_splat(0.0); // across it and up it, as they lie on the screen
 	float glassAlpha = u_materialParams.w < -0.5 ? clamp(-u_materialParams.w - 1.0, 0.0, 1.0) * texture2D(s_baseColor, v_texcoord0).a : 1.0;
 	// A leaf on a card
 	bool cutout = u_materialParams.w > 0.5;
@@ -831,6 +789,9 @@ void main()
 	float surfaceRough = 1.0;
 	// Where worn paint is worn through to the metal (0 to 1)
 	float bare = 0.0;
+	// What the relief of the ground keeps from the sun, and from the sky
+	float reliefSun = 1.0;
+	float reliefSky = 1.0;
 	// On something that moves, laid on the thing itself
 	bool onThing = u_surfaceParams.w > 0.5;
 	if (u_surfaceParams.x > 0.0)
@@ -883,6 +844,66 @@ void main()
 		}
 		if (blend.y > 0.0)
 		{
+			float inWide = 0.0;
+			float inOther = 0.0;
+			vec3 copies = vec3(1.0, 0.0, 0.0);
+			vec2 uvFlat = uvY;
+			if (u_surfaceParams.z > 0.5)
+			{
+				inWide = smoothstep(0.25, 0.75, SurfaceClouds(v_worldPos.xz * 0.11));
+				inOther = smoothstep(0.25, 0.75, SurfaceClouds(v_worldPos.xz * 0.073 + vec2(9.1, 4.3)));
+				copies = vec3((1.0 - inWide) * (1.0 - inOther), inWide * (1.0 - inOther), inOther);
+				// Looked down into, close by
+				float relief = smoothstep(15.0, 7.0, length(v_fromEye)) * smoothstep(0.75, 0.9, N.y);
+				BRANCH if (relief > 0.0 && !onThing)
+				{
+					float most = min((1.0 - texture2DLod(s_normalMap, vec2_splat(0.5), 12.0).a) * GROUND_DEEP * 2.6, GROUND_DEEP);
+					if (most > 0.002)
+					{
+						float lod = max(0.5 * log2(max(length(dxY) * length(dyY), 1.0e-14)) + log2(float(textureSize(s_normalMap, 0).x)), 0.0);
+						vec3 look = normalize(u_cameraPosition.xyz - v_worldPos);
+						float down = max(dot(look, N), 0.2);
+						vec2 slide = -(look - N * dot(look, N)).xz / down * vec2(1.0, -1.0) * u_surfaceParams.x * relief;
+						float steps = floor(mix(12.0, 6.0, smoothstep(0.3, 0.9, down)));
+						float step_ = most / steps;
+						float at_ = 0.0;
+						float was = GroundDeep(uvY, copies, lod);
+						float under = was;
+						for (int i = 0; i < 12; ++i)
+						{
+							if (under <= at_ || at_ >= most)
+							{
+								break;
+							}
+							was = under - at_;
+							at_ += step_;
+							under = GroundDeep(uvY + slide * at_, copies, lod);
+						}
+						// Between the last two looks
+						float past = max(at_ - under, 0.0);
+						at_ -= at_ > 0.0 ? step_ * past / max(past + max(was, 0.0), 1.0e-5) : 0.0;
+						uvY += slide * at_;
+						float here = GroundDeep(uvY, copies, lod);
+						// Its own stones and ridges between it and the sun
+						vec3 sun = normalize(u_lightDirection.xyz);
+						if (u_lightColor.w > 0.0 && sun.y > 0.02)
+						{
+							vec2 toward = sun.xz / max(length(sun.xz), 0.001) * vec2(1.0, -1.0) * u_surfaceParams.x;
+							float rise = sun.y / max(length(sun.xz), 0.05);
+							float over = 0.0;
+							for (int k = 1; k <= 4; ++k)
+							{
+								float reach = 0.006 * float(k * k);
+								over = max(over, here - GroundDeep(uvY + toward * reach, copies, lod) - reach * rise);
+							}
+							reliefSun = 1.0 - relief * blend.y * smoothstep(0.0, 0.008, over);
+						}
+						// Less of the sky down in it
+						float sunk = max(here - GroundDeep(uvY, copies, max(lod + 3.0, 6.0)), 0.0);
+						reliefSky = 1.0 - 0.55 * relief * blend.y * sunk / (sunk + 0.006);
+					}
+				}
+			}
 			vec3 nY = texture2DGrad(s_normalMap, uvY, dxY, dyY).xyz * 2.0 - 1.0;
 			vec4 groundSample = texture2DGrad(s_baseColor, uvY, dxY, dyY);
 			vec3 groundAlbedo = pow(groundSample.rgb, vec3_splat(2.2));
@@ -897,11 +918,9 @@ void main()
 				vec2 other = mul(mat2(0.326, 0.946, -0.946, 0.326), uvY) * 0.67 + vec2(0.13, 0.29);
 				vec2 dxO = mul(mat2(0.326, 0.946, -0.946, 0.326), dxY) * 0.67;
 				vec2 dyO = mul(mat2(0.326, 0.946, -0.946, 0.326), dyY) * 0.67;
-				float inWide = smoothstep(0.25, 0.75, SurfaceClouds(v_worldPos.xz * 0.11));
-				float inOther = smoothstep(0.25, 0.75, SurfaceClouds(v_worldPos.xz * 0.073 + vec2(9.1, 4.3)));
-				float w0 = (1.0 - inWide) * (1.0 - inOther);
-				float w1 = inWide * (1.0 - inOther);
-				float w2 = inOther;
+				float w0 = copies.x;
+				float w1 = copies.y;
+				float w2 = copies.z;
 				// The turned samples' bumps turned back into the ground's frame
 				vec3 nWide = texture2DGrad(s_normalMap, wide, dxW, dyW).xyz * 2.0 - 1.0;
 				nWide.xy = mul(mat2(0.788, 0.616, -0.616, 0.788), nWide.xy);
@@ -944,7 +963,7 @@ void main()
 					if (lay > -0.1)
 					{
 						float ratio = u_blendParams.w / u_surfaceParams.x;
-						vec2 bY = uvY * ratio;
+						vec2 bY = uvFlat * ratio;
 						vec2 bdx = dxY * ratio;
 						vec2 bdy = dyY * ratio;
 						vec2 bO = vec2(-bY.y, bY.x) * 0.43 + vec2(0.31, 0.57);
@@ -968,6 +987,8 @@ void main()
 						float higher = dot(mix(b0.rgb, b1.rgb, inWide) - groundSample.rgb, vec3(0.2126, 0.7152, 0.0722));
 						float into = smoothstep(-0.015, 0.015, lay + clamp(higher * 0.2, -0.05, 0.05));
 						groundAlbedo = mix(groundAlbedo, bAlbedo, into);
+						reliefSun = mix(reliefSun, 1.0, into);
+						reliefSky = mix(reliefSky, 1.0, into);
 						groundRough = mix(groundRough, mix(b0.a, b1.a, inWide), into);
 						nY = normalize(mix(nY, bN, into));
 					}
@@ -1150,8 +1171,8 @@ void main()
 	// Pressed into the ground: looked down into, not only shaded
 	float printed = 0.0;
 	float level0 = -1.0; // how level the ground is under what is pressed into it
-	float printShade = 1.0;
-	float printOpen = 1.0;
+	float printShade = reliefSun;
+	float printOpen = reliefSky;
 	if (u_groundParams.x > 0.5 && u_materialParams.z < -0.5 && !cutout && N.y > 0.4)
 	{
 		vec2 fromEye = abs(v_worldPos.xz - u_cameraPosition.xz);
@@ -1227,7 +1248,7 @@ void main()
 			// Less of the sky down in it
 			float around = 0.25 * (MarkAt(at + vec2(0.09, 0.0), close).x + MarkAt(at - vec2(0.09, 0.0), close).x + MarkAt(at + vec2(0.0, 0.09), close).x + MarkAt(at - vec2(0.0, 0.09), close).x);
 			float sunk = max(around - here.x, 0.0);
-			printOpen = 1.0 - 0.6 * seen * sunk / (sunk + 0.03);
+			printOpen *= 1.0 - 0.6 * seen * sunk / (sunk + 0.03);
 			// Its own sides between it and the sun
 			vec3 sun = normalize(u_lightDirection.xyz);
 			if (relief > 0.001 && u_lightColor.w > 0.0 && sun.y > 0.02)
@@ -1240,7 +1261,7 @@ void main()
 					float reach = 0.014 * float(k * k) * 0.5 + 0.008;
 					over = max(over, MarkAt(at + toward * reach, close).x - here.x - reach * rise);
 				}
-				printShade = 1.0 - relief * smoothstep(0.0, mix(0.02, 0.008, close), over);
+				printShade *= 1.0 - relief * smoothstep(0.0, mix(0.02, 0.008, close), over);
 			}
 		}
 	}
@@ -1308,7 +1329,8 @@ void main()
 	float skyReaches = skyReaching(v_worldPos, u_materialParams.w > 1.5 ? vec3(0.0, 1.0, 0.0) : N, skySlack);
 	vec3 roomLow = step(u_shutRoom[0].xyz, v_worldPos);
 	vec3 roomHigh = step(v_worldPos, u_shutRoom[1].xyz);
-	skyReaches *= 1.0 - u_shutRoom[0].w * roomLow.x * roomLow.y * roomLow.z * roomHigh.x * roomHigh.y * roomHigh.z;
+	float inRoom = u_shutRoom[0].w * roomLow.x * roomLow.y * roomLow.z * roomHigh.x * roomHigh.y * roomHigh.z;
+	skyReaches *= 1.0 - inRoom;
 	// A pane mirrors all that lies in front of it, not what stands over one spot of it
 	bool pane = u_materialParams.w < -0.5;
 	if (pane)
@@ -1481,7 +1503,7 @@ void main()
 		albedo *= mix(1.0, mix(0.88, 0.62, roughness), wet);
 		roughness = mix(roughness, max(roughness * 0.5, 0.2), wet);
 		// Once out of the rain they stand where they are and go one by one
-		vec3 water = GlassRain(across * 5.0, soaked, falling ? u_groundParams.y : 0.0);
+		vec3 water = GlassRain(across * 5.0, soaked, falling ? u_groundParams.y : 0.0, vec2_splat(0.0), vec2_splat(0.0));
 		if (water.z > 0.001)
 		{
 			// The way across and the way up, in the world
@@ -1526,21 +1548,13 @@ void main()
 		if (rain > 0.001)
 		{
 			vec3 side = abs(face.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), face));
-			float driven = u_organicBeat.z;
-			glassWater = driven < 0.99 ? GlassRain(vec2(dot(spot, side), dot(spot, cross(face, side))), rain * (1.0 - driven), u_groundParams.y) : vec3_splat(0.0);
-			glassWater.z *= 1.0 - smoothstep(0.5, 1.0, driven);
-			if (driven > 0.01)
-			{
-				// Back along it, and over the top where it faces the way it goes
-				vec3 back = vec3(0.0, 0.25, 1.0) - face * dot(vec3(0.0, 0.25, 1.0), face);
-				back = normalize(back + vec3(0.0, 1.0e-4, 0.0));
-				vec3 beside = cross(face, back);
-				vec3 run = GlassDriven(vec2(dot(spot, back), dot(spot, beside)), rain, u_groundParams.y);
-				run.z *= smoothstep(0.0, 0.5, driven);
-				vec3 bent = beside * run.x + back * run.y;
-				glassWater = run.z > glassWater.z ? vec3(dot(bent, side), dot(bent, cross(face, side)), run.z) : glassWater;
-			}
-			glassAlpha = mix(glassAlpha, 0.85, glassWater.z);
+			vec3 up = cross(face, side);
+			// What is on it carried along with the craft's going (Material::slid)
+			glassWater = GlassRain(vec2(dot(spot, side), dot(spot, up)), rain, u_groundParams.y, vec2(dot(u_organic.yzw, side), dot(u_organic.yzw, up)),
+			                       vec2(dot(u_organicBeat.xyz, side), dot(u_organicBeat.xyz, up)));
+			glassWays = vec4(mul(u_view, vec4(riding ? mul(u_model[0], vec4(side, 0.0)).xyz : side, 0.0)).xy,
+			                 mul(u_view, vec4(riding ? mul(u_model[0], vec4(up, 0.0)).xyz : up, 0.0)).xy);
+			glassAlpha = mix(glassAlpha, 0.97, glassWater.z);
 		}
 		// Frost, thickest where the pane's patches catch it
 		vec2 ice = PaneFrost(across, clamp(u_surfaceWeather.y * u_marks[2].w * outside, 0.0, 1.0));
@@ -1555,7 +1569,7 @@ void main()
 	{
 		vec3 spot = u_surfaceParams.w > 0.5 ? v_localPos : v_worldPos;
 		vec3 n = abs(u_surfaceParams.w > 0.5 ? v_localNormal : v_normal);
-		float film = PaneFilm(n.y > max(n.x, n.z) ? spot.xz : (n.x > n.z ? spot.zy : spot.xy)) * (1.0 - paneFrost);
+		float film = PaneFilm(n.y > max(n.x, n.z) ? spot.xz : (n.x > n.z ? spot.zy : spot.xy)) * (1.0 - paneFrost) * (u_surfaceParams.w > 0.5 ? 0.2 : 1.0); // a craft's is kept clean
 		albedo = mix(albedo, vec3(0.6, 0.6, 0.57), film);
 		roughness = mix(roughness, 0.6, film);
 		glassAlpha = glassAlpha + (1.0 - glassAlpha) * film * 0.8;
@@ -1700,8 +1714,26 @@ void main()
 	environmentColor += u_fogColor.rgb * (0.35 * exp(-abs(reflected.y) / (0.05 + roughness * 0.6))) * (1.0 - roughness);
 	// Occluded like the rest of the ambient
 	environmentColor *= mix(u_grade.z, 1.0, skyReaches) * printOpen;
+	environmentColor += vec3(1.0, 0.96, 0.88) * (inRoom * u_shutRoom[1].w);
 	// Standing water shows the sky brighter than the hemisphere's average
 	environmentColor *= 1.0 + 0.25 * puddle;
+
+	// Bare metal has the colours of the place in it
+	BRANCH if (u_reflectParams.y > 0.5 && u_materialParams.x > 0.3 && u_materialParams.w > -0.5)
+	{
+		environmentColor = mix(environmentColor, LastRound(reflected, roughness, gl_FragCoord.xy), 0.65 * smoothstep(0.3, 0.7, u_materialParams.x));
+	}
+
+	// What of its surroundings was in the last picture
+	BRANCH if (u_reflectParams.y > 0.5 && roughness < 0.32 && u_materialParams.w > -0.5)
+	{
+		vec3 way = reflect(-V, N);
+		way = normalize(way + (vec3(PlainHash(gl_FragCoord.xy + u_wasDepth.w * 71.0), PlainHash(gl_FragCoord.yx + u_wasDepth.w * 37.0 + 11.0), PlainHash(gl_FragCoord.xy + u_wasDepth.w * 53.0 + 29.0)) - vec3_splat(0.5)) * roughness * roughness * 0.9);
+		vec4 mirrored = dot(way, N) > 0.0 ? LastMirror(v_worldPos + N * 0.02, way, 16.0, 0.35, gl_FragCoord.xy) : vec4_splat(0.0);
+		// A lamp in it no brighter than a surface so rough would spread it
+		mirrored.rgb = min(mirrored.rgb, vec3_splat(mix(12.0, 0.9, smoothstep(0.04, 0.26, roughness))));
+		environmentColor = mix(environmentColor, mirrored.rgb, mirrored.a * (1.0 - smoothstep(0.14, 0.32, roughness)));
+	}
 
 	// How much of that reflection actually leaves the surface
 	vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
@@ -1756,10 +1788,20 @@ void main()
 	if (glassWater.z > 0.0)
 	{
 		vec2 in_ = glassWater.xy;
-		vec3 past = mix(u_fogColor.rgb * 1.25 + u_ambientSky.rgb * 0.12, u_fogColor.rgb * 0.3, smoothstep(-0.45, 0.6, in_.y));
-		past *= mix(1.0, 0.45, smoothstep(0.65, 1.0, length(in_)));
-		past += u_fogColor.rgb * 1.2 * (1.0 - smoothstep(0.1, 0.28, length(in_ - vec2(-0.3, 0.42))));
-		color = mix(color, past, glassWater.z);
+		vec3 sky = u_fogColor.rgb * 1.1 + u_ambientSky.rgb * 0.12;
+		vec3 past = mix(sky, u_fogColor.rgb * 0.3, smoothstep(-0.45, 0.6, in_.y));
+		if (u_output.y > 0.5)
+		{
+			// The picture behind the glass, bent
+			vec2 bend = DropBend(in_) * 0.16;
+			vec2 onScreen = glassWays.xy * bend.x + glassWays.zw * bend.y;
+			vec2 at = gl_FragCoord.xy * u_output.zw + vec2(onScreen.x * u_output.z / u_output.w, -onScreen.y);
+			at = clamp(vec2_splat(1.0) - abs(vec2_splat(1.0) - abs(at)), vec2_splat(0.002), vec2_splat(0.998));
+			vec2 apart = u_output.zw * 1.5;
+			past = 0.25 * (texture2DLod(s_blendColor, at + apart * vec2(0.4, 1.0), 0.0).rgb + texture2DLod(s_blendColor, at + apart * vec2(-1.0, 0.4), 0.0).rgb +
+			               texture2DLod(s_blendColor, at + apart * vec2(-0.4, -1.0), 0.0).rgb + texture2DLod(s_blendColor, at + apart * vec2(1.0, -0.4), 0.0).rgb);
+		}
+		color = mix(color, DropLook(past, sky, in_), glassWater.z);
 	}
 	// Glass gone into the haze shows only the haze already behind it
 	glassAlpha *= u_materialParams.w < -0.5 ? 1.0 - fogAmount * fogWhere : 1.0;

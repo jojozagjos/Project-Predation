@@ -31,10 +31,16 @@ struct MeshRenderer
     bool held = false;
     bool castsShadow = true;
     bool castsFarShadow = true;
+    // In the sun's finest map, and in the wider one round it
+    bool castsNearShadow = true;
+    bool castsWideShadow = true;
     // In the world, but not to be drawn from the camera's own point of view
     bool hiddenFromCamera = false;
     // Whether this blocks the sky, as opposed to the sun
     bool blocksSky = true;
+    // How much of its width does, about a place: something high up shades little of the ground under it
+    float skyWidth = 1.0f;
+    glm::vec3 skyAbout{0.0f};
     // Part of the level
     bool levelGeometry = false;
     // Drawn however far off it is, past the draw region (SceneRenderer::SetDrawRegion)
@@ -107,6 +113,8 @@ struct Environment
     glm::vec3 shutRoomLow{0.0f};
     glm::vec3 shutRoomHigh{0.0f};
     float shutRoom = 0.0f;
+    // How light its walls are to what is mirrored in there
+    float shutRoomLight = 0.0f;
     // How thick the air is with what the weather fills it with (0 to 1)
     float skyHaze = 0.0f;
     // How much of the air is still over the eye
@@ -140,8 +148,12 @@ struct Environment
     bool shapedCover = false;
     // The sky's clouds over a world with air
     float airHaze = 0.03f;
-    float cloudCover = 0.0f;
+    // The light in it drawn by itself (PostProcess::DrawBeams), not with each thing it lies in front of
+    bool airApart = false;
+    float cloudCover = 0.0f; // how far the sky is closed over
     float cloudDark = 0.0f;
+    float cloudStorm = 0.0f; // how rough and dark it is underneath
+    float highCloud = 0.0f;  // the ice cloud far over all of it
     // A deck of 3D cloud over a site
     float deckBase = 1100.0f;
     float deckTop = 1900.0f;
@@ -153,6 +165,7 @@ struct Environment
     float lightning = 0.0f;
     glm::vec4 bolt{0.0f};
     float windClock = 0.0f;
+    float stormWind = 0.0f; // metres a second more, on what bends
 
     // Out in space
     float stars = 0.0f;
@@ -173,6 +186,10 @@ struct Environment
     glm::vec3 nebulaColor{0.5f, 0.3f, 0.6f};
     float nebula = 0.0f;
     float nebulaSeed = 0.0f;
+    // One great thing far off among them (Shaders/sky/sky_sights.sh): which way, among the stars, and how big in radians
+    glm::vec4 sight{0.0f, 0.0f, -1.0f, 0.03f};
+    // Which (0 none), how it is turned, a clock, its own number
+    glm::vec4 sightLook{0.0f};
     // How much of the sun the sky itself draws
     float skySun = 1.0f;
     // A second sun
@@ -182,6 +199,8 @@ struct Environment
     glm::vec3 secondSunShare{0.0f};
     // How big the sun's disc is, radians from its middle to its edge
     float sunDisc = 0.0047f;
+    // How much of the sun is hidden behind another world
+    float eclipse = 0.0f;
     glm::vec3 skySunDirection{0.0f};
     // The air the sky is seen through, on a world and its colour
     float skyAir = 0.0f;

@@ -134,15 +134,25 @@ SuitFit PredationGame::SuitFitOf(uint8_t player) const
 
 void PredationGame::FitSuits()
 {
+    // Its jets, with air to spare for them
+    const auto fitOf = [this](uint8_t id)
+    {
+        SuitFit fit = SuitFitOf(id);
+        bool& spent = m_jetsSpent[id];
+        const float air = SuitWorn(id) ? m_suits[id].air : 0.0f;
+        spent = air < (spent ? 0.35f : 0.15f);
+        fit[SuitFit::Jets] = spent ? 0.0f : 1.0f;
+        return fit;
+    };
     // Each player moves as their suit lets them
-    m_player.SetFit(SuitFitOf(LocalPlayerId()));
+    m_player.SetFit(fitOf(LocalPlayerId()));
     if (m_sessionMode == SessionMode::Host)
     {
         for (const RemotePlayerView& remote : m_host.Remotes())
         {
             if (remote.id != LocalPlayerId())
             {
-                m_host.SetFitOf(remote.id, SuitFitOf(remote.id));
+                m_host.SetFitOf(remote.id, fitOf(remote.id));
             }
         }
     }
@@ -264,6 +274,15 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at, bool carryin
     if (!m_facility.Built() || !m_facility.Contains(at))
     {
         out.sheltered = true;
+        return out;
+    }
+    if (m_facility.Plan().InSpace())
+    {
+        // Air wherever it is running, but for the dock, open to nothing
+        const bool in = m_facility.Indoors(at + glm::vec3(0.0f, 0.6f, 0.0f)) || m_facility.Shuttle().Aboard(at);
+        out.sheltered = in && (HullNow().air || m_facility.Shuttle().Aboard(at)) && OpenToOutside(at + glm::vec3(0.0f, 0.6f, 0.0f)) < 0.05f;
+        out.breathable = false;
+        out.cold = out.sheltered ? 0.0f : 0.35f;
         return out;
     }
     const SiteMap::Look& look = m_facility.GetLook();
@@ -394,7 +413,18 @@ void PredationGame::UpdateSuits(float dt)
     }
     for (const auto& [id, at] : here)
     {
-        const SuitConditions out = SuitConditionsAt(at, Carries(id, m_hotItem));
+        SuitConditions out = SuitConditionsAt(at, Carries(id, m_hotItem));
+        if (id == LocalPlayerId())
+        {
+            out.jets = m_player.State().jetting;
+        }
+        else if (m_sessionMode == SessionMode::Host)
+        {
+            for (const RemotePlayerView& remote : m_host.Remotes())
+            {
+                out.jets = out.jets || (remote.id == id && remote.jetting);
+            }
+        }
         const SuitHarm harm = Suit::Step(m_suits[id], out, dt, SuitRatingsOf(id));
         if (id == LocalPlayerId())
         {

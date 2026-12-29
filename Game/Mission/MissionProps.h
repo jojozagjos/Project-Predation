@@ -514,6 +514,7 @@ private:
     TextureHandle m_boardTexture;  // the board's plate, its labels
     TextureHandle m_caseTexture;   // the transmitter's panel, its labels
     MissionPlan::Kind m_kind = MissionPlan::Kind::Download;
+    bool m_hull = false;
     float m_lastTime = -1.0f;
     Entity m_hovered; // Lit under the pointer
     bool m_colourSafe = false;

@@ -20,6 +20,8 @@ public:
     void Begin(const glm::mat4& view, const glm::mat4& projection);
     // A box nothing can be seen through
     void Add(const glm::vec3& low, const glm::vec3& high);
+    // Something seen through in one of them, after they are all in: nothing round one too small for the picture is hidden
+    void Open(const glm::vec3& low, const glm::vec3& high);
     bool Empty() const { return m_faces == 0; }
 
     // Whether all of it is behind them. Never says so of a thing any of which might be seen.

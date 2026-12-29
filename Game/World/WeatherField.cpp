@@ -84,9 +84,32 @@ float WeatherField::Coming(const glm::vec3& at, float seconds) const
     return most;
 }
 
-bool WeatherField::Uneven(float here) const
+float WeatherField::Most() const
 {
-    return m_laid && *std::max_element(m_amounts.begin(), m_amounts.end()) > here + 0.03f;
+    return m_laid ? *std::max_element(m_amounts.begin(), m_amounts.end()) : 0.0f;
+}
+
+float WeatherField::Apart(float here) const
+{
+    return m_laid ? glm::smoothstep(0.02f, 0.2f, Most() - here) : 0.0f;
+}
+
+void WeatherField::Settle(float amount, float dt)
+{
+    if (!m_laid)
+    {
+        return;
+    }
+    m_clock += static_cast<double>(dt);
+    m_at += dt * kSpeed / kCell;
+    bool even = true;
+    for (float& each : m_amounts)
+    {
+        const float step = dt / 25.0f;
+        each = each > amount ? std::max(each - step, amount) : std::min(each + step, amount);
+        even = even && each == amount;
+    }
+    m_laid = !even;
 }
 
 float WeatherField::Through(const glm::vec3& eye, const glm::vec3& at, Weather::Kind kind, float here) const
@@ -123,7 +146,8 @@ PostProcess::Storm WeatherField::Drawn(Weather::Kind kind, float here) const
     storm.middle = {m_middle.x, m_middle.y - 6.0f, m_middle.z, static_cast<float>(std::fmod(m_clock * kSpeed, 16384.0))};
     storm.rolled = static_cast<float>(std::fmod(m_clock * 5.0, 16384.0));
     const Thickness t = ThicknessOf(kind);
-    storm.thick = {3.0f / t.closest, std::log(kClear / t.closest), t.share, ThickAt(kind, here)};
+    // Come up out of nothing, never all at once
+    storm.thick = {3.0f / t.closest * Apart(here), std::log(kClear / t.closest), t.share, ThickAt(kind, here) * Apart(here)};
     switch (kind)
     {
     case Weather::Kind::Dust:
@@ -141,7 +165,7 @@ PostProcess::Storm WeatherField::Drawn(Weather::Kind kind, float here) const
     default:
         storm.body = {1100.0f, 0.0f, 340.0f, 1.0f};
         // Its dark cloud, until that is what is overhead
-        storm.creases = std::clamp((*std::max_element(m_amounts.begin(), m_amounts.end()) - here) * 2.5f, 0.0f, 1.0f);
+        storm.creases = std::clamp((Most() - here) * 2.5f, 0.0f, 1.0f);
         break;
     }
     return storm;

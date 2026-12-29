@@ -182,7 +182,7 @@ TEST_CASE("Every prop hangs together: no piece of one is apart from the rest", "
 {
     // Held by what they are set in, not by one another
     const std::set<std::string> held{"adit_steel_bay", "adit_timber_bay", "pipe_rack_bay", "pipe_rack_end_a", "pipe_rack_end_b", "lift_landing", "hung_spanners",
-                                     "basin", "sea_ladder_head", "survey_battens_both"};
+                                     "basin", "sea_ladder_head", "survey_battens_both", "sh_ceiling"};
     std::vector<std::string> apart;
     for (const std::string& name : PropKit::Names())
     {

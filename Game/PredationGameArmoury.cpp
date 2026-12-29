@@ -240,7 +240,7 @@ void PredationGame::BringShip()
         moved |= within(remote.position) ? 1u << remote.id : 0u;
     }
     ApplyShipKind(m_campaign.ship);
-    PlayCinematic("ship_new", 0.0f, true);
+    PlayCinematic(m_groundStation ? "ship_new_dock" : "ship_new", 0.0f, true);
     if (m_sessionMode != SessionMode::Host)
     {
         return;

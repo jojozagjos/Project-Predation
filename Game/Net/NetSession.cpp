@@ -50,6 +50,7 @@ PlayerSnapshot SnapshotOf(uint8_t id, const PlayerState& state)
     snapshot.climbing = state.climbing && state.ladder >= 0 && state.ladder < 256;
     snapshot.ladder = snapshot.climbing ? static_cast<uint8_t>(state.ladder) : 0;
     snapshot.swimming = state.swimming;
+    snapshot.jetting = state.jetting;
     snapshot.mantlePhase = state.mantleDuration > 0.0f
                                ? std::clamp(state.mantleTime / state.mantleDuration, 0.0f, 1.0f)
                                : 0.0f;
@@ -85,6 +86,7 @@ void ApplySnapshot(RemotePlayerView& view, const PlayerSnapshot& snapshot)
     view.climbing = snapshot.climbing;
     view.ladder = snapshot.ladder;
     view.swimming = snapshot.swimming;
+    view.jetting = snapshot.jetting;
     view.mantlePhase = snapshot.mantlePhase;
     view.mantleEdge = snapshot.mantleEdge;
     view.pingMs = snapshot.pingMs;

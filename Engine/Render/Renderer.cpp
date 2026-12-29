@@ -287,6 +287,7 @@ bool Renderer::Init(const RendererDesc& desc)
             {
                 order.push_back(kViewDecals);
                 order.push_back(kViewStorm);
+                order.push_back(kViewStormSmooth);
                 order.push_back(kViewStorm + 1);
                 order.push_back(kViewSolid);
             }
@@ -294,7 +295,7 @@ bool Renderer::Init(const RendererDesc& desc)
             {
                 order.insert(order.end(), {kViewOcclusionFirst, kViewOcclusionFirst + 1, kViewResolve, kViewResolve + 1});
             }
-            if (v != kViewDepth && v != kViewStorm && v != kViewStorm + 1 && v != kViewDecals && v != kViewSolid && v != kViewResolve && v != kViewResolve + 1 && v != kViewOcclusionFirst &&
+            if (v != kViewDepth && v != kViewStorm && v != kViewStormSmooth && v != kViewStorm + 1 && v != kViewDecals && v != kViewSolid && v != kViewResolve && v != kViewResolve + 1 && v != kViewOcclusionFirst &&
                 v != kViewOcclusionFirst + 1 && (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount))
             {
                 order.push_back(static_cast<bgfx::ViewId>(v));
@@ -517,6 +518,16 @@ void Renderer::RequestScreenshot(const std::filesystem::path& pngPath)
 int Renderer::Width() const
 {
     return m_impl->width;
+}
+
+uint32_t Renderer::CardVendor() const
+{
+    return bgfx::getCaps()->vendorId;
+}
+
+uint32_t Renderer::CardDevice() const
+{
+    return bgfx::getCaps()->deviceId;
 }
 
 int Renderer::Height() const

@@ -3,6 +3,9 @@
 #include "Engine/Assets/ModelAsset.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Paths.h"
+#include "Engine/Render/Primitives.h"
+
+#include <glm/ext/matrix_transform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -21,7 +24,7 @@ namespace
 using Kind = FacilityMap::Piece::Kind;
 
 // What a part says it is made of, in its name ("bed_a-DarkSteel-1")
-constexpr std::array<std::pair<const char*, Kind>, 19> kKinds = {{
+constexpr std::array<std::pair<const char*, Kind>, 21> kKinds = {{
     {"Wood", Kind::Wood},
     {"Cardboard", Kind::Cardboard},
     {"Fabric", Kind::Fabric},
@@ -41,6 +44,8 @@ constexpr std::array<std::pair<const char*, Kind>, 19> kKinds = {{
     {"Print", Kind::Print},
     {"Display", Kind::Display},
     {"Glass", Kind::Glass},
+    {"Lit", Kind::LitLetters},
+    {"Beacon", Kind::Beacon},
 }};
 
 uint32_t Tint(const glm::vec3& colour)
@@ -51,62 +56,73 @@ uint32_t Tint(const glm::vec3& colour)
 
 using Models = std::map<std::string, std::vector<Part>>;
 
-const Models& All()
+Models Load(std::initializer_list<const char*> files)
 {
-    static const Models models = []
+    Models made;
+    for (const char* file : files)
     {
-        Models made;
-        for (const char* file : {"furniture.glb", "mission.glb", "items.glb", "rocks.glb", "outside.glb", "scenes.glb", "doors.glb", "airlock.glb", "caves.glb", "structures.glb", "roof.glb", "vehicles.glb", "drone.glb", "stands.glb", "fixtures.glb"})
+        ModelAsset asset;
+        if (!asset.LoadFromFile(Paths::AssetsRoot() / "Models" / "Props" / file))
         {
-            ModelAsset asset;
-            if (!asset.LoadFromFile(Paths::AssetsRoot() / "Models" / "Props" / file))
+            PRED_LOG_ERROR(Asset, "No props: {}", file);
+            continue;
+        }
+        for (const ModelPart& part : asset.parts)
+        {
+            const size_t dash = part.name.find('-');
+            if (dash == std::string::npos)
             {
-                PRED_LOG_ERROR(Asset, "No props: {}", file);
                 continue;
             }
-            for (const ModelPart& part : asset.parts)
+            const std::string kind = part.name.substr(dash + 1, part.name.find('-', dash + 1) - dash - 1);
+            const auto found = std::find_if(kKinds.begin(), kKinds.end(), [&](const auto& each) { return kind == each.first; });
+            if (found == kKinds.end())
             {
-                const size_t dash = part.name.find('-');
-                if (dash == std::string::npos)
-                {
-                    continue;
-                }
-                const std::string kind = part.name.substr(dash + 1, part.name.find('-', dash + 1) - dash - 1);
-                const auto found = std::find_if(kKinds.begin(), kKinds.end(), [&](const auto& each) { return kind == each.first; });
-                if (found == kKinds.end())
-                {
-                    PRED_LOG_ERROR(Asset, "Prop {}: made of nothing known", part.name);
-                    continue;
-                }
-                // Where it goes in its model, and its colour on its corners
-                Part out;
-                out.kind = found->second;
-                out.mesh.Append(part.mesh, part.LocalMatrix());
-                // "medkit-Steel-1@lid": part of its lid, hinged at its own origin
-                if (const size_t at = part.name.find('@'); at != std::string::npos)
-                {
-                    out.moves = part.name.substr(at + 1);
-                    out.pivot = glm::vec3(part.LocalMatrix() * glm::vec4(part.origin, 1.0f));
-                }
-                const uint32_t tint = Tint(part.color);
-                for (MeshVertex& vertex : out.mesh.vertices)
-                {
-                    vertex.color = tint;
-                }
-                std::vector<Part>& parts = made[part.name.substr(0, dash)];
-                const auto same = std::find_if(parts.begin(), parts.end(), [&](const Part& each) { return each.kind == out.kind && each.moves == out.moves; });
-                if (same != parts.end())
-                {
-                    same->mesh.Append(out.mesh, glm::mat4(1.0f));
-                }
-                else
-                {
-                    parts.push_back(std::move(out));
-                }
+                PRED_LOG_ERROR(Asset, "Prop {}: made of nothing known", part.name);
+                continue;
+            }
+            // Where it goes in its model, and its colour on its corners
+            Part out;
+            out.kind = found->second;
+            out.mesh.Append(part.mesh, part.LocalMatrix());
+            // "medkit-Steel-1@lid": part of its lid, hinged at its own origin
+            if (const size_t at = part.name.find('@'); at != std::string::npos)
+            {
+                out.moves = part.name.substr(at + 1);
+                out.pivot = glm::vec3(part.LocalMatrix() * glm::vec4(part.origin, 1.0f));
+            }
+            const uint32_t tint = Tint(part.color);
+            for (MeshVertex& vertex : out.mesh.vertices)
+            {
+                vertex.color = tint;
+            }
+            std::vector<Part>& parts = made[part.name.substr(0, dash)];
+            const auto same = std::find_if(parts.begin(), parts.end(), [&](const Part& each) { return each.kind == out.kind && each.moves == out.moves; });
+            if (same != parts.end())
+            {
+                same->mesh.Append(out.mesh, glm::mat4(1.0f));
+            }
+            else
+            {
+                parts.push_back(std::move(out));
             }
         }
-        return made;
-    }();
+    }
+    return made;
+}
+
+const Models& All()
+{
+    static const Models models = Load({"furniture.glb", "mission.glb", "items.glb", "rocks.glb", "outside.glb", "scenes.glb", "doors.glb", "airlock.glb", "caves.glb", "structures.glb", "roof.glb", "vehicles.glb", "drone.glb", "stands.glb", "fixtures.glb"});
+    return models;
+}
+
+bool OfStation(const std::string& name) { return name.rfind("st_", 0) == 0 || name.rfind("sh_", 0) == 0; }
+
+// Read only where there is a station to be seen
+const Models& Stations()
+{
+    static const Models models = Load({"stations.glb", "stationhall.glb"});
     return models;
 }
 
@@ -114,7 +130,7 @@ const Models& All()
 
 const std::vector<Part>& Find(const std::string& name)
 {
-    const Models& models = All();
+    const Models& models = OfStation(name) ? Stations() : All();
     const auto found = models.find(name);
     if (found != models.end())
     {
@@ -131,17 +147,47 @@ const std::vector<Part>& Find(const std::string& name)
     return kNone;
 }
 
+MeshData FenceShade(const std::string& panel)
+{
+    glm::vec3 low{1.0e9f};
+    glm::vec3 high{-1.0e9f};
+    for (const Part& part : Find(panel))
+    {
+        const AABB bounds = part.mesh.ComputeBounds();
+        low = glm::min(low, bounds.min);
+        high = glm::max(high, bounds.max);
+    }
+    MeshData shade;
+    if (low.x > high.x)
+    {
+        return shade;
+    }
+    constexpr float kEvery = 0.42f;
+    const int count = std::max(1, static_cast<int>(std::round((high.x - low.x) / kEvery)));
+    const float each = (high.x - low.x) / static_cast<float>(count);
+    const float wide = each * 0.46f;
+    for (int i = 0; i < count; ++i)
+    {
+        const glm::vec3 at{low.x + each * (static_cast<float>(i) + 0.5f), (low.y + high.y) * 0.5f, 0.0f};
+        shade.Append(Primitives::Box({wide, high.y - low.y, 0.03f}), glm::translate(glm::mat4(1.0f), at));
+    }
+    return shade;
+}
+
 bool Has(const std::string& name)
 {
-    return All().contains(name);
+    return (OfStation(name) ? Stations() : All()).contains(name);
 }
 
 std::vector<std::string> Names()
 {
     std::vector<std::string> names;
-    for (const auto& [name, parts] : All())
+    for (const Models* models : {&All(), &Stations()})
     {
-        names.push_back(name);
+        for (const auto& [name, parts] : *models)
+        {
+            names.push_back(name);
+        }
     }
     return names;
 }

@@ -1,11 +1,14 @@
 #include "Game/World/SitePlan.h"
 
+#include "Game/World/ShipAdrift.h"
+
 #include "Game/World/SiteRoad.h"
 #include "Game/World/OutpostAreas.h"
 #include "Game/World/SiteStructures.h"
 
 #include "Game/World/FacilityMap.h"
 #include "Game/World/SiteTerrain.h"
+#include "Game/World/StationInside.h"
 
 #include "Engine/Render/Sdf.h"
 
@@ -788,7 +791,7 @@ bool SitePlan::StandingFootprint(const FacilityLayout& building, float margin, g
     return true;
 }
 
-bool SitePlan::OnBuilding(glm::vec2 xz, float margin) const
+bool SitePlan::OnBuilding(glm::vec2 xz, float margin, bool buried) const
 {
     for (const FacilityLayout& building : buildings)
     {
@@ -808,7 +811,7 @@ bool SitePlan::OnBuilding(glm::vec2 xz, float margin) const
             {
                 const int x = static_cast<int>(std::floor(local.x)) + dx;
                 const int z = static_cast<int>(std::floor(local.y)) + dz;
-                if (building.Height(x, z) <= building.ground)
+                if (building.Height(x, z) <= (buried ? 0 : building.ground))
                 {
                     continue;
                 }
@@ -1022,6 +1025,12 @@ bool SitePlan::BoxRound(const glm::vec3& at, glm::vec2& low, glm::vec2& high) co
 
 bool SitePlan::Indoors(const glm::vec3& at, float margin) const
 {
+    if (hull.ship != nullptr)
+    {
+        const glm::vec3 local = at - hull.at;
+        return std::any_of(hull.ship->rooms.begin(), hull.ship->rooms.end(), [&](const AdriftPlan::Room& room)
+                           { return glm::all(glm::greaterThan(local, room.low - glm::vec3(margin + 0.13f))) && glm::all(glm::lessThan(local, room.high + glm::vec3(margin + 0.13f))); });
+    }
     for (const FacilityLayout& building : buildings)
     {
         glm::vec2 min;
@@ -1107,7 +1116,7 @@ bool SitePlan::OtherWay(uint32_t seed)
 SitePlan::SiteKind SitePlan::KindOf(uint32_t seed)
 {
     const uint32_t kind = (seed >> 13) & 0x7u;
-    return kind <= static_cast<uint32_t>(SiteKind::Signal) ? static_cast<SiteKind>(kind) : SiteKind::Facility;
+    return static_cast<SiteKind>(kind);
 }
 
 SitePlan::FacilityType SitePlan::TypeOf(uint32_t seed, SiteKind kind)
@@ -1129,9 +1138,21 @@ SitePlan::FacilityType SitePlan::TypeOf(uint32_t seed, SiteKind kind)
     }
     case SiteKind::Survey: return roll % 3u == 0u ? Type::Observatory : Type::SurveyCamp;
     case SiteKind::Signal: return Type::CommsRelay;
+    case SiteKind::Hulk:
+    {
+        static constexpr Type kAny[] = {Type::ResearchLab, Type::Refinery, Type::CargoDepot, Type::Habitat, Type::CommsRelay};
+        return kAny[roll % std::size(kAny)];
+    }
+    case SiteKind::Freighter: return Type::CargoDepot;
+    case SiteKind::Drifter: return Type::Habitat;
     case SiteKind::Wreck: return Type::None;
     }
     return Type::None;
+}
+
+bool SitePlan::Dead(uint32_t seed)
+{
+    return InSpace(KindOf(seed)) && Mix(seed, 0xDEADu) % 100u < 60u;
 }
 
 bool SitePlan::Underground(uint32_t seed)
@@ -1173,8 +1194,292 @@ const char* SitePlan::TypeName(FacilityType type)
     return "none";
 }
 
+namespace
+{
+// A yard at the end of one valley or more, facing back down it
+void BuildValleys(SitePlan& plan, uint32_t seed)
+{
+    using Area = OutpostAreas::Kind;
+    using Type = SitePlan::FacilityType;
+    std::vector<Area> kinds;
+    switch (plan.type)
+    {
+    case Type::Mining: kinds = {Area::Drill, Area::Wells, Area::Power, Area::OldPad}; break;
+    case Type::Refinery: kinds = {Area::Wells, Area::Tanks, Area::Drill}; break;
+    case Type::CargoDepot: kinds = {Area::OldPad, Area::Tanks, Area::Solar}; break;
+    case Type::CommsRelay:
+    case Type::Observatory: kinds = {Area::Comms, Area::Power, Area::Solar}; break;
+    default: kinds = {Area::Wells, Area::Comms, Area::Drill, Area::OldPad, Area::Solar}; break;
+    }
+    Random random((static_cast<uint64_t>(seed) << 9) ^ 0xA1C07Eull);
+    const int first = random.Int(0, static_cast<int>(plan.valleys.size()) - 1);
+    for (int i = 0; i < static_cast<int>(plan.valleys.size()) && !kinds.empty(); ++i)
+    {
+        SitePlan::Valley& valley = plan.valleys[static_cast<size_t>(i)];
+        if (i != first && !random.Chance(0.5f))
+        {
+            continue;
+        }
+        const auto pick = kinds.begin() + random.Int(0, static_cast<int>(kinds.size()) - 1);
+        const Area area = *pick;
+        kinds.erase(pick);
+        const OutpostAreas::Size size = OutpostAreas::SizeOf(area);
+        const glm::vec2 back = valley.line[valley.line.size() - 2] - valley.end;
+        const glm::vec2 towards = std::abs(back.x) > std::abs(back.y) ? glm::vec2(back.x > 0.0f ? 1.0f : -1.0f, 0.0f) : glm::vec2(0.0f, back.y > 0.0f ? 1.0f : -1.0f);
+        const glm::vec2 half = std::abs(towards.x) > 0.5f ? glm::vec2(size.deep, size.wide) * 0.5f : glm::vec2(size.wide, size.deep) * 0.5f;
+        valley.built = true;
+        valley.bowl = std::max(valley.bowl, glm::length(half) + 10.0f);
+        valley.way = valley.end + towards * (size.deep * 0.5f + 3.0f);
+        SitePlan::Yard yard;
+        yard.kind = static_cast<int>(area);
+        yard.at = valley.end + towards * (size.deep * 0.5f);
+        yard.yaw = glm::degrees(std::atan2(-towards.x, -towards.y));
+        yard.seed = Mix(seed, 0xA1C0u + static_cast<uint32_t>(i));
+        yard.valley = true;
+        plan.yards.push_back(yard);
+        plan.levelled.push_back({valley.end.x - half.x, valley.end.y - half.y, valley.end.x + half.x, valley.end.y + half.y});
+    }
+}
+} // namespace
+
+void SitePlan::ClearValleys()
+{
+    std::erase_if(yards, [](const Yard& yard) { return yard.valley; });
+    for (Valley& valley : valleys)
+    {
+        if (valley.built)
+        {
+            std::erase_if(levelled, [&](const glm::vec4& r) { return glm::distance((glm::vec2(r) + glm::vec2(r.z, r.w)) * 0.5f, valley.end) < 0.1f; });
+            valley.built = false;
+        }
+    }
+}
+
+bool SitePlan::Hull::Adrift(const glm::vec3& point, bool back) const
+{
+    const auto in = [&](const std::vector<std::pair<glm::vec3, glm::vec3>>& rooms)
+    { return std::any_of(rooms.begin(), rooms.end(), [&](const auto& room) { return glm::all(glm::greaterThanEqual(point, room.first)) && glm::all(glm::lessThanEqual(point, room.second)); }); };
+    return in(adrift) && !in(held) && !(back && in(restored));
+}
+
+namespace
+{
+// The damaged part of a hull: a few rooms side by side, well back from the way in
+std::vector<std::pair<glm::vec3, glm::vec3>> AdriftRooms(const FacilityLayout& building, uint32_t seed, bool dead, const glm::vec3& wayIn)
+{
+    std::vector<std::pair<glm::vec3, glm::vec3>> rooms;
+    Random random((static_cast<uint64_t>(seed) << 16) ^ 0xAD21F7ull);
+    if (!dead && random.Unit() > 0.4f)
+    {
+        return rooms;
+    }
+    struct Choice
+    {
+        glm::vec3 low;
+        glm::vec3 high;
+        float away;
+    };
+    std::vector<Choice> choices;
+    for (const FacilityLayout::Room& room : building.rooms)
+    {
+        const float floor = building.origin.y + static_cast<float>(room.floor) * FacilityLayout::kStorey;
+        const glm::vec3 low{building.origin.x + static_cast<float>(room.min.x) * FacilityLayout::kCell, floor - 0.4f, building.origin.z + static_cast<float>(room.min.y) * FacilityLayout::kCell};
+        const glm::vec3 high{building.origin.x + static_cast<float>(room.max.x + 1) * FacilityLayout::kCell, floor + FacilityLayout::kStorey * (room.tall ? 2.0f : 1.0f) - 0.4f,
+                             building.origin.z + static_cast<float>(room.max.y + 1) * FacilityLayout::kCell};
+        const glm::vec3 middle = (low + high) * 0.5f;
+        const float away = glm::distance(glm::vec2(middle.x, middle.z), glm::vec2(wayIn.x, wayIn.z)) + std::abs(static_cast<float>(room.floor)) * 8.0f;
+        // Big enough to float across
+        if ((high.x - low.x) * (high.z - low.z) >= 30.0f && away > 18.0f)
+        {
+            choices.push_back({low, high, away});
+        }
+    }
+    if (choices.empty())
+    {
+        return rooms;
+    }
+    const Choice first = choices[static_cast<size_t>(random.Int(0, static_cast<int>(choices.size()) - 1))];
+    const glm::vec3 from = (first.low + first.high) * 0.5f;
+    std::sort(choices.begin(), choices.end(), [&](const Choice& a, const Choice& b)
+              { return glm::distance((a.low + a.high) * 0.5f, from) < glm::distance((b.low + b.high) * 0.5f, from); });
+    // Never more than a third of it
+    const size_t most = std::max<size_t>(building.rooms.size() / 3, 1);
+    const size_t count = std::min({static_cast<size_t>(random.Int(dead ? 2 : 1, dead ? 4 : 2)), choices.size(), most});
+    for (size_t i = 0; i < count; ++i)
+    {
+        rooms.emplace_back(choices[i].low, choices[i].high);
+    }
+    return rooms;
+}
+} // namespace
+
+namespace
+{
+// A ship left drifting, the shuttle stopped off her port side with its ramp level with her bay
+void LayShip(SitePlan& plan)
+{
+    Random random((static_cast<uint64_t>(plan.seed) << 16) ^ 0x5419ADull);
+    // Longwatch and Atlas the big ones
+    const int kind = plan.kind == SitePlan::SiteKind::Freighter ? 3 + random.Int(0, 1) : random.Int(0, 2);
+    const auto made = std::make_shared<const AdriftPlan>(AdriftPlan::Of(kind, Mix(plan.seed, 0x57A7u)));
+    const AdriftPlan& ship = *made;
+    SitePlan::Hull& hull = plan.hull;
+    hull.ship = made;
+    hull.at = plan.origin + glm::vec3(plan.size * 0.5f, 0.0f, plan.size * 0.5f);
+    hull.station = std::make_shared<const StationPlan>(StationPlan::Drifting(made));
+
+    // Nothing of a building's in her, only what is asked of one
+    FacilityLayout empty;
+    empty.seed = plan.seed;
+    empty.width = static_cast<int>(std::ceil((ship.high.x - ship.low.x) / kCell));
+    empty.depth = static_cast<int>(std::ceil((ship.high.z - ship.low.z) / kCell));
+    empty.floors = 1;
+    empty.origin = hull.at + glm::vec3(ship.low.x, 0.0f, ship.low.z);
+    const size_t cells = static_cast<size_t>(empty.width) * static_cast<size_t>(empty.depth);
+    empty.cells.assign(cells, FacilityLayout::Cell::Outside);
+    empty.roomOf.assign(cells, -1);
+    empty.heights.assign(cells, 0);
+    empty.outside.hull = true;
+    empty.outside.label = "SHIP";
+    FacilityLayout::Lamp lamp;
+    lamp.circuit = 100;
+    empty.lamps.push_back(lamp);
+    if (ship.boardRoom >= 0)
+    {
+        empty.board = {true, hull.at + ship.board, ship.boardYaw};
+    }
+    plan.buildings.push_back(std::move(empty));
+
+    constexpr float kOff = 13.0f;
+    constexpr float kUnder = 5.0f;
+    plan.landing = hull.at + glm::vec3(ship.low.x - kOff, 0.5f - kUnder, 3.0f);
+    plan.landingYaw = glm::pi<float>();
+    plan.rampFoot.position = plan.landing + glm::vec3(0.0f, -0.5f, 7.4f);
+    plan.rampFoot.yaw = glm::pi<float>();
+
+    // No weight anywhere about her but where her own holds, and in the shuttle
+    constexpr float kRound = 90.0f;
+    hull.adrift.emplace_back(hull.at + ship.low - glm::vec3(kRound + kOff), hull.at + ship.high + glm::vec3(kRound));
+    hull.held.emplace_back(plan.ShuttleBase() + glm::vec3(-3.6f, -0.6f, -6.8f), plan.ShuttleBase() + glm::vec3(3.6f, 4.6f, 3.4f));
+    std::vector<size_t> rooms;
+    for (size_t k = 0; k < ship.rooms.size(); ++k)
+    {
+        if (!ship.rooms[k].open)
+        {
+            rooms.push_back(k);
+        }
+    }
+    // One or two of them lost theirs, and in a dead one more
+    int lost = SitePlan::Dead(plan.seed) ? random.Int(1, 3) : random.Int(0, 1);
+    lost = std::min(lost, static_cast<int>(rooms.size()) / 3);
+    for (; lost > 0; --lost)
+    {
+        const size_t which = static_cast<size_t>(random.Int(0, static_cast<int>(rooms.size()) - 1));
+        const AdriftPlan::Room& room = ship.rooms[rooms[which]];
+        hull.restored.emplace_back(hull.at + room.low - glm::vec3(0.13f, 0.4f, 0.13f), hull.at + room.high + glm::vec3(0.13f, 0.1f, 0.13f));
+        rooms.erase(rooms.begin() + static_cast<std::ptrdiff_t>(which));
+    }
+    for (const size_t k : rooms)
+    {
+        const AdriftPlan::Room& room = ship.rooms[k];
+        hull.held.emplace_back(hull.at + room.low - glm::vec3(0.13f, 0.4f, 0.13f), hull.at + room.high + glm::vec3(0.13f, 0.1f, 0.13f));
+    }
+    // Where she is entered
+    for (const AdriftPlan::Room& room : ship.rooms)
+    {
+        if (room.name == "bay")
+        {
+            hull.dockLow = hull.at + room.low;
+            hull.dockHigh = hull.at + room.high;
+        }
+    }
+}
+} // namespace
+
+SitePlan SitePlan::GenerateHull(uint32_t seed)
+{
+    SitePlan plan;
+    plan.seed = seed;
+    plan.kind = KindOf(seed);
+    plan.type = TypeOf(seed, plan.kind);
+    plan.sky.sunIntensity = 1.0f;
+    plan.sky.fogStart = 4000.0f;
+    plan.sky.fogEnd = 8000.0f;
+    plan.openEdge = true;
+    if (plan.kind != SiteKind::Hulk)
+    {
+        LayShip(plan);
+        return plan;
+    }
+    // Its dock's hub in the middle of the site's end, the rest of it back from there
+    const glm::vec3 middle = plan.origin + glm::vec3(plan.size * 0.5f, 0.0f, plan.size * 0.5f + 60.0f);
+    const uint32_t shape = Mix(seed, 0x57A7u);
+    plan.hull.station = std::make_shared<const StationPlan>(StationPlan::Make(shape));
+    const StationPlan& station = *plan.hull.station;
+    const glm::vec3 front = station.hubs[static_cast<size_t>(station.front)].at;
+    plan.hull.at = middle - front;
+    StationInside inside = StationInside::Of(station, Mix(seed, 0x1251u));
+    plan.hull.round = std::move(inside.round);
+
+    FacilityLayout::Options options;
+    options.frame = inside.frame;
+    options.width = inside.width;
+    options.depth = inside.depth;
+    options.exits = 1;
+    options.exitSide = 3;
+    options.basements = 0;
+    options.program = ProgramOf(plan.type);
+    options.origin = plan.hull.at + glm::vec3(inside.corner.x, 0.0f, inside.corner.y);
+    FacilityLayout building = FacilityLayout::Generate(Mix(seed, 1u), options);
+    building.outside = FacilityLayout::Outside{};
+    building.outside.hull = true;
+    building.outside.surface = "ship_panel";
+    building.outside.cladding = {0.2f, 0.205f, 0.212f};
+    building.outside.windows = FacilityLayout::Outside::Windows::None;
+    building.outside.label = "BLOCK A";
+    // Left behind, never burnt out
+    Neglect(building, seed, 0);
+    if (building.condition == FacilityLayout::Condition::Burnt)
+    {
+        building.condition = FacilityLayout::Condition::Abandoned;
+    }
+    for (FacilityLayout::Lamp& lamp : building.lamps)
+    {
+        lamp.circuit += 100;
+    }
+    plan.buildings.push_back(std::move(building));
+
+    // The hangar's deck, and the shuttle on it, in nose first with its ramp to the gate
+    const StationPlan::Piece& dock = station.pieces[static_cast<size_t>(station.dockPiece)];
+    const glm::vec3 deck = plan.hull.at + dock.at;
+    plan.hull.dockLow = deck + glm::vec3(-17.0f, 0.0f, -22.0f);
+    plan.hull.dockHigh = deck + glm::vec3(17.0f, 14.0f, 22.0f);
+    plan.landing = deck + glm::vec3(0.0f, 0.5f, 1.0f);
+    plan.landingYaw = glm::pi<float>();
+    plan.rampFoot.position = deck + glm::vec3(0.0f, 0.0f, 8.4f);
+    plan.rampFoot.yaw = glm::pi<float>();
+    plan.hull.adrift = AdriftRooms(plan.buildings.front(), seed, Dead(seed), plan.rampFoot.position);
+    plan.hull.restored = plan.hull.adrift;
+    // Their lamps going with them
+    FacilityLayout& broken = plan.buildings.front();
+    for (size_t i = 0; i < broken.lamps.size(); ++i)
+    {
+        FacilityLayout::Lamp& lamp = broken.lamps[i];
+        const glm::vec3 at = broken.origin + glm::vec3(lamp.at.x * FacilityLayout::kCell, (static_cast<float>(lamp.floor) + 0.5f) * FacilityLayout::kStorey, lamp.at.y * FacilityLayout::kCell);
+        if (lamp.mood == FacilityLayout::LampMood::Steady && plan.hull.Adrift(at))
+        {
+            lamp.mood = i % 3 == 0 ? FacilityLayout::LampMood::Dead : i % 3 == 1 ? FacilityLayout::LampMood::Failing : FacilityLayout::LampMood::Flicker;
+        }
+    }
+    return plan;
+}
+
 SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
 {
+    if (InSpace(KindOf(seed)))
+    {
+        return GenerateHull(seed);
+    }
     SitePlan plan;
     plan.seed = seed;
     plan.submerged = submerged;
@@ -1823,7 +2128,12 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
                 valley.line.push_back(from + way * (SiteSpec::kRoam + length * t) + across * (bend * std::sin(t * 3.14159265f * 0.9f + 0.4f)));
             }
             valley.end = valley.line.back() + way * (valley.bowl * 0.4f);
+            valley.way = valley.end;
             plan.valleys.push_back(valley);
+        }
+        if (!submerged)
+        {
+            BuildValleys(plan, seed);
         }
     }
     if (!submerged && !caverned)
@@ -2569,6 +2879,7 @@ SitePlan SitePlan::Generate(uint32_t seed, bool submerged)
             case FacilityType::SurveyCamp: kinds = {Area::Wells, Area::Drill, Area::Tanks}; break;
             case FacilityType::None: break;
             }
+            std::erase_if(kinds, [&](Area area) { return std::any_of(plan.yards.begin(), plan.yards.end(), [&](const Yard& yard) { return yard.kind == static_cast<int>(area); }); });
             for (int wanted = built.Chance(0.35f) ? 3 : 2; wanted > 0 && !kinds.empty(); --wanted)
             {
                 const auto pick = kinds.begin() + built.Int(0, static_cast<int>(kinds.size()) - 1);

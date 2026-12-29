@@ -213,7 +213,7 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool card
         if (existing.fingerprint == fingerprint && existing.IsValid())
         {
             existing.owners = owners;
-            return MeshHandle{found->second};
+            return HandleOf(found->second);
         }
         // Same name, different geometry
         if (bgfx::isValid(existing.vertexBuffer))
@@ -254,11 +254,11 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool card
         if (const auto found = m_byName.find(name); found != m_byName.end())
         {
             m_meshes[found->second] = std::move(record);
-            return MeshHandle{found->second};
+            return HandleOf(found->second);
         }
         const uint16_t index = Place(std::move(record));
         m_byName.emplace(name, index);
-        return MeshHandle{index};
+        return HandleOf(index);
     }
 
     const bgfx::Memory* vertexMemory =
@@ -293,6 +293,10 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool card
     }
 
     bgfx::setName(mesh.vertexBuffer, mesh.name.c_str());
+    if (const bgfx::Stats* stats = bgfx::getStats(); stats != nullptr)
+    {
+        m_most = {std::max<uint32_t>(m_most.first, stats->numVertexBuffers), std::max<uint32_t>(m_most.second, stats->numIndexBuffers)};
+    }
     mesh.fingerprint = fingerprint;
     mesh.owners = owners;
     mesh.serial = ++m_serial;
@@ -321,14 +325,14 @@ MeshHandle MeshLibrary::Upload(const MeshData& data, std::string name, bool card
         const uint16_t index = found->second;
         m_meshes[index] = std::move(mesh);
         want(index);
-        return MeshHandle{index};
+        return HandleOf(index);
     }
 
     const std::string named = mesh.name;
     const uint16_t handleIndex = Place(std::move(mesh));
     m_byName.emplace(named, handleIndex);
     want(handleIndex);
-    return MeshHandle{handleIndex};
+    return HandleOf(handleIndex);
 }
 
 uint16_t MeshLibrary::Place(Mesh&& mesh)
@@ -342,12 +346,13 @@ uint16_t MeshLibrary::Place(Mesh&& mesh)
     }
     const auto index = static_cast<uint16_t>(m_meshes.size());
     m_meshes.push_back(std::move(mesh));
+    m_generations.push_back(0);
     return index;
 }
 
 MeshHandle MeshLibrary::Replace(MeshHandle handle, const MeshData& data)
 {
-    if (!handle.IsValid() || handle.index >= m_meshes.size())
+    if (!Held(handle))
     {
         return MeshHandle{};
     }
@@ -420,7 +425,7 @@ MeshHandle MeshLibrary::CreateDynamic(const MeshData& data, std::string name)
     }
     const uint16_t index = Place(std::move(mesh));
     m_byName[name] = index;
-    return MeshHandle{index};
+    return HandleOf(index);
 }
 
 MeshHandle MeshLibrary::CreateSkinned(const MeshData& data, std::string name)
@@ -443,14 +448,14 @@ MeshHandle MeshLibrary::CreateSkinned(const MeshData& data, std::string name)
     return handle;
 }
 
-bool MeshLibrary::UpdateDynamic(MeshHandle handle, const std::vector<MeshVertex>& vertices, const AABB& bounds)
+bool MeshLibrary::UpdateDynamic(MeshHandle handle, const MeshVertex* vertices, size_t count, const AABB& bounds)
 {
-    if (!handle.IsValid() || handle.index >= m_meshes.size())
+    if (!Held(handle))
     {
         return false;
     }
     Mesh& mesh = m_meshes[handle.index];
-    if (vertices.size() != mesh.vertexCount)
+    if (count != mesh.vertexCount)
     {
         return false;
     }
@@ -464,14 +469,18 @@ bool MeshLibrary::UpdateDynamic(MeshHandle handle, const std::vector<MeshVertex>
         return false;
     }
     bgfx::update(mesh.dynamicVertexBuffer, 0,
-                 bgfx::copy(vertices.data(), static_cast<uint32_t>(vertices.size() * sizeof(MeshVertex))));
+                 bgfx::copy(vertices, static_cast<uint32_t>(count * sizeof(MeshVertex))));
     return true;
 }
 
 void MeshLibrary::Release(MeshHandle handle)
 {
-    if (!handle.IsValid() || handle.index >= m_meshes.size())
+    if (!Held(handle))
     {
+        if (handle.IsValid() && handle.index < m_meshes.size())
+        {
+            PRED_LOG_DEBUG(Render, "A mesh given back twice; '{}' is in its place now", m_meshes[handle.index].name);
+        }
         return;
     }
     // Gone already, or still somebody else's as well
@@ -525,6 +534,7 @@ void MeshLibrary::Free(uint16_t index)
         m_byName.erase(found);
     }
     mesh = Mesh{};
+    ++m_generations[index];
     m_free.push_back(index);
 }
 
@@ -567,7 +577,7 @@ void MeshLibrary::TakeLevels()
 
 const Mesh* MeshLibrary::Get(MeshHandle handle) const
 {
-    if (!handle.IsValid() || handle.index >= m_meshes.size())
+    if (!Held(handle))
     {
         return nullptr;
     }
@@ -607,6 +617,7 @@ void MeshLibrary::Shutdown()
         }
     }
     m_meshes.clear();
+    m_generations.clear();
     m_byName.clear();
     m_free.clear();
 }

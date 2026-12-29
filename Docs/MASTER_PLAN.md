@@ -840,15 +840,21 @@ crew walk across. **No cinematic** for docking -- it is all in play.
 
 - All different, one family, generated: a long spine with modules on it, in the manner of the stations in the Alien films.
 - A working station does what an outpost does and nothing more. Every other one is a site: some only abandoned and still running, some dead.
-- A dead one has no gravity inside: you float, much as you swim. Its power brings the gravity back. Nobody goes outside.
+- A dead station has no gravity in its damaged parts: you float, much as you swim. Its power brings the gravity back.
 - Some have a creature or a small group, some have nothing. No giants.
 - The ship docks at the working ones; the shuttle goes to the others, as to any site.
 - No people yet, there or at the outposts.
 - Jobs: a site's, where they make sense, and bringing the station back: power, air, gravity, by hand.
-- Drifting ships: small ones often, a huge freighter now and then.
+- Abandoned ships: the kinds you can buy, at their own size and with their own rooms. The shuttle stops alongside and you float over (your answer, 2026-12-28, in place of "nobody goes outside"). Small ones often, a huge one now and then. There is no air in any of them.
+- Ships and shuttles land in a station's hangar, behind a gate that shuts, and docking has a film of its own (2026-12-28, in place of "no cinematic").
 - All of them are on the map and can be visited at any time, with a contract or without.
-- Black holes and the like are there to be seen.
+- Black holes and the like are there to be seen: one system in three or so has one thing (SkySight), never the home system.
 - New models are fine for all of it, and for anything at a site or an outpost that needs the same.
+- They are places of their own in a system, on the map like its worlds: some keep by a planet, some are alone between the orbits.
+
+**How a working one is made:** a hall with a glass front stands off the ship's port side, a building round a concourse is behind it
+(the outposts' own, with all three counters in it), and the rest of the station is joined to the back of that. A bridge like an
+airport's turns and slides out to whichever ship she is, so no ship needs a door in a special place.
 
 **What the pictures have in common** (Sevastopol, Renaissance, Gateway), to build ours from without copying any:
 
@@ -867,6 +873,8 @@ crew walk across. **No cinematic** for docking -- it is all in play.
 (You, 2026-11-01: the wrecks wait for the space stations and ship models that can be explored, so a wreck is one of those,
 crashed on a planet.)
 
+- (You, 2026-12-28: a wreck is a crashed ship or a crashed station, and you go inside it, on the planet. So the station
+  rooms of Phase 11 are made so that a stretch of them can be laid down on a world, broken open and lying over.)
 - (You, 2026-10-26: the wreck sites as they are -- giant metal plates -- are to be reworked fully: actual ships, or something
   else that makes more sense. No missions are built on them until then.)
 - Broken hulls you walk into: Phase 11's stations and derelict ships, come down on a world -- broken, tilted, half buried;

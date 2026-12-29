@@ -187,6 +187,13 @@ bool PredationGame::ObjectiveTargetFrom(const glm::vec3& here, glm::vec3& at, st
         }
         // Its nearest way in
         float best = 1.0e9f;
+        if (building.exits.empty())
+        {
+            // A ship's, up into her bay
+            const SitePlan::Hull& hull = m_facility.Plan().hull;
+            at = (hull.dockLow + hull.dockHigh) * 0.5f;
+            return true;
+        }
         for (const FacilityLayout::Exit& exit : building.exits)
         {
             const glm::vec3 door = FacilityMap::ExitOutside(building, exit, 1.5f);

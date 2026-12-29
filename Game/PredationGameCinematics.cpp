@@ -123,9 +123,8 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
     // At the foot of the ship's way in, facing it
     if (ShipLanded())
     {
-        float yaw = 0.0f;
-        const glm::vec3 foot = ShipArrival(0, yaw);
-        bindings.anchors["boarding"] = {foot, TurnFromDegrees({0.0f, glm::degrees(yaw), 0.0f})};
+        // Where this player stands, the way they face: by its way in, if they were moved there for it
+        bindings.anchors["boarding"] = {m_player.State().position, TurnFromDegrees({0.0f, glm::degrees(m_lookYaw), 0.0f})};
     }
 
     if (!m_facility.Built())
@@ -214,6 +213,12 @@ PredationGame::SiteStats PredationGame::SiteStatsNow()
     const SiteTitle title = PlaceTitle();
     stats.site = title.site;
     stats.planet = title.planet;
+    if (m_facility.Plan().InSpace())
+    {
+        // Neither a day nor weather there
+        stats.wind = "NO ATMOSPHERE";
+        return stats;
+    }
     const uint32_t seed = m_facility.Seed();
     // The hour there, by where its star stands over it
     std::string hour = TwoFigures(static_cast<int>((seed * 7u) % 24u)) + ":" + TwoFigures(static_cast<int>((seed * 13u) % 60u));
@@ -262,8 +267,12 @@ bool PredationGame::PlayCinematic(const std::string& name, float from, bool film
 
 std::string PredationGame::SiteFlight(const char* flight) const
 {
-    const std::string own = std::string(flight) + "_cavern";
-    return m_facility.Built() && m_facility.Plan().cavern.There() && HasCinematic(own) ? own : flight;
+    if (!m_facility.Built())
+    {
+        return flight;
+    }
+    const std::string own = std::string(flight) + (m_facility.Plan().InSpace() ? "_hull" : "_cavern");
+    return (m_facility.Plan().InSpace() || m_facility.Plan().cavern.There()) && HasCinematic(own) ? own : flight;
 }
 
 void PredationGame::StartCinematic(const std::string& name, float from, bool film)
@@ -285,21 +294,22 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
         CloseOverlays();
     }
     // Taking off, the ship starts on its gear with its stair out
-    m_stageGear = name == "ship_takeoff";
-    m_stageStair = name == "ship_takeoff";
-    const bool standing = ShipLanded() || name == "ship_takeoff";
+    const bool leaving = name == "ship_takeoff" || name == "ship_undock";
+    m_stageGear = leaving;
+    m_stageStair = leaving;
+    const bool standing = ShipLanded() || leaving;
     m_ship.SetGear(standing, m_stageGear);
     m_ship.SetStair(standing, m_stageStair);
     // A new launch chooses its own heading in (DiveApproach)
-    if (name == "ship_launch")
+    if (name.starts_with("ship_launch"))
     {
         m_diveApproach = 0.0f;
         m_diveApproachSet = false;
     }
     // The shuttle flies with its ramp up
-    if (name == "ship_launch" || name.starts_with("surface_insertion") || name.starts_with("surface_extraction") || name == "ship_docking" || name == "ship_return_empty")
+    if (name.starts_with("ship_launch") || name.starts_with("surface_insertion") || name.starts_with("surface_extraction") || name.starts_with("ship_docking") || name == "ship_return_empty")
     {
-        const int which = name == "ship_launch" || name == "ship_docking" || name == "ship_return_empty" ? 0 : 1;
+        const int which = name.starts_with("ship_") ? 0 : 1;
         ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(which)];
         doors.shut = true;
         doors.at = std::max(doors.at, Shuttle::kRampShut);
@@ -309,7 +319,7 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
         m_shuttleDoors[1].shut = true;
     }
     // Taking off and setting down are filmed where the ship stands
-    m_ship.SetStageAtShip(name == "ship_takeoff" || name == "ship_land" || name == "ship_new");
+    m_ship.SetStageAtShip(leaving || name == "ship_land" || name == "ship_dock" || name == "ship_arrive_hull" || name.starts_with("ship_new"));
     m_ship.SnapStage();
     m_cine.Play(found->second, CinematicBindingsNow(), m_scene, m_app->GetMeshes(), *this, from);
     m_cineHandBack = 0.0f;
@@ -515,7 +525,9 @@ void PredationGame::UpdateCinematic(float dt)
         constexpr int kEven = 12;
         m_settling = std::max(m_settling - m_lastFrameSeconds, 0.0f);
         m_evenFrames = m_lastFrameSeconds < 0.045f ? m_evenFrames + 1 : 0;
-        if (m_evenFrames >= kEven)
+        // The bar runs to its end only once there is nothing left to wait for
+        m_worldEven = m_worldEven || m_evenFrames >= kEven || m_settling < 0.8f;
+        if (m_app->RunLoading(m_lastFrameSeconds, m_worldEven) && m_worldEven)
         {
             m_settling = 0.0f;
         }
@@ -632,7 +644,7 @@ void PredationGame::UpdateCinematic(float dt)
                 m_cineAfter.clear();
                 if (HasCinematic(next))
                 {
-                    PlayCinematic(next, 0.0f, next == "ship_land" || next == "ship_takeoff");
+                    PlayCinematic(next, 0.0f, next == "ship_land" || next == "ship_dock" || next == "ship_takeoff" || next == "ship_undock");
                 }
             }
         }
@@ -820,7 +832,7 @@ void PredationGame::CineMarker(const pred::Marker& marker)
         {
             // The ones who made it aboard come back in the shuttle
             m_cineGoTo = MapChoice::Ship;
-            m_cineThen = "ship_docking";
+            m_cineThen = SiteFlight("ship_docking");
             m_dockingReturn = true;
         }
     }
@@ -867,6 +879,11 @@ void PredationGame::CineMarker(const pred::Marker& marker)
     {
         // Its boarding stair, in or out
         m_stageStair = marker.value == "down";
+    }
+    else if (marker.name == "hangar")
+    {
+        // A gate of the station's hangar: "stern" or "bow", and "open", "shut" or "ajar" for open already
+        PortGate(marker.value);
     }
     else if (marker.name == "way_in")
     {
@@ -922,7 +939,7 @@ void PredationGame::BlowLiftDust(float dt)
     // Dust driven out along the ground from under each jet, more the lower she is
     constexpr float kEvery = 0.05f;
     constexpr float kReach = 22.0f;
-    if (!GroundCinematic() || m_cineLift < 0.3f)
+    if (!GroundCinematic() || m_groundStation || m_cineLift < 0.3f)
     {
         return;
     }
@@ -1040,6 +1057,7 @@ void PredationGame::DrawCinematicOverlay()
     {
         if (m_joinVeil < 0.0f)
         {
+            m_app->RunLoading(m_lastFrameSeconds, false);
             m_app->PaintLoading(layer.Draw(), "Joining the crew");
         }
         else

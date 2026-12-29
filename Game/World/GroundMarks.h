@@ -50,6 +50,7 @@ public:
         // Of what is pressed out of it, how much is heaped up round it, the rest packed down under it
         float moves = 0.3f;
         float steep = 2.5f; // how steep its sides stand
+        float fallen = 0.0f; // pressed only into what had come down, and how much of that there was
         float spare = 0.0f; // how many square metres of it to a metre of its edge, worked out from its size if none is given
     };
 
@@ -68,6 +69,8 @@ public:
                float moves = 0.3f, float steep = 2.5f);
     // All of them, for other ground
     void Clear();
+    // How much of what has come down still lies: what was pressed into it goes with it
+    void SetFallen(float share);
     size_t Count() const { return m_live; }
 
     // Draws what is due round the eye, a few tiles at a time, each given with its corner in the map
@@ -77,7 +80,7 @@ public:
     bool Any() const { return m_filled > 0; }
 
     // How much of a mark is left, 1 to 0
-    static float Fresh(const Mark& mark, double now);
+    float Fresh(const Mark& mark, double now) const;
     // How far up (or down) the ground is pressed at a place by what lies there now
     float HeightAt(const glm::vec2& at, double now) const;
     // The newest mark within reach of a place left since a time, for whatever follows a trail
@@ -135,6 +138,8 @@ private:
     std::array<std::array<Tile, kTiles * kTiles>, 2> m_tiles{};
     std::vector<uint16_t> m_texels;
     int m_filled = 0;
+    float m_fallen = 0.0f;
+    float m_fallenDrawn = 0.0f;
 };
 
 } // namespace pred

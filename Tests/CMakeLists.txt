@@ -28,6 +28,7 @@ add_executable(PredationTests
     GiantTests.cpp
     JoinedTests.cpp
     PropTests.cpp
+    StationTests.cpp
     AnatomyTests.cpp
     WoundTests.cpp
     CreatureBodyTests.cpp

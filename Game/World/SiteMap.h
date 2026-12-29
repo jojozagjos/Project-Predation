@@ -5,6 +5,8 @@
 #include "Engine/Scene/Scene.h"
 #include "Engine/Render/OcclusionBuffer.h"
 #include "Game/World/FacilityMap.h"
+#include "Game/World/HangarGate.h"
+#include "Game/World/ShipAdrift.h"
 #include "Game/World/Landmark.h"
 #include "Game/World/OutpostProps.h"
 #include "Game/World/Vents.h"
@@ -42,6 +44,8 @@ public:
     {
         glm::vec3 ground{0.72f, 0.74f, 0.78f};
         glm::vec3 rock{0.21f, 0.2f, 0.18f};
+        // What the wind lifts off it: the ground itself, or sand where that is green
+        glm::vec3 Dust() const;
         // What falls and how much of it, 0 to 1
         std::string weather = "snow";
         float weatherAmount = 0.6f;
@@ -128,6 +132,16 @@ public:
     // The colour the land round it is painted on average
     glm::vec3 FarAverage() const { return m_farAverage; }
     const SiteTerrain& Terrain() const { return m_terrain; }
+    // Whether a place is in the rooms or the dock of a site in space
+    bool InHull(const glm::vec3& at) const;
+    // The outside of one, less what stands round the rooms while the eye is in them
+    void ShowHull(Scene& scene, const glm::vec3& eye);
+    // While it is seen from outside, the rooms the hull stands round: all of them, up to the way in from its dock
+    std::vector<std::pair<glm::vec3, glm::vec3>> BehindHull() const;
+    // The grille across its dock, 0 down and 1 drawn up
+    void SetGate(Scene& scene, float open);
+    // Its windows and lamps outside, lit or not
+    void LightHull(Scene& scene, bool lit);
     const std::vector<Landmark::Placed>& Landmarks() const { return m_landmarks; }
     const std::vector<Vents::Vent>& GetVents() const { return m_vents; }
     // Every building's ladders, in the world
@@ -219,6 +233,16 @@ private:
     SitePlan m_plan;
     SiteTerrain m_terrain;
     std::vector<std::unique_ptr<FacilityMap>> m_buildings;
+    // One of them put up, and all it brings with it kept
+    void AddBuilding(size_t b, FacilityLayout layout, const Material& earth, const std::shared_ptr<FacilityMap::Prepared>& prepared, uint32_t ground, Scene& scene, MeshLibrary& meshes,
+                     PhysicsWorld& physics, LevelLights* lights);
+    void PlaceShuttleLamp(Scene& scene, LevelLights* lights);
+    // A site in space (SiteSpace.cpp)
+    void BuildHull(uint16_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights);
+    StationOutside m_hull;
+    bool m_hullShown = true;
+    HangarGate m_gate;
+    ShipAdrift m_adrift;
     VehicleProp m_shuttle;
     int m_shuttleLamp = -1;
     // What stands out on the land round it (SitePlan::outlying), solid and only to be seen

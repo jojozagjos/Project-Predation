@@ -36,9 +36,31 @@ float Hash(float x)
 }
 } // namespace
 
-float GroundMarks::Fresh(const Mark& mark, double now)
+float GroundMarks::Fresh(const Mark& mark, double now) const
 {
-    return 1.0f - glm::smoothstep(0.15f, 1.0f, static_cast<float>((now - mark.made) / std::max(mark.lasts, 1.0)));
+    const float lies = mark.fallen > 0.0f ? std::clamp(m_fallen / (mark.fallen * 0.7f), 0.0f, 1.0f) : 1.0f;
+    return lies * (1.0f - glm::smoothstep(0.15f, 1.0f, static_cast<float>((now - mark.made) / std::max(mark.lasts, 1.0))));
+}
+
+void GroundMarks::SetFallen(float share)
+{
+    m_fallen = share;
+    const bool none = share < 0.02f;
+    if (std::abs(share - m_fallenDrawn) < 0.05f && !(none && m_fallenDrawn >= 0.02f))
+    {
+        return;
+    }
+    m_fallenDrawn = share;
+    for (Kept& kept : m_marks)
+    {
+        if (kept.mark.fallen <= 0.0f || kept.serial == 0)
+        {
+            continue;
+        }
+        Touch(kept.mark);
+        // Gone for good, whatever comes down after
+        kept.serial = none ? 0 : kept.serial;
+    }
 }
 
 glm::vec2 GroundMarks::Heap(float depth, float moves, float spare)

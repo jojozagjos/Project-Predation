@@ -6,7 +6,7 @@ $output v_worldPos, v_normal, v_texcoord0, v_color0, v_organic, v_localPos, v_lo
 uniform vec4 u_organic;     // see Material::organic
 uniform vec4 u_organicBeat; // see Material::organicBeat
 uniform vec4 u_materialParams; // w = 1 cut out (Material::cutout)
-uniform vec4 u_wind;           // xy = the wind, metres a second along x and z
+uniform vec4 u_wind;           // xy = the wind, metres a second along x and z, z = its clock, w = how much harder a storm blows
 uniform vec4 u_viewOrigin;     // where the view is drawn from; u_model is from there
 uniform vec4 u_surfaceWeather;
 uniform vec4 u_groundParams;   // x = 1 with anything pressed into the ground
@@ -88,7 +88,7 @@ void main()
 			vec2 trodden = texture2DLod(s_reflection, worldPosition.xz * u_marks[0].y, 0.0).zw;
 			float flat_ = clamp(trodden.y * 1.6, 0.0, 1.0) * (1.0 - smoothstep(38.0, 47.0, far));
 			worldPosition.y -= flat_ * (0.03 + 0.16 * up);
-			worldPosition.xz += vec2(a_color0.b - 0.5, a_color0.r * 0.3 - 0.1) * flat_ * up * 0.35;
+			worldPosition.xz += bloom ? vec2_splat(0.0) : vec2(a_color0.b - 0.5, a_color0.r * 0.3 - 0.1) * flat_ * up * 0.35;
 		}
 		// Further off, all of a shade
 		float shade = mix(mix(0.7, 1.5, up) * (0.65 + 0.7 * a_color0.b), 1.15, smoothstep(25.0, 70.0, far));
@@ -100,8 +100,9 @@ void main()
 			vec2 off = worldPosition.xz - walker.xz;
 			float away = length(off);
 			float push = (1.0 - smoothstep(walker.w * 0.3, walker.w, away)) * up * (1.0 - smoothstep(0.8, 1.6, abs(worldPosition.y - walker.y)));
-			worldPosition.xz += off / max(away, 0.05) * push * walker.w * 0.5;
-			worldPosition.y -= push * walker.w * 0.32;
+			// Petals pressed down together, not pushed apart
+			worldPosition.xz += bloom ? off * push * 0.15 : off / max(away, 0.12) * push * walker.w * 0.5;
+			worldPosition.y -= push * walker.w * (bloom ? 0.42 : 0.32);
 		}
 	}
 	// A plant's card
@@ -115,17 +116,33 @@ void main()
 		worldPosition.xz += (vec2(0.8, 0.6) * (swell * 0.15 + 0.05) + vec2(-0.6, 0.8) * eddy * 0.05) * loose * loose;
 		worldPosition.y -= 0.04 * swell * swell * loose;
 	}
-	else if (u_materialParams.w > 0.5 && abs(u_materialParams.w - 1.25) > 0.1)
+	else if (u_materialParams.w > 0.2 && abs(u_materialParams.w - 1.25) > 0.1)
 	{
-		float up = 1.0 - fract(a_texcoord0.y * 2.0);
-		float strength = max(length(u_wind.xy), 1.5);
-		vec2 way = length(u_wind.xy) > 0.01 ? u_wind.xy / length(u_wind.xy) : vec2(0.8, 0.6);
+		float blowing = length(u_wind.xy);
+		vec2 way = blowing > 0.01 ? u_wind.xy / blowing : vec2(0.8, 0.6);
+		vec2 aside = vec2(-way.y, way.x);
+		float strength = clamp(blowing + u_wind.w, 1.5, 20.0) / 18.0;
 		float t = u_wind.z;
-		float wave = 0.6 + 0.4 * sin(t * 1.3 - dot(worldPosition.xz, way) * 0.35);
-		float flutter = sin(t * 7.0 + dot(worldPosition.xz, vec2(2.9, 2.3))) * 0.3;
-		float bend = min(strength, 18.0) * 0.012 * up * up;
-		worldPosition.xz += way * bend * (wave + flutter) + vec2(-way.y, way.x) * bend * flutter * 0.5;
-		worldPosition.y -= bend * 0.25 * up;
+		float down = dot(worldPosition.xz, way);
+		// Gusts going over the land
+		float gust = 0.5 + 0.3 * sin(t * 0.95 - down * 0.06) + 0.2 * sin(t * 2.1 - down * 0.13 + 1.7);
+		// A tree as one, further the higher up it
+		if (u_materialParams.w < 1.1)
+		{
+			float give = (1.0 - a_color0.a) * 1.5;
+			float across = sin(t * 1.35 + dot(worldPosition.xz, vec2(0.09, 0.13)));
+			worldPosition.xz += (way * gust + aside * across * 0.22) * give * strength;
+			colour.a = 1.0;
+		}
+		// Each card about its foot
+		if (u_materialParams.w > 0.5)
+		{
+			float up = 1.0 - fract(a_texcoord0.y * 2.0);
+			float flutter = sin(t * 6.5 + dot(worldPosition.xz, vec2(2.9, 2.3)) + worldPosition.y * 1.7);
+			float bend = strength * 0.3 * up * up;
+			worldPosition.xz += way * bend * (gust * 1.1 + flutter * 0.28) + aside * bend * flutter * 0.18;
+			worldPosition.y -= bend * 0.25 * up * (0.6 + gust);
+		}
 	}
 
 	v_worldPos = worldPosition.xyz;

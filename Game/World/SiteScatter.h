@@ -44,9 +44,12 @@ struct Item
 
 inline constexpr int kVariants = 4;
 // How far past the site's open ground Plan's own trees go (every leaf of them)
-inline constexpr float kTreeReach = 200.0f;
+inline constexpr float kTreeReach = 250.0f;
 // And from the edge of a cavern's hole, on the land over it
 inline constexpr float kRimTrees = 70.0f;
+
+// How far out from its middle it stands solid (a tree's trunk and roots)
+float Room(const Item& item);
 
 // What lies on a site of this world
 std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& plan, const SiteTerrain& terrain,
@@ -61,6 +64,8 @@ MeshData Shape(Kind kind, int variant, uint32_t seed);
 
 // Its leaves, on cards cut out by the foliage atlas
 MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth);
+// How far a tree's or a bush's vertices go in a gale, by how high up it they are, kept in their alpha (Material::bends)
+void Bends(MeshData& mesh, Kind kind, float metres);
 // A sprig of broad leaves about a metre across (`seed` its own)
 MeshData Sprig(uint32_t seed, const glm::vec3& growth);
 // One flat card of the foliage picture's `cell` (Foliage), round `centre`

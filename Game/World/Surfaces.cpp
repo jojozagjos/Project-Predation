@@ -61,7 +61,8 @@ TextureHandle Map(const std::string& set, const char* kind)
         }
         return handle;
     }
-    return g_textures->LoadSurfaceMap(file, "surface/" + set + "/" + kind);
+    // How high it stands in its alpha, all of it level where there is no such map
+    return g_textures->LoadSurfaceColour(file, File(set, "Height"), "surface/" + set + "/" + kind);
 }
 
 } // namespace
@@ -161,7 +162,7 @@ void Prefetch(const std::string& set)
     }
     if (const std::string normal = File(set, "Normal"); !normal.empty())
     {
-        g_textures->PrefetchSurface(normal, std::string(), false, "surface/" + set + "/Normal");
+        g_textures->PrefetchSurface(normal, File(set, "Height"), true, "surface/" + set + "/Normal");
     }
 }
 

@@ -570,6 +570,61 @@ void TakeShip(CampaignState& campaign, const std::string& kind, int slots)
     campaign.ship = kind;
 }
 
+int Stow(CampaignState& campaign, const CampaignState::Kept& what, int stack)
+{
+    int left = what.count;
+    for (CampaignState::Kept& kept : campaign.shuttleKit)
+    {
+        // A gun keeps to itself, with what is in it
+        if (kept.item == what.item && kept.count < stack && what.rounds < 0 && kept.rounds < 0)
+        {
+            const int more = std::min(left, stack - kept.count);
+            kept.count += more;
+            left -= more;
+        }
+    }
+    while (left > 0 && campaign.shuttleKit.size() < static_cast<size_t>(CampaignState::kShuttleSpaces))
+    {
+        CampaignState::Kept kept = what;
+        kept.count = std::min(left, std::max(stack, 1));
+        left -= kept.count;
+        campaign.shuttleKit.push_back(kept);
+    }
+    return what.count - left;
+}
+
+CampaignState::Kept Unstow(CampaignState& campaign, const std::string& item, int count)
+{
+    CampaignState::Kept out;
+    for (size_t k = campaign.shuttleKit.size(); k-- > 0;)
+    {
+        CampaignState::Kept& kept = campaign.shuttleKit[k];
+        if (kept.item != item || count <= 0)
+        {
+            continue;
+        }
+        out = kept;
+        out.count = std::min(count, kept.count);
+        kept.count -= out.count;
+        if (kept.count <= 0)
+        {
+            campaign.shuttleKit.erase(campaign.shuttleKit.begin() + static_cast<ptrdiff_t>(k));
+        }
+        break;
+    }
+    return out;
+}
+
+int Stowed(const CampaignState& campaign, const std::string& item)
+{
+    int count = 0;
+    for (const CampaignState::Kept& kept : campaign.shuttleKit)
+    {
+        count += kept.item == item ? kept.count : 0;
+    }
+    return count;
+}
+
 int HoldRoom(int level)
 {
     return level <= 0 ? 60 : 50 + 50 * level;

@@ -92,6 +92,7 @@ bool PlanetRenderer::Init(ShaderLibrary& shaders)
     m_uTrace = bgfx::createUniform("u_planetTrace", bgfx::UniformType::Vec4);
     m_uBehind = bgfx::createUniform("u_planetBehind", bgfx::UniformType::Vec4);
     m_uBehindFog = bgfx::createUniform("u_planetBehindFog", bgfx::UniformType::Vec4);
+    m_uTowns = bgfx::createUniform("u_planetTowns", bgfx::UniformType::Vec4, PlanetLook::kMostTowns);
     m_uWeather = bgfx::createUniform("u_planetWeather", bgfx::UniformType::Vec4, PlanetLook::kMostWeather * 2);
     m_uFar = bgfx::createUniform("u_planetFar", bgfx::UniformType::Vec4, 7);
     m_uFarTurn = bgfx::createUniform("u_planetFarTurn", bgfx::UniformType::Mat4);
@@ -107,7 +108,7 @@ void PlanetRenderer::Shutdown()
         Forget(baked);
     }
     m_baked.clear();
-    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uWeather, &m_uFar, &m_uFarTurn, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
+    for (bgfx::UniformHandle* handle : {&m_uA, &m_uB, &m_uC, &m_uD, &m_uE, &m_uLight, &m_uLightColor, &m_uMode, &m_uEye, &m_uRingPole, &m_uRingSize, &m_uTrace, &m_uBehind, &m_uBehindFog, &m_uWeather, &m_uTowns, &m_uFar, &m_uFarTurn, &m_uSite, &m_uSiteColor, &m_sSurface, &m_sDetail})
     {
         if (bgfx::isValid(*handle))
         {
@@ -202,7 +203,10 @@ PlanetRenderer::Baked* PlanetRenderer::BakedFor(const PlanetLook& look)
     found->wanted = m_frame;
     if (found->rows < kBakeHeight && !m_bakedThisFrame)
     {
-        BakeStrip(*found, look);
+        do
+        {
+            BakeStrip(*found, look);
+        } while (m_atOnce && found->rows < kBakeHeight && found->doneFrame == m_frame);
         m_bakedThisFrame = true;
     }
     return &*found;
@@ -284,6 +288,7 @@ void PlanetRenderer::SetLook(const PlanetLook& look, const glm::vec3& towardsLig
         // A storm's width below nothing
         weather[static_cast<size_t>(i) * 2 + 1] = glm::vec4(glm::vec3(one.look), one.storm ? -one.look.w : one.look.w);
     }
+    bgfx::setUniform(m_uTowns, look.towns.data(), PlanetLook::kMostTowns);
     bgfx::setUniform(m_uWeather, weather.data(), PlanetLook::kMostWeather * 2);
     bgfx::setUniform(m_uFar, m_far, 7);
     bgfx::setUniform(m_uFarTurn, glm::value_ptr(m_farTurn));
@@ -340,7 +345,7 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
     const float distance = glm::length(glm::vec3(model[3]) - m_eye);
     const float across = 2.0f * std::asin(std::clamp(radius / std::max(distance, 1.0e-6f), 0.0f, 1.0f)) * m_pixelsPerRadian;
     const Baked* baked = across >= kBakedFrom ? BakedFor(look) : nullptr;
-    const bool fromMaps = baked != nullptr && baked->rows >= kBakeHeight && baked->doneFrame < m_frame;
+    const bool fromMaps = baked != nullptr && baked->rows >= kBakeHeight && (m_atOnce || baked->doneFrame < m_frame);
     SetLook(look, towardsLight, lightColor, fromMaps ? 4.0f : 0.0f, drift);
     // Its rings' shadow across it
     if (look.rings.y > look.rings.x && look.rings.x > 0.0f)
@@ -486,6 +491,9 @@ void PlanetRenderer::Rings(bgfx::ViewId view, const glm::mat4& model, const Plan
         }
     }
     SetLook(look, towardsLight, lightColor, 3.0f, 0.0f);
+    // Where its planet stands, for the shadow of it
+    const glm::vec4 planet{glm::vec3(model[3]), glm::length(glm::vec3(model[0]))};
+    bgfx::setUniform(m_uRingPole, glm::value_ptr(planet));
     bgfx::setTransform(glm::value_ptr(model));
     bgfx::setVertexBuffer(0, &strip);
     bgfx::setState(BGFX_STATE_WRITE_RGB | m_depthTest | BGFX_STATE_BLEND_ALPHA | BGFX_STATE_MSAA);

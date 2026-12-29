@@ -98,7 +98,10 @@ std::vector<std::vector<glm::vec3>> HitPieces(const MeshData& mesh, const std::v
 // A bone's frame
 glm::mat4 BoneFrame(const glm::vec3& head, const glm::vec3& tail, const glm::vec3& up);
 
-// A mesh at rest bent by the skeleton as posed, into out
+// Some of a mesh at rest bent by the skeleton as posed, from `first` on, less `origin`; `box` grown to hold it
+void SkinRange(const MeshData& mesh, const std::vector<SkinWeights>& weights, const std::vector<glm::mat4>& skinning, const glm::vec3& origin,
+               size_t first, size_t count, MeshVertex* out, AABB& box);
+// All of it, into out
 void SkinMesh(const MeshData& mesh, const std::vector<SkinWeights>& weights, const std::vector<glm::mat4>& skinning,
               std::vector<MeshVertex>& out, AABB& bounds);
 

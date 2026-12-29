@@ -2,6 +2,7 @@ $input v_texcoord0
 
 #include <bgfx_shader.sh>
 #include "post/in_air.sh"
+#include "post/glass_rain.sh"
 
 SAMPLER2D(s_scene, 0);
 SAMPLER2D(s_bloom, 1);
@@ -84,40 +85,25 @@ void main()
 		                            cos(uv.x * 27.0 + t * 1.5) + 0.5 * cos(uv.x * 61.0 + t * 2.3));
 	}
 	// Water on the lens (u_postLens.z)
-	float dropRim = 0.0;
+	vec3 drop = vec3_splat(0.0);
+	vec2 dropSky = vec2_splat(0.0);
 	if (u_postLens.z > 0.001)
 	{
 		float wet = u_postLens.z;
 		float aspect = u_postTexel.y / max(u_postTexel.x, 1.0e-6);
-		float down = u_postFlip.x > 0.5 ? 1.0 : -1.0; // Which way down runs in the picture
-		vec2 bend = vec2_splat(0.0);
-		for (int layer = 0; layer < 2; ++layer)
-		{
-			float scale = layer == 0 ? 7.0 : 13.0;
-			vec2 q = vec2(uv.x * aspect, uv.y) * scale + vec2(float(layer) * 3.7, 0.0);
-			float column = floor(q.x);
-			float pace = fract(sin(column * 12.9898 + float(layer) * 7.1) * 43758.5453);
-			q.y += down * u_postLens.w * (0.04 + 0.35 * pace * pace);
-			vec2 cell = floor(q);
-			vec2 f = fract(q) - vec2_splat(0.5);
-			float h = fract(sin(dot(cell, vec2(127.1, 311.7)) + float(layer) * 19.0) * 43758.5453);
-			if (h < wet * (layer == 0 ? 0.55 : 0.8))
-			{
-				vec2 c = (vec2(fract(h * 17.0), fract(h * 29.0)) - vec2_splat(0.5)) * 0.6;
-				float r = (layer == 0 ? 0.16 : 0.1) + 0.14 * fract(h * 7.0);
-				vec2 d = f - c;
-				d.y *= 0.85;
-				float len = length(d);
-				float inside = 1.0 - smoothstep(r * 0.8, r, len);
-				bend += d / r * inside * (0.01 / scale * 7.0);
-				dropRim += smoothstep(r * 0.55, r, len) * inside;
-				// Its trail, above it, thin and fading
-				float above = (f.y - c.y) * -down;
-				float trail = (1.0 - smoothstep(0.015, 0.04, abs(f.x - c.x))) * step(0.0, above) * (1.0 - smoothstep(0.0, 0.45, above)) * step(0.45, fract(h * 3.0));
-				bend += vec2(0.0015, 0.0) * trail;
-			}
-		}
-		uv -= bend;
+		float up = u_postFlip.x > 0.5 ? 1.0 : -1.0; // Which way up runs in the picture
+		// As on a pane held close
+		vec2 at = vec2(uv.x * aspect, uv.y * up) * 0.62;
+		// Creeping down it by its own weight
+		vec2 creep = vec2(0.0, -0.006);
+		drop = GlassRain(at, wet, u_postLens.w, creep * u_postLens.w, creep);
+		drop.z = smoothstep(0.0, 0.7, drop.z);
+		dropSky = vec2(uv.x, clamp(uv.y + up * 0.3, 0.02, 0.98));
+		vec2 bend = DropBend(drop.xy) * 0.36;
+		vec2 through = uv + vec2(bend.x / aspect, bend.y * up);
+		// Past the picture's edge, back into it
+		through = vec2_splat(1.0) - abs(vec2_splat(1.0) - abs(through));
+		uv = drop.z > 0.5 ? through : uv;
 	}
 	// Through a visor, bent a little towards its edges, where the glass curves away round the head
 	if (u_postVisor.x > 0.0)
@@ -170,8 +156,10 @@ void main()
 		color = InAir(uv, color, gl_FragCoord, 0.0);
 	}
 	color += texture2D(s_bloom, uv).rgb * u_postTone.z;
-	// A drop's rim catching a little light, its middle clear
-	color *= 1.0 + 0.04 * min(dropRim, 1.0);
+	if (drop.z > 0.5)
+	{
+		color = mix(color, DropLook(color, texture2DLod(s_scene, dropSky, 0.0).rgb, drop.xy), drop.z * 2.0 - 1.0);
+	}
 
 	// The air burning round a craft going in, seen out of its windows
 	if (u_postFire.x > 0.0)
@@ -230,7 +218,7 @@ void main()
 				float thick = 0.0;
 				for (int s = 0; s < 10; ++s)
 				{
-					thick += CloudDensity(from + sunWay * (enterSun + stepSun * (float(s) + 0.5)), 0.0) * stepSun;
+					thick += CloudDensity(from + sunWay * (enterSun + stepSun * (float(s) + 0.5)), 0.7) * stepSun;
 				}
 				seen *= exp(-thick * u_cloud.w);
 			}

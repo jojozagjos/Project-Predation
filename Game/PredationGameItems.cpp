@@ -116,7 +116,7 @@ void PredationGame::UpdateItemUse(float dt)
         {
             m_torchOn = false;
             PlayNamed("Player/torch_off", m_player.State().position, 0.45f, 0.8f, false);
-            m_app->GetConsole().Print("The torch has gone out. It needs a fresh battery.");
+            m_app->GetConsole().Print("The flashlight has gone out. It needs a fresh battery.");
         }
     }
 
@@ -339,7 +339,7 @@ void PredationGame::StartItemUse(const ItemDefinition& item)
     case ItemUseKind::Recharge:
         if (m_torchCharge > 0.97f)
         {
-            m_app->GetConsole().Print("The torch cell is still full.");
+            m_app->GetConsole().Print("The flashlight battery is still full.");
             return;
         }
         break;
@@ -415,7 +415,7 @@ void PredationGame::FinishItemUse()
     case ItemUseKind::Recharge:
         // This player's own torch
         m_torchCharge = std::min(m_torchCharge + std::max(item->use.amount, 0.0f), 1.0f);
-        m_app->GetConsole().Print("A fresh cell in the torch.");
+        m_app->GetConsole().Print("A fresh battery in the flashlight.");
         break;
     case ItemUseKind::Tune:
         break;

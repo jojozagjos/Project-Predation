@@ -23,7 +23,7 @@ uniform vec4 u_planetE;
 uniform vec4 u_skyBodies[24];
 uniform vec4 u_skyRings;     // x, y = the planet's rings, inside and outside
 uniform vec4 u_skyRingColor;
-uniform vec4 u_skyClouds;
+uniform vec4 u_skyClouds;    // x = how far it is closed over, y = the ice cloud over it, z = how far the cloud has drifted, w = lightning
 uniform vec4 u_skyBolt;
 uniform mat4 u_skyStarTurn;  // a world direction into the stars' own
 uniform vec4 u_skyNebula;
@@ -69,10 +69,59 @@ float SkyNoise(vec3 p)
 	return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
 }
 
+// A bolt's way across as it comes down: straight from one corner to the next, larger ones and smaller
+float BoltCorners(float x, float seed)
+{
+	float i = floor(x);
+	return mix(SkyHash(vec3(i, seed, 3.7)), SkyHash(vec3(i + 1.0, seed, 3.7)), x - i) - 0.5;
+}
+
+float BoltWay(float y, float seed)
+{
+	return BoltCorners(y * 4.0, seed) * 0.22 + BoltCorners(y * 13.0, seed + 1.0) * 0.075 + BoltCorners(y * 41.0, seed + 2.0) * 0.024 + BoltCorners(y * 117.0, seed + 3.0) * 0.008;
+}
+
+float BoltLine(float off, float wide)
+{
+	return exp(-off * off / (wide * wide)) * 5.0 + 0.55 * exp(-off / (wide * 5.0)) + 0.1 * exp(-off / (wide * 40.0));
+}
+
+// `at`: across and up, its top at 1. `down`: how far it has felt its way down, `bright`: how hard it strikes
+vec3 SkyBolt(vec2 at, float pixel, float seed, float down, float bright)
+{
+	float wide = max(pixel * 0.9, 0.0016);
+	float front = 1.0 - down;
+	float slope = 1.35; // as steep as its corners are, for how far off it is rather than how far across
+	float off = abs(at.x - BoltWay(at.y, seed)) / slope;
+	// Under its foot, how far from that
+	off = length(vec2(abs(at.y < front ? at.x - BoltWay(front, seed) : off * slope) / slope, max(front - at.y, 0.0)));
+	float main = BoltLine(off, wide * mix(0.7, 1.15, min(bright, 1.0)));
+	float side = 0.0;
+	LOOP
+	for (int i = 0; i < 7; ++i)
+	{
+		float own = seed + 11.0 + float(i) * 5.3;
+		float from = 0.93 - 0.115 * float(i) - 0.08 * SkyHash(vec3(own, 1.0, 2.0));
+		float reach = 0.1 + 0.26 * SkyHash(vec3(own, 5.0, 2.0));
+		float along = (from - at.y) / reach;
+		if (along > 0.0 && along < 1.0 && at.y > front)
+		{
+			float turn = SkyHash(vec3(own, 9.0, 4.0)) < 0.5 ? -1.0 : 1.0;
+			float way = BoltWay(from, seed) + turn * (from - at.y) * (0.45 + 0.7 * SkyHash(vec3(own, 7.0, 4.0))) + (BoltWay(at.y * 1.7, own) - BoltWay(from * 1.7, own)) * 0.55;
+			side = max(side, BoltLine(abs(at.x - way) / slope, wide * mix(0.8, 0.35, along)) * (1.0 - along * 0.75));
+		}
+	}
+	// Dim and blue as it feels its way, its foot the brightest; then white all the way up
+	float foot = exp(-max(at.y - front, 0.0) * 24.0) * step(0.001, front);
+	vec3 feeling = vec3(0.45, 0.5, 1.0) * (main * (0.05 + 0.3 * foot) + side * 0.045) * step(0.001, down) * step(0.001, front);
+	return feeling + vec3(0.86, 0.9, 1.0) * (main + side * 0.35 * min(bright, 1.0)) * bright;
+}
+
 float SkyFbm(vec3 p)
 {
 	float value = 0.0;
 	float amount = 0.5;
+	LOOP
 	for (int octave = 0; octave < 5; ++octave)
 	{
 		value += amount * SkyNoise(p);
@@ -83,52 +132,113 @@ float SkyFbm(vec3 p)
 	return value;
 }
 
-// The night sky as it is seen from somewhere in a galaxy
-vec3 SkyStars(vec3 ray)
+// The same, finer still
+float SkyFine(vec3 p, int octaves)
 {
-	vec3 plane = normalize(vec3(0.35, 0.82, 0.45));
-	float across = dot(ray, plane);
-	float band = exp(-across * across * 14.0);
-	vec3 p = ray * 180.0;
-	vec3 light = vec3_splat(0.0);
-	// A soft point, spread over at least the pixel it falls in
-	float pixel = length(fwidth(p));
-	float spread = sqrt(0.12 * 0.12 + 0.6 * pixel * pixel);
-	float threshold = mix(0.972, 0.9, band);
+	float value = 0.0;
+	float amount = 0.5;
+	LOOP
+	for (int octave = 0; octave < 8; ++octave)
+	{
+		if (octave >= octaves)
+		{
+			break;
+		}
+		value += amount * SkyNoise(p);
+		p = mul(mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64), p) * 2.03 + vec3(1.7, 9.2, 3.1);
+		amount *= 0.55;
+	}
+	return value;
+}
+
+// A star's colour by how hot it is, 0 to 1: most of them near white
+vec3 StarColour(float hot)
+{
+	vec3 cool = mix(vec3(1.0, 0.56, 0.3), vec3(1.0, 0.86, 0.7), smoothstep(0.0, 0.3, hot));
+	return mix(cool, mix(vec3(1.0, 0.97, 0.94), vec3(0.62, 0.75, 1.0), smoothstep(0.6, 1.0, hot)), smoothstep(0.25, 0.5, hot));
+}
+
+// One size of star, `many` to a unit of the sky. `share`: how many of the places for one have it, `power`: how few of them are bright.
+// `turned`: how far across the ray goes in a pixel
+vec3 StarLayer(vec3 ray, float turned, float many, float share, float power, float glow)
+{
+	vec3 p = ray * many;
+	// No bigger than a pixel or so, the same light however it is spread
+	float spread = many * sqrt(0.00035 * 0.00035 + 0.3 * turned * turned);
+	float held = 0.00062 * many / spread;
 	vec3 base = floor(p - vec3_splat(0.5));
+	vec3 light = vec3_splat(0.0);
+	LOOP
 	for (int i = 0; i < 8; ++i)
 	{
 		vec3 cell = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
-		float h = SkyHash(cell);
-		if (h > threshold)
+		float h = SkyHash(cell + vec3_splat(many));
+		if (h < share)
 		{
 			vec3 jitter = vec3(SkyHash(cell + vec3_splat(7.1)), SkyHash(cell + vec3_splat(3.7)), SkyHash(cell + vec3_splat(11.3)));
-			// Where it is, fixed in its cell
-			vec3 centre = cell + vec3_splat(0.5) + (jitter - vec3_splat(0.5)) * 0.6;
-			float b = (h - threshold) / (1.0 - threshold);
-			float bright = 0.05 + 4.0 * pow(SkyHash(cell + vec3_splat(2.9)), 9.0) + 0.25 * b * b;
-			float d = length(p - centre);
-			float star = exp(-d * d / (2.0 * spread * spread)) * (0.12 * 0.12) / (spread * spread) * bright;
-			float hot = SkyHash(cell + vec3_splat(5.3));
-			vec3 colour = hot < 0.15 ? vec3(0.65, 0.75, 1.0) : hot > 0.85 ? vec3(1.0, 0.75, 0.55) : mix(vec3(0.95, 0.95, 1.0), vec3(1.0, 0.93, 0.82), hot);
-			light += colour * star;
+			// Fixed in its cell, and on the sky itself
+			vec3 centre = normalize(cell + vec3_splat(0.5) + (jitter - vec3_splat(0.5)) * 0.6) * many;
+			// Each only as near the shell as its cell is
+			float in_ = 1.0 - smoothstep(0.35, 0.5, abs(length(cell + vec3_splat(0.5)) - many));
+			float bright = in_ * (0.03 + pow(SkyHash(cell + vec3_splat(2.9)), power) * 7.0);
+			vec3 off = p - centre;
+			float d = length(off);
+			float star = exp(-d * d / (2.0 * spread * spread)) * held * held;
+			star += glow * bright * exp(-d / (many * 0.0016)) * 0.006;
+			light += StarColour(SkyHash(cell + vec3_splat(5.3))) * star * bright;
 		}
-	}
-	// The galaxy's own light
-	float clouds = SkyFbm(ray * 6.0) * 0.7 + SkyFbm(ray * 15.0) * 0.3;
-	float lanes = smoothstep(0.5, 0.68, SkyFbm(ray * 9.0 + vec3(4.1, 1.7, 2.2))) * exp(-across * across * 70.0);
-	light += mix(vec3(0.62, 0.62, 0.72), vec3(0.85, 0.75, 0.62), band) * band * (0.35 + clouds) * (1.0 - 0.85 * lanes) * 0.045;
-	// The nebula
-	if (u_skyNebula.w > 0.001)
-	{
-		vec3 at = ray * 2.2 + vec3_splat(u_skyRings.w);
-		float shape = SkyFbm(at + vec3_splat(SkyFbm(at * 1.7) * 1.4));
-		float cloud = smoothstep(0.52, 0.78, shape);
-		vec3 tint = mix(u_skyNebula.rgb, u_skyNebula.gbr * 0.8 + vec3_splat(0.1), SkyFbm(at * 3.0 + vec3_splat(7.0)));
-		light += tint * cloud * (0.4 + 0.6 * SkyFbm(ray * 11.0 + vec3_splat(u_skyRings.w))) * u_skyNebula.w * 0.07;
 	}
 	return light;
 }
+
+// The sky as it is seen from somewhere in a galaxy. `turned`: how far across the ray goes in a pixel
+vec3 SkyStars(vec3 ray, float turned)
+{
+	vec3 plane = normalize(vec3(0.35, 0.82, 0.45));
+	vec3 core = normalize(cross(plane, vec3(0.2, 0.1, 0.97)));
+	vec3 bend = vec3(SkyNoise(ray * 2.3), SkyNoise(ray * 2.3 + vec3_splat(5.2)), SkyNoise(ray * 2.3 + vec3_splat(9.7))) - vec3_splat(0.5);
+	float across = dot(ray, plane) + bend.x * 0.09;
+	float toCore = dot(ray, core);
+	float near = smoothstep(-0.5, 1.0, toCore);
+	// Its disc, thicker and brighter towards its middle, and the bulge there
+	float disc = exp(-abs(across) / mix(0.075, 0.13, near)) * mix(0.25, 1.0, near * near);
+	float bulge = exp(-(across * across * 26.0 + max(1.0 - toCore, 0.0) * 7.0));
+	float crowds = SkyFine(ray * 5.0 + bend * 1.6, 7);
+	float light = (disc * 0.75 + bulge * 0.95) * (0.25 + 1.5 * smoothstep(0.3, 0.8, crowds));
+	// The dust before it, in lanes and threads along its middle, reddening what comes through
+	vec3 q = ray + bend * 0.12;
+	float lanes = SkyFine((q - plane * dot(q, plane)) * 6.0 + plane * (across * 17.0) + vec3(4.1, 1.7, 2.2), 8);
+	float threads = 1.0 - abs(SkyFine(q * 13.0 + vec3(8.3, 2.9, 6.1), 6) * 2.0 - 1.0);
+	float dust = smoothstep(0.42, 0.78, lanes + (threads - 0.7) * 0.35) * exp(-across * across * 85.0) * 4.2 * (0.35 + 0.65 * near);
+	vec3 through = exp(-dust * vec3(0.72, 1.0, 1.4));
+	vec3 tint = mix(vec3(0.66, 0.76, 1.0), vec3(1.0, 0.82, 0.6), clamp(bulge * 1.3 + near * 0.35, 0.0, 1.0));
+	vec3 sky = tint * light * 0.14 * through;
+	// Where new stars light the gas round them, small and only by the dust
+	float lit = smoothstep(0.72, 0.9, SkyFine(ray * 9.0 + vec3(2.2, 6.4, 1.8), 5)) * exp(-across * across * 60.0);
+	sky += vec3(1.0, 0.26, 0.34) * lit * 0.07 * (0.4 + 0.6 * crowds);
+	float shown = (through.x + through.y) * 0.5;
+	// Its stars: a very few bright, thousands faint, and past counting where it is thickest
+	sky += StarLayer(ray, turned, 34.0, 0.14, 22.0, 1.0) * 1.1;
+	sky += StarLayer(ray, turned, 120.0, 0.07 + 0.1 * light * shown, 18.0, 0.2) * 0.45;
+	sky += StarLayer(ray, turned, 330.0, 0.08 + 0.6 * min(light, 1.0) * shown, 9.0, 0.0) * (0.05 + 0.07 * shown);
+	// The nebula: thin gas in folds and threads, dark dust across it, nothing where it is thinnest
+	if (u_skyNebula.w > 0.001)
+	{
+		vec3 at = ray * 1.9 + vec3_splat(u_skyRings.w);
+		vec3 fold = vec3(SkyFine(at * 1.3, 4), SkyFine(at * 1.3 + vec3_splat(3.1), 4), SkyFine(at * 1.3 + vec3_splat(6.7), 4)) - vec3_splat(0.47);
+		float shape = SkyFine(at + fold * 1.7, 8);
+		float body = smoothstep(0.5, 0.86, shape);
+		float wisps = pow(1.0 - abs(SkyFine(at * 3.1 + fold * 3.4, 7) * 1.9 - 1.0), 5.0);
+		float dark = smoothstep(0.5, 0.75, SkyFine(at * 2.4 + fold * 2.6 + vec3_splat(12.4), 7));
+		vec3 inner = mix(u_skyNebula.rgb, vec3(0.75, 0.85, 1.0), 0.35);
+		vec3 outer = mix(u_skyNebula.rgb * vec3(1.0, 0.55, 0.6), vec3(0.8, 0.22, 0.2), 0.3);
+		vec3 gas = mix(outer, inner, smoothstep(0.1, 0.8, body)) * body * (0.35 + 1.1 * wisps);
+		sky = sky * (1.0 - 0.55 * body * dark) + gas * (1.0 - 0.82 * dark) * u_skyNebula.w * 0.085;
+	}
+	return sky;
+}
+
+#include "sky/sky_sights.sh"
 
 void main()
 {
@@ -149,7 +259,8 @@ void main()
 	float offSun = acos(clamp(toSun, -1.0, 1.0));
 	float sunPixel = max(length(fwidth(ray)), 0.00005);
 	// Its disc, too bright to look at, and the air round it lit by it, strongest close in
-	float sunWide = clamp(u_skyRings.z, 0.0065, 0.03);
+	// A little over its size, but not while another world is over it
+	float sunWide = clamp(u_skyRings.z, mix(0.0065, 0.002, smoothstep(0.0, 0.3, u_skyRingColor.w)), 0.03);
 	float sunFace = 1.0 - smoothstep(sunWide - sunPixel, sunWide + sunPixel, offSun);
 	float offEdge = max(offSun - sunWide, 0.0);
 	float aureole = exp(-offEdge / (sunWide * 1.6)) * 1.3 + exp(-offEdge / 0.045) * 0.34 + exp(-offEdge / 0.16) * 0.11 + exp(-offEdge / 0.55) * 0.035;
@@ -162,19 +273,77 @@ void main()
 	// Through a storm's haze, a pale smudge
 	float haze = clamp(u_skyZenith.w, 0.0, 1.0);
 	float spread = pow(toSun, max(u_skySun.w, 1.0) * 0.08);
-	vec3 sunLight = mix(sunWhite * sunFace * 24.0 + mix(u_skySunColor.rgb, sunWhite, exp(-offEdge / 0.05)) * aureole, u_skySunColor.rgb * spread * 0.12, haze);
+	// Behind another world, only the thin light round it, in streamers, and what of its face is past the edge
+	float hidden = clamp(u_skyRingColor.w, 0.0, 1.0);
+	aureole *= 1.0 - 0.97 * hidden;
+	// No sun through a sky closed over
+	float open = 1.0 - clamp(u_skyClouds.x, 0.0, 1.0);
+	sunFace *= open * open;
+	aureole *= open;
+	vec3 sunSide = normalize(cross(normalize(u_skySun.xyz), vec3(0.13, 1.0, 0.07)));
+	vec3 sunTop = cross(sunSide, normalize(u_skySun.xyz));
+	vec2 roundSun = normalize(vec2(dot(ray, sunSide), dot(ray, sunTop)) + vec2_splat(1.0e-6));
+	float streamers = 1.0;
+	float corona = 0.0;
+	BRANCH if (offSun < sunWide * 14.0 + 0.2)
+	{
+		streamers = 0.55 + 0.9 * SkyFbm(vec3(roundSun * 5.0, 3.7));
+		corona = smoothstep(0.86, 1.0, hidden) * (exp(-offEdge / (sunWide * 0.45)) * 0.75 + exp(-offEdge / (sunWide * 2.4)) * 0.3 * streamers * streamers);
+	}
+	vec3 sunBehind = (sunWhite * sunFace * 24.0 * (1.0 - haze) + vec3(0.86, 0.92, 1.0) * corona * (1.0 - haze)) * u_skySunColor.w * clamp(up * 4.0 + 0.4, 0.0, 1.0) * step(0.001, u_skySun.w) * (1.0 - inSpace);
+	color += sunBehind;
+	vec3 sunLight = mix(mix(u_skySunColor.rgb, sunWhite, exp(-offEdge / 0.05)) * aureole, u_skySunColor.rgb * spread * 0.12, haze);
 	color += sunLight * u_skySunColor.w * clamp(up * 4.0 + 0.4, 0.0, 1.0) * step(0.001, u_skySun.w) * (1.0 - inSpace);
 	// Sunset and sunrise, through air
+	BRANCH if (u_skyAir.w > 0.01 && inSpace < 1.0)
 	{
 		vec3 sunWay = normalize(u_skySun.xyz);
 		float sunUp = dot(sunWay, u_skyUp.xyz);
-		float sunLow = smoothstep(0.4, 0.04, sunUp) * smoothstep(-0.2, -0.01, sunUp);
 		vec3 flatRay = normalize(ray - u_skyUp.xyz * level + vec3_splat(1.0e-5));
 		vec3 flatSun = normalize(sunWay - u_skyUp.xyz * sunUp + vec3_splat(1.0e-5));
 		float round = dot(flatRay, flatSun) * 0.5 + 0.5;
-		float band = exp(-max(up, 0.0) * 5.0) * smoothstep(-0.04, 0.0, up);
-		float glow = band * (pow(round, 5.0) * 1.0 + 0.08) + pow(toSun, 6.0) * 0.6;
-		color += u_skySunColor.rgb * u_skySunColor.w * 1.1 * sunLow * glow * clamp(u_skyAir.w * 1.5, 0.0, 1.0) * (1.0 - haze * 0.7) * (1.0 - inSpace);
+		// The air up there is lit a good while after the ground is not
+		float still = smoothstep(-0.27, 0.0, sunUp);
+		float low = smoothstep(0.45, 0.04, sunUp) * still;
+		float set = smoothstep(0.03, -0.17, sunUp);
+		// What is left of white light after so much of this air: gold, then red
+		vec3 taken = pow(max(u_skyAir.rgb, vec3_splat(0.02)), vec3_splat(2.5));
+		taken /= max((taken.r + taken.g + taken.b) / 3.0, 1.0e-4);
+		vec3 gold = exp(-taken * mix(0.85, 1.25, set));
+		vec3 red = exp(-taken * mix(1.9, 2.9, set));
+		gold /= max(gold.r, max(gold.g, gold.b));
+		red /= max(red.r, max(red.g, red.b));
+		float high = max(up, 0.0);
+		float air = clamp(u_skyAir.w * 1.5, 0.0, 1.0) * (1.0 - haze * 0.85) * (1.0 - inSpace) * smoothstep(-0.04, 0.0, up);
+		float band = exp(-high * mix(8.0, 11.0, set));
+		float over = exp(-high * mix(3.6, 4.6, set));
+		float side = 0.08 + 0.92 * pow(round, 5.0);
+		color += (red * band * 0.95 + gold * max(over - band, 0.0) * 0.5) * (low * side * air * mix(0.75, 0.42, set));
+		color += gold * (pow(toSun, 9.0) * 0.28 * low * air * (1.0 - set));
+		// Opposite, the world's own shadow going up into the air, rose over it
+		float rise = 0.03 + 0.5 * max(-sunUp, 0.0);
+		float away = pow(1.0 - round, 1.5) * low * smoothstep(0.08, -0.03, sunUp) * air;
+		color += vec3(0.5, 0.26, 0.3) * (exp(-pow((high - rise - 0.07) / 0.06, 2.0)) * away * 0.15);
+		color *= 1.0 - 0.3 * away * smoothstep(rise + 0.03, rise - 0.03, high);
+
+		// Ice cloud very high up, combed out by the wind
+		BRANCH if (up > 0.015 && haze < 0.95 && u_skyClouds.y > 0.01)
+		{
+			float when = u_skyClouds.z * 0.000013;
+			// Along the wind the cloud under it goes on, slower for being so much higher
+			vec2 wind = vec2(0.9439, 0.3304);
+			vec2 flat = ray.xz / (up + 0.1);
+			vec2 at = vec2(dot(flat, wind) + u_skyClouds.z * 0.00013, dot(flat, vec2(-wind.y, wind.x)));
+			vec2 bent = (vec2(SkyNoise(vec3(at * 0.9, when * 5.0)), SkyNoise(vec3(at.yx * 0.9 + vec2_splat(4.3), when * 5.0))) - vec2_splat(0.5)) * 0.42;
+			at += bent;
+			float combed = SkyFbm(vec3(at.x * 0.7, at.y * 3.1, when * 9.0 + 1.7));
+			float sheet = SkyNoise(vec3(at * 0.55 + vec2_splat(when * 11.0), 7.1));
+			float ice = smoothstep(0.46, 0.92, combed + (sheet - 0.5) * 0.85 + (SkyNoise(vec3(when * 17.0, 3.3, 8.1)) - 0.62) * 0.6) * smoothstep(0.015, 0.16, up) * (0.4 + 0.6 * sheet);
+			float daylight = smoothstep(-0.12, 0.12, sunUp);
+			vec3 onIce = mix(red, mix(gold, vec3_splat(1.0), smoothstep(0.1, 0.4, sunUp)), smoothstep(-0.12, 0.1, sunUp));
+			vec3 lit = onIce * (0.62 * smoothstep(-0.2, 0.02, sunUp) * (1.0 - 0.94 * hidden) * (0.55 + 0.45 * round + 0.6 * pow(toSun, 12.0) * daylight)) + color * 0.6;
+			color = mix(color, max(lit, color), ice * 0.62 * u_skyClouds.y * (1.0 - haze) * (1.0 - inSpace) * smoothstep(0.02, 0.3, u_skyAir.w));
+		}
 	}
 	// In space, with no air to spread it, the sun is a small hard disc, blinding, darker at its rim
 	if (inSpace > 0.001)
@@ -193,7 +362,10 @@ void main()
 		// The light of it spilled round it, as an eye sees a light far too bright to look at
 		float glare = exp(-outside / (discR * 0.8 + pixelAngle * 2.0)) * 0.9 + exp(-outside / (discR * 3.5 + 0.004)) * 0.3 +
 					  exp(-outside / 0.05) * 0.14 + exp(-angle / 0.22) * 0.05;
-		glare *= step(0.0, dot(ray, sunDir));
+		// In fine rays further out
+		glare += exp(-outside / 0.11) * 0.09 * streamers * streamers;
+		glare *= step(0.0, dot(ray, sunDir)) * (1.0 - 0.96 * hidden);
+		glare += corona;
 		// A star is far too bright to look at
 		vec3 discColour = mix(face, vec3(1.0, 0.99, 0.97) * (0.5 + 0.5 * mu), 0.35); // White at its heart, its colour clear
 		color += (discColour * disc * 80.0 + mix(u_skySunColor.rgb, hot, exp(-outside / (discR * 3.0))) * glare) * u_skySunColor.w * inSpace;
@@ -259,7 +431,8 @@ void main()
 					float rr = length(normal + towardsSun * tRing);
 					float outerR = min(u_skyRings.y, 0.8 / max(radius, 0.001));
 					float innerR = u_skyRings.x * outerR / max(u_skyRings.y, 0.001);
-					ringShade = 1.0 - 0.6 * smoothstep(innerR, innerR + 0.05, rr) * (1.0 - smoothstep(outerR - 0.05, outerR, rr));
+					float acrossShade = (rr - innerR) / max(outerR - innerR, 0.001);
+					ringShade = acrossShade > 0.0 && acrossShade < 1.0 ? 1.0 - 0.85 * PlanetRingThick(acrossShade, u_planetE.w, 0.004) : 1.0;
 				}
 			}
 			vec3 planet = ground * smoothstep(-0.05, 0.4, lit) * u_skySunColor.w * 1.6 * ringShade;
@@ -273,6 +446,8 @@ void main()
 			planet += air * edge * smoothstep(-0.25, 0.25, lit);
 			// Its night side is a disc
 			float night = 1.0 - smoothstep(-0.05, 0.4, lit);
+			color = max(color - sunBehind, vec3_splat(0.0));
+			sunBehind = vec3_splat(0.0);
 			vec3 behind = color * (1.0 - inSpace) * (1.0 - 0.45 * night * transmit) + planet * max(u_skySpace.w, 0.0) * transmit;
 			// Seen from on it, the world below in place of the sky's own below the horizon
 			color = mix(behind, mix(color, planet * max(u_skySpace.w, 0.0), transmit), onIt);
@@ -283,6 +458,8 @@ void main()
 			float beyond = max(acos(clamp(along, -1.0, 1.0)) - u_skySpace.y, 0.0) / max(u_skySpace.y * 0.035, 0.0001);
 			vec3 edgeDirection = normalize(ray - toPlanet * along);
 			color += air * exp(-beyond) * 0.6 * max(u_skySpace.w, 0.0) * smoothstep(-0.3, 0.3, dot(edgeDirection, towardsSun));
+			// The sun behind it, its light bent red through the air all round its edge
+			color += vec3(1.0, 0.36, 0.13) * (exp(-beyond * 1.6) * hidden * clamp(u_skySpace.z * 1.5, 0.0, 1.0) * 0.9 * u_skySunColor.w * max(u_skySpace.w, 0.0) * transmit);
 		}
 		// Its rings, in front of it or behind it, through them the stars
 		if (u_skyRings.y > 0.0)
@@ -306,12 +483,9 @@ void main()
 					if (r > inner && r < outer)
 					{
 						float across = (r - inner) / max(outer - inner, 0.001);
-						float crowded = fwidth(across * 38.0);
-						float bands = mix(SkyFbm(vec3(across * 38.0, u_planetE.w, 0.5)), 0.5, smoothstep(0.3, 1.2, crowded));
-						float gaps = mix(smoothstep(0.2, 0.3, abs(fract(across * 3.1 + 0.37) - 0.5) * 2.0), 0.7, smoothstep(0.03, 0.15, crowded / 12.0));
+						float bands = PlanetRingThick(across, u_planetE.w, fwidth(across));
 						float edgeOn = smoothstep(0.01, 0.08, abs(facing));
-						// Solid enough to be rings
-						float alpha = smoothstep(0.0, 0.05, across) * smoothstep(1.0, 0.94, across) * (0.55 + 0.4 * bands) * mix(0.5, 1.0, gaps) * edgeOn;
+						float alpha = min(bands * 1.1, 0.95) * edgeOn;
 						vec3 q = toPlanet - at;
 						float sunAlong = dot(q, towardsSun);
 						float shadowed = sunAlong > 0.0 && length(q - towardsSun * sunAlong) < radius ? 1.0 : 0.0;
@@ -329,7 +503,10 @@ void main()
 	if (starsShow > 0.5 && u_skySpace.x > 0.001)
 	{
 		vec3 towardsLight = normalize(u_skySun.xyz);
+		// Next to nothing of the small ones by day
+		float byDay = 1.0 - 0.94 * smoothstep(-0.12, 0.06, dot(towardsLight, u_skyUp.xyz)) * clamp(u_skyAir.w * 1.5, 0.0, 1.0) * (1.0 - inSpace);
 		float pixelAngle = max(length(fwidth(ray)), 0.00005);
+		LOOP
 		for (int i = 0; i < 12; ++i)
 		{
 			vec4 place = u_skyBodies[i * 2];
@@ -364,8 +541,9 @@ void main()
 				albedo *= 0.65 + 0.35 * max(dot(bodyNormal, -ray), 0.0);
 				vec3 shade = albedo * (smoothstep(-0.08, 0.35, bodyLit) * u_skySunColor.w * 1.8 + 0.01);
 				shade += vec3(0.4, 0.6, 1.0) * look.w * pow(1.0 - max(dot(bodyNormal, -ray), 0.0), 3.0) * smoothstep(-0.2, 0.3, bodyLit);
-				color = color * (1.0 - inSpace) + shade * max(u_skySpace.w, 0.0) * transmit;
+				color = max(color - sunBehind, vec3_splat(0.0)) * (1.0 - inSpace) + shade * max(u_skySpace.w, 0.0) * transmit;
 				starsShow = 0.0;
+				sunBehind = vec3_splat(0.0);
 			}
 			else
 			{
@@ -378,7 +556,7 @@ void main()
 				float spread = max(pixelAngle * 0.9, place.w);
 				float glint = exp(-angle * angle / (2.0 * spread * spread)) * (1.0 - smoothstep(1.0, 3.0, place.w / pixelAngle));
 				float halo = exp(-max(angle - place.w, 0.0) / (pixelAngle * 5.0 + place.w * 1.5));
-				color += tint * (glint * 2.2 + halo * 0.07) * bright * phase * max(u_skySpace.w, 0.0) * transmit;
+				color += tint * (glint * 2.2 + halo * 0.07) * bright * phase * max(u_skySpace.w, 0.0) * transmit * byDay;
 			}
 		}
 	}
@@ -397,9 +575,8 @@ void main()
 			if (r > u_skyRings.x && r < u_skyRings.y)
 			{
 				float across = (r - u_skyRings.x) / max(u_skyRings.y - u_skyRings.x, 0.001);
-				float bands = SkyFbm(vec3(across * 38.0, u_planetE.w, 0.5));
-				float gaps = smoothstep(0.2, 0.3, abs(fract(across * 3.1 + 0.37) - 0.5) * 2.0);
-				float alpha = smoothstep(0.0, 0.05, across) * smoothstep(1.0, 0.94, across) * (0.3 + 0.65 * bands) * mix(0.35, 1.0, gaps);
+				float bands = PlanetRingThick(across, u_planetE.w, fwidth(across));
+				float alpha = min(bands * 1.1, 0.95);
 				vec3 sunWay = normalize(u_skySun.xyz);
 				vec3 q = centre - at;
 				float sunAlong = dot(q, sunWay);
@@ -416,7 +593,19 @@ void main()
 	// In space, none near the sun
 	float nearSun = acos(clamp(dot(ray, normalize(u_skySun.xyz)), -1.0, 1.0));
 	float starsNearSun = mix(1.0, smoothstep(0.08, 0.7, nearSun), inSpace * step(0.0, u_skySunColor.w - 0.01));
-	color += SkyStars(normalize(mul(u_skyStarTurn, vec4(ray, 0.0)).xyz)) * u_skySpace.x * starsShow * starsNearSun * max(u_skySpace.w, 0.0) * through * (1.0 - haze) * (1.0 - smoothstep(0.7, 0.95, u_skyClouds.x));
+	float starry = u_skySpace.x * starsShow * starsNearSun * max(u_skySpace.w, 0.0) * through * (1.0 - haze) * (1.0 - smoothstep(0.7, 0.95, u_skyClouds.x));
+	float turned = length(fwidth(ray));
+	if (starry > 0.001)
+	{
+		vec3 starRay = normalize(mul(u_skyStarTurn, vec4(ray, 0.0)).xyz);
+		float past = 1.0;
+		vec3 sight = SkySight(starRay, turned, past);
+		color += sight * starry;
+		if (past > 0.001)
+		{
+			color += SkyStars(starRay, turned) * (starry * past);
+		}
+	}
 
 	// Lightning lights the whole sky, most round where it struck
 	float flashHere = mix(0.6, 1.0, pow(0.5 + 0.5 * cos(atan2(ray.x, -ray.z) - u_skyBolt.x), 2.0));
@@ -427,19 +616,12 @@ void main()
 	{
 		float yaw = atan2(ray.x, -ray.z) - u_skyBolt.x;
 		yaw -= 6.2831853 * floor((yaw + 3.14159265) / 6.2831853);
-		float seed = u_skyBolt.z;
-		float path = (SkyNoise(vec3(up * 60.0, seed, 1.0)) - 0.5) * 0.012 + (SkyNoise(vec3(up * 14.0, seed, 7.0)) - 0.5) * 0.03;
-		float width = max(length(fwidth(ray)), 0.0003) * 1.2;
-		float off = abs(yaw - path);
-		float bolt = exp(-off / width) * 6.0 + exp(-off / (width * 12.0)) * 0.25;
-		float forkFrom = u_skyBolt.y * 0.55;
-		if (up < forkFrom && up > forkFrom * 0.35)
-		{
-			float fork = path + (forkFrom - up) * (fract(seed * 7.13) < 0.5 ? 0.5 : -0.5) + (SkyNoise(vec3(up * 80.0, seed, 3.0)) - 0.5) * 0.01;
-			bolt += exp(-abs(yaw - fork) / width) * 3.0 * smoothstep(forkFrom * 0.35, forkFrom * 0.6, up);
-		}
-		color += vec3(0.85, 0.9, 1.0) * bolt * u_skyBolt.w * smoothstep(u_skyBolt.y, u_skyBolt.y * 0.85, up) * (1.0 - 0.6 * haze) *
-		         (1.0 - inSpace);
+		float down = clamp(floor(u_skyBolt.w) / 100.0, 0.0, 1.0);
+		float bright = fract(u_skyBolt.w) * 2.0;
+		// Everything by its own height, so that one close by is large
+		vec2 at = vec2(yaw * sqrt(max(1.0 - up * up, 0.05)), up) / u_skyBolt.y;
+		float pixel = max(length(fwidth(ray)) / u_skyBolt.y, 1.0e-5);
+		color += SkyBolt(at, pixel, u_skyBolt.z, down, bright) * smoothstep(1.0, 0.86, at.y) * (1.0 - 0.6 * haze) * (1.0 - inSpace);
 	}
 
 	// Under water, no sky at all behind everything

@@ -50,6 +50,7 @@ private:
     bgfx::UniformHandle m_uClouds = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uBolt = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uNebula = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uSight = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uStarTurn = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uTorch = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uFog = BGFX_INVALID_HANDLE;
@@ -63,6 +64,8 @@ public:
     glm::vec3 Horizon(const Environment& environment) const;
     // The clear sky straight up, before the haze
     static glm::vec3 Overhead(const Environment& environment);
+    // How far the fog has closed in on the sky low down
+    static float ClosedIn(const Environment& environment);
     // As the world
     void SetLinearOutput(bool linear) { m_linear = linear; }
 

@@ -1633,9 +1633,8 @@ every part of the network already handles.
 
 **Status**: accepted, 2026-09-23
 
-The world, the organisation and the organisms are now described in
-[Project_Predation_Lore_Reference.md](Project_Predation_Lore_Reference.md), written by the project's owner.
-It is the source of truth for anything the game says about them, and nothing in the code writes lore of its
+The world, the organisation and the organisms are now described in a reference written by the project's owner,
+kept out of this repository. It is the source of truth for anything the game says about them, and nothing in the code writes lore of its
 own. Three decisions followed from it, each asked and answered rather than assumed:
 
 - **The organisation is CIRRA**, the Critical Incident Response & Research Agency, replacing ACRD. That is
@@ -2973,6 +2972,8 @@ ship of their own that starts small and grows (REWORK_DESIGN.md), and keeps a sh
   (LevelLights::Retune, which also forgets the old shadows); those not wanted go on a circuit never lit.
 - **Signs at outposts** are drawn into a texture kept for each place in the list, as wide as any sign, so travelling from
   outpost to outpost makes no more of them; the quad shows only the part drawn into.
+- **test_station [any, dead, running, drifter or freighter] [seed]** (developers) lands the shuttle at a station or a ship adrift, from the title screen too; `test_station dock [n]`, aboard the ship in a campaign, brings her in to a station she docks at. test_site only picks sites on the ground.
+- **Abandoned ships (AdriftPlan, ShipAdrift)**: laid out from the same ShipLayout and hull model as the ship of that kind, drawn at the site's origin. Such a site has one empty FacilityLayout, only to hang the breaker, its circuit and the mission on. Weight is by box: SetWeightless takes the whole space round her, less the shuttle and the rooms that still hold.
 - **test_outpost [kind of world] [owner] [seed] [pad]** (developers) puts the ship down at any outpost, from the title screen too, as test_site does a site.
 - **Ships calling (OutpostLife)**: which ship is at which spare pad, and how far through its landing it is, is
   worked out from the outpost's seed and the campaign's clock, so nothing about it is sent between machines.

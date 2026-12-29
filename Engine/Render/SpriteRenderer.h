@@ -57,6 +57,7 @@ public:
 
 private:
     bgfx::ProgramHandle m_program = BGFX_INVALID_HANDLE;
+    std::vector<std::pair<float, uint32_t>> m_order; // how far off squared, and which
     std::array<bgfx::UniformHandle, 4> m_samplers{bgfx::UniformHandle{bgfx::kInvalidHandle}, {bgfx::kInvalidHandle}, {bgfx::kInvalidHandle}, {bgfx::kInvalidHandle}};
     std::array<bgfx::TextureHandle, 4> m_sheets{bgfx::TextureHandle{bgfx::kInvalidHandle}, {bgfx::kInvalidHandle}, {bgfx::kInvalidHandle}, {bgfx::kInvalidHandle}};
     bgfx::VertexLayout m_layout;

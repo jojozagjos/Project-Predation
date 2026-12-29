@@ -348,6 +348,47 @@ MeshData Mesh(const std::string& text, float height)
     return mesh;
 }
 
+MeshData Raised(const std::string& text, float height, float deep)
+{
+    MeshData mesh;
+    const float dot = height / 7.0f;
+    const Line line = Set(text);
+    const auto face = [&](const std::array<glm::vec3, 4>& corners, const glm::vec3& normal)
+    {
+        const auto base = static_cast<uint32_t>(mesh.vertices.size());
+        for (const glm::vec3& corner : corners)
+        {
+            mesh.vertices.push_back(MeshVertex{corner, normal, {corner.x, corner.y}});
+        }
+        mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    };
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        const float start = (line.starts[i] - line.length * 0.5f) * dot;
+        for (const std::array<glm::vec2, 4>& piece : Pieces(text[i]))
+        {
+            std::array<glm::vec2, 4> flat{};
+            for (size_t k = 0; k < 4; ++k)
+            {
+                flat[k] = {start + piece[k].x * dot, piece[k].y * dot - height * 0.5f};
+            }
+            face({glm::vec3(flat[0], deep), glm::vec3(flat[1], deep), glm::vec3(flat[2], deep), glm::vec3(flat[3], deep)}, {0.0f, 0.0f, 1.0f});
+            for (size_t k = 0; k < 4; ++k)
+            {
+                const glm::vec2 a = flat[k];
+                const glm::vec2 b = flat[(k + 1) % 4];
+                if (glm::distance(a, b) < 1.0e-5f)
+                {
+                    continue;
+                }
+                const glm::vec2 way = glm::normalize(b - a);
+                face({glm::vec3(a, 0.0f), glm::vec3(b, 0.0f), glm::vec3(b, deep), glm::vec3(a, deep)}, {way.y, -way.x, 0.0f});
+            }
+        }
+    }
+    return mesh;
+}
+
 void Paint(ScreenCanvas& canvas, const std::string& text, float left, float top, float height, Rgb colour)
 {
     const float dot = height / 7.0f;

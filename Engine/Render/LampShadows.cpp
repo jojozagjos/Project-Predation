@@ -1,6 +1,7 @@
 #include "Engine/Render/LampShadows.h"
 
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Workers.h"
 #include "Engine/Render/Mesh.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -296,14 +297,26 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
     }
     std::stable_sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     int views = 0;
+    m_drawing.clear();
     for (const auto& [last, slot] : waiting)
     {
-        Slot& chosen = m_slots[static_cast<size_t>(slot)];
-        if (views + std::popcount(chosen.faces) > kViewsNeeded)
+        const int faces = std::popcount(m_slots[static_cast<size_t>(slot)].faces);
+        if (views + faces <= kViewsNeeded)
         {
-            continue;
+            views += faces;
+            m_drawing.push_back(slot);
         }
-        views += Draw(slot, static_cast<bgfx::ViewId>(firstView + views), scene, meshes);
+    }
+    if (m_drawing.empty())
+    {
+        return;
+    }
+    Gather(scene, meshes);
+    views = 0;
+    for (size_t lamp = 0; lamp < m_drawing.size(); ++lamp)
+    {
+        Slot& chosen = m_slots[static_cast<size_t>(m_drawing[lamp])];
+        views += Draw(m_drawing[lamp], static_cast<bgfx::ViewId>(firstView + views), static_cast<int>(lamp));
         // A lamp drawn for the first time is used from the next frame
         if (!chosen.drawn)
         {
@@ -316,7 +329,67 @@ void LampShadows::Update(const std::vector<PunctualLight>& lights, const glm::ve
     }
 }
 
-int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene, const MeshLibrary& meshes)
+void LampShadows::Gather(const Scene& scene, const MeshLibrary& meshes)
+{
+    constexpr uint32_t kEach = 1024;
+    const int jobs = static_cast<int>((scene.SlotCount() + kEach - 1) / kEach);
+    m_reached.resize(std::max(m_reached.size(), static_cast<size_t>(jobs)));
+    for (std::vector<Reached>& some : m_reached)
+    {
+        some.clear();
+    }
+    Workers::Get().Run(jobs,
+        [&](int job)
+        {
+            std::vector<Reached>& out = m_reached[static_cast<size_t>(job)];
+            const uint32_t begin = static_cast<uint32_t>(job) * kEach;
+            scene.ForEachShadowCaster(begin, begin + kEach,
+                [&](Entity, const Transform& transform, const MeshRenderer& renderer)
+                {
+                    if (!renderer.castsShadow || renderer.material.cutout)
+                    {
+                        return;
+                    }
+                    const Mesh* mesh = meshes.Get(renderer.mesh);
+                    if (mesh == nullptr || !mesh->IsValid())
+                    {
+                        return;
+                    }
+                    Reached found;
+                    found.mesh = mesh;
+                    const bool sized = mesh->bounds.IsValid();
+                    if (sized)
+                    {
+                        const glm::vec3 size = glm::abs(transform.scale);
+                        found.scale = std::max({size.x, size.y, size.z, 1.0e-4f});
+                        found.centre = transform.position + transform.rotation * (transform.scale * (mesh->bounds.min + mesh->bounds.max) * 0.5f);
+                        found.radius = glm::length(mesh->bounds.max - mesh->bounds.min) * 0.5f * found.scale;
+                    }
+                    bool placed = false;
+                    for (size_t lamp = 0; lamp < m_drawing.size(); ++lamp)
+                    {
+                        const Slot& slot = m_slots[static_cast<size_t>(m_drawing[lamp])];
+                        const float reach = std::max(slot.range, std::max(slot.allFrom, 0.05f) + 0.5f);
+                        // The level only, but for a beam that has everything in it
+                        if ((!renderer.levelGeometry && slot.allFrom <= 0.0f) || (sized && glm::distance(found.centre, slot.position) > reach + found.radius))
+                        {
+                            continue;
+                        }
+                        if (!placed)
+                        {
+                            found.model = transform.Matrix();
+                            placed = true;
+                        }
+                        Reached& kept = out.emplace_back(found);
+                        kept.lamp = static_cast<int>(lamp);
+                        kept.centre = sized ? found.centre : slot.position;
+                        kept.radius = sized ? found.radius : reach;
+                    }
+                });
+        });
+}
+
+int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, int lamp)
 {
     const Slot& slot = m_slots[static_cast<size_t>(slotIndex)];
     const bgfx::Caps* caps = bgfx::getCaps();
@@ -353,57 +426,33 @@ int LampShadows::Draw(int slotIndex, bgfx::ViewId firstView, const Scene& scene,
         bgfx::touch(view);
     }
     const float range[4] = {farPlane, 0.0f, 0.0f, 0.0f};
-    scene.ForEachShadowCaster(
-        [&](Entity, const Transform& transform, const MeshRenderer& renderer)
+    // As fine as its shadow can show
+    const float error = slotIndex < kFineSlots ? 0.008f : 0.02f;
+    for (const std::vector<Reached>& some : m_reached)
+    {
+        for (const Reached& caster : some)
         {
-            // The level only, but for a beam that has everything in it
-            if (!renderer.castsShadow || (!renderer.levelGeometry && slot.allFrom <= 0.0f) || renderer.material.cutout)
+            if (caster.lamp != lamp)
             {
-                return;
+                continue;
             }
-            const Mesh* mesh = meshes.Get(renderer.mesh);
-            if (mesh == nullptr || !mesh->IsValid())
-            {
-                return;
-            }
-            const glm::mat4 model = transform.Matrix();
-            // Only what is within its reach, and into each face only what it can see
-            glm::vec3 centre = slot.position;
-            float radius = farPlane;
-            if (mesh->bounds.IsValid())
-            {
-                centre = glm::vec3(model * glm::vec4((mesh->bounds.min + mesh->bounds.max) * 0.5f, 1.0f));
-                const float scale = std::max({glm::length(glm::vec3(model[0])), glm::length(glm::vec3(model[1])),
-                                              glm::length(glm::vec3(model[2]))});
-                radius = glm::length(mesh->bounds.max - mesh->bounds.min) * 0.5f * scale;
-                if (glm::distance(centre, slot.position) > farPlane + radius)
-                {
-                    return;
-                }
-            }
+            const int level = caster.mesh->LevelWithin(error / caster.scale);
             for (int face = 0; face < 6; ++face)
             {
                 const int view = views[static_cast<size_t>(face)];
-                if (view < 0 || !(beam ? BeamSees(slot.way, slot.wide, centre - slot.position, radius) : FaceSees(face, centre - slot.position, radius)))
+                if (view < 0 || !(beam ? BeamSees(slot.way, slot.wide, caster.centre - slot.position, caster.radius) : FaceSees(face, caster.centre - slot.position, caster.radius)))
                 {
                     continue;
                 }
                 bgfx::setUniform(m_uRange, range);
-                bgfx::setTransform(glm::value_ptr(model));
-                if (mesh->IsDynamic())
-                {
-                    bgfx::setVertexBuffer(0, mesh->dynamicVertexBuffer);
-                }
-                else
-                {
-                    bgfx::setVertexBuffer(0, mesh->vertexBuffer);
-                }
-                bgfx::setIndexBuffer(mesh->indexBuffer, 0, mesh->indexCount);
+                bgfx::setTransform(glm::value_ptr(caster.model));
+                caster.mesh->Bind(level);
                 // Both sides
                 bgfx::setState(BGFX_STATE_WRITE_R | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
                 bgfx::submit(static_cast<bgfx::ViewId>(view), m_program);
             }
-        });
+        }
+    }
     return count;
 }
 

@@ -54,6 +54,7 @@ bool SkyRenderer::Init(ShaderLibrary& shaders)
     m_uClouds = bgfx::createUniform("u_skyClouds", bgfx::UniformType::Vec4);
     m_uBolt = bgfx::createUniform("u_skyBolt", bgfx::UniformType::Vec4);
     m_uNebula = bgfx::createUniform("u_skyNebula", bgfx::UniformType::Vec4);
+    m_uSight = bgfx::createUniform("u_skySight", bgfx::UniformType::Vec4, 2);
     m_uStarTurn = bgfx::createUniform("u_skyStarTurn", bgfx::UniformType::Mat4);
     m_uTorch = bgfx::createUniform("u_skyTorch", bgfx::UniformType::Vec4, 4);
     m_uFog = bgfx::createUniform("u_skyFog", bgfx::UniformType::Vec4);
@@ -65,7 +66,7 @@ bool SkyRenderer::Init(ShaderLibrary& shaders)
 void SkyRenderer::Shutdown()
 {
     const bgfx::UniformHandle uniforms[] = {m_uRays, m_uDepth, m_uZenith, m_uHorizon, m_uGround, m_uSun, m_uSunColor, m_uSun2, m_uSun2Color,
-                                            m_uGrade, m_uSpace, m_uPlanet, m_uPlanetA, m_uPlanetB, m_uPlanetC, m_uPlanetD, m_uPlanetE, m_uBodies, m_uRings, m_uRingColor, m_uAir, m_uClouds, m_uBolt, m_uNebula, m_uStarTurn, m_uTorch, m_uFog, m_uOwnRings, m_uUp};
+                                            m_uGrade, m_uSpace, m_uPlanet, m_uPlanetA, m_uPlanetB, m_uPlanetC, m_uPlanetD, m_uPlanetE, m_uBodies, m_uRings, m_uRingColor, m_uAir, m_uClouds, m_uBolt, m_uNebula, m_uSight, m_uStarTurn, m_uTorch, m_uFog, m_uOwnRings, m_uUp};
     for (const bgfx::UniformHandle handle : uniforms)
     {
         if (bgfx::isValid(handle))
@@ -78,7 +79,7 @@ void SkyRenderer::Shutdown()
     m_uSpace = m_uPlanet = BGFX_INVALID_HANDLE;
     m_uPlanetA = m_uPlanetB = m_uPlanetC = m_uPlanetD = m_uPlanetE = BGFX_INVALID_HANDLE;
     m_uBodies = BGFX_INVALID_HANDLE;
-    m_uRings = m_uRingColor = m_uAir = m_uClouds = m_uBolt = m_uNebula = m_uStarTurn = m_uTorch = m_uFog = m_uOwnRings = m_uUp = BGFX_INVALID_HANDLE;
+    m_uRings = m_uRingColor = m_uAir = m_uClouds = m_uBolt = m_uNebula = m_uSight = m_uStarTurn = m_uTorch = m_uFog = m_uOwnRings = m_uUp = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_triangle))
     {
         bgfx::destroy(m_triangle);
@@ -94,11 +95,12 @@ glm::vec3 Hazed(const Environment& environment, float dim, float close)
 {
     return glm::mix(environment.fogColor * 2.1f + glm::vec3(0.04f, 0.05f, 0.06f), environment.fogColor / std::max(dim, 0.05f), close);
 }
-float ClosedIn(const Environment& environment)
-{
-    return 1.0f - glm::smoothstep(250.0f, 2500.0f, environment.fogEnd);
-}
 } // namespace
+
+float SkyRenderer::ClosedIn(const Environment& environment)
+{
+    return 1.0f - glm::smoothstep(900.0f, 5000.0f, environment.fogEnd);
+}
 
 glm::vec3 SkyRenderer::Horizon(const Environment& environment) const
 {
@@ -135,7 +137,9 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     const glm::vec3 lost = environment.fogColor / std::max(dim, 0.05f);
     // High over the weather, the weather is under the eye
     const float above = std::clamp(environment.skyAbove, 0.0f, 1.0f);
-    const float haze = std::max(std::clamp(environment.skyHaze, 0.0f, 1.0f), close * close) * std::sqrt(above);
+    // Less of it straight up, where the fog lies shallow
+    const float shallow = environment.fogHeight > 1.0f ? std::exp(-1.5f * environment.fogHeight / std::max(environment.fogEnd, 1.0f)) : 0.0f;
+    const float haze = std::max(std::clamp(environment.skyHaze, 0.0f, 1.0f), close * close) * std::sqrt(above) * (1.0f - 0.8f * shallow);
     const glm::vec3 open = Overhead(environment);
     const glm::vec3 hazed = Hazed(environment, dim, close);
     // High up, the air under the eye
@@ -153,7 +157,8 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     const float sunColor[4] = {environment.sunColor.r, environment.sunColor.g, environment.sunColor.b,
                                0.55f * std::clamp(environment.skySun, 0.0f, 1.0f)};
     // Turned down as a whole
-    const float zenithDim[4] = {zenith[0] * dim, zenith[1] * dim, zenith[2] * dim, 0.0f};
+    const float zenithDim[4] = {zenith[0] * dim, zenith[1] * dim, zenith[2] * dim,
+                                std::max(std::clamp(environment.skyHaze, 0.0f, 1.0f), 1.0f - glm::smoothstep(70.0f, 420.0f, environment.fogEnd)) * std::sqrt(above)};
     const float horizonDim[4] = {horizon[0] * dim, horizon[1] * dim, horizon[2] * dim, horizon[3]};
     const float groundDim[4] = {ground[0] * dim, ground[1] * dim, ground[2] * dim, ground[3]};
     bgfx::setUniform(m_uZenith, zenithDim);
@@ -185,7 +190,7 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     bgfx::setUniform(m_uPlanetE, e);
     bgfx::setUniform(m_uBodies, environment.skyBodies, Environment::kSkyBodies * 2);
     const float rings[4] = {look.rings.x, look.rings.y, std::max(environment.sunDisc, 0.0005f), environment.nebulaSeed};
-    const float ringColor[4] = {look.ringColor.r, look.ringColor.g, look.ringColor.b, 0.0f};
+    const float ringColor[4] = {look.ringColor.r, look.ringColor.g, look.ringColor.b, std::clamp(environment.eclipse, 0.0f, 1.0f)};
     bgfx::setUniform(m_uRings, rings);
     bgfx::setUniform(m_uRingColor, ringColor);
     bgfx::setUniform(m_uOwnRings, glm::value_ptr(environment.ownRings));
@@ -193,13 +198,15 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     const float air[4] = {environment.skyAirColor.r, environment.skyAirColor.g, environment.skyAirColor.b, std::clamp(environment.skyAir, 0.0f, 1.0f) * (1.0f - 0.75f * thin)};
     bgfx::setUniform(m_uAir, air);
     // The clouds
-    const float clouds[4] = {std::clamp(environment.cloudCover, 0.0f, 1.0f), std::clamp(environment.cloudDark, 0.0f, 1.0f), environment.windClock,
+    const float clouds[4] = {std::clamp(environment.cloudCover, 0.0f, 1.0f), std::clamp(environment.highCloud, 0.0f, 1.0f), environment.deckShadow.w,
                              std::max(environment.lightning, 0.0f)};
     bgfx::setUniform(m_uClouds, clouds);
     bgfx::setUniform(m_uBolt, glm::value_ptr(environment.bolt));
     // The nebula over the stars
     const float nebula[4] = {environment.nebulaColor.r, environment.nebulaColor.g, environment.nebulaColor.b, std::max(environment.nebula, 0.0f)};
     bgfx::setUniform(m_uNebula, nebula);
+    const glm::vec4 sight[2] = {environment.sight, environment.sightLook};
+    bgfx::setUniform(m_uSight, sight, 2);
     // Which way the stars lie (Environment::starTurn)
     const glm::mat4 starTurn(environment.starTurn);
     bgfx::setUniform(m_uStarTurn, glm::value_ptr(starTurn));
@@ -211,7 +218,7 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
         const PunctualLight& light = environment.lights[0];
         const glm::vec3 eye = glm::vec3(glm::inverse(viewMatrix)[3]);
         // One carried by the eye, not a lamp far off
-        if (light.intensity > 0.0f && light.range > 0.0f && light.outerAngle < 89.0f && environment.airHaze > 0.001f && glm::distance(light.position, eye) < 8.0f)
+        if (light.intensity > 0.0f && light.range > 0.0f && light.outerAngle < 89.0f && environment.airHaze > 0.001f && !environment.airApart && glm::distance(light.position, eye) < 8.0f)
         {
             const glm::vec3 from = light.position - eye;
             const glm::vec3 aim = glm::length(light.direction) > 1e-4f ? glm::normalize(light.direction) : glm::vec3(0.0f, -1.0f, 0.0f);

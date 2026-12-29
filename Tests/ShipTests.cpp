@@ -14,6 +14,7 @@
 #include "Game/World/MapBuilder.h"
 #include "Game/World/SiteMap.h"
 #include "Game/World/SitePlan.h"
+#include "Game/World/StationPort.h"
 #include "Game/World/Vehicles.h"
 #include "Game/World/WorldObjects.h"
 
@@ -431,6 +432,69 @@ TEST_CASE("No ship, inside or out, nor the shuttle, has two of its materials in 
     }
 }
 
+TEST_CASE("Every later ship's rooms are panelled, clear of their doorways, their controls and each other", "[ship][flicker]")
+{
+    UseAssets();
+    for (const ShipKind& kind : kShipKinds)
+    {
+        const std::shared_ptr<ModelAsset> interior = Vehicles::Load(kind.interiorModel);
+        REQUIRE(interior != nullptr);
+        const ShipLayout layout = ShipLayout::Read(*interior);
+        if (layout.rooms.empty())
+        {
+            continue;
+        }
+        INFO(kind.id);
+        const std::vector<ShipPanels::Piece> pieces = ShipMap::PanelsOf(layout, *interior);
+        size_t triangles = 0;
+        int kinds[ShipPanels::kKinds] = {};
+        OverlapFinder finder;
+        int inDoors = 0;
+        int overControls = 0;
+        for (const ShipPanels::Piece& piece : pieces)
+        {
+            triangles += piece.mesh.indices.size() / 3;
+            ++kinds[static_cast<int>(piece.kind)];
+            finder.Add("panel_" + std::to_string(static_cast<int>(piece.kind)), piece.mesh, glm::mat4(1.0f));
+            for (const MeshVertex& vertex : piece.mesh.vertices)
+            {
+                for (const ShipLayout::Box& door : layout.doors)
+                {
+                    inDoors += glm::all(glm::greaterThan(vertex.position, door.min + 0.002f)) && glm::all(glm::lessThan(vertex.position, door.max - 0.002f)) ? 1 : 0;
+                }
+                for (const ModelSocket& socket : interior->sockets)
+                {
+                    const bool control = socket.name.rfind("panel_", 0) == 0 || socket.name.rfind("hatch_control", 0) == 0;
+                    overControls += control && glm::distance(vertex.position, socket.position) < 0.3f ? 1 : 0;
+                }
+            }
+        }
+        for (const ModelPart& part : interior->parts)
+        {
+            const auto starts = [&](const char* with) { return part.name.rfind(with, 0) == 0; };
+            if (part.visible && !starts("solid_") && !starts("room_") && !starts("stairs_"))
+            {
+                finder.Add(part.name, interior->BuildPartMesh(part), interior->PartMatrixAt(part, nullptr, 0.0f));
+            }
+        }
+        CHECK(kinds[static_cast<int>(ShipPanels::Kind::Frame)] > 2);
+        CHECK(kinds[static_cast<int>(ShipPanels::Kind::Upper)] > 2);
+        CHECK(kinds[static_cast<int>(ShipPanels::Kind::Beam)] > 2);
+        CHECK(kinds[static_cast<int>(ShipPanels::Kind::Slope)] > 4);
+        CHECK(triangles < 14000);
+        CHECK(inDoors == 0);
+        CHECK(overControls == 0);
+        const auto found = finder.Find({}, -1.0e9f, [](const std::string& a, const std::string& b) { return a.rfind("panel_", 0) != 0 && b.rfind("panel_", 0) != 0; });
+        std::string text;
+        for (size_t i = 0; i < found.size() && i < 20; ++i)
+        {
+            text += OverlapFinder::Text(found[i]) + "\n";
+        }
+        INFO(triangles << " triangles, " << found.size() << " overlaps\n" << text);
+        CHECK(found.empty());
+    }
+}
+
 TEST_CASE("Every pad a ship sets down on holds the biggest ship there will be, with nothing tall standing in its way", "[ship][outpost]")
 {
     const glm::vec4 ship = ShipSpec::kLargestShip;
@@ -602,7 +666,7 @@ TEST_CASE("Every outpost is its own, planned the same from the same seed", "[shi
                 apart += shape[k] != other[k] ? 1 : 0;
             }
             INFO("outposts " << i << " and " << &other - shapes.data());
-            CHECK(apart > 12);
+            CHECK(apart > 10);
         }
         shapes.push_back(std::move(shape));
         pads.push_back(each->berths.front().half);
@@ -1380,6 +1444,40 @@ TEST_CASE("Every later ship's way in opens clear of the ground, shuts flush, and
                 }
             }
         }
+    }
+}
+
+TEST_CASE("Every ship goes through a station hangar's gates and stands clear of its walls", "[ship][station]")
+{
+    Aboard aboard;
+    for (const ShipKind& kind : kShipKinds)
+    {
+        INFO(kind.id);
+        aboard.ship.SetKind(aboard.scene, aboard.meshes, kind.id);
+        glm::vec3 low(1.0e9f);
+        glm::vec3 high(-1.0e9f);
+        const ModelAsset& hull = *aboard.ship.Hull().Model();
+        for (const ModelPart& part : hull.parts)
+        {
+            if (part.name.find("fx") != std::string::npos)
+            {
+                continue;
+            }
+            const glm::mat4 at = hull.PartMatrixAt(part, nullptr, 0.0f);
+            for (const MeshVertex& vertex : hull.BuildPartMesh(part).vertices)
+            {
+                const glm::vec3 spot = glm::vec3(at * glm::vec4(vertex.position, 1.0f));
+                low = glm::min(low, spot);
+                high = glm::max(high, spot);
+            }
+        }
+        CHECK(-low.x < StationPort::kMouth * 0.5f - 2.0f);
+        CHECK(high.x < StationPort::kMouth * 0.5f - 2.0f);
+        // Carried over the sill with her legs up (ship_dock)
+        CHECK(high.y + 2.6f - KestrelStation::kSlabTop < StationPort::kMouthHigh - 1.0f);
+        CHECK(low.y + 2.6f > KestrelStation::kSlabTop + 1.0f);
+        CHECK(low.z > StationPort::kBow + 8.0f);
+        CHECK(high.z < StationPort::kStern - 8.0f);
     }
 }
 

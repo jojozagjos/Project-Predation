@@ -30,7 +30,7 @@ glm::quat TurnOf(const glm::mat4& frame)
 // Long enough to have come to rest, and longer for one the size of a house
 constexpr float kSlowsAfter = 5.0f;
 constexpr float kSlowsAfterBig = 9.0f;
-constexpr float kRestsAfter = 3.0f; // and that long again, a big one is part of the ground
+constexpr float kRestsAfter = 2.0f; // and that long again, a big one is part of the ground
 } // namespace
 
 glm::vec3 LimpBody::Piece::Middle() const
@@ -229,6 +229,12 @@ void LimpBody::Update(PhysicsWorld& physics, float dt)
             if (m_resting)
             {
                 physics.SetHeld(part.body, true);
+            }
+            else
+            {
+                // Still sliding: harder to move the longer it goes on
+                const float late = m_age - m_slowsAfter - kRestsAfter;
+                physics.SetDamping(part.body, 0.8f + 6.0f * late, 3.5f + 10.0f * late);
             }
         }
     }

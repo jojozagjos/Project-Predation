@@ -23,6 +23,7 @@ struct BriefingFacts
     std::vector<std::string> kit;
     int hazard = 1;
     std::string climate; // the world in a few words
+    bool space = false;  // a station or a ship adrift: no world underfoot, and no weather
 };
 
 struct BriefingSegment

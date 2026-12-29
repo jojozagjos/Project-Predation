@@ -53,7 +53,8 @@ public:
                 if (inside < 8.0f)
                 {
                     // Only down the valley it comes by
-                    if (valley == nullptr || FromLine(valley->line, at) > valley->halfWidth * 0.5f)
+                    if (valley == nullptr || plan.InBuilding(at, 4.0f) ||
+                        (FromLine(valley->line, at) > valley->halfWidth * 0.5f && FromLine({valley->line[valley->line.size() - 2], valley->way}, at) > 6.0f))
                     {
                         continue;
                     }
@@ -281,7 +282,7 @@ std::vector<SitePlan::Road> SiteRoad::Plan(const SitePlan& plan, uint32_t seed)
         yard = Flat(FacilityMap::ExitOutside(main, exit, 0.0f)) + Outwards(exit.side) * 9.0f;
     }
     std::vector<SitePlan::Road> roads;
-    road.line = router.Find(valley.end, yard);
+    road.line = router.Find(valley.way, yard);
     if (road.line.size() >= 2)
     {
         roads.push_back(road);

@@ -1,5 +1,7 @@
 #include "Engine/Render/SpriteRenderer.h"
 
+#include "Engine/Core/Workers.h"
+
 #include "Engine/Render/Renderer.h"
 
 #include "Engine/Render/ShaderLibrary.h"
@@ -66,8 +68,12 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
     }
     const glm::vec3 from = view == Renderer::kViewTranslucent ? eye : glm::vec3(0.0f);
     // Farthest first
-    std::sort(sprites.begin(), sprites.end(), [&](const Sprite& a, const Sprite& b)
-              { return glm::dot(a.at - eye, a.at - eye) > glm::dot(b.at - eye, b.at - eye); });
+    m_order.resize(sprites.size());
+    for (uint32_t i = 0; i < static_cast<uint32_t>(sprites.size()); ++i)
+    {
+        m_order[i] = {glm::dot(sprites[i].at - eye, sprites[i].at - eye), i};
+    }
+    std::sort(m_order.begin(), m_order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     const uint32_t wanted = static_cast<uint32_t>(std::min<size_t>(sprites.size(), 16000));
     uint32_t count = wanted;
     while (count > 0 && (bgfx::getAvailTransientVertexBuffer(count * 4, m_layout) < count * 4 || bgfx::getAvailTransientIndexBuffer(count * 6) < count * 6))
@@ -86,9 +92,9 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
     auto* index = reinterpret_cast<uint16_t*>(indices.data);
     // When fewer fit than were asked for, the nearest are the ones kept
     const size_t first = sprites.size() - count;
-    for (uint32_t i = 0; i < count; ++i)
+    const auto one = [&](uint32_t i)
     {
-        const Sprite& sprite = sprites[first + i];
+        const Sprite& sprite = sprites[m_order[first + i].second];
         const glm::vec3 toEye = eye - sprite.at;
         // Never finer than the picture can show, fainter instead
         const bool fine = sprite.look >= Sprite::Look::Drop;
@@ -133,7 +139,17 @@ void SpriteRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const glm::vec3
         const uint16_t quad[6] = {base, static_cast<uint16_t>(base + 1), static_cast<uint16_t>(base + 2),
                                   base, static_cast<uint16_t>(base + 2), static_cast<uint16_t>(base + 3)};
         std::copy(quad, quad + 6, index + i * 6);
-    }
+    };
+    constexpr uint32_t kEach = 1024;
+    Workers::Get().Run(static_cast<int>((count + kEach - 1) / kEach),
+                       [&](int job)
+                       {
+                           const uint32_t begin = static_cast<uint32_t>(job) * kEach;
+                           for (uint32_t i = begin; i < std::min(begin + kEach, count); ++i)
+                           {
+                               one(i);
+                           }
+                       });
     bgfx::setVertexBuffer(0, &vertices);
     bgfx::setIndexBuffer(&indices);
     bgfx::setState(BGFX_STATE_WRITE_RGB | depthTest | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA) | BGFX_STATE_MSAA);

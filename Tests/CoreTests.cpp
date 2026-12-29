@@ -747,6 +747,29 @@ TEST_CASE("Two boxes of different sizes do not end up as the same mesh", "[rende
     CHECK(MeshFingerprintForTesting(wide) == MeshFingerprintForTesting(again));
 }
 
+TEST_CASE("A mesh handle given back does nothing to what is in its slot after it")
+{
+    MeshLibrary meshes;
+    meshes.SetHeadless(true);
+    const MeshHandle first = meshes.Upload(Primitives::Box(glm::vec3(1.0f)), "first");
+    meshes.Release(first);
+    CHECK(meshes.Get(first) == nullptr);
+    const MeshHandle second = meshes.Upload(Primitives::Box(glm::vec3(2.0f)), "second");
+    REQUIRE(second.index == first.index);
+    // Given back again, or given a new shape, by whoever still has the old one
+    meshes.Release(first);
+    CHECK_FALSE(meshes.Replace(first, Primitives::Box(glm::vec3(3.0f))).IsValid());
+    REQUIRE(meshes.Get(second) != nullptr);
+    CHECK(meshes.Get(second)->name == "second");
+    CHECK(meshes.Get(second)->bounds.max.x == Catch::Approx(1.0f));
+    // One made afresh under a name another still holds
+    const MeshHandle moving = meshes.CreateDynamic(Primitives::Box(glm::vec3(1.0f)), "moving");
+    const MeshHandle again = meshes.CreateDynamic(Primitives::Box(glm::vec3(1.0f)), "moving");
+    meshes.Release(moving);
+    CHECK(meshes.Get(again) != nullptr);
+    CHECK(meshes.Get(moving) == nullptr);
+}
+
 TEST_CASE("A mesh asked for by two is kept until both give it back, and given back twice is nothing", "[render][mesh]")
 {
     MeshLibrary meshes;
@@ -767,8 +790,8 @@ TEST_CASE("A mesh asked for by two is kept until both give it back, and given ba
     meshes.Release(second);
     meshes.Release(second);
     // Gone for good
-    CHECK(meshes.Get(second)->name.empty());
-    CHECK(meshes.Get(second)->owners == 0);
+    CHECK(meshes.Get(second) == nullptr);
+    CHECK(meshes.All()[second.index].owners == 0);
     const MeshHandle next = meshes.Upload(Primitives::Box({2.0f, 1.0f, 1.0f}), "next");
     CHECK(next.index == second.index);
     meshes.Release(next);

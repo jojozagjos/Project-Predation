@@ -509,6 +509,118 @@ struct Planner
         return false;
     }
 
+    // What some of a frame's rooms are for
+    std::vector<std::pair<size_t, FacilityLayout::Purpose>> settled;
+
+    // A ship's bridge, always there to be got to
+    bool Bridge(int room) const
+    {
+        return std::any_of(settled.begin(), settled.end(), [&](const auto& one)
+                           { return static_cast<int>(one.first) == room && one.second == FacilityLayout::Purpose::Control; });
+    }
+
+    // A place whose shape is settled (Options::frame): its ways and whole rooms, everything left filled in after
+    void LayFrame(const FacilityLayout::Frame& frame)
+    {
+        plan.heights = frame.heights;
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            for (int z = 0; z < plan.depth; ++z)
+            {
+                for (int x = 0; x < plan.width; ++x)
+                {
+                    if (f >= plan.heights[static_cast<size_t>(z * plan.width + x)])
+                    {
+                        CellAt(f, x, z) = FacilityLayout::Cell::Outside;
+                    }
+                }
+            }
+        }
+        const auto hall = [&](glm::ivec2 c) { return frame.halls[static_cast<size_t>(c.y * plan.width + c.x)] != 0; };
+        const auto whole = [&](int f, glm::ivec2 c)
+        {
+            return std::any_of(frame.rooms.begin(), frame.rooms.end(), [&](const FacilityLayout::Frame::Whole& room)
+                               { return room.floor == f && c.x >= room.min.x && c.x <= room.max.x && c.y >= room.min.y && c.y <= room.max.y; });
+        };
+        // Stairs, every place they could go looked at
+        for (int f = 0; f + 1 < plan.floors; ++f)
+        {
+            const auto there = [&](glm::ivec2 c)
+            { return InBounds(c.x, c.y) && plan.Height(c.x, c.y) > f + 1 && !whole(f, c) && !whole(f + 1, c); };
+            std::vector<FacilityLayout::Stairwell> could;
+            for (int z = 0; z < plan.depth; ++z)
+            {
+                for (int x = 0; x < plan.width; ++x)
+                {
+                    for (int turned = 0; turned < 4; ++turned)
+                    {
+                        FacilityLayout::Stairwell well;
+                        well.floor = f;
+                        well.alongX = (turned & 1) != 0;
+                        well.rising = (turned & 2) != 0;
+                        const glm::ivec2 way = well.alongX ? glm::ivec2(1, 0) : glm::ivec2(0, 1);
+                        well.min = {x, z};
+                        well.max = well.min + way * 2;
+                        bool fits = there(well.min - way) && there(well.max + way);
+                        for (int k = 0; k < 3 && fits; ++k)
+                        {
+                            const glm::ivec2 c = well.min + way * k;
+                            fits = there(c) && !hall(c) && CellAt(f, c.x, c.y) == FacilityLayout::Cell::Solid && CellAt(f + 1, c.x, c.y) == FacilityLayout::Cell::Solid;
+                        }
+                        if (fits)
+                        {
+                            could.push_back(well);
+                        }
+                    }
+                }
+            }
+            if (could.empty())
+            {
+                continue;
+            }
+            const FacilityLayout::Stairwell well = could[static_cast<size_t>(random.Int(0, static_cast<int>(could.size()) - 1))];
+            const int index = static_cast<int>(plan.stairwells.size());
+            for (int ff = f; ff <= f + 1; ++ff)
+            {
+                for (int z = well.min.y; z <= well.max.y; ++z)
+                {
+                    for (int x = well.min.x; x <= well.max.x; ++x)
+                    {
+                        CellAt(ff, x, z) = FacilityLayout::Cell::Stair;
+                        OwnerAt(ff, x, z) = kWellBase + index;
+                    }
+                }
+            }
+            plan.stairwells.push_back(well);
+        }
+        for (int f = 0; f < plan.floors; ++f)
+        {
+            for (int z = 0; z < plan.depth; ++z)
+            {
+                for (int x = 0; x < plan.width; ++x)
+                {
+                    if (hall({x, z}) && Unmade(f, {x, z}))
+                    {
+                        CellAt(f, x, z) = FacilityLayout::Cell::Corridor;
+                    }
+                }
+            }
+        }
+        for (const FacilityLayout::Frame::Whole& room : frame.rooms)
+        {
+            MakeRoom(room.floor, room.min, room.max, false);
+            if (room.purpose != FacilityLayout::Purpose::None)
+            {
+                settled.emplace_back(plan.rooms.size() - 1, room.purpose);
+            }
+        }
+        LayCorridors();
+        FillRooms();
+        Furnish();
+        DoorRooms();
+        plan.exits.push_back({frame.exit, frame.exitSide, -1});
+    }
+
     // An outpost's building, laid out from its front: u along it, v back from it
     struct Front
     {
@@ -2743,7 +2855,7 @@ struct Planner
         int locked = 0;
         for (FacilityLayout::Door& door : plan.doors)
         {
-            if (locked >= 2 || door.room < 0 || !door.hasDoor || door.room == plan.entranceRoom ||
+            if (locked >= 2 || door.room < 0 || !door.hasDoor || door.room == plan.entranceRoom || Bridge(door.room) ||
                 doorsOf[static_cast<size_t>(door.room)] != 1 || !random.Chance(0.5f))
             {
                 continue;
@@ -3445,7 +3557,7 @@ struct Planner
         {
             const FacilityLayout::Room& room = plan.rooms[r];
             const glm::ivec2 size = room.max - room.min + glm::ivec2(1);
-            if (static_cast<int>(r) == plan.entranceRoom || size.x * size.y < 9)
+            if (static_cast<int>(r) == plan.entranceRoom || size.x * size.y < 9 || Bridge(static_cast<int>(r)))
             {
                 continue;
             }
@@ -3707,6 +3819,10 @@ struct Planner
         if (plan.entranceRoom >= 0)
         {
             plan.rooms[static_cast<size_t>(plan.entranceRoom)].purpose = program == G::Subsea ? P::DiveLocker : P::Lobby;
+        }
+        for (const auto& [room, purpose] : settled)
+        {
+            plan.rooms[room].purpose = purpose;
         }
         // The halls: the biggest over the ground the program's own
         std::vector<P> halls{hall};
@@ -5032,14 +5148,19 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
         plan.heavyDoors = options.program == Program::Industrial || options.program == Program::Depot;
         Planner planner{plan, Random((static_cast<uint64_t>(seed) << 8) ^ (attempt * 0x9E3779B9u) ^ 0xFAC11177ull)};
         plan.ground = std::max(options.basements, 0);
-        plan.floors = planner.random.Int(options.minFloors, std::max(options.minFloors, options.maxFloors)) + plan.ground;
+        plan.floors = options.frame ? options.frame->floors : planner.random.Int(options.minFloors, std::max(options.minFloors, options.maxFloors)) + plan.ground;
         plan.origin.y -= static_cast<float>(plan.ground) * kStorey;
-        plan.width = std::max(options.width, std::max(options.least, 7));
-        plan.depth = std::max(options.depth, std::max(options.least, 7));
+        plan.outside.hull = options.frame != nullptr;
+        plan.width = std::max(options.width, options.frame ? 0 : std::max(options.least, 7));
+        plan.depth = std::max(options.depth, options.frame ? 0 : std::max(options.least, 7));
         plan.cells.assign(static_cast<size_t>(plan.floors * plan.width * plan.depth), Cell::Solid);
         plan.roomOf.assign(plan.cells.size(), -1);
         const bool house = options.house != House::None;
-        if (house)
+        if (options.frame)
+        {
+            planner.LayFrame(*options.frame);
+        }
+        else if (house)
         {
             planner.LayHouse(options);
         }
@@ -5054,7 +5175,7 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
             planner.Furnish();
             planner.DoorRooms();
         }
-        if (options.exits > 0 && !house)
+        if (options.exits > 0 && !house && !options.frame)
         {
             planner.AddExits(options.exits, options.exitSide, options.exitAlong);
         }
@@ -5128,7 +5249,7 @@ FacilityLayout FacilityLayout::Generate(uint32_t seed, const Options& options)
             planner.PlaceMoonPool();
         }
         planner.ChooseCleanRoom(options.program);
-        if (options.program != FacilityLayout::Program::Subsea)
+        if (options.program != FacilityLayout::Program::Subsea && !options.frame)
         {
             planner.AddBay(options.program); // None on the sea's floor
         }

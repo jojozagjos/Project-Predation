@@ -10,6 +10,7 @@
 #include "Game/World/OutpostKit.h"
 #include "Game/World/PartBuilder.h"
 #include "Game/World/ShipMap.h"
+#include "Game/World/StationPort.h"
 
 #include <glm/common.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -704,22 +705,17 @@ public:
         {
             made.Bar(Paint::Apron, from, to, 14.0f);
         }
+        // Only over what is bare: the concrete and the pavements are walked on as they are
+        for (const Shape& walk : m_walks)
+        {
+            made.Way(Paint::Path, walk, 2.4f, true);
+        }
         Pads(kit);
         Houses(kit);
         Stock(kit);
         Streets(kit);
-        // Slits shut everywhere; the corners between pieces eased in some places and left square in others
-        made.Fill(Paint::Plaza, 0.8f);
-        const uint32_t square = static_cast<uint32_t>(m_random.Int(0, 1 << 20));
-        made.Fill(Paint::Plaza, 2.6f,
-                  [square](const glm::vec2& at)
-                  {
-                      const auto x = static_cast<uint32_t>(static_cast<int>(std::floor(at.x / 18.0f)));
-                      const auto z = static_cast<uint32_t>(static_cast<int>(std::floor(at.y / 18.0f)));
-                      uint32_t h = (x * 73856093u) ^ (z * 19349663u) ^ (square * 83492791u);
-                      h = (h ^ (h >> 13)) * 0x5bd1e995u;
-                      return ((h ^ (h >> 15)) & 1u) != 0u;
-                  });
+        // Slits shut, and the corners between pieces eased
+        made.Fill(Paint::Plaza, 2.6f);
         made.Draw(kS, kG, m_out.solid);
 
         const glm::vec4 bounds = made.Bounds();
@@ -1570,7 +1566,6 @@ private:
         const auto walk = [&](const Shape& line)
         {
             Shape made = Straight(line);
-            m_out.made.Way(Paint::Path, made, 2.4f, m_random.Chance(0.5f));
             m_walks.push_back(std::move(made));
         };
         for (const Pad& pad : m_pads)
@@ -2365,22 +2360,48 @@ private:
                 const FacilityLayout::Exit& exit = plan.exits.front();
                 const glm::vec2 out = Outward(exit.side);
                 const glm::vec2 door = DoorAt(plan, exit);
-                const glm::vec4& box = m_out.buildings[i].box;
-                const float line = exit.side == 0 ? box.x : exit.side == 1 ? box.z : exit.side == 2 ? box.y : box.w;
+                const float line = (exit.side < 2 ? corner.x + (static_cast<float>(exit.cell.x) + 0.5f) * kCell : corner.z + (static_cast<float>(exit.cell.y) + 0.5f) * kCell) +
+                                   (out.x + out.y) * (kCell * 0.5f + kReach);
                 const float high = static_cast<float>(plan.Height(exit.cell.x, exit.cell.y)) * FacilityLayout::kStorey + 0.3f;
                 board.facing = {out.x, 0.0f, out.y};
                 board.at = exit.side < 2 ? glm::vec3(line + out.x * 0.32f, kS + high, door.y) : glm::vec3(door.x, kS + high, line + out.y * 0.32f);
-                board.size = {std::min(9.0f, 2.0f * std::min(building.DoorAt(), building.lot.length - building.DoorAt()) - 1.0f), 1.2f};
+                // On the wall there is that high either side of the door, and never past its corners
+                float low = 0.0f;
+                float reach = 0.0f;
+                {
+                    const glm::ivec2 step = exit.side < 2 ? glm::ivec2(0, 1) : glm::ivec2(1, 0);
+                    const glm::ivec2 outward{static_cast<int>(out.x), static_cast<int>(out.y)};
+                    const int tall = plan.Height(exit.cell.x, exit.cell.y);
+                    const auto wall = [&](const glm::ivec2& cell) { return plan.Height(cell.x, cell.y) == tall && plan.Height(cell.x + outward.x, cell.y + outward.y) < tall; };
+                    for (glm::ivec2 cell = exit.cell; wall(cell); cell -= step)
+                    {
+                        low += kCell;
+                    }
+                    for (glm::ivec2 cell = exit.cell; wall(cell); cell += step)
+                    {
+                        reach += kCell;
+                    }
+                }
+                const glm::vec2 cellAt = glm::vec2(corner.x, corner.z) + (glm::vec2(exit.cell) + 0.5f) * kCell;
+                const float middle = exit.side < 2 ? cellAt.y : cellAt.x;
+                const float from = middle + kCell * 0.5f - low + 0.6f;
+                const float to = middle - kCell * 0.5f + reach - 0.6f;
+                board.size = {std::clamp(to - from, 1.0f, 9.0f), 1.2f};
+                const float doorAt = exit.side < 2 ? door.y : door.x;
+                const float centre = std::clamp(doorAt, std::min(from + board.size.x * 0.5f, (from + to) * 0.5f), std::max(to - board.size.x * 0.5f, (from + to) * 0.5f));
+                (exit.side < 2 ? board.at.z : board.at.x) = centre;
                 if (building.front == Building::Front::Frame)
                 {
-                    board.size.x = std::min(board.size.x, 7.4f);
+                    // In the middle of the frame, over the door
+                    (exit.side < 2 ? board.at.z : board.at.x) = doorAt;
+                    board.size.x = std::clamp(2.0f * std::min(doorAt - from, to - doorAt), 1.0f, 7.4f);
                 }
                 if (building.theme == House::Operations || !building.label.empty())
                 {
                     const glm::vec3 across{board.facing.z, 0.0f, -board.facing.x};
-                    const glm::vec3 middle = board.at - board.facing * 0.21f - glm::vec3(0.0f, kS, 0.0f);
-                    const glm::vec3 reach = glm::abs(across) * (board.size.x * 0.5f) + glm::abs(board.facing) * 0.2f + glm::vec3(0.0f, board.size.y * 0.5f, 0.0f);
-                    world.Box(building.theme == House::Operations ? Finish::White : Finish::PanelDark, middle - reach, middle + reach, false);
+                    const glm::vec3 plate = board.at - board.facing * 0.21f - glm::vec3(0.0f, kS, 0.0f);
+                    const glm::vec3 half = glm::abs(across) * (board.size.x * 0.5f) + glm::abs(board.facing) * 0.2f + glm::vec3(0.0f, board.size.y * 0.5f, 0.0f);
+                    world.Box(building.theme == House::Operations ? Finish::White : Finish::PanelDark, plate - half, plate + half, false);
                 }
             }
             const glm::vec3 along{board.facing.z, 0.0f, -board.facing.x};
@@ -3620,6 +3641,11 @@ std::shared_ptr<const Layout> Generate(uint32_t seed, const glm::vec3& ground, c
         layout->dressing.name = "outpost_dressing";
         const auto plan = [&, out = layout.get()]
         {
+            if (style.station)
+            {
+                StationPort::Plan(seed, style, *out);
+                return true;
+            }
             Planner planner(seed, *out, ground, rock, style);
             planner.Run();
             return true;

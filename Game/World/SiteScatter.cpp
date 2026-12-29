@@ -13,6 +13,8 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <numeric>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -408,16 +410,16 @@ std::vector<Share> BiomeShares(const std::string& biome)
     if (biome == "temperate")
     {
         // Woods: groves of trees, close together, with open ground between
-        return {{Kind::Tree, 26.0f, 16}, {Kind::Shrub, 30.0f, 8}, {Kind::Grass, 90.0f, 14}, {Kind::Boulder, 5.0f, 3}};
+        return {{Kind::Tree, 26.0f, 16}, {Kind::Shrub, 30.0f, 8}, {Kind::Boulder, 5.0f, 3}};
     }
     if (biome == "jungle")
     {
         // Dense forest
-        return {{Kind::Tree, 55.0f, 24}, {Kind::Shrub, 60.0f, 12}, {Kind::Grass, 120.0f, 16}, {Kind::Boulder, 3.0f, 2}};
+        return {{Kind::Tree, 55.0f, 24}, {Kind::Shrub, 60.0f, 12}, {Kind::Boulder, 3.0f, 2}};
     }
     if (biome == "oceanic")
     {
-        return {{Kind::Shrub, 16.0f, 7}, {Kind::Grass, 70.0f, 12}, {Kind::Boulder, 8.0f, 4}, {Kind::Tree, 8.0f, 6}};
+        return {{Kind::Shrub, 16.0f, 7}, {Kind::Boulder, 8.0f, 4}, {Kind::Tree, 8.0f, 6}};
     }
     if (biome == "desert")
     {
@@ -621,6 +623,71 @@ void FoliageCard(MeshData& mesh, const glm::vec3& centre, const glm::vec3& right
     Card(mesh, centre, right, up, cell, colour);
 }
 
+namespace
+{
+// Nothing up through anything else: the larger stay, what stands in them goes
+void KeepApart(std::vector<Item>& items, const SitePlan& plan)
+{
+    constexpr float kCell = 12.0f; // wider than any two rooms together
+    const auto rock = [](Kind kind) { return kind < Kind::Shrub; };
+    struct Held
+    {
+        glm::vec2 at;
+        float room;
+        bool rock;
+        bool over;
+    };
+    std::unordered_map<uint64_t, std::vector<Held>> cells;
+    const auto cell = [](float x, float z)
+    { return (static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int>(std::floor(x / kCell)))) << 32) | static_cast<uint32_t>(static_cast<int>(std::floor(z / kCell))); };
+    for (const SitePlan::Block& block : plan.blocks)
+    {
+        if (block.kind == SitePlan::BlockKind::Rock)
+        {
+            cells[cell(block.centre.x, block.centre.z)].push_back({{block.centre.x, block.centre.z}, std::max(block.size.x, block.size.z) * 0.55f, true, false});
+        }
+    }
+    std::vector<size_t> order(items.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::stable_sort(order.begin(), order.end(),
+                     [&](size_t a, size_t b)
+                     {
+                         const bool first = rock(items[a].kind);
+                         return first != rock(items[b].kind) ? first : Room(items[a]) > Room(items[b]);
+                     });
+    std::vector<char> goes(items.size(), 0);
+    for (const size_t index : order)
+    {
+        const Item& item = items[index];
+        const glm::vec2 at{item.at.x, item.at.z};
+        const float room = Room(item);
+        for (int k = 0; k < 9 && goes[index] == 0; ++k)
+        {
+            const auto found = cells.find(cell(at.x + static_cast<float>(k % 3 - 1) * kCell, at.y + static_cast<float>(k / 3 - 1) * kCell));
+            if (found == cells.end())
+            {
+                continue;
+            }
+            goes[index] = std::any_of(found->second.begin(), found->second.end(),
+                                      [&](const Held& held) { return held.over == item.over && (held.rock || item.kind != Kind::Grass) && glm::distance(held.at, at) < held.room + room; });
+        }
+        if (goes[index] == 0 && item.kind != Kind::Grass)
+        {
+            cells[cell(at.x, at.y)].push_back({at, room, rock(item.kind), item.over});
+        }
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        if (goes[i] == 0)
+        {
+            items[kept++] = items[i];
+        }
+    }
+    items.resize(kept);
+}
+} // namespace
+
 std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& plan, const SiteTerrain& terrain, const std::vector<glm::vec3>& clearings)
 {
     std::vector<Item> items;
@@ -648,7 +715,7 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
             return false;
         }
         // Nor over a building's rooms, its roots down through their ceilings
-        if (kind != Kind::Grass && kind != Kind::Shrub && plan.OnBuilding(at, 1.5f))
+        if (kind != Kind::Grass && kind != Kind::Shrub && plan.OnBuilding(at, 1.5f, true))
         {
             return false;
         }
@@ -768,7 +835,25 @@ std::vector<Item> Plan(uint32_t seed, const std::string& biome, const SitePlan& 
             }
         }
     }
+    KeepApart(items, plan);
     return items;
+}
+
+float Room(const Item& item)
+{
+    const float wide = std::max(item.scale.x, item.scale.z);
+    switch (item.kind)
+    {
+    case Kind::Boulder: return wide * 0.55f;
+    case Kind::Spire: return wide * 0.6f;
+    case Kind::IceShard: return wide * 0.6f;
+    case Kind::Crystal: return wide * 0.4f;
+    case Kind::Basalt: return wide * 0.6f;
+    case Kind::Tree:
+    case Kind::DeadTree: return 0.35f + item.scale.y * 0.03f;
+    case Kind::Shrub: return wide * 0.3f;
+    default: return 0.1f;
+    }
 }
 
 MeshData Shape(Kind kind, int variant, uint32_t seed)
@@ -1035,6 +1120,21 @@ MeshData Leaves(Kind kind, int variant, uint32_t seed, const glm::vec3& growth)
         }
     }
     return mesh;
+}
+
+void Bends(MeshData& mesh, Kind kind, float metres)
+{
+    if (kind != Kind::Tree && kind != Kind::DeadTree)
+    {
+        return;
+    }
+    const float most = metres * (kind == Kind::DeadTree ? 0.04f : 0.085f);
+    for (MeshVertex& vertex : mesh.vertices)
+    {
+        const float up = std::clamp(vertex.position.y, 0.0f, 1.1f);
+        const float share = std::clamp(most * std::pow(up, 1.7f) / 1.5f, 0.0f, 1.0f);
+        vertex.color = (vertex.color & 0x00ffffffu) | (static_cast<uint32_t>(255.5f - share * 255.0f) << 24);
+    }
 }
 
 MeshData Sprig(uint32_t seed, const glm::vec3& growth)

@@ -55,6 +55,11 @@ public:
         // Weather between it and the eye (PostProcess::DrawStorm), with one pixel of the picture
         bgfx::TextureHandle storm = BGFX_INVALID_HANDLE;
         glm::vec2 pixel{0.0f};
+        // The last picture (PostProcess::LastPicture)
+        bgfx::TextureHandle last = BGFX_INVALID_HANDLE;
+        glm::mat4 lastClip{1.0f};
+        glm::vec4 lastEye{0.0f};
+        glm::vec4 lastDepth{0.0f};
     };
 
     // Into `view`, tested against the world's depth in `depthTest`'s convention and writing none
@@ -87,6 +92,10 @@ private:
     bgfx::UniformHandle m_uPosts = BGFX_INVALID_HANDLE;
     static constexpr int kMostPosts = 8;
     bgfx::UniformHandle m_sStorm = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_sLast = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uWasClip = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uWasEye = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uWasDepth = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uStorm = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uLamps = BGFX_INVALID_HANDLE;
     // x = 1 drawing its depth alone, 0 its colour

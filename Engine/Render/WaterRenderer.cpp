@@ -46,12 +46,16 @@ bool WaterRenderer::Init(ShaderLibrary& shaders)
     m_uViewOrigin = bgfx::createUniform("u_viewOrigin", bgfx::UniformType::Vec4);
     m_sStorm = bgfx::createUniform("s_waterStorm", bgfx::UniformType::Sampler);
     m_uStorm = bgfx::createUniform("u_waterStorm", bgfx::UniformType::Vec4);
+    m_sLast = bgfx::createUniform("s_waterLast", bgfx::UniformType::Sampler);
+    m_uWasClip = bgfx::createUniform("u_wasClip", bgfx::UniformType::Mat4);
+    m_uWasEye = bgfx::createUniform("u_wasEye", bgfx::UniformType::Vec4);
+    m_uWasDepth = bgfx::createUniform("u_wasDepth", bgfx::UniformType::Vec4);
     return bgfx::isValid(m_program);
 }
 
 void WaterRenderer::Shutdown()
 {
-    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uSecondSun, &m_uSecondShare, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass, &m_uViewOrigin, &m_sStorm, &m_uStorm})
+    for (bgfx::UniformHandle* handle : {&m_uEye, &m_uSky, &m_uHorizon, &m_uSun, &m_uSunColor, &m_uSecondSun, &m_uSecondShare, &m_uAmbient, &m_uFog, &m_uFogParams, &m_uRim, &m_uHaze, &m_uFarHaze, &m_uTint, &m_uTorchAt, &m_uTorchAim, &m_uTorchLight, &m_uKind, &m_uLift, &m_uWaves, &m_uWaveParams, &m_uRipples, &m_uPosts, &m_uLamps, &m_uPass, &m_uViewOrigin, &m_sStorm, &m_uStorm, &m_sLast, &m_uWasClip, &m_uWasEye, &m_uWasDepth})
     {
         if (bgfx::isValid(*handle))
         {
@@ -91,7 +95,8 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     const glm::vec3 ambient = (environment.ambientSky * 0.8f + environment.ambientGround * 0.2f) * (look.roofed ? 0.05f : 1.0f);
     const float ambientUniform[4] = {ambient.r, ambient.g, ambient.b, environment.exposure};
     const float indoorAir = look.roofed ? (1.0f - std::clamp(environment.eyeOutdoors, 0.0f, 1.0f)) * (1.0f - std::clamp(environment.eyeInMedium, 0.0f, 1.0f)) : 0.0f;
-    const glm::vec3 fogColor = glm::mix(environment.fogColor, look.overcast, overcast) * glm::mix(1.0f, 0.06f, indoorAir); // Not with the eye under water
+    // In thick weather the sky down there is the fog itself, as it is on the land
+    const glm::vec3 fogColor = (glm::mix(environment.fogColor, look.overcast, overcast * (1.0f - SkyRenderer::ClosedIn(environment))) + glm::vec3(0.75f, 0.8f, 1.0f) * (0.12f * std::max(environment.lightning, 0.0f))) * glm::mix(1.0f, 0.06f, indoorAir); // Not with the eye under water
     const float fog[4] = {fogColor.r, fogColor.g, fogColor.b, environment.eyeOutdoors};
     const int ripples = std::min(static_cast<int>(look.ripples.size()), kMostRipples);
     const float fogParams[4] = {environment.fogStart, environment.fogEnd, look.roofed ? 0.0f : std::max(environment.lightning, 0.0f), static_cast<float>(ripples)};
@@ -207,6 +212,15 @@ void WaterRenderer::Draw(bgfx::ViewId view, uint64_t depthTest, const Mesh& mesh
     if (stormy)
     {
         bgfx::setTexture(0, m_sStorm, look.storm);
+    }
+    const bool gives = bgfx::isValid(look.last) && !look.below;
+    const glm::vec4 lastEye{glm::vec3(look.lastEye), gives ? 1.0f : 0.0f};
+    bgfx::setUniform(m_uWasEye, glm::value_ptr(lastEye));
+    if (gives)
+    {
+        bgfx::setTexture(1, m_sLast, look.last, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+        bgfx::setUniform(m_uWasClip, glm::value_ptr(look.lastClip));
+        bgfx::setUniform(m_uWasDepth, glm::value_ptr(look.lastDepth));
     }
     // The open water's waves, seen from over them, and acid, which is not seen through
     const bool nearestOnly = (waves > 0 || look.kind == 2) && !look.below;

@@ -104,6 +104,23 @@ bool Land(const glm::vec3& n, float seed, float oceanAmount, float margin)
     return Continents(n, seed) > Shore(oceanAmount) + margin;
 }
 
+float SunHidden(float sun, float other, float apart)
+{
+    if (sun <= 0.0f || other <= 0.0f || apart >= sun + other)
+    {
+        return 0.0f;
+    }
+    if (apart <= std::abs(sun - other))
+    {
+        return std::min(other * other / (sun * sun), 1.0f);
+    }
+    // Two circles laid over one another
+    const float a = std::acos(std::clamp((apart * apart + sun * sun - other * other) / (2.0f * apart * sun), -1.0f, 1.0f));
+    const float b = std::acos(std::clamp((apart * apart + other * other - sun * sun) / (2.0f * apart * other), -1.0f, 1.0f));
+    const float kite = 0.5f * std::sqrt(std::max((-apart + sun + other) * (apart + sun - other) * (apart - sun + other) * (apart + sun + other), 0.0f));
+    return std::clamp((sun * sun * a + other * other * b - kite) / (glm::pi<float>() * sun * sun), 0.0f, 1.0f);
+}
+
 float LookSeed(unsigned long long bodySeed)
 {
     return static_cast<float>(bodySeed % 997ull) * 0.37f;

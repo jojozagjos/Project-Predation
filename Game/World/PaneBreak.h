@@ -64,17 +64,35 @@ private:
         float falls = 0.0f; // when it lets go
         bool down = false;
         bool stays = false; // held by the frame
+        size_t chip = 0; // its first, and how many
+        size_t chips = 0;
+    };
+    // What a piece smashes into where it comes down
+    struct Chip
+    {
+        glm::vec3 off{0.0f}; // from the piece's middle
+        glm::vec3 at{0.0f};
+        glm::vec3 velocity{0.0f};
+        glm::vec3 spin{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::quat lies{1.0f, 0.0f, 0.0f, 0.0f};
+        float floor = 0.0f;
+        float settling = 0.0f;
         uint32_t face = 0; // its first corner in each mesh, and how many
         uint32_t faces = 0;
         uint32_t edge = 0;
         uint32_t edges = 0;
     };
+    void Smash(const Piece& piece, float floor);
+    bool Tumble(Chip& chip, float dt, float gravity) const;
     void Pose();
 
     Scene& m_scene;
     MeshLibrary& m_meshes;
     Sheet m_sheet;
     std::vector<Piece> m_pieces;
+    std::vector<Chip> m_chips;
+    uint32_t m_shaken = 1;
     MeshData m_faces;
     MeshData m_edges;
     std::vector<MeshVertex> m_posed;

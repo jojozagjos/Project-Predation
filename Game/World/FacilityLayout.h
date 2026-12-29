@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -284,9 +285,28 @@ struct FacilityLayout
         Mall        // everything an outpost has, along a concourse
     };
 
+    // The cells of a place whose shape is settled already: a station's, a ship's
+    struct Frame
+    {
+        int floors = 1;
+        std::vector<int> heights;    // storeys over each cell
+        std::vector<uint8_t> halls;  // the ways through, on every floor there is
+        struct Whole
+        {
+            int floor = 0;
+            glm::ivec2 min{0};
+            glm::ivec2 max{0};
+            Purpose purpose = Purpose::None; // or as it falls out
+        };
+        std::vector<Whole> rooms;    // each one room
+        glm::ivec2 exit{0};
+        int exitSide = 3;
+    };
+
     // How big a building to plan, and how it meets the outside
     struct Options
     {
+        std::shared_ptr<const Frame> frame;
         // One of an outpost's, its front on `exitSide`, its door at `exitAlong`
         House house = House::None;
         int width = 24;
@@ -352,6 +372,14 @@ struct FacilityLayout
     std::vector<Placed> things;
     std::vector<Fitted> fittings;
     std::vector<Exit> exits;
+    // Where its breaker box hangs, of a place with no walls laid out here (a ship): on its wall at the floor, and which way it faces
+    struct Board
+    {
+        bool there = false;
+        glm::vec3 at{0.0f};
+        float yaw = 0.0f;
+    };
+    Board board;
     // Doorways out a floor under the ground, into a passage to another building (SitePlan)
     std::vector<Exit> tunnels;
     // On its lowest floor, a mine's (Options::cave)
@@ -432,6 +460,8 @@ struct FacilityLayout
         bool dome = false;       // a dome on the roof (an observatory's)
         // Built for the sea's floor
         bool subsea = false;
+        // Inside a hull, a station's or a ship's, with an outside of its own (StationOutside)
+        bool hull = false;
         bool standalone = true;
         // One of an outpost's, people at work in it
         bool outpost = false;

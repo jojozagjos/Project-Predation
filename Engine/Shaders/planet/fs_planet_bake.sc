@@ -1,6 +1,7 @@
 $input v_texcoord0
 
 #include <bgfx_shader.sh>
+#define PLANET_FINE
 #include "planet/planet_surface.sh"
 
 // A planet's face worked out once, into two maps of its whole surface

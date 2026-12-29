@@ -447,6 +447,11 @@ void PredationGame::SetSpaceSky(Environment& environment)
             }
         }
     }
+    // On a station beside her, all of it as it lies from there
+    if (m_map == MapChoice::Facility && m_facility.Built() && m_facility.Plan().InSpace() && FindStation())
+    {
+        m_spaceToWorld = glm::mat3_cast(glm::inverse(m_stationAt.rotation)) * m_spaceToWorld;
+    }
     const auto toWorld = [&](const glm::vec3& v) { return m_spaceToWorld * v; };
     // The stars with it
     environment.starTurn = glm::transpose(m_spaceToWorld);
@@ -492,7 +497,7 @@ void PredationGame::SetSpaceSky(Environment& environment)
         const glm::vec3 there = system->Position(body.index, clock);
         const glm::vec3 v = fromShip(body.index);
         const float distance = glm::length(v);
-        if (distance < 1.0e-12f)
+        if (distance < 1.0e-12f || body.kind == BodyKind::Station)
         {
             continue;
         }
@@ -512,6 +517,7 @@ void PredationGame::SetSpaceSky(Environment& environment)
         points.emplace_back(-flux, body.index);
     }
     environment.sunIntensity *= glm::mix(0.06f, 1.0f, shade);
+    environment.eclipse = 1.0f - shade;
     std::sort(m_spaceBodies.begin(), m_spaceBodies.end(), [](const SpaceBody& a, const SpaceBody& b) { return a.distance < b.distance; });
     if (!m_spaceBodies.empty())
     {
@@ -605,7 +611,7 @@ bool PredationGame::SiteGlobe(glm::mat3& bodyToSite, glm::vec3& centre, float& r
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
     const Body* body = system != nullptr ? system->Find(m_campaign.body) : nullptr;
     const int region = m_campaign.travel.region;
-    if (body == nullptr || region < 0 || region >= static_cast<int>(body->regions.size()) || !m_facility.Built())
+    if (body == nullptr || region < 0 || region >= static_cast<int>(body->regions.size()) || !m_facility.Built() || m_facility.Plan().InSpace())
     {
         return false;
     }
@@ -815,6 +821,14 @@ void PredationGame::HandOverSky(Environment& now)
             m_skyFrom->sunDirection = craftTurn * glm::inverse(m_skyCraft) * m_skyFrom->sunDirection;
         }
     }
+    // Between the ship and a station the sky is one and the same
+    if (m_facility.Built() && m_facility.Plan().InSpace())
+    {
+        m_skyCraft = craftTurn;
+        m_skyFrom = nullptr;
+        m_skyLast = nullptr;
+        return;
+    }
     // The same from all round the cabin at the moment it changes
     const auto even = [&](float amount)
     {
@@ -823,7 +837,7 @@ void PredationGame::HandOverSky(Environment& now)
         now.ambientGround = glm::mix(now.ambientGround, all, amount);
     };
     const bool flown = m_cine.Active() && m_mySeat >= 0 &&
-                       (m_map == MapChoice::Facility ? m_cine.Playing().name.starts_with("surface_insertion") : m_cine.Playing().name == "ship_docking");
+                       (m_map == MapChoice::Facility ? m_cine.Playing().name.starts_with("surface_insertion") : m_cine.Playing().name.starts_with("ship_docking"));
     if (flown && m_cine.Time() < kHandOver && m_skyFrom)
     {
         const Environment& from = *m_skyFrom;
@@ -876,6 +890,11 @@ void PredationGame::DrawSiteGlobe()
     float radius = 0.0f;
     if (m_map != MapChoice::Facility || body == nullptr || body->gas || !m_planets.IsValid() || m_screen == Screen::Title ||
         !SiteGlobe(bodyToSite, centre, radius))
+    {
+        return;
+    }
+    // Low down nothing of it is past the land but a line along the horizon
+    if (m_renderEye.y - m_facility.Plan().origin.y < 140.0f)
     {
         return;
     }

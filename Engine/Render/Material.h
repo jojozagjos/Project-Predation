@@ -63,12 +63,15 @@ struct Material
     bool cutout = false;
     // Not a plant
     bool still = false;
+    // A trunk: bends with the wind as far as its vertices' alpha says (SiteScatter::Bends)
+    bool bends = false;
     // A plant under the sea, going with the water; its card's foot at the picture's bottom
     bool undersea = false;
     // See-through
     float glass = 0.0f;
-    // How hard the air goes back over it (0..1), it moving towards its own -z
-    float rushing = 0.0f;
+    // What rain is on it carried along by the air and its own weight: how far, and how fast, in its own frame
+    glm::vec3 slid{0.0f};
+    glm::vec3 slides{0.0f};
     // Glass that is a glow over the world
     bool glassDepth = false;
     // Ground cover (a cut-out card too): in its own colours or the grass's, and as shapes for close by or as cards

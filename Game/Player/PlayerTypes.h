@@ -48,6 +48,9 @@ struct WaterQuery
     std::function<float(const glm::vec3& at)> surface;
     // How a stream carries what is in it, and a fall what is under it, metres a second
     std::function<glm::vec3(const glm::vec3& at, float tall)> current;
+    // Whether nothing has any weight at a place; as it comes back, how fast it draws what floats down
+    std::function<bool(const glm::vec3& at)> weightless;
+    float settling = 0.0f;
     float SurfaceAt(const glm::vec3& at) const { return (surface ? surface(at) : level) + (rise ? rise(at.x, at.z) : 0.0f); }
 };
 
@@ -133,6 +136,9 @@ struct PlayerState
     float leanAmount = 0.0f;
     // In water too deep to stand in, swimming
     bool swimming = false;
+    // Or where nothing has any weight, and its suit's jets on
+    bool floating = false;
+    bool jetting = false;
 
     float HorizontalSpeed() const;
 };
@@ -156,6 +162,11 @@ struct PlayerConfig
     float swimEyeAbove = 0.3f;
     // Where the eye is over the bottom of the body while swimming
     float swimEyeHeight = 0.42f;
+
+    // With no weight: pulled along by what is in reach, or by the suit's jets, how fast and how hard
+    float floatPull = 1.7f;
+    float floatJets = 3.0f;
+    float floatThrust = 1.7f;
 
     // Acceleration, metres per second squared
     float groundAcceleration = 60.0f;

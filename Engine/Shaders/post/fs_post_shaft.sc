@@ -2,6 +2,7 @@ $input v_texcoord0
 
 #include <bgfx_shader.sh>
 #include "storm.sh"
+#include "beams.sh"
 
 // The day coming down a hole into a cave, lit up in the air: rgb = its light, a = how much of what is behind comes through
 
@@ -76,5 +77,6 @@ void main()
 	light += u_stormHaze.rgb * (u_stormBody.w * (1.0 - exp(-sky * 0.0035)));
 	// The sky itself, to eyes used to the dark
 	light += u_stormHaze.rgb * (0.9 * u_stormHaze.w * step(1.0e5, seen.w));
+	light += BeamsAlong(seen.xyz, end, jitter);
 	gl_FragColor = vec4(light, exp(-lost - sky * 0.0012));
 }

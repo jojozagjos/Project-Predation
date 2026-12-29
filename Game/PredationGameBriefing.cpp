@@ -161,6 +161,7 @@ void PredationGame::PrepareBriefing(uint16_t site)
     m_briefingFacts.variant = Objectives::VariantOf(briefed);
     m_briefingFacts.kit = briefed.KitWanted();
     m_briefingFacts.hazard = hazard;
+    m_briefingFacts.space = m_briefingPlan.InSpace();
     if (world != nullptr)
     {
         const BiomeDef* biome = m_universeData.Biome(world->biome);
@@ -468,7 +469,7 @@ void PredationGame::DrawBriefingScreens()
         else if (!briefing && at != nullptr && ShipLanded())
         {
             const int region = m_campaign.travel.region;
-            const char* landed = GroundCinematic() ? "SETTING DOWN" : "LANDED";
+            const char* landed = GroundCinematic() ? (m_groundStation ? "DOCKING" : "SETTING DOWN") : Docked() ? "DOCKED" : "LANDED";
             Frame(canvas, left, landed, clock, -1.0f);
             centred(left ? Upper(at->name) : landed, 132, kText, left ? 4 : 6);
             centred(left ? (region >= 0 && region < static_cast<int>(at->regions.size()) ? Upper(at->regions[static_cast<size_t>(region)].designation)
@@ -538,7 +539,8 @@ void PredationGame::DrawBriefingScreens()
             moment.clock = static_cast<float>(std::fmod(shared, 3600.0));
             moment.hazard = facts.hazard;
             moment.climate = facts.climate;
-            moment.hour = SiteStatsNow().localTime.substr(6);
+            const std::string hour = SiteStatsNow().localTime;
+            moment.hour = hour.size() > 6 ? hour.substr(6) : std::string();
             const StarSystem* here = m_campaignOpen ? CurrentSystem() : nullptr;
             const Body* world = here != nullptr ? here->Find(m_campaign.body) : nullptr;
             if (const BiomeDef* biome = world != nullptr ? m_universeData.Biome(world->biome) : nullptr)
@@ -678,7 +680,7 @@ void PredationGame::DrawHelmScreen(const std::string& clock)
     }
     else if (first.empty() && system != nullptr)
     {
-        first = GroundCinematic() ? (m_cine.Playing().name == "ship_land" ? "SETTING DOWN" : "LIFTING OFF") : ShipLanded() ? "LANDED" : "HOLDING";
+        first = GroundCinematic() ? (m_cine.Playing().name == "ship_land" ? "SETTING DOWN" : m_cine.Playing().name == "ship_dock" ? "DOCKING" : m_groundStation ? "UNDOCKING" : "LIFTING OFF") : Docked() ? "DOCKED" : ShipLanded() ? "LANDED" : "HOLDING";
         second = "NO COURSE";
         third = "PLOT ONE AT THE NAVIGATION TABLE";
         tone = kSoft;

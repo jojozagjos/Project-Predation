@@ -53,6 +53,10 @@ public:
         float closedYaw = 0.0f;
         float openYaw = 0.0f;
         float angle = 0.0f;  // current, radians
+        float was = 0.0f;    // a tick ago
+        float shown = 0.0f;  // as last drawn
+        float put = 0.0f;    // as its body last was, and for how many ticks it has been there
+        int still = 0;
         float target = 0.0f; // where it is heading
         float speed = 4.5f;  // radians per second
         int partner = -1;      // an airlock's other door (PlacedDoor::partner)
@@ -111,6 +115,10 @@ public:
         bool netValid = false;
         float netStill = 0.0f; // how long it has lain there, seconds
         bool alive = true;
+        // Its last two ticks, while it moves
+        Transform was;
+        Transform now;
+        bool moving = false;
         // Sliding out of what it was in (SlideOut), then held there until it is taken
         float slide = -1.0f;
         glm::vec3 slideFrom{0.0f};
@@ -212,6 +220,8 @@ public:
 
     // Advances door swings
     void Update(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions, float dt);
+    // What moves drawn between the last two ticks, 'share' of the way to the last
+    void Show(Scene& scene, float share);
 
     bool ToggleDoor(int index, InteractionSystem& interactions);
     // Whether the player here has a keycard in hand
@@ -255,8 +265,8 @@ public:
     const std::vector<AmmoCrate>& AmmoCrates() const { return m_ammoCrates; }
 
 private:
-    Transform DoorPanelTransform(const Door& door) const;
-    Transform DoorBodyTransform(const Door& door) const;
+    static Transform DoorPanelTransform(const Door& door, float angle);
+    static Transform DoorBodyTransform(const Door& door);
     int AddDoor(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
                 const glm::vec3& hinge, float closedYaw, float openYaw, const glm::vec3& panelSize,
                 const std::string& name, bool registerInteractable, const std::string& model = "door_room", const MeshData* shape = nullptr);

@@ -1066,13 +1066,6 @@ void Works::Sign(const std::string& text, const glm::vec3& at, float turn, float
     sign.width = std::min(most, std::max(3.0f * high, (0.62f * static_cast<float>(text.size()) + 1.4f) * high / 0.8f));
     sign.style = style;
     sign.plate = kit.plate;
-    if (style == KestrelStation::Sign::Style::Painted)
-    {
-        // The plate it is painted on
-        const float a = glm::radians(turn);
-        const glm::vec3 back{std::sin(a), 0.0f, std::cos(a)};
-        Turned(Finish::Steel, at + back * 0.012f, {sign.width + 0.008f, sign.height + 0.008f, 0.014f}, {0.0f, turn, 0.0f}, false);
-    }
     kit.out.signs.push_back(std::move(sign));
 }
 

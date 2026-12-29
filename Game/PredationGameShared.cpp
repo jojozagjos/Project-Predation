@@ -30,6 +30,11 @@ CVar<bool> cv_colourSafe{"ui.colour_safe", false, "Colour-blind safe lamps: blue
                          CVarFlags::Archive};
 CVar<bool> cv_crouchToggle{"input.crouch_toggle", true, "Crouch and prone toggle instead of being held",
                            CVarFlags::Archive};
+CVar<bool> cv_aimToggle{"input.aim_toggle", false, "Aim toggles instead of being held", CVarFlags::Archive};
+CVar<bool> cv_leanToggle{"input.lean_toggle", false, "Leaning toggles instead of being held", CVarFlags::Archive};
+CVar<bool> cv_subtitles{"hud.subtitles", true, "Show what is said in words", CVarFlags::Archive};
+CVar<int> cv_subtitleSize{"hud.subtitle_size", 0, "How large those words are: 0, 1 or 2", CVarFlags::Archive};
+CVar<bool> cv_calmFlashes{"r.calm_flashes", false, "Lightning, muzzle flashes and failing lamps without their flashing", CVarFlags::Archive};
 CVar<bool> cv_sprintToggle{"input.sprint_toggle", false, "Sprint toggles instead of being held",
                            CVarFlags::Archive};
 CVar<float> cv_flySpeed{"cam.fly_speed", 6.0f, "Fly camera speed in meters per second"};
@@ -112,6 +117,8 @@ CVar<float> cv_headBob{"cam.head_bob", 1.0f, "How much the view rises and falls 
 CVar<float> cv_aimSensitivity{"input.aim_sensitivity", 0.75f,
                               "Mouse sensitivity with the sights up, as a share of the ordinary one", CVarFlags::Archive};
 // How bright the level's own lamps are, all together
+CVar<bool> cv_beams{"r.beams", true, "The light of torches and lamps shows in the air it shines through", CVarFlags::Archive};
+CVar<bool> cv_mirrored{"r.mirrored", true, "Smooth floors, metal and water give back what is round them", CVarFlags::Archive};
 CVar<float> cv_lampScale{"r.lamp_scale", 1.0f, "Multiplies the brightness of every lamp in the level"};
 CVar<bool> cv_post{"r.post", true, "Finish the picture in a pass of its own: glow, grade, vignette, grain", CVarFlags::Archive};
 CVar<float> cv_bloom{"r.bloom", 0.6f, "How much bright things glow", CVarFlags::Archive};

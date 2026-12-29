@@ -416,6 +416,10 @@ void WriteSnapshot(BitWriter& writer, const SnapshotMessage& message)
         writer.WriteBits(std::min<uint32_t>(player.side, 7), 3);
         writer.WriteBool(player.torchOn);
         writer.WriteBool(player.swimming);
+        if (player.swimming)
+        {
+            writer.WriteBool(player.jetting);
+        }
         writer.WriteBool(player.climbing);
         if (player.climbing)
         {
@@ -472,6 +476,7 @@ bool ReadSnapshot(BitReader& reader, SnapshotMessage& out)
         player.side = static_cast<uint8_t>(reader.ReadBits(3));
         player.torchOn = reader.ReadBool();
         player.swimming = reader.ReadBool();
+        player.jetting = player.swimming && reader.ReadBool();
         player.climbing = reader.ReadBool();
         player.ladder = player.climbing ? static_cast<uint8_t>(reader.ReadBits(8)) : 0;
         player.mantling = reader.ReadBool();

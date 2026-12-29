@@ -1,6 +1,7 @@
 #include "Game/World/BriefingPicture.h"
 
 #include "Game/World/SitePlan.h"
+#include "Game/World/Station.h"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -376,8 +377,9 @@ void DrawSite(ScreenCanvas& canvas, const glm::vec2& centre, float size, const S
         }
         const glm::vec2 pad = project(plan.landing.x, 0.0f, plan.landing.z);
         const glm::vec2 over = pad - glm::vec2(0.0f, 46.0f);
+        const char* name = plan.InSpace() ? "DOCK" : "PAD";
         canvas.Line(pad.x, pad.y, over.x, over.y, kWarn);
-        canvas.Text(static_cast<int>(over.x) - canvas.TextWidth("PAD", 3) / 2, static_cast<int>(over.y) - 25, "PAD", kWarn, 3);
+        canvas.Text(static_cast<int>(over.x) - canvas.TextWidth(name, 3) / 2, static_cast<int>(over.y) - 25, name, kWarn, 3);
     }
 }
 
@@ -429,9 +431,94 @@ void Title(ScreenCanvas& canvas, const std::string& first, const std::string& se
     Centred(canvas, Typed(second, since - 0.9f), 214, colour, canvas.TextWidth(second.c_str(), 3) > 860 ? 2 : 3);
 }
 
+// A station or a ship adrift, turning slowly
+void DrawHull(ScreenCanvas& canvas, const glm::vec2& centre, float size, const StationPlan& station, float turn, float since)
+{
+    glm::vec3 lo{1.0e9f};
+    glm::vec3 hi{-1.0e9f};
+    for (const StationPlan::Room& room : station.filled)
+    {
+        lo = glm::min(lo, room.lo);
+        hi = glm::max(hi, room.hi);
+    }
+    const glm::vec3 middle = (lo + hi) * 0.5f;
+    const float scale = size / std::max(glm::length(glm::vec2(hi.x - lo.x, hi.z - lo.z)) * 0.5f, 10.0f);
+    const float c = std::cos(turn);
+    const float s = std::sin(turn);
+    const auto seen = [&](const glm::vec3& at)
+    {
+        const glm::vec3 d = at - middle;
+        const glm::vec2 r{d.x * c - d.z * s, d.x * s + d.z * c};
+        return glm::vec3(centre.x + r.x * scale, centre.y + r.y * scale * 0.36f - d.y * scale * 0.93f, r.y);
+    };
+    std::vector<std::pair<float, const StationPlan::Room*>> order;
+    for (const StationPlan::Room& room : station.filled)
+    {
+        order.emplace_back(seen((room.lo + room.hi) * 0.5f).z, &room);
+    }
+    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    constexpr Rgb kEdge{128, 204, 238};
+    const auto upTo = static_cast<size_t>(std::ceil(static_cast<float>(order.size()) * Ease(since / 1.6f)));
+    for (size_t i = 0; i < upTo; ++i)
+    {
+        const StationPlan::Room& room = *order[i].second;
+        const std::array<glm::vec2, 4> corners{glm::vec2(room.lo.x, room.lo.z), {room.hi.x, room.lo.z}, {room.hi.x, room.hi.z}, {room.lo.x, room.hi.z}};
+        for (size_t k = 0; k < 4; ++k)
+        {
+            const glm::vec2& a = corners[k];
+            const glm::vec2& b = corners[(k + 1) % 4];
+            const glm::vec2 half = (a + b) * 0.5f;
+            if (seen({half.x, 0.0f, half.y}).z <= order[i].first)
+            {
+                continue;
+            }
+            const std::array<glm::vec2, 4> wall{glm::vec2(seen({a.x, room.lo.y, a.y})), glm::vec2(seen({b.x, room.lo.y, b.y})), glm::vec2(seen({b.x, room.hi.y, b.y})),
+                                                glm::vec2(seen({a.x, room.hi.y, a.y}))};
+            canvas.FillQuad(wall[0], wall[1], wall[2], wall[3], Shade({20, 62, 86}, 0.55f + 0.45f * std::abs(std::sin(turn + static_cast<float>(k) * 1.5708f))));
+            canvas.Line(wall[0].x, wall[0].y, wall[1].x, wall[1].y, Shade(kEdge, 0.4f));
+        }
+        std::array<glm::vec2, 4> top;
+        for (size_t k = 0; k < 4; ++k)
+        {
+            top[k] = glm::vec2(seen({corners[k].x, room.hi.y, corners[k].y}));
+        }
+        canvas.FillQuad(top[0], top[1], top[2], top[3], {34, 92, 122});
+        for (size_t k = 0; k < 4; ++k)
+        {
+            canvas.Line(top[k].x, top[k].y, top[(k + 1) % 4].x, top[(k + 1) % 4].y, Shade(kEdge, 0.75f));
+        }
+    }
+    if (since > 1.8f)
+    {
+        const glm::vec3 dock = seen(station.dock);
+        const glm::vec2 over{dock.x, dock.y - 60.0f};
+        canvas.Dot(dock.x, dock.y, 4.0f, kWarn);
+        canvas.Line(dock.x, dock.y, over.x, over.y, kWarn);
+        canvas.Text(static_cast<int>(over.x) - canvas.TextWidth("DOCK", 3) / 2, static_cast<int>(over.y) - 25, "DOCK", kWarn, 3);
+    }
+}
+
 void DrawWorld(ScreenCanvas& canvas, bool left, const Moment& moment)
 {
     const bool site = moment.show == "site";
+    if (moment.facts->space)
+    {
+        if (!left)
+        {
+            Fact(canvas, 60, 60, 936, "SITE", moment.site.substr(0, moment.site.find(", ")), moment.since - 0.2f, kText, 5);
+            Fact(canvas, 60, 160, 440, "ATMOSPHERE OUTSIDE", "NONE", moment.since - 1.0f);
+            Fact(canvas, 556, 160, 440, "HAZARD CLASS", std::to_string(moment.hazard) + " OF 5", moment.since - 1.8f, moment.hazard >= 4 ? kWarn : kText);
+        }
+        else if (moment.plan != nullptr && moment.plan->hull.station != nullptr && !moment.plan->hull.station->filled.empty())
+        {
+            DrawHull(canvas, {528.0f, 200.0f}, 400.0f, *moment.plan->hull.station, 0.6f + moment.clock * 0.1f, moment.since);
+        }
+        else if (moment.plan != nullptr)
+        {
+            DrawSite(canvas, {528.0f, 232.0f}, 215.0f, *moment.plan, 0.6f + moment.clock * 0.1f, moment.since);
+        }
+        return;
+    }
     if (left)
     {
         // The world turns under its grid, then round to the place and in towards it
@@ -487,7 +574,10 @@ void DrawWorld(ScreenCanvas& canvas, bool left, const Moment& moment)
     const size_t comma = moment.site.find(", ");
     Fact(canvas, 60, 60, 936, "SITE", moment.site.substr(0, comma), moment.since - 0.2f, kText, 5);
     Fact(canvas, 60, 160, 936, "REGION", comma == std::string::npos ? std::string("NOT NAMED") : moment.site.substr(comma + 2), moment.since - 1.0f);
-    Fact(canvas, 60, 244, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
+    if (!moment.hour.empty())
+    {
+        Fact(canvas, 60, 244, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
+    }
     Fact(canvas, 556, 244, 440, "HAZARD CLASS", std::to_string(moment.hazard) + " OF 5", moment.since - 2.4f, moment.hazard >= 4 ? kWarn : kText);
 }
 
@@ -583,7 +673,7 @@ void DrawMap(ScreenCanvas& canvas, bool left, const Moment& moment)
     {
         if (given)
         {
-            DrawSite(canvas, {528.0f, 212.0f}, 300.0f, *moment.plan, moment.clock * 0.12f, moment.since);
+            DrawSite(canvas, {528.0f, moment.facts->space ? 232.0f : 212.0f}, moment.facts->space ? 215.0f : 300.0f, *moment.plan, moment.clock * 0.12f, moment.since);
         }
         else
         {
@@ -612,6 +702,11 @@ void DrawMap(ScreenCanvas& canvas, bool left, const Moment& moment)
         below = std::max(below, building.ground);
     }
     Fact(canvas, 60, 60, 936, "SITE MAP", "ON FILE", moment.since - 0.2f, kText, 5);
+    if (moment.facts->space)
+    {
+        Fact(canvas, 60, 160, 440, "DECKS", std::to_string(above + below), moment.since - 0.9f, kText, 4);
+        return;
+    }
     Fact(canvas, 60, 160, 440, "BUILDINGS", std::to_string(moment.plan->buildings.size()), moment.since - 0.9f, kText, 4);
     Fact(canvas, 556, 160, 440, "FLOORS ABOVE GROUND", std::to_string(above), moment.since - 1.5f, kText, 4);
     Fact(canvas, 60, 232, 440, "FLOORS BELOW GROUND", std::to_string(below), moment.since - 2.1f, kText, 4);
@@ -694,7 +789,10 @@ void DrawEnd(ScreenCanvas& canvas, bool left, const Moment& moment)
         Fact(canvas, 60, 122, 936, "PAYMENT", pay + " CREDITS", moment.since - 0.7f, kAccent, 6);
     }
     Fact(canvas, 60, 226, 440, "HAZARD CLASS", std::to_string(moment.hazard) + " OF 5", moment.since - 1.4f, moment.hazard >= 4 ? kWarn : kText);
-    Fact(canvas, 556, 226, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
+    if (!moment.hour.empty())
+    {
+        Fact(canvas, 556, 226, 440, "LOCAL TIME", moment.hour, moment.since - 1.8f);
+    }
 }
 
 } // namespace

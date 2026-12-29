@@ -178,7 +178,7 @@ void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
     const int target = underway ? m_campaign.travel.target : m_campaign.plan.set && !m_campaign.plan.toSystem ? m_campaign.plan.body : -1;
     for (const Body& body : system->bodies)
     {
-        if (body.parent >= 0)
+        if (body.parent >= 0 || body.kind == BodyKind::Station)
         {
             continue;
         }
@@ -214,6 +214,12 @@ void PredationGame::DrawChart(ScreenCanvas& canvas, const std::string& state)
             continue;
         }
         const glm::vec2 at = place(system->Position(static_cast<int>(i), m_campaign.clock));
+        if (body.kind == BodyKind::Station)
+        {
+            canvas.Fill(at.x - 1.0f, at.y - 3.0f, at.x + 1.0f, at.y + 3.0f, kText);
+            canvas.Fill(at.x - 3.0f, at.y - 1.0f, at.x + 3.0f, at.y + 1.0f, kText);
+            continue;
+        }
         const float radius = std::clamp(2.0f + body.radius * 0.35f, 2.0f, 6.0f);
         dot(at, radius, seen(body.oceanAmount > 0.4f ? body.ocean : body.groundA, 0.85f));
     }
@@ -255,7 +261,7 @@ void PredationGame::DrawShipPanels()
     const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
     const bool crossing = m_campaignOpen && m_campaign.travel.interstellar;
     const bool underway = m_campaignOpen && (m_campaign.travel.underway || crossing);
-    const std::string state = !m_campaignOpen ? "STANDING BY" : crossing ? "CROSSING" : underway ? "UNDER WAY" : ShipLanded() ? "LANDED" : "HOLDING";
+    const std::string state = !m_campaignOpen ? "STANDING BY" : crossing ? "CROSSING" : underway ? "UNDER WAY" : Docked() ? "DOCKED" : ShipLanded() ? "LANDED" : "HOLDING";
     char text[64];
 
     {

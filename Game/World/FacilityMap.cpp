@@ -13,6 +13,7 @@
 #include "Game/World/FacilityRuin.h"
 #include "Game/World/FacilityCondition.h"
 #include "Game/World/FacilityServices.h"
+#include "Game/World/StationHalls.h"
 #include "Game/World/Lettering.h"
 #include "Game/World/MapBuilder.h"
 #include "Game/World/PropKit.h"
@@ -869,7 +870,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         // A buried part's, its roof the ground there
         const bool buried = wall.high <= layout.ground;
         // Inside another's shell
-        const bool own = layout.outside.standalone;
+        const bool own = layout.outside.standalone && !layout.outside.hull;
         const float top = Base(wall.high) + (buried ? (alongX ? -0.42f : -0.43f) : own ? kParapet : (alongX ? 0.02f : 0.015f)); // Along z a little under
         // A cap along z a centimetre under one along x
         const float capTop = top + kCapHeight - (alongX ? 0.0f : 0.01f);
@@ -946,8 +947,8 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         {
             const Hole& hole = holes[h];
             const float proud = skin > inner ? 0.006f : -0.006f;
-            const float a = std::min(inner, skin + proud);
-            const float b = std::max(inner, skin + proud);
+            const float a = std::min(inner - proud * 0.5f, skin + proud);
+            const float b = std::max(inner - proud * 0.5f, skin + proud);
             if (alongX)
             {
                 Box(out, Kind::Sill, {hole.along.a, hole.low - kSill - 0.12f, a}, {hole.along.b, hole.low - kSill + kSillTop, b});
@@ -970,7 +971,7 @@ void Shell(const FacilityLayout& layout, Blueprint& out)
         const glm::ivec2 mine = corner.at + glm::ivec2(corner.out.x < 0 ? 0 : -1, corner.out.y < 0 ? 0 : -1);
         const bool broke = std::max(layout.ruin.Height(mine.x + corner.out.x, mine.y), layout.ruin.Height(mine.x, mine.y + corner.out.y)) >= corner.high;
         const float top = buried ? Base(corner.high) - 0.12f
-                          : layout.outside.standalone && !broke ? Base(corner.high) + kParapet + kCapHeight + kPostProud
+                          : layout.outside.standalone && !layout.outside.hull && !broke ? Base(corner.high) + kParapet + kCapHeight + kPostProud
                           : broke                               ? Base(corner.high) - 0.09f
                                                                 : Base(corner.high) + 0.03f;
         const float under = Base(layout.ground) - 0.25f;
@@ -1353,8 +1354,12 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
                     {
                         continue;
                     }
+                    // Each room's roof on its own in a hull, which may be drawn without some of them
+                    const bool apart = want == 2 && layout.outside.hull && f > 0;
+                    const int under = apart ? Space(layout, f - 1, x, z) : 0;
+                    const auto same = [&](int i, int k) { return !apart || Space(layout, f - 1, i, k) == under; };
                     int x1 = x;
-                    while (x1 + 1 < w && open(x1 + 1, z))
+                    while (x1 + 1 < w && open(x1 + 1, z) && same(x1 + 1, z))
                     {
                         ++x1;
                     }
@@ -1364,7 +1369,7 @@ void Slabs(const FacilityLayout& layout, Blueprint& out)
                         bool whole = true;
                         for (int i = x; i <= x1 && whole; ++i)
                         {
-                            whole = open(i, z1 + 1);
+                            whole = open(i, z1 + 1) && same(i, z1 + 1);
                         }
                         if (!whole)
                         {
@@ -2320,6 +2325,17 @@ constexpr float kClockHigh = 2.15f;
 Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
 {
     Material made;
+    if (look.hull)
+    {
+        switch (kind)
+        {
+        case Kind::Floor: return Surfaces::Apply(Material::Metal({0.2f, 0.205f, 0.21f}, 0.6f), "deck_plate", 1.5f, 0.1f);
+        case Kind::Ceiling: return Surfaces::Apply(Material::Diffuse({0.1f, 0.103f, 0.108f}, 0.8f), "ship_panel", 1.5f, 0.0f);
+        case Kind::Wall:
+        case Kind::Fill: return Surfaces::Apply(Material::Diffuse({0.33f, 0.325f, 0.305f}, 0.6f), "ship_panel", 1.5f, 0.0f);
+        default: break;
+        }
+    }
     switch (kind)
     {
     case Kind::Cladding: made = Surfaces::Apply(Material::Diffuse(look.cladding, 0.85f), look.surface, 4.0f, 0.2f); break;
@@ -2358,6 +2374,11 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
     case Kind::LitLetters:
         made = Material::Diffuse({0.9f, 0.88f, 0.8f}, 0.4f);
         made.emissive = {1.5f, 1.42f, 1.2f};
+        made.weathering = 0.0f;
+        return made;
+    case Kind::Beacon:
+        made = Material::Diffuse({0.5f, 0.03f, 0.02f}, 0.4f);
+        made.emissive = {6.0f, 0.35f, 0.2f};
         made.weathering = 0.0f;
         return made;
     case Kind::Mirror:
@@ -2575,7 +2596,7 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
                                      door.locked ? Lettering::Width("KEYCARD ONLY", kNote) : 0.0f}) +
                            0.06f;
         const float high = door.locked ? 0.2f : 0.15f;
-        const glm::vec3 face = middle + facing * (kHalfWall + 0.001f);
+        const glm::vec3 face = middle + facing * (kHalfWall + (layout.outside.hull && door.hasDoor && layout.At(door.floor, near.x, near.y) == Cell::Corridor ? StationHalls::kSurround : 0.0f) + 0.001f);
         const glm::vec3 at = face + along * (hole + 0.12f + wide * 0.5f) + glm::vec3(0.0f, 1.55f, 0.0f);
         Plate(out, Kind::DarkPlastic, at, facing, {wide, high, 0.012f});
         const glm::vec3 front = at + facing * 0.0135f;
@@ -3059,7 +3080,7 @@ glm::vec3 FacilityMap::PlacedAgainstWall(const FacilityLayout& layout, const Fac
 std::string FacilityMap::FloorLabel(const FacilityLayout& layout, int floor)
 {
     const int over = floor - layout.ground;
-    return over < 0 ? "B" + std::to_string(-over) : over == 0 ? std::string("G") : std::to_string(over);
+    return over < 0 ? "B" + std::to_string(-over) : std::to_string(over + 1);
 }
 
 std::string FacilityMap::RoomNumber(const FacilityLayout& layout, int room)
@@ -3271,7 +3292,10 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     const size_t ruinFrom = out.dressing.size();
     FacilityRuin::Draw(layout, out);
     const size_t ruinTo = out.dressing.size();
-    FacilityOutside::Dress(layout, out);
+    if (!layout.outside.hull)
+    {
+        FacilityOutside::Dress(layout, out);
+    }
     FacilityMall::Draw(layout, out);
     for (const FacilityLayout::Stairwell& well : layout.stairwells)
     {
@@ -3331,6 +3355,10 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     Doors(layout, out);
     Signage(layout, openings, out);
     FacilityServices::Fit(layout, out);
+    if (layout.outside.hull)
+    {
+        StationHalls::Draw(layout, out);
+    }
     out.placements.doors.insert(out.placements.doors.end(), fittedDoors.begin(), fittedDoors.end());
     const size_t conditionFrom = out.dressing.size();
     const size_t leftFrom = out.furnishing.size();
@@ -3510,7 +3538,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     // Its walls dark along the foot, and in most buildings painted to the waist
     static constexpr glm::vec3 kPaints[] = {{0.42f, 0.62f, 0.5f}, {0.38f, 0.5f, 0.68f}, {0.78f, 0.6f, 0.36f}, {0.44f, 0.45f, 0.47f}, {0.62f, 0.42f, 0.34f}, {0.36f, 0.56f, 0.58f}};
     const uint32_t paint = Mix(m_layout.seed, 0x9A17u) % 7u;
-    const bool painted = !m_layout.outside.outpost;
+    const bool painted = !m_layout.outside.outpost && !m_layout.outside.hull;
     const bool waist = paint < std::size(kPaints);
     for (const Piece& piece : blueprint.pieces)
     {
@@ -3876,6 +3904,7 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
         m_hasLights = true;
         const glm::vec3 down{0.0f, -1.0f, 0.0f};
         std::vector<int> made(blueprint.lamps.size(), -1);
+        int working = 0;
         for (size_t i = 0; i < blueprint.lamps.size(); ++i)
         {
             const Lamp& lamp = blueprint.lamps[i];
@@ -3895,6 +3924,11 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
             if (lamp.strength != 1.0f)
             {
                 lights->Brighten(made[i], lamp.strength);
+            }
+            // Every other one of a station's keeps a little light with the power off
+            if (m_layout.outside.hull && lamp.mood != LightMood::Dead && working++ % 2 == 0)
+            {
+                lights->OnBattery(made[i], 0.45f);
             }
             lights->Bound(made[i], lamp.boundsMin, lamp.boundsMax);
         }
@@ -4295,7 +4329,7 @@ void FacilityMap::RedrawSheets(Scene& scene, bool indoor)
         {
             Transform at;
             at.position = m_glassAt;
-            sheets.cutMesh = m_meshLibrary->Upload(cut, indoor ? "facility_indoor_cut_glass" : "facility_cut_glass");
+            sheets.cutMesh = m_meshLibrary->Upload(cut, scene.Name(sheets.entity) + "_" + std::to_string(sheets.entity.index) + "_cut");
             sheets.cutEntity = scene.CreateMeshEntity("facility_cut_glass", at, sheets.cutMesh, Material::Diffuse({0.5f, 0.64f, 0.58f}, 0.18f));
             m_entities.push_back(sheets.cutEntity);
             m_meshHandles.push_back(sheets.cutMesh);

@@ -314,14 +314,14 @@ TEST_CASE("The terminal's page crosses the wire unchanged", "[contracts][net][pr
     CHECK(received.rounds == 29);
 }
 
-TEST_CASE("Every kind of landing area has a scan category; all but an outpost a one-line read", "[contracts][campaign]")
+TEST_CASE("Every kind of landing area has a scan category; all the ship does not go to itself a one-line read", "[contracts][campaign]")
 {
-    const std::set<std::string> categories{"outpost", "structure", "wreck", "signal", "survey", "anomaly"};
+    const std::set<std::string> categories{"outpost", "structure", "wreck", "signal", "survey", "anomaly", "station", "drifter", "port"};
     for (const RegionKindDef& kind : Data().regionKinds)
     {
         INFO(kind.id);
         CHECK(categories.count(kind.category) == 1);
-        CHECK(kind.read.empty() == (kind.category == "outpost"));
+        CHECK(kind.read.empty() == (kind.category == "outpost" || kind.category == "port"));
     }
 }
 

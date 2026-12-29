@@ -30,7 +30,8 @@ public:
         bool temporal = true;
         glm::vec3 eye{0.0f};
         float heldNear = 0.0f;    // nearer than this it is in the hands and stays in its place
-        float carriedNear = 0.0f; // nearer than this it is carried along with the eye
+        float carriedNear = 0.0f; // nearer than this it is carried along with what the eye rides in
+        glm::dmat4 carry{1.0};    // from where that has its things to where it had them a frame ago
         float grain = 0.035f;
         float fear = 0.0f;           // 0 to 1, set by the game
         float flash = 0.0f;          // 0 to 1: the picture washed red, for a moment
@@ -69,6 +70,12 @@ public:
         glm::vec3 cloudEye{0.0f};
         float cloudGround = 0.0f;
         float cloudDrift = 0.0f;
+        // How rough and dark its underside is
+        float cloudStorm = 0.0f;
+        float cloudRain = 0.0f; // falling from it far off
+        // How full of fog or weather the sky is, and how much of that is dust
+        float skyBanks = 0.0f;
+        float skyDust = 0.0f;
         // Lightning in the deck
         float cloudFlash = 0.0f;
         float cloudBoltYaw = 0.0f;
@@ -138,6 +145,45 @@ public:
         float day = 0.0f;      // 0 at night
         float drift = 0.0f; // the dust in it, metres
     };
+    // The last picture, for what is smooth to give back (last_mirror.sh)
+    struct Last
+    {
+        bgfx::TextureHandle picture = BGFX_INVALID_HANDLE;
+        glm::mat4 clip{1.0f};
+        glm::vec4 eye{0.0f};
+        glm::vec4 depth{0.0f};
+    };
+    Last LastPicture() const;
+    // The same for what is carried along (Settings::carry)
+    Last Carried(Last last) const;
+    // A lamp whose light shows in the air it shines through (beams.sh)
+    struct Beam
+    {
+        glm::vec3 at{0.0f};
+        float range = 10.0f;
+        glm::vec3 light{0.0f};
+        glm::vec3 way{0.0f, -1.0f, 0.0f};
+        float cosInner = 0.9f;
+        float cosOuter = 0.8f;
+        float size = 0.5f;
+        glm::vec3 low{-1.0e5f}; // the room it is kept to
+        glm::vec3 high{1.0e5f};
+    };
+    static constexpr size_t kBeams = 8;
+    struct Air
+    {
+        std::vector<Beam> beams;
+        glm::vec3 eye{0.0f};
+        float thick = 0.0f;
+        float drift = 0.0f;      // of the dust in it, metres
+        float water = 0.0f;      // 1 with the eye in water
+        float waterReach = 8.0f;
+    };
+    // Whether light can be drawn in the air at all
+    bool AirShows() const;
+    void SetAir(Air air) { m_air = std::move(air); }
+    // That light alone, with no weather to draw it with
+    void DrawBeams();
     // As DrawStorm, in its place
     bgfx::TextureHandle DrawDayShaft(const DayShaft& shaft);
     // Over the solid world drawn so far, under what is drawn see-through after it. What it hides, to lay over that: rgb = its light, a = what comes through
@@ -160,6 +206,8 @@ public:
     // How bright the picture has been lately, as the eye has adapted to it (linear light)
     float MeasuredLuminance() const { return m_measured; }
     void MeasureLuminance() { m_measureWanted = true; }
+    // The world before what is seen through, while there is one drawn (Gathering)
+    bgfx::TextureHandle Solid() const { return Gathering() ? m_solidColor : bgfx::TextureHandle BGFX_INVALID_HANDLE; }
     bool Active() const;
 
 private:
@@ -229,10 +277,18 @@ private:
     bgfx::ProgramHandle m_shaftProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_stormProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_stormUpProgram = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle m_stormSmoothProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_stormOnProgram = BGFX_INVALID_HANDLE;
     std::array<bgfx::UniformHandle, 9> m_uStorm{};
+    Air m_air;
+    bgfx::ProgramHandle m_beamProgram = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uBeams = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uBeamHow = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uBeamEye = BGFX_INVALID_HANDLE;
     bgfx::FrameBufferHandle m_storm = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_stormColor = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle m_stormSmooth = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle m_stormSmoothColor = BGFX_INVALID_HANDLE;
     bgfx::FrameBufferHandle m_stormUp = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_stormUpColor = BGFX_INVALID_HANDLE;
     bool m_stormDrawn = false;

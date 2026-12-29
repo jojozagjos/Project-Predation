@@ -654,7 +654,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
     // The pages it has, as tabs
     static const std::array<const char*, static_cast<size_t>(Page::Count)> kPageNames{"CONTRACTS", "FINDINGS", "REPORT", "CARGO", "SHIP",    "SLOTS",
                                                                                       "RECORD",    "STORES",   "SYSTEMS", "SUITS", "ATTACHMENTS", "SHIPS", "MODULES", "PAINT",
-                                                                                      "FABRICATE", "ANALYSE"};
+                                                                                      "FABRICATE", "ANALYZE"};
     const int across = static_cast<int>(m_pages.size());
     const int stride = std::min((kWide - 32 + 6) / std::max(across, 1), 220);
     for (int i = 0; i < across; ++i)
@@ -2027,7 +2027,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
                  const std::string& key = m_samples[static_cast<size_t>(row)];
                  const int have = CountOf(campaign.cargo, key);
                  text(x, at, Fit(Up(name(key)), kRowLetters), done(key) || have > 0 ? kText : kDim);
-                 text(x, at + 21, done(key) ? "ANALYSED" : "IN HOLD " + std::to_string(have), done(key) ? kGreen : kDim);
+                 text(x, at + 21, done(key) ? "ANALYZED" : "IN HOLD " + std::to_string(have), done(key) ? kGreen : kDim);
              });
         details();
         const std::string& key = m_samples[static_cast<size_t>(view.selected)];
@@ -2039,7 +2039,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         if (done(key))
         {
             field("FOUND ON", words.foundOn ? words.foundOn(key) : std::string());
-            note("ANALYSED", kGreen);
+            note("ANALYZED", kGreen);
         }
         else if (have == 0)
         {
@@ -2047,7 +2047,7 @@ void ShipTerminal::Draw(ScreenCanvas& canvas, const CampaignState& campaign, con
         }
         else
         {
-            action("ANALYSE ONE", {Press::Kind::Study, view.selected});
+            action("ANALYZE ONE", {Press::Kind::Study, view.selected});
         }
         break;
     }

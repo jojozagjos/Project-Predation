@@ -375,6 +375,121 @@ void FillBody(Body& body, const UniverseData& data, bool gasAllowed, float gasCh
     }
 }
 
+// Stations and ships adrift, after every world so none has another number than it had
+void PlaceStations(StarSystem& system, const UniverseData& data, bool home)
+{
+    UniverseRandom random(MixSeed(system.seed, 0x53544154ull)); // 'STAT'
+    const bool settled = system.hub >= 0;
+    std::vector<int> planets;
+    for (const Body& body : system.bodies)
+    {
+        if (body.kind == BodyKind::Planet)
+        {
+            planets.push_back(body.index);
+        }
+    }
+    std::vector<int> free = planets; // with none by them yet
+    std::erase(free, system.hub);
+    // Between one planet's orbit and the next, and past the last
+    std::vector<size_t> gaps(planets.size());
+    for (size_t i = 0; i < gaps.size(); ++i)
+    {
+        gaps[i] = i;
+    }
+    const auto take = [&random](auto& from)
+    {
+        const auto which = static_cast<size_t>(random.Int(0, static_cast<int>(from.size()) - 1));
+        const auto taken = from[which];
+        from.erase(from.begin() + static_cast<std::ptrdiff_t>(which));
+        return taken;
+    };
+    constexpr int kMost = 3;
+    for (const RegionKindDef& kind : data.regionKinds)
+    {
+        if (!kind.space)
+        {
+            continue;
+        }
+        float chance = settled ? kind.chance.y : kind.chance.x;
+        for (int i = 0; i < kMost; ++i, chance *= 0.45f)
+        {
+            const uint64_t seed = MixSeed(system.seed, 0x4F424954ull + static_cast<uint64_t>(random.Int(1, 0x7FFFFFFF)));
+            const bool there = random.Chance(chance) || (home && i < kind.atHome);
+            // At home the first by a planet, the next alone
+            const bool near = home && i < kind.atHome && kind.atHome > 1 ? i == 0 : random.Chance(kind.near);
+            if (!there || (free.empty() && gaps.empty()))
+            {
+                continue;
+            }
+            UniverseRandom own(seed);
+            Body body;
+            body.index = static_cast<uint16_t>(system.bodies.size());
+            body.kind = BodyKind::Station;
+            body.seed = seed;
+            if (!free.empty() && (near || gaps.empty()))
+            {
+                const Body& planet = system.bodies[static_cast<size_t>(take(free))];
+                body.parent = planet.index;
+                // Across from its innermost moon and as fast, so the two never meet
+                const Body* moon = nullptr;
+                for (const Body& other : system.bodies)
+                {
+                    if (other.kind == BodyKind::Moon && other.parent == planet.index && (moon == nullptr || other.orbit < moon->orbit))
+                    {
+                        moon = &other;
+                    }
+                }
+                body.orbit = moon != nullptr ? moon->orbit : std::max(own.Range(3.4f, 5.0f), planet.rings.y * 1.6f);
+                body.period = moon != nullptr ? moon->period : 5400.0f * std::pow(body.orbit / 4.0f, 1.5f);
+                body.phase = moon != nullptr ? moon->phase + kTau * 0.5f : own.Range(0.0f, kTau);
+                body.inclination = moon != nullptr ? moon->inclination : own.Range(-0.1f, 0.1f);
+            }
+            else
+            {
+                const size_t gap = take(gaps);
+                const float inside = system.bodies[static_cast<size_t>(planets[gap])].orbit;
+                const float outside = gap + 1 < planets.size() ? system.bodies[static_cast<size_t>(planets[gap + 1])].orbit : inside * 1.6f;
+                body.orbit = std::sqrt(inside * outside) * own.Range(0.95f, 1.05f);
+                body.period = kYearSeconds * std::pow(body.orbit, 1.5f) / std::max(std::pow(system.luminosity, 0.125f), 0.2f);
+                body.phase = own.Range(0.0f, kTau);
+                body.inclination = own.Range(-0.1f, 0.1f);
+            }
+            body.radius = 0.02f;
+            body.day = 1.0e6f;
+            body.temperature = 5.0f;
+            body.biome = "barren";
+            body.atmosphere = "none";
+            body.terrain = "flat";
+            body.weather = "clear";
+            body.civilization = "none";
+            LandingRegion region;
+            region.seed = static_cast<uint32_t>(own.Int(1, 0x7FFFFFFF));
+            region.kind = kind.id;
+            region.designation = (kind.designations.empty() ? std::string("STATION") : kind.designations[static_cast<size_t>(own.Int(0, static_cast<int>(kind.designations.size()) - 1))]) +
+                                 " " + TwoFigures(own.Int(1, 99));
+            region.charted = kind.charted;
+            // One with people at it has somebody running it
+            if (kind.ship)
+            {
+                std::vector<const OwnerDef*> owners;
+                for (const OwnerDef& owner : data.owners)
+                {
+                    if (!owner.abandoned)
+                    {
+                        owners.push_back(&owner);
+                    }
+                }
+                const OwnerDef* owner = PickWeighted(owners, own);
+                region.owner = owner != nullptr ? owner->id : std::string();
+                region.operatorNumber = own.Int(100, 9999);
+            }
+            body.name = region.designation;
+            body.regions.push_back(region);
+            system.bodies.push_back(body);
+        }
+    }
+}
+
 void PlaceRegions(Body& body, const UniverseData& data, int count)
 {
     if (!body.Landable() || count <= 0)
@@ -497,6 +612,43 @@ const TerrainDef* UniverseData::Terrain(const std::string& id) const { return Fi
 const WeatherDef* UniverseData::Weather(const std::string& id) const { return FindById(weathers, id); }
 const CivilizationDef* UniverseData::Civilization(const std::string& id) const { return FindById(civilizations, id); }
 const SpecialDef* UniverseData::Special(const std::string& id) const { return FindById(specials, id); }
+const char* SkySight::Name(Kind kind)
+{
+    static constexpr const char* kNames[kKinds] = {"none", "blackhole", "pulsar", "shell", "galaxy", "cluster"};
+    return kNames[static_cast<size_t>(kind)];
+}
+
+SkySight SkySight::Make(Kind kind, uint64_t seed)
+{
+    static constexpr glm::vec2 kSizes[kKinds] = {{0.0f, 0.0f}, {0.03f, 0.055f}, {0.05f, 0.08f}, {0.1f, 0.2f}, {0.12f, 0.24f}, {0.03f, 0.05f}};
+    UniverseRandom random(MixSeed(seed, 0x53494748ull)); // 'SIGH'
+    SkySight sight;
+    sight.kind = kind;
+    // Ahead of a ship, where her windows are
+    const float across = random.Range(-0.85f, 0.85f);
+    const float up = random.Range(0.02f, 0.5f);
+    sight.towards = {std::sin(across) * std::cos(up), std::sin(up), -std::cos(across) * std::cos(up)};
+    sight.size = random.Range(kSizes[static_cast<size_t>(kind)].x, kSizes[static_cast<size_t>(kind)].y);
+    sight.turn = random.Range(-0.9f, 0.9f);
+    sight.own = random.Range(0.0f, 90.0f);
+    return sight;
+}
+
+SkySight SkySight::Of(uint64_t seed)
+{
+    static constexpr float kShares[kKinds] = {0.0f, 0.04f, 0.05f, 0.08f, 0.07f, 0.07f};
+    float at = UniverseRandom(MixSeed(seed, 0x4C4F4F4Bull)).Range(0.0f, 1.0f); // 'LOOK'
+    for (int i = 1; i < kKinds; ++i)
+    {
+        at -= kShares[i];
+        if (at < 0.0f)
+        {
+            return Make(static_cast<Kind>(i), seed);
+        }
+    }
+    return {};
+}
+
 const RegionKindDef* UniverseData::RegionKind(const std::string& id) const { return FindById(regionKinds, id); }
 
 const OwnerDef* UniverseData::Owner(const std::string& id) const { return FindById(owners, id); }
@@ -678,6 +830,10 @@ bool UniverseData::LoadFromFile(const std::filesystem::path& file, std::string* 
             ReadEntry(entry, kind);
             kind.charted = entry.value("charted", false);
             kind.ship = entry.value("ship", false);
+            kind.space = entry.value("space", false);
+            kind.chance = {entry.value("chance", 0.0f), entry.value("chance_settled", entry.value("chance", 0.0f))};
+            kind.atHome = entry.value("at_home", 0);
+            kind.near = entry.value("near_planet", 0.0f);
             kind.designations = ReadStrings(entry, "designations");
             kind.category = entry.value("category", std::string());
             kind.read = entry.value("read", std::string());
@@ -871,7 +1027,7 @@ glm::dvec3 StarSystem::PositionD(int index, double time) const
     // In double throughout
     const double turns = time / static_cast<double>(std::max(body->period, 1.0f));
     const double angle = static_cast<double>(body->phase) + (turns - std::floor(turns)) * 6.283185307179586;
-    if (body->kind == BodyKind::Moon)
+    if (body->parent >= 0)
     {
         const Body* planet = Find(body->parent);
         const glm::dvec3 around = PositionD(body->parent, time);
@@ -1339,6 +1495,7 @@ StarSystem Universe::Generate(uint64_t universeSeed, SystemId id, const Universe
             }
         }
     }
+    PlaceStations(system, data, home);
     // A far one goes round outside every world here
     if (system.HasCompanion() && !closePair)
     {

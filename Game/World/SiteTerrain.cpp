@@ -402,6 +402,17 @@ float SiteTerrain::Natural(float x, float z) const
     return h + Edge(x, z);
 }
 
+void SiteTerrain::Nothing(const SitePlan& plan)
+{
+    *this = SiteTerrain{};
+    m_seed = plan.seed;
+    m_origin = {plan.origin.x, plan.origin.z};
+    m_size = plan.size;
+    m_min = m_origin;
+    m_base = plan.origin.y - 400.0f;
+    m_openEdge = true;
+}
+
 float SiteTerrain::LandOver(float x, float z) const
 {
     // Out past the rim its own ground; over the cave, that eased across
@@ -1071,17 +1082,17 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         std::vector<Passage> kinds;
         switch (m_shape)
         {
-        case Shape::Canyons: kinds = {Passage::Canyon, Passage::Riverbed, Passage::Canyon}; break;
-        case Shape::Mountainous: kinds = {Passage::Canyon, Passage::Pass, Passage::Ridge}; break;
-        case Shape::Glacial: kinds = {Passage::Canyon, Passage::Pass, Passage::Ridge}; break;
+        case Shape::Canyons: kinds = {Passage::Riverbed, Passage::Pass}; break;
+        case Shape::Mountainous: kinds = {Passage::Pass, Passage::Ridge}; break;
+        case Shape::Glacial: kinds = {Passage::Pass, Passage::Ridge}; break;
         case Shape::IceSheet: kinds = {Passage::Pass, Passage::Ridge, Passage::Riverbed}; break;
-        case Shape::LavaPlain: kinds = {Passage::Ridge, Passage::Pass, Passage::Canyon}; break;
-        case Shape::Cratered: kinds = {Passage::Pass, Passage::Ridge, Passage::Canyon}; break;
-        case Shape::Flat: kinds = {Passage::Riverbed, Passage::Pass, Passage::Canyon}; break;
-        case Shape::Mesas: kinds = {Passage::Canyon, Passage::Riverbed, Passage::Pass}; break;
-        case Shape::Pillars: kinds = {Passage::Riverbed, Passage::Canyon, Passage::Pass}; break;
-        case Shape::Crystals: kinds = {Passage::Riverbed, Passage::Pass, Passage::Canyon}; break;
-        default: kinds = {Passage::Pass, Passage::Ridge, Passage::Riverbed, Passage::Canyon}; break;
+        case Shape::LavaPlain: kinds = {Passage::Ridge, Passage::Pass}; break;
+        case Shape::Cratered: kinds = {Passage::Pass, Passage::Ridge}; break;
+        case Shape::Flat: kinds = {Passage::Riverbed, Passage::Pass}; break;
+        case Shape::Mesas: kinds = {Passage::Riverbed, Passage::Pass}; break;
+        case Shape::Pillars: kinds = {Passage::Riverbed, Passage::Pass}; break;
+        case Shape::Crystals: kinds = {Passage::Riverbed, Passage::Pass}; break;
+        default: kinds = {Passage::Pass, Passage::Ridge, Passage::Riverbed}; break;
         }
         // A site with a river running through it has no dry riverbed beside it
         if (stream)
@@ -1092,9 +1103,10 @@ void SiteTerrain::Plan(const SitePlan& plan, Shape shape, bool dunes, Water wate
         {
             std::swap(kinds[i - 1], kinds[std::min(static_cast<size_t>(random.Range(0.0f, static_cast<float>(i))), i - 1)]);
         }
+        // Cut into the cliffs only where something is built at its end; the rest lead out
         for (size_t i = 0; i < m_arms.size(); ++i)
         {
-            m_arms[i].kind = kinds[i % kinds.size()];
+            m_arms[i].kind = plan.valleys[i].built ? Passage::Canyon : kinds[i % kinds.size()];
         }
     }
     // A sea a little under the site

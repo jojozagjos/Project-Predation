@@ -1101,8 +1101,9 @@ void Furnish(const FacilityLayout& layout, FacilityMap::Blueprint& out, std::vec
             }
             if (stall)
             {
-                maker.Solid({-0.2f, 0.0f, back - 0.68f}, {0.2f, 0.45f, back - 0.18f});
-                maker.Solid({-0.2f, 0.0f, back - 0.18f}, {0.2f, 0.85f, back});
+                maker.Solid({-0.2f, 0.0f, back - 0.72f}, {0.2f, 0.45f, back - 0.22f});
+                maker.Solid({-0.2f, 0.0f, back - 0.22f}, {0.2f, 0.85f, back - 0.04f});
+                maker.Solid({-half + kSide, 0.0f, back - 0.04f}, {half - kSide, size.z, back});
                 for (const float x0 : {-half + kSide, 0.36f})
                 {
                     maker.Solid({x0, 0.0f, -back}, {x0 + (half - kSide - 0.36f), size.z, -back + 0.03f});

@@ -8,6 +8,7 @@ set(PRED_GAME_SOURCES
     PredationGameShared.cpp
     PredationGameCommands.cpp
     PredationGameNet.cpp
+    MenuKit.cpp
     PredationGameMenus.cpp
     PredationGameHud.cpp
     PredationGameTools.cpp
@@ -35,6 +36,7 @@ set(PRED_GAME_SOURCES
     PredationGameGas.cpp
     PredationGameGround.cpp
     PredationGamePower.cpp
+    PredationGamePort.cpp
     PredationGameImpacts.cpp
     PredationGameMoment.cpp
     PredationGameSiteKept.cpp
@@ -214,6 +216,18 @@ set(PRED_GAME_SOURCES
     World/Landmark.cpp
     World/Vents.h
     World/Falls.cpp
+    World/Station.h
+    World/Station.cpp
+    World/SiteSpace.cpp
+    World/StationInside.h
+    World/DriftShip.h
+    World/DriftShip.cpp
+    World/ShipAdrift.h
+    World/StationInside.cpp
+    World/StationHalls.h
+    World/StationHalls.cpp
+    World/HangarGate.cpp
+    World/StationPort.cpp
     World/SiteTubes.cpp
     World/Vents.cpp
     World/Signs.h
@@ -244,8 +258,10 @@ set(PRED_GAME_SOURCES
     World/Splashes.h
     World/Splashes.cpp
     World/ShipLayout.h
+    World/ShipPanels.h
     World/ShipMap.h
     World/ShipLayout.cpp
+    World/ShipPanels.cpp
     World/BriefingPicture.cpp
     World/CaveWorks.cpp
     World/ThinIce.cpp

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Engine/Core/SystemInfo.h"
 #include "Engine/Application.h"
 #include "Engine/Core/SlicedWork.h"
 #include "Engine/Render/Camera.h"
@@ -73,6 +74,9 @@
 #include "Game/World/OutpostInteriors.h"
 #include "Game/World/OutpostLife.h"
 #include "Game/World/ShipMap.h"
+#include "Game/World/Station.h"
+#include "Game/World/HangarGate.h"
+#include "Game/World/StationPort.h"
 #include "Game/World/Suspension.h"
 #include "Game/World/SiteMap.h"
 #include "Game/World/Surfaces.h"
@@ -800,10 +804,14 @@ private:
     void StartTheGame();
     void StartTheGameNow();
     void DrawSettings();
+    void UseRecommendedGraphics();
+    const SystemInfo::GraphicsCard& Card();
+    SystemInfo::GraphicsCard m_card;
     void DrawKeyBindings();
     void UpdateRebinding();
     std::vector<std::string> ChangedActions() const;
     void DrawPauseMenu();
+    void ActOnPause(int chosen);
     // Where the weapon sits relative to the eye, for comparing the editor with the game
     // How far through a reload the local player is, 0 to 1
     float ReloadProgress() const;
@@ -1177,8 +1185,13 @@ private:
     std::array<ShuttleDoors, 2> m_shuttleDoors;
     std::array<Entity, 2> m_shuttleLockers{};
     Entity m_shipLaunch; // the launch button of the ship's shuttle
+    std::vector<Entity> m_testMap;
+    bool m_testMapShown = true;
     glm::vec3 m_shuttleWasAt{0.0f}; // the site's, last frame
-    float m_shuttleRushing = 0.0f;  // the air going back over its glass
+    // What the rain on its glass is pushed by, and where that has taken it (Material::slid)
+    glm::vec3 m_shuttleWent{0.0f};
+    glm::vec3 m_glassPush{0.0f};
+    glm::vec3 m_glassSlid{0.0f};
     VehicleProp& DoorShuttle(int shuttle) { return shuttle == 0 ? m_ship.Shuttle() : m_facility.Shuttle(); }
     void RegisterShuttleDoors(int shuttle);
     void RampSteam(std::vector<Sprite>& out) const;
@@ -1223,12 +1236,15 @@ private:
     bool PutInLocker(int slot, int count);
     // The host or somebody alone: what the locker gives this player, and what it has back from them
     Inventory::Slot IssueFromLocker(uint8_t player, ItemId item, int count);
-    void ReturnToLocker(uint8_t player, const Inventory::Slot& what);
+    // How many of it went in: the shuttle's holds only so much
+    int ReturnToLocker(uint8_t player, const Inventory::Slot& what);
+    // Whether the locker by somebody is a shuttle's own, and what it holds (CampaignState::shuttleKit)
+    bool AtShuttleLocker(const glm::vec3& from) const;
     // Whether the locker has any to do with it, and how many more of it there are to take
     bool LockerTakes(ItemId item) const;
     int LockerHas(ItemId item);
     void PutOnBelt(const Inventory::Slot& what, int slot);
-    glm::vec3 LockerBy(const glm::vec3& from) const;
+    glm::vec3 LockerBy(const glm::vec3& from, bool* shuttles = nullptr) const;
     // The armoury's things lying about aboard, into `stock`
     void StowLoose(std::map<std::string, int>& stock) const;
     // Whether the briefing says to take it
@@ -1386,7 +1402,7 @@ private:
     void EaseHeldWeather(SiteMap& place, float dt) const;
     // The same, left to come in fronts
     void LetSiteWeather(const std::string& kind, float climate);
-    void SendSiteWeather(int player = -1);
+    void SendSiteWeather(int player = -1, bool atOnce = false);
     void ServeCampaignRequests();
     void DrawCampaignNotice();
     // A line under the middle of the screen for a moment
@@ -1409,12 +1425,16 @@ private:
     bool m_campaignNoticeCentred = false;
     // The title's list of campaigns, read when the page opens
     std::vector<CampaignSlot> m_campaignSlots;
-    std::vector<std::string> m_campaignSlotWhere;
+    struct SlotShown
+    {
+        std::string where;
+        std::string system;
+    };
+    std::vector<SlotShown> m_campaignSlotShown;
     bool m_campaignSlotsRead = false;
     int m_campaignChoice = -1;
     char m_newCampaignName[32] = "";
     char m_newCampaignSeed[24] = "";
-    std::string m_campaignDeleteArmed;
 
     enum class CampaignAction : uint8_t
     {
@@ -1479,6 +1499,8 @@ private:
     // Whether a world's sites are on the sea's floor
     bool SeaFloorWorld(uint64_t system, int body);
     std::string WorldName(uint64_t system, int body);
+    // Where a station or a ship adrift is, in words
+    static std::string StationWhere(const StarSystem& system, const Body& body);
     // What is open at an area
     const CampaignState::Contract* ContractAt(uint64_t system, int body, int region) const;
     const CampaignState::LogEntry* LeadAt(uint64_t system, int body, int region) const;
@@ -1744,6 +1766,8 @@ private:
     // Every place on a world is known from the start
     bool RegionKnown(const Body& body, int region) const;
     bool RegionLandable(const Body& body, int region) const;
+    // A station or a ship, up over the world
+    bool RegionInSpace(const Body& body, int region) const;
     std::string SummaryOf(const Body& body) const;
     // What the place being gone to or stood on is called, and its conditions, for title cards
     SiteTitle PlaceTitle();
@@ -1751,11 +1775,23 @@ private:
     static PlanetLook LookOf(const Body& body);
     // Where the crew are, for the loading screen
     LoadingPlace PlaceToLoad();
+    // Where the last one is kept
+    static std::filesystem::path LastLoadingPlace();
     // And with the weather over each of its landing regions just now
     PlanetLook LookNow(const Body& body) const;
     // Space out of the windows in a campaign
     void SetSpaceSky(Environment& environment);
     // The planets and moons near enough to have a size, drawn over the sky (Renderer::kViewSkyBodies)
+    // A station from its seed, for looking at
+    StationOutside m_stationShown;
+    uint16_t m_stationSeed = 0;     // the site in space seen beside the ship, or 0
+    Transform m_stationAt;          // where it lies off her
+    uint16_t m_stationAtOf = 0;     // and which it was worked out for
+    bool FindStation();
+    float m_stationNear = 0.0f;     // how far come up on, 0 to 1
+    float m_stationMoved = -1.0f;
+    float m_gateOpen = 0.0f;
+    void ShowStation(float dt);
     void DrawSpaceBodies();
     // The world a site is on as a globe, in the site's own frame
     bool SiteGlobe(glm::mat3& bodyToSite, glm::vec3& centre, float& radius);
@@ -1806,7 +1842,7 @@ private:
     glm::vec3 m_heldLookAt{0.0f};
     // How warm it is at a landing region, degrees Celsius
     static float RegionTemperature(const Body& body, const LandingRegion& region);
-    SiteMap::Look SiteLookHere();
+    SiteMap::Look SiteLookHere(uint16_t seed = 0);
     static SitePlan::SiteKind SiteKindOf(const LandingRegion& region);
     // The site a landing region is built as, the same as going down there makes
     static uint16_t SiteSeedOf(const LandingRegion& region);
@@ -1828,6 +1864,8 @@ private:
     bool RegionIsPort(const Body& body, int region) const;
     // Whether a cinematic of the ship on the ground is playing
     bool GroundCinematic() const;
+    // Filmed where she is, her own outside away for the stage's (ShipMap::SetStageAtShip)
+    bool StageAtShip() const;
     // How far into its dive at the planet the shuttle is, out of the ship's bay
     float LaunchDive() const;
     // Riding the shuttle between space and a site, what each draws its own way eased from one to the other: the light and the air, and the
@@ -1959,8 +1997,7 @@ private:
     bool m_siteFloodPreview = false;
     float m_siteFloodLevelPreview = -1.0f; // And how high, over its lowest floor
     glm::vec4 m_deckPreview{-1.0f, 0.0f, 0.0f, 0.0f}; // a test's cloud deck
-    Entity MakeSign(const KestrelStation::Sign& sign, const std::string& meshName, TextureHandle texture, int wide, int high, int textureWide, int textureHigh,
-                    MeshHandle& mesh);
+    void MakeSign(const KestrelStation::Sign& sign, const std::string& name);
     std::vector<Entity> m_outpostSigns;
     std::vector<MeshHandle> m_outpostSignMeshes;
     bool m_outpostSignsBuilt = false;
@@ -2562,6 +2599,15 @@ private:
     bool m_settingsOpen = false;
     // A settings tab asked for from outside, pushed into the tab bar once
     std::string m_settingsTab;
+    int m_settingsPage = 0;
+    float m_codeCopiedFor = 0.0f;
+    glm::vec3 m_lensAt{0.0f};
+    float m_lensUnder = 0.0f;
+    // The craft ridden in, as it was last frame
+    glm::dmat4 m_craftWas{1.0};
+    bool m_ridingBefore = false;
+    bool m_aimToggleState = false;
+    float m_leanToggleState = 0.0f;
     // Which page of the menu is showing
     enum class TitlePage : uint8_t
     {
@@ -2637,6 +2683,25 @@ private:
     // The water there is to swim in where the player is (WaterQuery), the site's
     WaterQuery m_swimWater;
     bool m_swimWaterSet = false;
+    // What runs in a site in space, worked out from its power and its console
+    struct HullState
+    {
+        bool power = true;
+        bool gravity = true;
+        bool air = true;
+    };
+    HullState HullNow() const;
+    // In the site's shuttle with its ramp up: her own weight and air, whatever the station has
+    void UpdateHull(float dt);
+    bool m_hullWeight = true; // no part of the place in space without any
+    bool m_hullBack = false;  // its power, and so the weight, back
+    uint32_t m_hullOf = 0;    // whose rooms the physics has as weightless
+    bool Adrift(const glm::vec3& at) const;
+    void ShowAdrift(float dt);
+    float m_adriftSpark = 1.0f;
+    std::array<float, 256> m_jetClock{};
+    std::array<bool, 256> m_jetsSpent{};
+    float m_hullSettling = 0.0f; // seconds left of its weight coming back
     float m_wading = 1.0f; // how the water it stands in slows it, 1 for not at all
     // The sea's waves at the site, as its wind and weather raise them, and their clock
     Waves m_seaWaves;
@@ -2647,6 +2712,7 @@ private:
     // The picture's under water, apart from the head's
     float m_viewUnder = 0.0f;
     float m_wetLens = 0.0f; // water on the visor
+    float m_visorRain = 0.0f;
     glm::vec4 m_waterline{0.0f}; // x = the surface over the eye
     // Whether it is in a dry room of a building on the sea's floor
     bool m_eyeSealed = false;
@@ -2663,6 +2729,7 @@ private:
     std::vector<float> m_airlockHeld;
     std::vector<uint8_t> m_airlockOpen; // how each airlock's open door was opened
     int m_debugCompanion = 0; // sky_companion
+    float m_debugEclipse = 0.0f; // sky_eclipse
     void PreviewCompanion(Environment& environment, const glm::vec3& first, const glm::vec3& starLight) const;
     void SiteWaterLook(glm::vec3& tint, float& clarity) const;
     // How far the day reaches down through the site's water (Environment::waterReach)
@@ -2929,6 +2996,8 @@ private:
     WeatherField m_weatherField;
     bgfx::TextureHandle DrawWeatherField();
     // The day coming down into the cave a site stands in, the eye `in` it so far
+    // The torch and the lamps about, for their light in the air
+    void GatherBeams(Environment& environment);
     bgfx::TextureHandle DrawCavernDay(float in);
     // The prints left walking over soft ground at a site
     // What is pressed into soft ground, and by what
@@ -2939,8 +3008,10 @@ private:
         // How much of what is pressed out is heaped up round it, and how steep its sides stand
         float moves = 0.3f;
         float steep = 2.5f;
+        float fallen = 0.0f; // how much had come down, where that is what gives
         void Give(GroundMarks::Mark& mark) const
         {
+            mark.fallen = fallen;
             mark.lasts = lasts;
             mark.moves = moves;
             mark.steep = steep;
@@ -3007,6 +3078,7 @@ private:
     void UpdateGroundMarks(float dt);
     // Rain, and snow a little at a time, settling on what is loose: what is lying about, people, creatures, drones and the dead
     bool m_coverSnowy = true;
+    glm::vec4 m_coverColour{0.78f, 0.8f, 0.84f, 1.0f}; // w = 1 it is snow
     struct Settled
     {
         float amount = 0.0f;
@@ -3208,6 +3280,7 @@ private:
     float m_joinVeil = 0.0f;
     // Up over a world just come into until it runs evenly: for how long, and how many even frames so far
     float m_settling = 0.0f;
+    bool m_worldEven = false;
     int m_evenFrames = 0;
     // Puffs a cinematic leaves in the air
     ItemId m_driveItem = kInvalidItem;
@@ -3327,7 +3400,32 @@ private:
     void ClearOutpost();
     void ShowOutpost();
     // Whether the ship is at an outpost, its ground made
-    bool OutpostStanding() const { return m_outpostGroundMade && !m_outpostHeld; }
+    bool OutpostStanding() const { return m_outpostGroundMade && !m_outpostHeld && !m_outpostGroundLook.style.station; }
+    // A station people work at (StationPort), the ship in its hangar (PredationGamePort.cpp)
+    int m_sightTest = -1; // a developer's, whatever the system has
+    bool m_groundStation = false; // where the ship stands is one
+    bool Docked() const { return m_groundStation && ShipLanded(); }
+    // On a world's ground, or on the way down to it or up
+    bool OnGround() const { return !m_groundStation && (ShipLanded() || GroundCinematic()); }
+    // Whether her way in may be opened: down, and any gate shut on what is outside
+    bool WayInMeets() const { return ShipLanded() && (!m_groundStation || (m_portGateAt[0] <= 0.0f && m_portGateAt[1] <= 0.0f)); }
+    // How long the ship is coming up to one
+    static constexpr float kPortApproach = 24.0f;
+    StationOutside m_portRound;
+    VehicleProp m_portShell;
+    // The gate at her stern, and the one ahead of her
+    std::array<HangarGate, 2> m_portGates;
+    std::array<float, 2> m_portGateAt{};
+    std::array<float, 2> m_portGateWants{};
+    void PortGate(const std::string& what);
+    std::shared_ptr<const Outpost::Layout> m_portLayout;
+    bool m_portMade = false;
+    float m_portNear = 0.0f; // 1 alongside
+    bool m_portLeft = false; // been in it since it was come to
+    glm::vec3 m_portOff{1.0e9f};
+    void MakePort(const FieldLook& field);
+    void UpdatePort(float dt, bool landed, bool coming);
+    void ClearPort();
     // The ships that call there and what turns there
     OutpostLife m_outpostLife;
     double m_outpostLifeShift = 0.0; // a developer's, to see one come or go
@@ -3354,6 +3452,8 @@ private:
     std::vector<WorldEventMessage> m_siteEvents;
     // A hub's field the ship is going round the orbit to be over, to set down on once there (-1 none)
     int m_portToLand = -1;
+    // The coming in beside a dead station or ship, filmed once there is something there to see
+    bool m_arriveBeside = false;
     void LandAtPort(const Body& body, int region);
     int m_siteBuildIn = 0;
     // Over the site chosen, the shuttle waiting to take everybody down
@@ -3405,7 +3505,7 @@ private:
         float weight = 0.0f; // how much of it is heard now, eased
         float occlusion = 0.0f;
     };
-    static constexpr int kAmbienceLoops = 14;
+    static constexpr int kAmbienceLoops = 15;
     AmbienceLoop m_ambienceLoops[kAmbienceLoops] = {{"Ambience/room_tone", 0.3f},
                                        {"Ambience/vent", 0.14f},
                                        {"Weather/wind", 0.25f},
@@ -3419,7 +3519,8 @@ private:
                                        {"Weather/blizzard", 0.4f},
                                        {"Ambience/shore", 0.4f},
                                        {"Ambience/flood_lap", 0.5f},
-                                       {"Ambience/underwater", 0.5f}};
+                                       {"Ambience/underwater", 0.5f},
+                                       {"Player/suit_air", 0.16f}};
     // Where the listener is, measured a few times a second
     float m_zoneProbeAt = 0.0f;
     // How much of the weather outside reaches the ears

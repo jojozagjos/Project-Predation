@@ -1,6 +1,7 @@
 // The mission, as the game runs it
 
 #include "Game/World/ScreenHousing.h"
+#include "Game/MenuKit.h"
 #include "Game/PredationGame.h"
 #include "Game/PredationGameShared.h"
 
@@ -162,7 +163,7 @@ std::string Bearing(const glm::vec3& from, const glm::vec3& to)
 std::string FloorName(int floor, int ground)
 {
     const int up = floor - ground;
-    return up == 0 ? "on the ground floor" : up == 1 ? "one floor up" : up > 1 ? std::to_string(up) + " floors up" : up == -1 ? "in the basement" : std::to_string(-up) + " floors down";
+    return up == 0 ? "on the first floor" : up == 1 ? "one floor up" : up > 1 ? std::to_string(up) + " floors up" : up == -1 ? "in the basement" : std::to_string(-up) + " floors down";
 }
 
 } // namespace
@@ -2730,7 +2731,7 @@ std::vector<std::string> PredationGame::LandingBrief() const
 
 void PredationGame::DrawSubtitle()
 {
-    if (m_subtitleLeft <= 0.0f || m_subtitle.empty() || m_screen != Screen::Playing)
+    if (m_subtitleLeft <= 0.0f || m_subtitle.empty() || m_screen != Screen::Playing || !cv_subtitles.Get())
     {
         return;
     }
@@ -2744,7 +2745,10 @@ void PredationGame::DrawSubtitle()
     if (ImGui::Begin("##Subtitle", nullptr, kFlags))
     {
         ImGui::PushTextWrapPos(viewport->Size.x * 0.58f);
-        ImGui::TextColored({0.88f, 0.9f, 0.92f, 1.0f}, "%s", m_subtitle.c_str());
+        constexpr float kSizes[] = {17.0f, 22.0f, 28.0f};
+        ImGui::PushFont(Menu::Font(), kSizes[std::clamp(cv_subtitleSize.Get(), 0, 2)]);
+        ImGui::TextColored({0.9f, 0.92f, 0.94f, 1.0f}, "%s", m_subtitle.c_str());
+        ImGui::PopFont();
         ImGui::PopTextWrapPos();
     }
     ImGui::End();

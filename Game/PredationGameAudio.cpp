@@ -182,7 +182,7 @@ void PredationGame::LoadFootsteps(AudioEngine& audio)
 
 bool PredationGame::UnderOutpostRoof(const glm::vec3& at, float margin, bool open) const
 {
-    if (ShipMap::Aboard(at) || m_ship.InHangar(at))
+    if (ShipMap::Enclosed(at, margin) || m_ship.InHangar(at))
     {
         return true;
     }

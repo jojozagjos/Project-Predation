@@ -18,6 +18,7 @@ struct SuitConditions
     float radiation = 0.0f;
     bool storm = false;     // the cold is the storm's
     bool lava = false;      // the heat is the lava's
+    bool jets = false;      // its jets are on
 };
 
 struct SuitState

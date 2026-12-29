@@ -12,6 +12,8 @@ namespace Lettering
 {
 // Painted or cut. `height`: a capital's, in metres
 MeshData Mesh(const std::string& text, float height);
+// Cut out of plate `deep` thick, its back at nothing, read by somebody in front of it on its +z
+MeshData Raised(const std::string& text, float height, float deep);
 // In lamps, as a display shows them, of the same size
 MeshData Dots(const std::string& text, float height);
 // Into a picture, its top left corner there and its capitals so many pixels high

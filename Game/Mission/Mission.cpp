@@ -1,6 +1,7 @@
 #include "Game/Mission/Mission.h"
 #include "Game/Mission/SiteSystems.h"
 
+#include "Game/World/ShipAdrift.h"
 #include "Game/World/FacilityMap.h"
 
 #include <glm/geometric.hpp>
@@ -45,6 +46,12 @@ glm::vec3 Facing(float yaw)
 
 bool BreakerPanel(const FacilityLayout& building, glm::vec3& at, float& yaw)
 {
+    if (building.board.there)
+    {
+        yaw = building.board.yaw;
+        at = building.board.at + Facing(yaw) * (MissionSpec::kBreakerSize.z * 0.5f + 0.03f) + glm::vec3(0.0f, MissionSpec::kBreakerHeight, 0.0f);
+        return true;
+    }
     for (const FacilityLayout::Placed& thing : building.things)
     {
         if (thing.thing != FacilityLayout::Thing::Breaker)
@@ -74,6 +81,9 @@ MissionPlan::Kind MissionPlan::KindFor(uint32_t siteSeed, bool submerged)
     }
     case SitePlan::SiteKind::Signal: return other ? Kind::Revive : Kind::Signal;
     case SitePlan::SiteKind::Facility: return other ? Kind::Activate : Kind::Download;
+    case SitePlan::SiteKind::Hulk: return SitePlan::Dead(siteSeed) ? Kind::Restore : Kind::Download;
+    case SitePlan::SiteKind::Drifter:
+    case SitePlan::SiteKind::Freighter: return SitePlan::Dead(siteSeed) && other ? Kind::Restore : Kind::Download;
     case SitePlan::SiteKind::Wreck: break;
     }
     return Kind::Download;
@@ -456,13 +466,64 @@ void Trim(MissionPlan& plan, uint32_t seed, float budget)
     }
 }
 
+// Which of its board's breakers are out
+void TripBoard(MissionPlan& plan, uint32_t seed)
+{
+    Random board((static_cast<uint64_t>(seed) << 20) ^ 0xB0A2Dull);
+    const int tripped = 2 + static_cast<int>(board.Index(3));
+    while (std::popcount(static_cast<unsigned>(plan.boardTripped)) < tripped)
+    {
+        plan.boardTripped = static_cast<uint8_t>(plan.boardTripped | (1u << board.Index(static_cast<size_t>(MissionSpec::kBoardBreakers))));
+    }
+    if (board.Chance(0.5f))
+    {
+        int pick = static_cast<int>(board.Index(static_cast<size_t>(tripped)));
+        for (int b = 0; b < MissionSpec::kBoardBreakers; ++b)
+        {
+            if (((plan.boardTripped >> b) & 1u) != 0u && pick-- == 0)
+            {
+                plan.boardFault = b;
+            }
+        }
+    }
+}
+
+// Aboard a ship left drifting: a terminal on its stand in one of her rooms
+void PlaceAboard(MissionPlan& plan, const SitePlan& site, uint32_t seed)
+{
+    const AdriftPlan& ship = *site.hull.ship;
+    Random random((static_cast<uint64_t>(seed) << 20) ^ 0xD21F7ull);
+    plan.kind = MissionPlan::KindFor(site.seed);
+    plan.building = 0;
+    plan.room = -1;
+    plan.floor = 0;
+    plan.stand = true;
+    plan.terminalYaw = ship.deskYaw;
+    plan.terminal = site.hull.at + ship.desk + glm::vec3(0.0f, MissionSpec::kStandHeight + MissionSpec::kTerminalSize.y * 0.5f, 0.0f);
+    plan.driveAt = plan.terminal + Facing(plan.terminalYaw) * (MissionSpec::kTerminalSize.z * 0.5f + MissionSpec::kDriveOut) - glm::vec3(0.0f, MissionSpec::kSlotDrop, 0.0f);
+    plan.circuits = {site.buildings.front().lamps.front().circuit};
+    plan.mapGiven = true;
+    plan.downloadSeconds = plan.kind == MissionPlan::Kind::Restore ? random.Range(20.0f, 32.0f) : random.Range(35.0f, 60.0f);
+    plan.powerOut = SitePlan::Dead(site.seed) && site.buildings.front().board.there;
+    if (plan.powerOut)
+    {
+        TripBoard(plan, seed);
+    }
+}
+
 } // namespace
 
 MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float budget)
 {
     MissionPlan plan;
     plan.seed = seed;
+    plan.hull = site.InSpace();
     Random random((static_cast<uint64_t>(seed) << 20) ^ 0xDA7A5EEDull);
+    if (site.hull.ship != nullptr)
+    {
+        PlaceAboard(plan, site, seed);
+        return plan;
+    }
 
     // A signal site's mission is a signal
     if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Signal)
@@ -558,8 +619,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     std::vector<Candidate> candidates;
     const SiteSystems systems = SiteSystems::Survey(site);
     // Something to be got running
-    const bool running = SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Station ||
-                         (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Facility && KindFor(site.seed, site.submerged) == Kind::Activate);
+    const bool running = AtConsole(KindFor(site.seed, site.submerged));
     const auto couldRun = [&](int b)
     {
         const FacilityLayout& building = site.buildings[static_cast<size_t>(b)];
@@ -715,6 +775,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
             // On the floor found there
             const float floor = cave.FloorUnder(glm::vec3(deepest->x, deepest->y - deepest->w * 0.45f, deepest->z));
             plan.cave = 0;
+            plan.stand = true;
             plan.building = cave.building;
             plan.room = -1;
             plan.floor = 0;
@@ -739,7 +800,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
         }
     }
     // A station's on the ground
-    if (SitePlan::KindOf(site.seed) == SitePlan::SiteKind::Station && plan.cave < 0)
+    if (KindFor(site.seed, site.submerged) == Kind::Restore && plan.cave < 0)
     {
         plan.kind = Kind::Restore;
         plan.powerOut = BreakerPanel(building, panel, panelYaw);
@@ -751,6 +812,11 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
         plan.kind = Kind::Activate;
         plan.downloadSeconds = Random((static_cast<uint64_t>(seed) << 20) ^ 0xAC71ull).Range(22.0f, 34.0f);
     }
+    // Nothing in a dead hull runs till its power is back
+    if (site.InSpace())
+    {
+        plan.powerOut = SitePlan::Dead(site.seed) && BreakerPanel(building, panel, panelYaw);
+    }
     // Only a data terminal is secured
     if (plan.AtConsole())
     {
@@ -759,7 +825,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
         plan.clueYaw = 0.0f;
     }
     // Its feed cut too, about four times in ten where the power is out
-    if (plan.powerOut && plan.cave < 0 && !site.buildings[static_cast<size_t>(plan.building)].HasMoonPool())
+    if (plan.powerOut && plan.cave < 0 && !site.InSpace() && !site.buildings[static_cast<size_t>(plan.building)].HasMoonPool())
     {
         Random feed((static_cast<uint64_t>(seed) << 20) ^ 0xFEEDull);
         const FacilityLayout& fed = site.buildings[static_cast<size_t>(plan.building)];
@@ -808,23 +874,7 @@ MissionPlan MissionPlan::Generate(const SitePlan& site, uint32_t seed, float bud
     // The board, where the power is out
     if (plan.powerOut)
     {
-        Random board((static_cast<uint64_t>(seed) << 20) ^ 0xB0A2Dull);
-        const int tripped = 2 + static_cast<int>(board.Index(3));
-        while (std::popcount(static_cast<unsigned>(plan.boardTripped)) < tripped)
-        {
-            plan.boardTripped = static_cast<uint8_t>(plan.boardTripped | (1u << board.Index(static_cast<size_t>(MissionSpec::kBoardBreakers))));
-        }
-        if (board.Chance(0.5f))
-        {
-            int pick = static_cast<int>(board.Index(static_cast<size_t>(tripped)));
-            for (int b = 0; b < MissionSpec::kBoardBreakers; ++b)
-            {
-                if (((plan.boardTripped >> b) & 1u) != 0u && pick-- == 0)
-                {
-                    plan.boardFault = b;
-                }
-            }
-        }
+        TripBoard(plan, seed);
     }
     PlaceInRack(plan, site, seed);
     PlacePlantChain(plan, site, seed);

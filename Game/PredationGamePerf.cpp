@@ -86,7 +86,7 @@ void PredationGame::UpdatePerfReport()
                                     : id >= Renderer::kViewOcclusionFirst && id < Renderer::kViewPost          ? "occlusion"
                                     : id == Renderer::kViewPost                                                ? "finish"
                                     : id >= Renderer::kViewLampShadowFirst && id < Renderer::kViewOffscreenFirst ? "lamp shadows"
-                                    : id == Renderer::kViewStorm || id == Renderer::kViewStorm + 1             ? "clouds, storm"
+                                    : id == Renderer::kViewStorm || id == Renderer::kViewStormSmooth || id == Renderer::kViewStorm + 1             ? "clouds, storm"
                                     : id == Renderer::kViewSolid                                               ? "solid copy"
                                     : id == Renderer::kViewResolve                                             ? "air and light over it"
                                     : id == Renderer::kViewResolve + 1                                         ? "smoothing"

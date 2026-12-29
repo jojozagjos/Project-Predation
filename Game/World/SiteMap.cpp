@@ -967,6 +967,47 @@ void CaveCaches(const SitePlan::Cave& cave, const CaveWorks& works, WorldObjects
     }
 }
 
+// What is left at a yard out at a valley's end: a crate of rounds and a few things by it, where the ground is clear
+void YardCache(PhysicsWorld& physics, const SitePlan::Yard& yard, const OutpostAreas::Size& size, float ground, WorldObjects::Placements& placements)
+{
+    const float yaw = glm::radians(yard.yaw);
+    const glm::vec2 in{std::sin(yaw), std::cos(yaw)};
+    const glm::vec2 across{in.y, -in.x};
+    const auto at = [&](const glm::vec2& p) { return glm::vec3(yard.at.x, ground, yard.at.y) + glm::vec3(across.x * p.x + in.x * p.y, 0.0f, across.y * p.x + in.y * p.y); };
+    const auto clear = [&](const glm::vec2& p)
+    {
+        for (int k = 0; k < 9; ++k)
+        {
+            const glm::vec3 from = at(p + glm::vec2(static_cast<float>(k % 3 - 1), static_cast<float>(k / 3 - 1)) * 0.75f) + glm::vec3(0.0f, 2.4f, 0.0f);
+            const RayHit hit = physics.RayCastStatic(from, glm::vec3(0.0f, -1.0f, 0.0f), 4.0f);
+            if (!hit || std::abs(hit.position.y - ground) > 0.06f)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    uint32_t roll = Mix(yard.seed, 0xCAC4Eu);
+    for (int attempt = 0; attempt < 80; ++attempt)
+    {
+        roll = Mix(roll, static_cast<uint32_t>(attempt));
+        const glm::vec2 p{(static_cast<float>(roll & 0xFFFFu) / 65535.0f - 0.5f) * (size.wide - 4.0f), 2.0f + static_cast<float>(roll >> 16) / 65535.0f * (size.deep - 4.0f)};
+        if (!clear(p))
+        {
+            continue;
+        }
+        placements.ammoCrates.push_back({at(p), std::atan2(-in.x, -in.y)});
+        const int count = 3 + static_cast<int>(Mix(roll, 3u) % 2u);
+        for (int k = 0; k < count; ++k)
+        {
+            const uint32_t pick = Mix(roll, 10u + static_cast<uint32_t>(k)) % 100u;
+            const char* key = pick < 35 ? "battery" : pick < 65 ? "flare" : "medkit";
+            placements.items.push_back({key, 1, at(p + glm::vec2((static_cast<float>(k) - 1.5f) * 0.42f, -0.68f)) + glm::vec3(0.0f, 0.02f, 0.0f)});
+        }
+        return;
+    }
+}
+
 // The colour of the rock of a cave the site stands in, on this world
 glm::vec3 CavernRock(const SiteMap::Look& look)
 {
@@ -1364,7 +1405,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
     if (surface.indices.size() / 3 > kMostTriangles)
     {
         std::vector<uint32_t> kept;
-        surface = SimplifyMesh(surface, kMostTriangles, 0.05f, kept);
+        surface = LoadingAside([&] { return SimplifyMesh(surface, kMostTriangles, 0.05f, kept); });
     }
     // In blocks, each lit by the lamps near it
     {
@@ -1391,6 +1432,7 @@ void BuildCave(const SitePlan::Cave& cave, const SiteTerrain& terrain, const std
         }
         for (const auto& [key, block] : blocks)
         {
+            LoadingPulse();
             builder.AddMesh("site_cave", Transform{}, block, rock, true);
         }
     }
@@ -1669,10 +1711,28 @@ std::vector<TunnelLamp> BuildTunnel(const SitePlan& plan, const SitePlan::Tunnel
 }
 } // namespace
 
+glm::vec3 SiteMap::Look::Dust() const
+{
+    const float most = std::max({ground.r, ground.g, ground.b, 1.0e-3f});
+    const float green = glm::smoothstep(-0.02f, 0.05f, (ground.g - std::max(ground.r, ground.b)) / most);
+    return glm::mix(ground, glm::vec3(0.44f, 0.35f, 0.24f), green);
+}
+
 void SiteMap::Build(uint16_t seed, Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights)
 {
     const bool seabed = m_look.water == SiteTerrain::Water::Seabed;
-    const SitePlan plan = LoadingAside([seed, seabed] { return SitePlan::Generate(seed, seabed); });
+    const SitePlan plan = LoadingAside(
+        [seed, seabed]
+        {
+            SitePlan made = SitePlan::Generate(seed, seabed);
+            if (made.InSpace() && made.hull.ship == nullptr)
+            {
+                auto station = std::make_shared<StationPlan>(*made.hull.station);
+                station->Unstick();
+                made.hull.station = std::move(station);
+            }
+            return made;
+        });
     BuildFrom(plan, seed, false, scene, meshes, physics, lights);
 }
 
@@ -1691,6 +1751,11 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         previous = std::chrono::steady_clock::now();
     };
     m_plan = plan;
+    if (m_plan.InSpace())
+    {
+        BuildHull(seed, scene, meshes, physics, lights);
+        return;
+    }
     const bool caverned = m_plan.cavern.There();
     if (caverned)
     {
@@ -2011,6 +2076,10 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                           chosen.exitB, best, chosen.points.size() - 1, chosen.points.front().x, chosen.points.front().z);
         }
     }
+    if (m_look.water == SiteTerrain::Water::Island || submerged)
+    {
+        m_plan.ClearValleys();
+    }
     m_standing.clear();
     if (!groundOnly && !submerged)
     {
@@ -2207,45 +2276,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     for (size_t b = 0; b < drawings.size(); ++b)
     {
         const std::shared_ptr<FacilityMap::Prepared> prepared = LoadingAwait(drawings[b].prepared);
-        auto building = std::make_unique<FacilityMap>();
-        building->SetEarth(earth);
-        building->Build(std::move(drawings[b].layout), Mix(seed, static_cast<uint32_t>(b) + 1u), scene, meshes, physics, lights,
-                        "site" + std::to_string(b) + "_", ground, prepared);
-        const size_t doorsBefore = m_placements.doors.size();
-        Append(m_placements, building->Placements());
-        m_mirrors.insert(m_mirrors.end(), building->Mirrors().begin(), building->Mirrors().end());
-        // Its airlocks
-        for (const FacilityMap::Blueprint::Vestibule& room : building->Vestibules())
-        {
-            Lockout lockout;
-            lockout.min = room.min;
-            lockout.max = room.max;
-            lockout.inner = doorsBefore + room.inner;
-            lockout.outer = doorsBefore + room.outer;
-            lockout.inward = room.inward;
-            m_airlocks.push_back(lockout);
-            if (m_terrain.Submerged())
-            {
-                m_lockouts.push_back(lockout);
-            }
-        }
-        for (const FacilityLayout::Exit& exit : m_plan.buildings[b].exits)
-        {
-            const glm::vec3 at = FacilityMap::ExitOutside(m_plan.buildings[b], exit, 2.0f);
-            PRED_LOG_INFO(Gameplay, "Site building {} ({:.0f} {:.0f} to {:.0f} {:.0f}, {} floors): a way in at {:.1f} {:.1f} {:.1f}, facing {}", b,
-                          m_plan.buildings[b].origin.x, m_plan.buildings[b].origin.z, m_plan.buildings[b].origin.x + m_plan.buildings[b].width * FacilityLayout::kCell,
-                          m_plan.buildings[b].origin.z + m_plan.buildings[b].depth * FacilityLayout::kCell, m_plan.buildings[b].floors, at.x, at.y, at.z,
-                          exit.side == 0 ? "west" : exit.side == 1 ? "east" : exit.side == 2 ? "north" : "south");
-        }
-        m_ladders.insert(m_ladders.end(), building->Ladders().begin(), building->Ladders().end());
-        m_seats.insert(m_seats.end(), building->Seats().begin(), building->Seats().end());
-        for (FacilityMap::Lift shaft : building->Lifts())
-        {
-            shaft.building = static_cast<int>(b);
-            shaft.lamp = AddLiftLamp(shaft, lights);
-            m_lifts.push_back(shaft);
-        }
-        m_buildings.push_back(std::move(building));
+        AddBuilding(b, std::move(drawings[b].layout), earth, prepared, ground, scene, meshes, physics, lights);
     }
 
     ++m_seatsMade;
@@ -3465,6 +3496,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         Material basalt = Surfaces::Apply(Material::Diffuse(m_look.rock * 0.55f, 0.9f), "basalt", 3.0f, 0.3f, true);
         // Bark, painted on each trunk's vertices
         Material wood = Surfaces::Apply(Material::Diffuse({0.75f, 0.7f, 0.65f}, 0.9f), "soil_cliff", 1.2f, 0.25f);
+        wood.bends = true;
         Material leaves = Material::Diffuse(glm::vec3(1.0f), 0.7f);
         leaves.baseColorTexture = Surfaces::FoliageAtlas();
         leaves.cutout = true;
@@ -3516,6 +3548,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             const size_t which = static_cast<size_t>(item.kind) * SiteScatter::kVariants + static_cast<size_t>(item.variant);
             const glm::quat turn = glm::angleAxis(item.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(item.tip, glm::vec3(1.0f, 0.0f, 0.0f));
             ready.placed = shapes[which];
+            SiteScatter::Bends(ready.placed, item.kind, item.scale.y);
             for (MeshVertex& vertex : ready.placed.vertices)
             {
                 vertex.position = turn * (vertex.position * item.scale);
@@ -3528,6 +3561,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 }
             }
             ready.leafy = foliage[which];
+            SiteScatter::Bends(ready.leafy, item.kind, item.scale.y);
             for (MeshVertex& vertex : ready.leafy.vertices)
             {
                 vertex.position = turn * (vertex.position * item.scale);
@@ -3786,6 +3820,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                     MeshData crown = SiteScatter::Leaves(SiteScatter::Kind::Tree, variant, landmark.seed, growth);
                     for (MeshData* part : {&trunk, &crown})
                     {
+                        SiteScatter::Bends(*part, SiteScatter::Kind::Tree, landmark.size);
                         for (MeshVertex& vertex : part->vertices)
                         {
                             vertex.position = turn * (vertex.position * scale);
@@ -4402,18 +4437,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     if (!groundOnly)
     {
         m_shuttle.Build(scene, meshes, &physics, Vehicles::Load("shuttle"), ShuttleHome(), ground, "site_shuttle_");
-        m_shuttleLamp = -1;
-        CinePose cabinLamp;
-        if (lights != nullptr && m_shuttle.Socket("lamp", cabinLamp))
-        {
-            const int lamp = ShipSpec::AddShuttleLamp(*lights, cabinLamp.position);
-            lights->Place(scene, lamp, cabinLamp.position, glm::vec3(0.0f, -1.0f, 0.0f));
-            glm::vec3 low;
-            glm::vec3 high;
-            ShipSpec::ShuttleCabinBounds(cabinLamp, low, high);
-            lights->Bound(lamp, low, high);
-            m_shuttleLamp = lamp;
-        }
+        PlaceShuttleLamp(scene, lights);
     }
 
     mark("shuttle");
@@ -4617,6 +4641,7 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         m_entities.push_back(m_windsock);
     }
     // Fences over the land, each bay sloped with the ground it crosses
+    constexpr float kFenceFittingsSeen = 60.0f;
     for (const SitePlan::Fence& fence : m_plan.fences)
     {
         const float tall = fence.kind == "fence_low_" ? 1.2f : fence.kind == "fence_mid_" ? 2.2f : 3.0f;
@@ -4656,8 +4681,13 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
                 post.scale.y = 1.0f + (tops[i] - stands[i]) / tall;
                 for (const PropKit::Part& part : PropKit::Find(fence.kind + "post"))
                 {
+                    const bool fittings = part.kind == FacilityMap::Piece::Kind::Steel || part.kind == FacilityMap::Piece::Kind::DarkSteel;
+                    builder.SetDrawDistance(fittings ? kFenceFittingsSeen : 0.0f);
+                    builder.SetShadows(!fittings);
                     builder.AddMesh("site_fence_post", post, part.mesh, FacilityMap::PartMaterial(part.kind), false);
                 }
+                builder.SetDrawDistance(0.0f);
+                builder.SetShadows(true);
             }
             if (ends || steep(i))
             {
@@ -4666,18 +4696,29 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
             const float length = glm::distance(line[i], line[i + 1]);
             const float rise = tops[i + 1] - tops[i];
             where.position.y = m_plan.origin.y + tops[i];
-            for (const PropKit::Part& part : PropKit::Find(fence.kind + "panel"))
+            const auto laid = [&](MeshData mesh)
             {
-                MeshData mesh = part.mesh;
                 for (MeshVertex& vertex : mesh.vertices)
                 {
                     const float along = vertex.position.x / 2.5f;
                     vertex.position.y += along * rise + 0.03f;
                     vertex.position.x = along * length;
                 }
-                builder.SetShadows(part.kind != FacilityMap::Piece::Kind::Glass);
-                builder.AddMesh("site_fence_panel", where, mesh, FacilityMap::PartMaterial(part.kind), false);
+                return mesh;
+            };
+            builder.SetShade(MapBuilder::Shade::Fine);
+            for (const PropKit::Part& part : PropKit::Find(fence.kind + "panel"))
+            {
+                const bool fittings = part.kind == FacilityMap::Piece::Kind::Steel || part.kind == FacilityMap::Piece::Kind::DarkSteel;
+                builder.SetDrawDistance(fittings ? kFenceFittingsSeen : 0.0f);
+                builder.SetShadows(!fittings && part.kind != FacilityMap::Piece::Kind::Glass);
+                builder.AddMesh("site_fence_panel", where, laid(part.mesh), FacilityMap::PartMaterial(part.kind), false);
             }
+            builder.SetDrawDistance(0.0f);
+            builder.SetShadows(true);
+            builder.SetShade(MapBuilder::Shade::Coarse);
+            builder.AddMesh("site_fence_shade", where, laid(PropKit::FenceShade(fence.kind + "panel")), Material::Diffuse(glm::vec3(0.5f), 1.0f), false);
+            builder.SetShade(MapBuilder::Shade::All);
             builder.SetShadows(true);
             Transform solid;
             solid.position = glm::vec3((line[i].x + line[i + 1].x) * 0.5f, m_plan.origin.y + (tops[i] + tops[i + 1]) * 0.5f + tall * 0.5f, (line[i].y + line[i + 1].y) * 0.5f);
@@ -4692,13 +4733,18 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
         const std::shared_ptr<Outpost::Layout> made = LoadingAside([kind, place] { return OutpostAreas::Alone(kind, place.seed, place.yaw); });
         const CinePose home{glm::vec3(place.at.x, m_plan.origin.y, place.at.y), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
         auto yard = std::make_unique<Yard>();
+        const std::string tag = m_tag + "_yard" + std::to_string(m_yards.size()); // each its own: meshes are kept by name
         yard->solid.SetMerged(true);
         yard->dressing.SetMerged(true);
-        yard->solid.Build(scene, meshes, &physics, std::make_shared<ModelAsset>(std::move(made->solid)), home, ground, m_tag + "_yard_");
+        yard->solid.Build(scene, meshes, &physics, std::make_shared<ModelAsset>(std::move(made->solid)), home, ground, tag + "_");
         yard->solid.SetLevel(scene);
-        yard->dressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(made->dressing)), home, 0, m_tag + "_yard_dressing_");
+        yard->dressing.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(made->dressing)), home, 0, tag + "_dressing_");
         yard->things.Build(scene, meshes, &physics, made->props, glm::vec3(0.2f, 0.29f, 0.12f), Outpost::Trees::None, home.position, ground);
         m_yards.push_back(std::move(yard));
+        if (place.valley)
+        {
+            YardCache(physics, place, OutpostAreas::SizeOf(kind), m_plan.origin.y + OutpostAreas::kAloneTop, m_placements);
+        }
         PRED_LOG_INFO(Gameplay, "Site yard {} at {:.0f} {:.0f}, turned {:.0f}", OutpostAreas::NameOf(kind), place.at.x, place.at.y, place.yaw);
         LoadingRest();
     }
@@ -4842,6 +4888,66 @@ void SiteMap::BuildFrom(const SitePlan& plan, uint16_t seed, bool groundOnly, Sc
     PRED_LOG_INFO(Gameplay, "Site {} made, in ms:{}", seed, timings);
 }
 
+void SiteMap::AddBuilding(size_t b, FacilityLayout layout, const Material& earth, const std::shared_ptr<FacilityMap::Prepared>& prepared, uint32_t ground, Scene& scene, MeshLibrary& meshes,
+                          PhysicsWorld& physics, LevelLights* lights)
+{
+    auto building = std::make_unique<FacilityMap>();
+    building->SetEarth(earth);
+    building->Build(std::move(layout), Mix(m_seed, static_cast<uint32_t>(b) + 1u), scene, meshes, physics, lights,
+                    "site" + std::to_string(b) + "_", ground, prepared);
+    const size_t doorsBefore = m_placements.doors.size();
+    Append(m_placements, building->Placements());
+    m_mirrors.insert(m_mirrors.end(), building->Mirrors().begin(), building->Mirrors().end());
+    // Its airlocks
+    for (const FacilityMap::Blueprint::Vestibule& room : building->Vestibules())
+    {
+        Lockout lockout;
+        lockout.min = room.min;
+        lockout.max = room.max;
+        lockout.inner = doorsBefore + room.inner;
+        lockout.outer = doorsBefore + room.outer;
+        lockout.inward = room.inward;
+        m_airlocks.push_back(lockout);
+        if (m_terrain.Submerged())
+        {
+            m_lockouts.push_back(lockout);
+        }
+    }
+    for (const FacilityLayout::Exit& exit : m_plan.buildings[b].exits)
+    {
+        const glm::vec3 at = FacilityMap::ExitOutside(m_plan.buildings[b], exit, 2.0f);
+        PRED_LOG_INFO(Gameplay, "Site building {} ({:.0f} {:.0f} to {:.0f} {:.0f}, {} floors): a way in at {:.1f} {:.1f} {:.1f}, facing {}", b,
+                      m_plan.buildings[b].origin.x, m_plan.buildings[b].origin.z, m_plan.buildings[b].origin.x + m_plan.buildings[b].width * FacilityLayout::kCell,
+                      m_plan.buildings[b].origin.z + m_plan.buildings[b].depth * FacilityLayout::kCell, m_plan.buildings[b].floors, at.x, at.y, at.z,
+                      exit.side == 0 ? "west" : exit.side == 1 ? "east" : exit.side == 2 ? "north" : "south");
+    }
+    m_ladders.insert(m_ladders.end(), building->Ladders().begin(), building->Ladders().end());
+    m_seats.insert(m_seats.end(), building->Seats().begin(), building->Seats().end());
+    for (FacilityMap::Lift shaft : building->Lifts())
+    {
+        shaft.building = static_cast<int>(b);
+        shaft.lamp = AddLiftLamp(shaft, lights);
+        m_lifts.push_back(shaft);
+    }
+    m_buildings.push_back(std::move(building));
+}
+
+void SiteMap::PlaceShuttleLamp(Scene& scene, LevelLights* lights)
+{
+    m_shuttleLamp = -1;
+    CinePose cabinLamp;
+    if (lights != nullptr && m_shuttle.Socket("lamp", cabinLamp))
+    {
+        const int lamp = ShipSpec::AddShuttleLamp(*lights, cabinLamp.position);
+        lights->Place(scene, lamp, cabinLamp.position, glm::vec3(0.0f, -1.0f, 0.0f));
+        glm::vec3 low;
+        glm::vec3 high;
+        ShipSpec::ShuttleCabinBounds(cabinLamp, low, high);
+        lights->Bound(lamp, low, high);
+        m_shuttleLamp = lamp;
+    }
+}
+
 CinePose SiteMap::ShuttleHome() const
 {
     // Its nose away from the site
@@ -4906,6 +5012,16 @@ void SiteMap::FillOccludersOf(const std::vector<const FacilityMap*>& buildings, 
     {
         into.Add(best[i].second->min, best[i].second->max);
     }
+    for (const FacilityMap* building : buildings)
+    {
+        for (const FacilityMap::Glass& glass : building->Windows())
+        {
+            if (glm::dot(glass.centre - eye, ahead) > 0.0f)
+            {
+                into.Open(glass.centre - glass.size * 0.5f, glass.centre + glass.size * 0.5f);
+            }
+        }
+    }
 }
 
 void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
@@ -4919,6 +5035,9 @@ void SiteMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights)
     ClearBlades(scene);
     m_coverOff.clear();
     m_shuttle.Clear(scene, &physics);
+    m_hull.Clear(scene);
+    m_gate.Clear(scene);
+    m_adrift.Clear(scene, physics);
     m_shuttleLamp = -1;
     m_outlying.Clear(scene, &physics);
     m_outlyingDressing.Clear(scene, nullptr);
@@ -5003,6 +5122,8 @@ void SiteMap::Bounds(glm::vec3& min, glm::vec3& max) const
     constexpr float kRock = SiteTerrain::kMargin;
     min = m_plan.origin - glm::vec3(kRock, 20.0f, kRock);
     max = m_plan.origin + glm::vec3(m_plan.size + kRock, 150.0f, m_plan.size + kRock);
+    // Under it as much as over it, round a ship
+    min.y -= m_plan.hull.ship != nullptr ? 130.0f : 0.0f;
 }
 
 float SiteMap::InCavern(const glm::vec3& at) const
@@ -5089,6 +5210,13 @@ void SiteMap::PoseWindsock(Scene& scene, MeshLibrary& meshes, float angle, float
 
 glm::vec3 SiteMap::WithinRoam(const glm::vec3& at) const
 {
+    if (m_plan.hull.ship != nullptr)
+    {
+        constexpr float kRound = 45.0f;
+        const glm::vec3 low = glm::min(m_plan.hull.at + m_plan.hull.ship->low, m_plan.landing) - kRound;
+        const glm::vec3 high = glm::max(m_plan.hull.at + m_plan.hull.ship->high, m_plan.landing) + kRound;
+        return glm::clamp(at, low, high);
+    }
     // Back inside where anybody may go (SiteTerrain::PastRoam)
     glm::vec2 p{at.x, at.z};
     for (int step = 0; step < 4; ++step)

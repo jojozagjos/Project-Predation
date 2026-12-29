@@ -4,6 +4,7 @@
 #include "Game/World/FacilityLayout.h"
 #include "Game/World/SiteCavern.h"
 #include "Game/World/SitePads.h"
+#include "Game/World/Station.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -11,11 +12,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace pred
 {
+struct AdriftPlan;
+
 namespace SiteSpec
 {
 // The corner of the site's open ground
@@ -38,14 +42,26 @@ struct SitePlan
         Station,
         Survey,
         Wreck,
-        Signal
+        Signal,
+        Hulk,      // a space station nobody keeps
+        Drifter,   // a small ship adrift
+        Freighter  // a big one
     };
+    // Whether it hangs in space, with no ground under it
+    static bool InSpace(SiteKind kind) { return kind >= SiteKind::Hulk; }
+    bool InSpace() const { return InSpace(kind); }
     static uint16_t SeedFor(uint16_t seed, SiteKind kind);
     static SiteKind KindOf(uint32_t seed);
     // Which way a facility's or a signal's mission goes (MissionPlan::KindFor)
     static bool OtherWay(uint32_t seed);
     // Whether the site's mission is to get something running there
-    static bool RunsSomething(uint32_t seed) { return KindOf(seed) == SiteKind::Station || (KindOf(seed) == SiteKind::Facility && OtherWay(seed)); }
+    static bool RunsSomething(uint32_t seed)
+    {
+        const SiteKind kind = KindOf(seed);
+        return kind == SiteKind::Station || (kind == SiteKind::Facility && OtherWay(seed)) || (InSpace(kind) && Dead(seed));
+    }
+    // A place in space with nothing running: no light, no air and no weight till its power is back
+    static bool Dead(uint32_t seed);
 
     enum class FacilityType : uint8_t
     {
@@ -253,8 +269,12 @@ struct SitePlan
         float halfWidth = 20.0f;
         glm::vec2 end{0.0f};
         float bowl = 26.0f;
+        glm::vec2 way{0.0f};  // where a road out along it stops: its end, or the front of what is built there
+        bool built = false;   // a yard at its end
     };
     std::vector<Valley> valleys;
+    // Nothing built at the valleys' ends (an island's are under the sea)
+    void ClearValleys();
     // A windsock by the pad, where it stands
     glm::vec3 windsock{0.0f};
     std::vector<glm::vec4> keepLow;
@@ -287,6 +307,7 @@ struct SitePlan
         glm::vec2 at{0.0f};
         float yaw = 0.0f;
         uint32_t seed = 0;
+        bool valley = false; // at a valley's end, with something left there to find
     };
     std::vector<Yard> yards;
     // Fences across the land, a post at each point of the line
@@ -323,9 +344,30 @@ struct SitePlan
 
     // The cave it stands in, where it does
     SiteCavern cavern;
+    // A place in space, as it is seen from outside: its own frame's middle in the world, and which of its pieces stand round the rooms
+    struct Hull
+    {
+        std::shared_ptr<const StationPlan> station;
+        glm::vec3 at{0.0f};
+        std::vector<int> round;
+        // The hall the shuttle sets down in, in the world: its deck's corners, and its height over it
+        glm::vec3 dockLow{0.0f};
+        glm::vec3 dockHigh{0.0f};
+        // Where nothing has any weight, in the world: the low and high corners of its damaged rooms, or of all round a ship
+        std::vector<std::pair<glm::vec3, glm::vec3>> adrift;
+        // Rooms in those that have kept it, and those it comes back to with the power
+        std::vector<std::pair<glm::vec3, glm::vec3>> held;
+        std::vector<std::pair<glm::vec3, glm::vec3>> restored;
+        bool Adrift(const glm::vec3& point, bool back = false) const;
+        // A ship left drifting, her frame's middle at `at` (ShipAdrift), rather than a station
+        std::shared_ptr<const AdriftPlan> ship;
+    };
+    Hull hull;
     // `submerged`
     bool submerged = false;
     static SitePlan Generate(uint32_t seed, bool submerged = false);
+    // One in space
+    static SitePlan GenerateHull(uint32_t seed);
     // What Generate does to a plan on the sea's floor once it is made
     static void Submerge(SitePlan& plan);
     // On the sea's floor, how high every building stands on its legs over it
@@ -337,7 +379,7 @@ struct SitePlan
     // The same, of what of it stands above the ground only
     static bool StandingFootprint(const FacilityLayout& building, float margin, glm::vec2& min, glm::vec2& max);
     // Whether a point on the ground is on or within `margin` of what of a building stands above the ground
-    bool OnBuilding(glm::vec2 xz, float margin) const;
+    bool OnBuilding(glm::vec2 xz, float margin, bool buried = false) const;
     // Whether a point on the ground is under a building or on what is poured (levelled)
     bool InBuilding(glm::vec2 xz, float margin) const;
     // Whether a point is inside one

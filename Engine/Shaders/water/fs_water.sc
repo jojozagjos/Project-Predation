@@ -8,6 +8,9 @@ $input v_worldPos, v_texcoord0, v_wave, v_flow
 // Weather between it and the eye (fs_post_storm): xy = one pixel, z = 1 there is some
 SAMPLER2D(s_waterStorm, 0);
 uniform vec4 u_waterStorm;
+SAMPLER2D(s_waterLast, 1);
+#define LAST_PICTURE s_waterLast
+#include "post/last_mirror.sh"
 uniform vec4 u_waterEye;       // xyz = the eye, w = seconds (the waves' clock)
 uniform vec4 u_waterSky;
 uniform vec4 u_waterHorizon;
@@ -222,7 +225,7 @@ void main()
 	// (On top of the big waves' own lean, from vs_water.)
 	bool still = u_waterKind.w > 0.5;
 	vec2 slope = still ? (vec2(WaterNoise(v_worldPos.xz * 0.35 + vec2_splat(t * 0.03)), WaterNoise(v_worldPos.xz * 0.35 + vec2(5.2, 1.3) - vec2_splat(t * 0.025))) - vec2_splat(0.5)) * 0.012
-	                   : WaterSlope(here, t, u_waterHorizon.w, u_waterSky.w, waveArea) + v_wave.xy;
+	                   : WaterSlope(here, t, u_waterHorizon.w, u_waterSky.w, waveArea) + v_wave.xy * (1.0 - smoothstep(350.0, 1100.0, far));
 	if (flowing && !still)
 	{
 		slope = mix(slope, WaterSlope(here2, t, u_waterHorizon.w, u_waterSky.w, waveArea) + v_wave.xy, mixed);
@@ -235,9 +238,21 @@ void main()
 
 	// The sky in it, more of it the more glancing the look
 	float facing = max(dot(N, V), 0.0);
+	// Far off the waves are too small to draw, but still lean every way
+	float unseen = still || u_waterKind.x > 0.5 ? 0.0 : (0.07 + 0.012 * min(u_waterHorizon.w, 15.0)) * smoothstep(60.0, 900.0, far);
+	facing += unseen * (1.0 - facing);
 	float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
 	vec3 R = reflect(-V, N);
+	R = normalize(R + vec3(0.0, unseen * 1.5, 0.0));
 	vec3 sky = mix(u_waterHorizon.rgb, u_waterSky.rgb, pow(clamp(R.y, 0.0, 1.0), 0.45));
+	// The land, and what stands on it, given back
+	BRANCH if (u_wasEye.w > 0.5 && fresnel > 0.03 && far < 900.0 && (u_waterKind.x < 0.5 || u_waterKind.x > 1.5))
+	{
+		vec3 back = R;
+		back.y = max(back.y, 0.004);
+		vec4 mirrored = LastMirror(v_worldPos + vec3(0.0, 0.04, 0.0), normalize(back), mix(30.0, 260.0, smoothstep(5.0, 150.0, far)), 1.2, gl_FragCoord.xy);
+		sky = mix(sky, mirrored.rgb, mirrored.a * 0.92);
+	}
 	// A lightning flash
 	float flash = max(u_waterFogParams.z, 0.0);
 	sky += vec3(0.75, 0.8, 1.0) * flash * 1.5;
@@ -284,6 +299,14 @@ void main()
 	// The water itself
 	vec3 body = u_waterTint.rgb * (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.15 * max(L.y, 0.0));
 	body += u_waterTint.rgb * vec3(0.75, 0.8, 1.0) * flash * 0.6;
+	// Over a pale floor the light comes back up through the shallows, the red of it gone
+	bool sea = u_waterKind.x < 0.5 && !flowing && !still;
+	if (sea)
+	{
+		vec3 hue = u_waterTint.rgb / max(max(u_waterTint.r, max(u_waterTint.g, u_waterTint.b)), 1.0e-4);
+		float shoal = (1.0 - exp(-depth * 1.1)) * exp(-depth / max(u_waterTint.w * 0.8, 0.6));
+		body += hue * hue * vec3(0.8, 1.1, 0.9) * (u_waterAmbient.rgb * 0.5 + u_waterSunColor.rgb * u_waterSun.w * max(L.y, 0.0) * 0.5) * shoal * 0.3;
+	}
 	// The light falling on the surface itself from the lamps and the torch, for what lies on it
 	vec3 onTop = vec3_splat(0.0);
 	// The torch on it
@@ -411,7 +434,26 @@ void main()
 			shore = max(shore, ring * swirl);
 		}
 	}
-	float foam = max(shore * smoothstep(0.42, 0.68, broken + shore * 0.1) * 0.6, flecks);
+	// Lines of surf coming in over the shallows, each sharp ahead and trailing off behind
+	float surf = 0.0;
+	BRANCH if (sea && depth < 2.6 && u_waveParams.x > 0.5)
+	{
+		float high = 0.0;
+		for (int i = 0; i < 10; ++i)
+		{
+			high += float(i) < u_waveParams.x ? u_waves[i].w : 0.0;
+		}
+		float line_ = depth * 0.75 + t * 0.085 + (WaterNoise(v_worldPos.xz * 0.035) + WaterNoise(v_worldPos.xz * 0.11 + vec2_splat(5.1)) * 0.3) * 0.9 + (WaterNoise(v_worldPos.xz * 0.5 + vec2(0.0, t * 0.1)) - 0.5) * 0.14;
+		float s = fract(line_);
+		float which = floor(line_);
+		float sharp = max(fwidth(line_), 0.02);
+		float front = max(exp(-s * 7.0), smoothstep(1.0 - min(sharp * 1.5, 0.3), 1.0, s));
+		// Not all along the shore at once
+		float runs = smoothstep(0.38, 0.62, WaterNoise(v_worldPos.xz * 0.028 + vec2(which * 3.7, which * 1.9)));
+		float where = smoothstep(0.12, 0.4, depth) * (1.0 - smoothstep(1.1, 2.5, depth));
+		surf = front * runs * where * smoothstep(0.1, 0.9, high) * smoothstep(0.34, 0.78, front * (broken * 1.05 + 0.14)) * 0.9;
+	}
+	float foam = max(max(shore * smoothstep(0.42, 0.68, broken + shore * 0.1) * 0.6, flecks), surf);
 	colour = mix(colour, (u_waterAmbient.rgb + u_waterSunColor.rgb * u_waterSun.w * 0.3) * 0.8, foam);
 	alpha = max(alpha, foam * 0.8);
 	// White water behind something big (AddWake), spreading and breaking up as it settles

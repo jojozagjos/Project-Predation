@@ -7,6 +7,7 @@
 #include <stb_image_write.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <semaphore>
 #include <thread>
@@ -248,16 +249,21 @@ TextureHandle TextureLibrary::LoadSurface(const std::string& file, const std::st
         return TextureHandle{found->second};
     }
     // Made already on another thread (PrefetchSurface), or now
-    PreparedSurface prepared;
+    std::future<PreparedSurface> making;
     if (auto pending = m_pending.find(name); pending != m_pending.end())
     {
-        prepared = pending->second.get();
+        making = std::move(pending->second);
         m_pending.erase(pending);
     }
     else
     {
-        prepared = PrepareSurface(file, roughnessFile, packRoughness);
+        making = std::async(std::launch::async, [&] { return PrepareSurface(file, roughnessFile, packRoughness); });
     }
+    while (making.wait_for(std::chrono::milliseconds(3)) != std::future_status::ready)
+    {
+        LoadingPulse();
+    }
+    const PreparedSurface prepared = making.get();
     if (!prepared.ok)
     {
         PRED_LOG_WARN(Render, "Surface map '{}' could not be read from {}", name, file);

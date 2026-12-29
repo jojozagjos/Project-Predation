@@ -409,14 +409,14 @@ Shift ShiftOf(const Facts& facts, Draws& draw)
     const std::string other = facts.Any(draw);
     shift.troubles = {{"light flickering in " + some, "changed the tube, still doing it", "its the fitting. left it off"},
                       {some + " door wont shut", "planed the bottom, shuts now"},
-                      {"water down to " + std::to_string(facts.water) + "% in one day", "found it. tap left on in " + other},
+                      {"water down to " + std::to_string(facts.water) + "% in one day", "found it. faucet left on in " + other},
                       {"cant find the key for " + some, "it was in the door"},
                       {"freezing in " + some, "vent was stuck open"}};
-    shift.odd = {"round done, all ok", "round done", "radio check ok", "swept " + other + ", needed it", "knee bad, only did this floor", "who has the big torch", "nothing", "changed 2 air filters", "quiet"};
+    shift.odd = {"round done, all ok", "round done", "radio check ok", "swept " + other + ", needed it", "knee bad, only did this floor", "who has the big flashlight", "nothing", "changed 2 air filters", "quiet"};
     if (facts.outpost)
     {
         shift.troubles.push_back({"ship in early on pad " + std::to_string(draw.Between(1, 4)), "pad clear"});
-        shift.troubles.push_back({"fuel bowser has a flat", "tyre pumped up, wont last"});
+        shift.troubles.push_back({"fuel truck has a flat", "tire pumped up, wont last"});
         shift.odd.insert(shift.odd.end(), {"windsock ripped again", "2 yard lights out", "gate locked"});
     }
     const auto trouble = [&](std::initializer_list<Purpose> purposes, std::initializer_list<const char*> lines)
@@ -452,7 +452,7 @@ Shift ShiftOf(const Facts& facts, Draws& draw)
     }
     if (facts.lift)
     {
-        shift.troubles.push_back({"lift stuck at the bottom", "reset it", "stuck again, use the stairs"});
+        shift.troubles.push_back({"elevator stuck at the bottom", "reset it", "stuck again, use the stairs"});
     }
     draw.Shuffle(shift.troubles);
     draw.Shuffle(shift.odd);
@@ -532,7 +532,7 @@ void DailyChecks(Press& p, const Facts& facts, Draws& draw)
     }
     if (facts.lift)
     {
-        items.emplace_back("Lift", "ok");
+        items.emplace_back("Elevator", "ok");
     }
     items.emplace_back("Emergency lamps", "ok");
     items.emplace_back("Extinguishers", std::to_string(std::max<int>(2, static_cast<int>(facts.rooms.size()) / 3)));
@@ -556,7 +556,7 @@ void DailyChecks(Press& p, const Facts& facts, Draws& draw)
 
 Strings Goods(const Facts& facts)
 {
-    Strings goods{"air filters 300mm", "pump seals", "light tubes", "hose, 10m or longer", "gloves, large", "oil 5L", "torch batteries", "step ladder", "tape", "16A fuses", "rope", "torch bulbs", "bin bags"};
+    Strings goods{"air filters 300mm", "pump seals", "light tubes", "hose, 10m or longer", "gloves, large", "oil 5L", "flashlight batteries", "stepladder", "tape", "16A fuses", "rope", "flashlight bulbs", "trash bags"};
     if (facts.Has({Purpose::Lab, Purpose::WetLab}))
     {
         goods.insert(goods.end(), {"sample jars, small", "box of slides", "thin gloves"});
@@ -571,7 +571,7 @@ Strings Goods(const Facts& facts)
     }
     if (facts.Has({Purpose::Medbay}))
     {
-        goods.insert(goods.end(), {"plasters", "big dressings"});
+        goods.insert(goods.end(), {"band-aids", "big dressings"});
     }
     if (facts.Has({Purpose::Workshop}))
     {
@@ -669,7 +669,7 @@ void Procedure(Press& p, const Facts& facts, Draws& draw)
     if (facts.Has({Purpose::Lab, Purpose::WetLab}))
     {
         jobs.push_back({"LAB, " + facts.Where(draw, {Purpose::Lab, Purpose::WetLab}) + ": IF SOMETHING IS SPILT",
-                        {"Leave the room and shut the door.", "Put on gloves and a mask.", "Cover the spill with sand from the bin.", "Bag the sand and the gloves."},
+                        {"Leave the room and shut the door.", "Put on gloves and a mask.", "Cover the spill with sand from the bucket.", "Bag the sand and the gloves."},
                         "Do not wash anything down the sink."});
     }
     if (facts.Has({Purpose::Servers}))
@@ -681,13 +681,13 @@ void Procedure(Press& p, const Facts& facts, Draws& draw)
     if (facts.Has({Purpose::Kitchen}))
     {
         jobs.push_back({"KITCHEN, " + facts.Where(draw, {Purpose::Kitchen}) + ": LAST ONE OUT",
-                        {"Turn the rings and the oven off at the wall.", "Empty the bin.", "Cover what goes back in the fridge and write the day on it.", "Wipe the counters down.", "Put the lights out."},
+                        {"Turn the burners and the oven off at the wall.", "Empty the trash.", "Cover what goes back in the fridge and write the day on it.", "Wipe the counters down.", "Put the lights out."},
                         "Anything left without a label is thrown away."});
     }
     if (facts.lift)
     {
-        jobs.push_back({"LIFT: SOMEBODY STUCK",
-                        {"Switch the lift off at the landing.", "Wind the car level with the floor by hand.", "Open the landing door with the key."},
+        jobs.push_back({"ELEVATOR: SOMEBODY STUCK",
+                        {"Switch the elevator off at the landing.", "Wind the car level with the floor by hand.", "Open the landing door with the key."},
                         "Nobody climbs out between floors."});
     }
     const Job& job = draw.From(jobs);
@@ -791,12 +791,12 @@ void Note(Press& p, const Facts& facts, int which)
     {
         all = {{"lamp out", facts.Any(building)}, {"KEEP THIS", "DOOR SHUT"}, {"filters", "due friday"}, {"key is in", facts.Any(building)},
                {"meeting 14:00", facts.Where(building, {Purpose::Mess, Purpose::Office, Purpose::Lobby})}, {"use the", "other door"},
-               {"fuel " + std::to_string(facts.fuel) + "%", "ask again"}, {"bins out", "thursday"}, {"ring stores", "before 10"}, {"moved to", facts.Any(building)}, {"DO NOT", "TURN OFF"}};
+               {"fuel " + std::to_string(facts.fuel) + "%", "ask again"}, {"trash out", "thursday"}, {"call stores", "before 10"}, {"moved to", facts.Any(building)}, {"DO NOT", "TURN OFF"}};
     }
     if (facts.Has({Purpose::Kitchen, Purpose::Mess}))
     {
         all.push_back({"kettle", "broken"});
-        all.push_back({"bin day", "tuesday"});
+        all.push_back({"trash day", "tuesday"});
     }
     if (facts.Has({Purpose::Plant, Purpose::PumpRoom}))
     {
@@ -808,7 +808,7 @@ void Note(Press& p, const Facts& facts, int which)
     }
     if (facts.lift)
     {
-        all.push_back({"lift slow", "use stairs"});
+        all.push_back({"elevator slow", "use stairs"});
     }
     building.Shuffle(all);
     const Strings& lines = all[static_cast<size_t>(which) % all.size()];
@@ -1180,7 +1180,7 @@ void Evacuation(Press& p, const Facts& facts, int board)
     p.Write(Sans, 44.0f, foot, 16.0f, "You are here", kBlack);
     p.canvas.Stroke({160.0f, foot - 5.0f}, {186.0f, foot - 5.0f}, 4.0f, kGreen);
     p.Write(Sans, 196.0f, foot, 16.0f, floor == layout.ground ? "Way out" : "Way to the stairs", kBlack);
-    p.Write(Sans, 22.0f, foot + 26.0f, 16.0f, std::string("Leave by the nearest way out. ") + (facts.lift ? "Do not use the lift. " : "") + "Meet at the landing pad.", kBlack);
+    p.Write(Sans, 22.0f, foot + 26.0f, 16.0f, std::string("Leave by the nearest way out. ") + (facts.lift ? "Do not use the elevator. " : "") + "Meet at the landing pad.", kBlack);
 }
 
 // Screens
@@ -1248,7 +1248,7 @@ void Screen(Press& p, const Facts& facts, int which, Draws& draw)
         }
         if (facts.lift)
         {
-            what.push_back("Lift fault, reset");
+            what.push_back("Elevator fault, reset");
         }
         draw.Shuffle(what);
         for (int i = 0; i < 8; ++i)
@@ -1388,7 +1388,7 @@ void Overview(Press& p, const Facts& facts, Draws& draw)
                                                               {"POWER", std::to_string(draw.Between(60, 190)) + " kW"}, {"DOORS", std::to_string(layout.doors.size())}, {"ROOMS", std::to_string(layout.rooms.size())}};
     if (facts.lift)
     {
-        readings.emplace_back("LIFT", "READY");
+        readings.emplace_back("ELEVATOR", "READY");
     }
     if (facts.Has({Purpose::Plant, Purpose::PumpRoom}))
     {
@@ -1427,7 +1427,7 @@ void Whiteboard(Press& p, const Facts& facts, int which, Draws& draw)
         }
         if (facts.Has({Purpose::Washroom}))
         {
-            jobs.push_back("tap, " + facts.Where(draw, {Purpose::Washroom}));
+            jobs.push_back("faucet, " + facts.Where(draw, {Purpose::Washroom}));
         }
         if (facts.Has({Purpose::Lab, Purpose::WetLab}))
         {
@@ -1485,7 +1485,7 @@ void Whiteboard(Press& p, const Facts& facts, int which, Draws& draw)
         headed(44.0f, 66.0f, 46.0f, "THIS WEEK");
         list(44.0f, 140.0f, 7);
         // How the water goes round
-        const std::array<std::pair<glm::vec2, std::string>, 4> boxes{{{{610.0f, 150.0f}, "TANK"}, {{850.0f, 150.0f}, "PUMP"}, {{850.0f, 350.0f}, "FILTER"}, {{610.0f, 350.0f}, "TAPS"}}};
+        const std::array<std::pair<glm::vec2, std::string>, 4> boxes{{{{610.0f, 150.0f}, "TANK"}, {{850.0f, 150.0f}, "PUMP"}, {{850.0f, 350.0f}, "FILTER"}, {{610.0f, 350.0f}, "FAUCETS"}}};
         for (const auto& [mid, word] : boxes)
         {
             const glm::vec2 half{78.0f, 42.0f};

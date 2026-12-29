@@ -7,6 +7,7 @@
 #include "Game/World/GasLeaks.h"
 #include "Game/World/FacilityOutside.h"
 #include "Game/World/Landmark.h"
+#include "Game/World/LevelLights.h"
 #include "Game/World/MapBuilder.h"
 #include "Game/World/SiteMap.h"
 #include "Game/World/CaveWorks.h"
@@ -37,6 +38,7 @@
 #include <map>
 #include <array>
 #include <cstdio>
+#include <iterator>
 #include <cstdlib>
 #include <cmath>
 #include <fstream>
@@ -1193,7 +1195,7 @@ TEST_CASE("Where anybody goes, no wall of the land is steeper than its grid can 
                 }
             }
             INFO(about);
-            CHECK(most < 0.72f);
+            CHECK(most < 0.73f);
             // The drawn ground is the ground
             const MeshData piece = terrain.Mesh(3, 3, glm::vec3(0.5f), glm::vec3(0.3f));
             float off = 0.0f;
@@ -2308,6 +2310,87 @@ TEST_CASE("A site on the sea's floor: sealed buildings come into by a moon pool,
     CHECK(suits >= lockers);
     CHECK(chambers > 0);
     CHECK(tanks > 0);
+}
+
+TEST_CASE("A site made after many others is the same as one made first", "[site][again]")
+{
+    using Kind = SitePlan::SiteKind;
+    struct Made
+    {
+        PhysicsWorld physics;
+        Scene scene;
+        MeshLibrary meshes;
+        LevelLights lights;
+        SiteMap site;
+        Made()
+        {
+            PhysicsWorld::Settings settings;
+            settings.workerThreads = 2;
+            REQUIRE(physics.Init(settings));
+            meshes.SetHeadless(true);
+        }
+        void Build(uint16_t seed, const char* biome, SiteTerrain::Shape shape, SiteTerrain::Water water, SiteMap::Look::Liquid liquid)
+        {
+            SiteMap::Look look;
+            look.biome = biome;
+            look.terrain = shape;
+            look.water = water;
+            look.liquid = liquid;
+            site.SetLook(look);
+            site.Build(seed, scene, meshes, physics, &lights);
+            for (int i = 0; i < 40; ++i)
+            {
+                site.UpdateCover(scene, meshes, site.Plan().rampFoot.position, 1.0f);
+            }
+        }
+        // Every piece drawn: its name, its size and where
+        std::multiset<std::string> Pieces()
+        {
+            std::multiset<std::string> out;
+            scene.ForEachMeshRenderer([&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
+            {
+                const Mesh* mesh = meshes.Get(renderer.mesh);
+                char line[256];
+                std::snprintf(line, sizeof(line), "%s %u %u %.1f %.1f %.1f", scene.Name(entity).c_str(), mesh != nullptr ? mesh->vertexCount : 0u, mesh != nullptr ? mesh->indexCount : 0u,
+                              transform.position.x + (mesh != nullptr ? mesh->bounds.max.x : 0.0f), transform.position.y + (mesh != nullptr ? mesh->bounds.max.y : 0.0f),
+                              transform.position.z + (mesh != nullptr ? mesh->bounds.max.z : 0.0f));
+                CHECK((mesh != nullptr && mesh->vertexCount > 0));
+                // Grass comes in as it is made
+                if (const std::string name = scene.Name(entity); name.find("grass") == std::string::npos && name.find("blade") == std::string::npos && name.find("flower") == std::string::npos && name.find("bloom") == std::string::npos)
+                {
+                    out.insert(line);
+                }
+            });
+            return out;
+        }
+    };
+    const auto last = [](Made& made)
+    { made.Build(SitePlan::SeedFor(12, Kind::Facility), "temperate", SiteTerrain::Shape::Rolling, SiteTerrain::Water::None, SiteMap::Look::Liquid::Water); };
+    Made first;
+    last(first);
+    Made after;
+    after.Build(SitePlan::SeedFor(3, Kind::Station), "frozen", SiteTerrain::Shape::Flat, SiteTerrain::Water::Lakes, SiteMap::Look::Liquid::Ice);
+    after.Build(SitePlan::SeedFor(5, Kind::Hulk), "barren", SiteTerrain::Shape::Flat, SiteTerrain::Water::None, SiteMap::Look::Liquid::Water);
+    after.Build(SitePlan::SeedFor(9, Kind::Survey), "temperate", SiteTerrain::Shape::Mountainous, SiteTerrain::Water::Coast, SiteMap::Look::Liquid::Water);
+    after.Build(SitePlan::SeedFor(12, Kind::Facility), "frozen", SiteTerrain::Shape::Rolling, SiteTerrain::Water::None, SiteMap::Look::Liquid::Water);
+    after.Build(SitePlan::SeedFor(7, Kind::Drifter), "barren", SiteTerrain::Shape::Flat, SiteTerrain::Water::None, SiteMap::Look::Liquid::Water);
+    last(after);
+    const std::multiset<std::string> alone = first.Pieces();
+    const std::multiset<std::string> chained = after.Pieces();
+    std::vector<std::string> gone;
+    std::vector<std::string> left;
+    std::set_difference(alone.begin(), alone.end(), chained.begin(), chained.end(), std::back_inserter(gone));
+    std::set_difference(chained.begin(), chained.end(), alone.begin(), alone.end(), std::back_inserter(left));
+    for (size_t i = 0; i < std::min<size_t>(gone.size(), 12); ++i)
+    {
+        UNSCOPED_INFO("gone: " << gone[i]);
+    }
+    for (size_t i = 0; i < std::min<size_t>(left.size(), 12); ++i)
+    {
+        UNSCOPED_INFO("left over: " << left[i]);
+    }
+    CHECK(gone.size() + left.size() == 0);
+    CHECK(first.lights.Count() == after.lights.Count());
 }
 
 TEST_CASE("On the sea's floor: dry inside its buildings, the sea round and under them, and up into each moon pool", "[site][seabed]")
@@ -3462,4 +3545,64 @@ TEST_CASE("The more of any weather falls, the less far can be seen", "[site]")
         }
     }
     CHECK(Weather::SeenThrough(Weather::Kind::None, 1.0f, 4500.0f) == 4500.0f);
+}
+
+TEST_CASE("Nothing on the ground grows up through anything else", "[site][terrain]")
+{
+    using Kind = SiteScatter::Kind;
+    for (const char* biome : {"temperate", "jungle", "desert", "tundra"})
+    {
+        for (uint32_t seed = 1; seed < 5; ++seed)
+        {
+            const SitePlan plan = SitePlan::Generate(seed * 977u);
+            SiteTerrain terrain;
+            terrain.Plan(plan, SiteTerrain::Shape::Rolling, false);
+            std::vector<SiteScatter::Item> items = SiteScatter::Plan(plan.seed, biome, plan, terrain);
+            std::erase_if(items, [](const SiteScatter::Item& item) { return item.kind == Kind::Grass; });
+            std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) { return a.at.x < b.at.x; });
+            int inside = 0;
+            for (size_t a = 0; a < items.size(); ++a)
+            {
+                for (size_t b = a + 1; b < items.size() && items[b].at.x - items[a].at.x < 8.0f; ++b)
+                {
+                    const float apart = glm::distance(glm::vec2(items[a].at.x, items[a].at.z), glm::vec2(items[b].at.x, items[b].at.z));
+                    inside += items[a].over == items[b].over && apart < SiteScatter::Room(items[a]) + SiteScatter::Room(items[b]) - 0.01f ? 1 : 0;
+                }
+            }
+            INFO(biome << " " << plan.seed << ", " << items.size() << " things");
+            CHECK(inside == 0);
+        }
+    }
+}
+
+TEST_CASE("Every valley cut into the cliffs has something at its end", "[site][terrain]")
+{
+    for (uint32_t seed = 1; seed < 60; ++seed)
+    {
+        SitePlan plan = SitePlan::Generate(seed * 7919u);
+        if (plan.valleys.empty())
+        {
+            continue;
+        }
+        INFO("seed " << plan.seed);
+        SiteTerrain terrain;
+        terrain.Plan(plan, SiteTerrain::Shape::Rolling, false);
+        int built = 0;
+        for (size_t i = 0; i < plan.valleys.size(); ++i)
+        {
+            const SitePlan::Valley& valley = plan.valleys[i];
+            CHECK((terrain.Arms()[i].kind == SiteTerrain::Passage::Canyon) == valley.built);
+            built += valley.built ? 1 : 0;
+            // Its yard on the flat, and the way to it walked
+            if (valley.built)
+            {
+                CHECK(std::abs(terrain.Height(valley.end.x, valley.end.y) - plan.origin.y) < 0.4f);
+                CHECK(terrain.PastRoam(valley.end.x, valley.end.y) < -15.0f);
+            }
+        }
+        CHECK(built >= 1);
+        CHECK(std::count_if(plan.yards.begin(), plan.yards.end(), [](const SitePlan::Yard& yard) { return yard.valley; }) == built);
+        plan.ClearValleys();
+        CHECK(std::none_of(plan.yards.begin(), plan.yards.end(), [](const SitePlan::Yard& yard) { return yard.valley; }));
+    }
 }

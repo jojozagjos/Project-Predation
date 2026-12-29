@@ -25,6 +25,25 @@ constexpr float kStreamLeadMost = 0.22f;
 constexpr float kReserve = 0.045f;
 constexpr float kReserveMost = 0.12f;
 
+// How much of a loop is faded into its start where the two do not meet
+size_t LoopFade(const SoundData& data)
+{
+    const std::vector<float>& samples = data.samples;
+    const size_t n = samples.size();
+    const size_t fade = std::min(static_cast<size_t>(data.sampleRate / 20), n / 4);
+    if (fade < 64)
+    {
+        return 0;
+    }
+    float step = 0.0f;
+    for (size_t i = n - fade; i + 1 < n; ++i)
+    {
+        step += std::abs(samples[i + 1] - samples[i]);
+    }
+    step /= static_cast<float>(fade);
+    return std::abs(samples[0] - samples[n - 1]) > step * 3.0f + 0.0005f ? fade : 0;
+}
+
 } // namespace
 
 AudioEngine::Hold::Hold(const AudioEngine& engine) : m_engine(engine)
@@ -58,6 +77,7 @@ bool AudioEngine::Init(const Settings& settings)
     Shutdown();
     m_settings = settings;
     BuildReverb();
+    ResetLimiter();
     m_settings.sampleRate = std::clamp(settings.sampleRate, 8000, 192000);
     m_settings.maxVoices = std::clamp(settings.maxVoices, 1, 256);
 
@@ -151,6 +171,7 @@ SoundId AudioEngine::Add(const std::string& name, SoundData data)
     const auto existing = m_byName.find(name);
     if (existing != m_byName.end())
     {
+        m_loopFades[existing->second] = LoopFade(data);
         m_sounds[existing->second] = std::move(data);
         return existing->second;
     }
@@ -159,6 +180,7 @@ SoundId AudioEngine::Add(const std::string& name, SoundData data)
         return kInvalidSound;
     }
     const auto id = static_cast<SoundId>(m_sounds.size());
+    m_loopFades.push_back(LoopFade(data));
     m_sounds.push_back(std::move(data));
     m_byName.emplace(name, id);
     return id;
@@ -311,7 +333,7 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
         return kInvalidVoice;
     }
 
-    if (static_cast<int>(m_voices.size()) >= m_settings.maxVoices)
+    if (std::count_if(m_voices.begin(), m_voices.end(), [](const Voice& voice) { return voice.id != kInvalidVoice; }) >= m_settings.maxVoices)
     {
         // Everything is busy
         auto quietest = m_voices.end();
@@ -321,7 +343,7 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
             const float distance = it->positioned ? glm::distance(it->position, m_listenerPosition)
                                                   : 0.0f;
             const float loudness = it->gain / std::max(distance, 0.1f);
-            if (!it->loop && loudness < worst)
+            if (!it->loop && it->id != kInvalidVoice && loudness < worst)
             {
                 worst = loudness;
                 quietest = it;
@@ -331,7 +353,9 @@ VoiceId AudioEngine::Play(const PlayDesc& desc)
         {
             return kInvalidVoice;
         }
-        m_voices.erase(quietest);
+        // Nobody's now, and faded out
+        quietest->id = kInvalidVoice;
+        quietest->stopping = true;
         ++m_stats.stolen;
     }
 
@@ -444,9 +468,7 @@ void AudioEngine::CloseStream(StreamId stream)
 void AudioEngine::Stop(VoiceId voice)
 {
     const Hold lock(*this);
-    const auto found = std::find_if(m_voices.begin(), m_voices.end(),
-                                    [&](const Voice& candidate) { return candidate.id == voice; });
-    if (found != m_voices.end())
+    if (Voice* found = FindVoice(voice))
     {
         found->stopping = true;
         found->loop = false;
@@ -534,9 +556,6 @@ void AudioEngine::SetWorldHeld(bool held)
     for (Voice& voice : m_voices)
     {
         voice.frozen = held && !voice.helmet;
-        // Faded back in from nothing when let go
-        voice.mixedLeft = 0.0f;
-        voice.mixedRight = 0.0f;
     }
 }
 
@@ -604,14 +623,55 @@ AudioEngine::Voice* AudioEngine::FindVoice(VoiceId id)
 {
     const auto found = std::find_if(m_voices.begin(), m_voices.end(),
                                     [&](const Voice& candidate) { return candidate.id == id; });
-    return found == m_voices.end() ? nullptr : &*found;
+    return id == kInvalidVoice || found == m_voices.end() ? nullptr : &*found;
 }
 
 const AudioEngine::Voice* AudioEngine::FindVoice(VoiceId id) const
 {
     const auto found = std::find_if(m_voices.begin(), m_voices.end(),
                                     [&](const Voice& candidate) { return candidate.id == id; });
-    return found == m_voices.end() ? nullptr : &*found;
+    return id == kInvalidVoice || found == m_voices.end() ? nullptr : &*found;
+}
+
+void AudioEngine::ResetLimiter()
+{
+    m_limitWaiting.fill(0.0f);
+    m_limitNeeds.fill(1.0f);
+    m_limitGains.fill(1.0f);
+    m_limitAt = m_limitNeedAt = 0;
+    m_limitHeld = 0;
+    m_limitEased = 1.0f;
+    m_limitSum = static_cast<double>(kLookAhead);
+}
+
+void AudioEngine::Limit(float* out, int frames)
+{
+    constexpr float kCeiling = 0.97f;
+    const float release = 1.0f - std::exp(-1.0f / (0.12f * static_cast<float>(m_settings.sampleRate)));
+    for (int frame = 0; frame < frames; ++frame)
+    {
+        float& left = out[frame * 2];
+        float& right = out[frame * 2 + 1];
+        const float inLeft = left * kHeadroom;
+        const float inRight = right * kHeadroom;
+        const float peak = std::max(std::abs(inLeft), std::abs(inRight));
+        const float need = peak > kCeiling ? kCeiling / peak : 1.0f;
+        m_stats.clipped += need < 1.0f ? 1 : 0;
+        m_limitNeeds[m_limitNeedAt] = need;
+        m_limitNeedAt = (m_limitNeedAt + 1) % m_limitNeeds.size();
+        m_limitHeld = need < 1.0f ? static_cast<int>(m_limitNeeds.size()) : std::max(m_limitHeld - 1, 0);
+        const float least = m_limitHeld > 0 ? *std::min_element(m_limitNeeds.begin(), m_limitNeeds.end()) : 1.0f;
+        m_limitEased = std::min(least, m_limitEased + (1.0f - m_limitEased) * release);
+        // Averaged over what waits, so it comes down as a slope
+        m_limitSum += static_cast<double>(m_limitEased) - static_cast<double>(m_limitGains[m_limitAt]);
+        m_limitGains[m_limitAt] = m_limitEased;
+        const float gain = static_cast<float>(m_limitSum / static_cast<double>(kLookAhead));
+        left = std::clamp(m_limitWaiting[m_limitAt * 2] * gain, -1.0f, 1.0f);
+        right = std::clamp(m_limitWaiting[m_limitAt * 2 + 1] * gain, -1.0f, 1.0f);
+        m_limitWaiting[m_limitAt * 2] = inLeft;
+        m_limitWaiting[m_limitAt * 2 + 1] = inRight;
+        m_limitAt = (m_limitAt + 1) % kLookAhead;
+    }
 }
 
 void AudioEngine::Mix(float* out, int frames)
@@ -634,7 +694,7 @@ void AudioEngine::MixLocked(float* out, int frames)
     std::fill(out, out + static_cast<size_t>(frames) * 2, 0.0f);
     m_send.assign(static_cast<size_t>(frames), 0.0f);
     m_submergedMixed += (m_submerged - m_submergedMixed) * (1.0f - std::exp(-static_cast<float>(frames) / (0.15f * static_cast<float>(m_settings.sampleRate))));
-    m_vacuumMixed += (m_vacuum - m_vacuumMixed) * (1.0f - std::exp(-static_cast<float>(frames) / (0.15f * static_cast<float>(m_settings.sampleRate))));
+    m_vacuumMixed += (m_vacuum - m_vacuumMixed) * (1.0f - std::exp(-static_cast<float>(frames) / (0.5f * static_cast<float>(m_settings.sampleRate))));
 
     for (size_t index = 0; index < m_voices.size();)
     {
@@ -647,8 +707,8 @@ void AudioEngine::MixLocked(float* out, int frames)
             m_voices.erase(m_voices.begin() + static_cast<ptrdiff_t>(index));
             continue;
         }
-        // Held still
-        if (voice.frozen)
+        // Held still, once it has faded out
+        if (voice.frozen && voice.mixedLeft <= 0.0f && voice.mixedRight <= 0.0f && voice.mixedSend <= 0.0f)
         {
             ++index;
             continue;
@@ -677,7 +737,7 @@ void AudioEngine::MixLocked(float* out, int frames)
             // Under water hardly placed at all
             const float pan = sideways * closeness * 0.85f * (1.0f - 0.7f * m_submergedMixed);
             const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
-            const float carried = voice.helmet ? 1.0f : 1.0f - m_vacuumMixed * glm::smoothstep(2.0f, 7.0f, distance);
+            const float carried = voice.helmet ? 1.0f : 1.0f - m_vacuumMixed * glm::smoothstep(1.2f, 5.0f, distance);
             left *= std::cos(angle) * falloff * carried;
             right *= std::sin(angle) * falloff * carried;
         }
@@ -694,6 +754,9 @@ void AudioEngine::MixLocked(float* out, int frames)
         const float muffle = std::max({voice.positioned ? std::min(voice.occlusionMixed, 1.0f) : 0.0f, world * m_submergedMixed * 0.96f, world * m_vacuumMixed * 0.95f});
         const float corner = 18000.0f * std::pow(700.0f / 18000.0f, muffle) * (1.0f - 0.75f * buried);
         const float smooth = std::exp(-2.0f * 3.14159265f * corner / static_cast<float>(m_settings.sampleRate));
+        // With no air only what is touched is heard, up through the suit: its low end
+        const float touched = world * m_vacuumMixed;
+        const float feltKeep = std::exp(-2.0f * 3.14159265f * 260.0f / static_cast<float>(m_settings.sampleRate));
         const float through = 1.0f - world * (1.0f - (1.0f - 0.3f * m_submergedMixed) * (1.0f - 0.35f * m_vacuumMixed));
         left *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
         right *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
@@ -708,7 +771,7 @@ void AudioEngine::MixLocked(float* out, int frames)
                                       : std::max(1.0f - (distance - voice.nearDistance) / (voice.farDistance - voice.nearDistance), 0.0f);
             send *= std::sqrt(falloff) * (1.0f - 0.3f * muffle) * (1.0f - world * m_vacuumMixed);
         }
-        if (voice.stopping)
+        if (voice.stopping || voice.frozen)
         {
             left = 0.0f;
             right = 0.0f;
@@ -719,17 +782,45 @@ void AudioEngine::MixLocked(float* out, int frames)
         {
             voice.mixedLeft = left;
             voice.mixedRight = right;
+            voice.mixedSend = send;
         }
         // A radio: a narrow band, clipped a little, a hiss under it, in the middle of the head
         const float rate48 = static_cast<float>(m_settings.sampleRate);
         const float radioEase = 1.0f - std::exp(-1.0f / (0.04f * rate48));
         const float radioHighKeep = std::exp(-2.0f * 3.14159265f * 380.0f / rate48);
         const float radioLowKeep = std::exp(-2.0f * 3.14159265f * 2900.0f / rate48);
-        const float radioGain = voice.stopping ? 0.0f : voice.gain * (m_muted ? 0.0f : m_masterGain * m_hush) * 0.62f;
+        const float radioGain = voice.stopping || voice.frozen ? 0.0f : voice.gain * (m_muted ? 0.0f : m_masterGain * m_hush) * 0.62f;
 
         bool finished = false;
         const double length =
             stream != nullptr ? 0.0 : static_cast<double>(sound->samples.size());
+        const size_t loopFade = stream == nullptr && voice.loop ? m_loopFades[voice.sound] : 0;
+        const double body = length - static_cast<double>(loopFade);
+        // Its samples, read on past its end as it goes round
+        const auto read = [&](size_t at)
+        {
+            const std::vector<float>& samples = sound->samples;
+            if (at < samples.size())
+            {
+                return samples[at];
+            }
+            return voice.loop ? samples[std::min(at - samples.size() + loopFade, samples.size() - 1)] : 0.0f;
+        };
+        const auto between = [&](double at)
+        {
+            const auto whole = static_cast<size_t>(at);
+            const float t = static_cast<float>(at - static_cast<double>(whole));
+            const float b = read(whole);
+            if (t < 1.0e-4f)
+            {
+                return b;
+            }
+            // A curve through the four round it
+            const float a = whole > 0 ? read(whole - 1) : b;
+            const float c = read(whole + 1);
+            const float d = read(whole + 2);
+            return b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
+        };
         // What waits eased to its lead: the far microphone's clock is not this one's
         double streamRate = rate;
         if (stream != nullptr && !voice.buffering && stream->open)
@@ -789,21 +880,20 @@ void AudioEngine::MixLocked(float* out, int frames)
                         finished = true;
                         break;
                     }
-                    voice.cursor = std::fmod(voice.cursor, length);
+                    voice.cursor = static_cast<double>(loopFade) + std::fmod(voice.cursor - length, body);
                 }
-
-                // Linear interpolation between the two nearest samples
-                const auto whole = static_cast<size_t>(voice.cursor);
-                const float fraction = static_cast<float>(voice.cursor - static_cast<double>(whole));
-                const float a = sound->samples[whole];
-                const float b = whole + 1 < sound->samples.size()
-                                    ? sound->samples[whole + 1]
-                                    : (voice.loop ? sound->samples[0] : 0.0f);
-                value = a + (b - a) * fraction;
+                value = between(voice.cursor);
+                if (loopFade > 0 && voice.cursor > body)
+                {
+                    const float t = static_cast<float>((voice.cursor - body) / static_cast<double>(loopFade));
+                    const float turn = t * 0.5f * 3.14159265f;
+                    value = value * std::cos(turn) + between(voice.cursor - body) * std::sin(turn);
+                }
             }
 
             voice.mixedLeft += std::clamp(left - voice.mixedLeft, -kGainStep, kGainStep);
             voice.mixedRight += std::clamp(right - voice.mixedRight, -kGainStep, kGainStep);
+            voice.mixedSend += std::clamp(send - voice.mixedSend, -kGainStep, kGainStep);
 
             voice.radioMixed += ((voice.radio ? 1.0f : 0.0f) - voice.radioMixed) * radioEase;
             float radioValue = 0.0f;
@@ -831,11 +921,13 @@ void AudioEngine::MixLocked(float* out, int frames)
             if (!voice.primed)
             {
                 voice.lowpass = value;
+                voice.felt = value;
                 voice.primed = true;
             }
             voice.lowpass = value + (voice.lowpass - value) * smooth;
-            value = voice.lowpass;
-            m_send[static_cast<size_t>(frame)] += value * send * direct;
+            voice.felt = voice.lowpass + (voice.felt - voice.lowpass) * feltKeep;
+            value = voice.lowpass + (voice.felt * 1.7f - voice.lowpass) * touched;
+            m_send[static_cast<size_t>(frame)] += value * voice.mixedSend * direct;
             out[static_cast<size_t>(frame) * 2] += value * voice.mixedLeft * direct + radioValue;
             out[static_cast<size_t>(frame) * 2 + 1] += value * voice.mixedRight * direct + radioValue;
             if (stream == nullptr || !voice.buffering)
@@ -874,7 +966,7 @@ void AudioEngine::MixLocked(float* out, int frames)
 
     // Nothing leaves here outside what a speaker can take
     {
-        bool bad = !std::isfinite(m_limiterGain);
+        bool bad = false;
         for (int i = 0; i < frames * 2 && !bad; ++i)
         {
             bad = !std::isfinite(out[i]);
@@ -888,7 +980,6 @@ void AudioEngine::MixLocked(float* out, int frames)
             std::fill(out, out + static_cast<size_t>(frames) * 2, 0.0f);
             std::fill(m_send.begin(), m_send.end(), 0.0f);
             BuildReverb();
-            m_limiterGain = 1.0f;
             m_submergedMixed = std::isfinite(m_submergedMixed) ? m_submergedMixed : m_submerged;
             m_vacuumMixed = std::isfinite(m_vacuumMixed) ? m_vacuumMixed : m_vacuum;
             for (Voice& voice : m_voices)
@@ -909,31 +1000,14 @@ void AudioEngine::MixLocked(float* out, int frames)
     // The room, from everything that was sent to it
     ProcessReverb(m_send.data(), out, frames);
 
-    constexpr float kCeiling = 0.97f;
-    const float release = 1.0f - std::exp(-1.0f / (0.12f * static_cast<float>(m_settings.sampleRate)));
-    for (int frame = 0; frame < frames; ++frame)
-    {
-        float& left = out[frame * 2];
-        float& right = out[frame * 2 + 1];
-        left *= kHeadroom;
-        right *= kHeadroom;
-        m_limiterGain += (1.0f - m_limiterGain) * release;
-        const float peak = std::max(std::abs(left), std::abs(right)) * m_limiterGain;
-        if (peak > kCeiling)
-        {
-            m_limiterGain *= kCeiling / peak;
-            ++m_stats.clipped;
-        }
-        left *= m_limiterGain;
-        right *= m_limiterGain;
-    }
+    Limit(out, frames);
     for (int i = 0; i < frames * 2; ++i)
     {
         if (!std::isfinite(out[i]))
         {
             std::fill(out, out + static_cast<size_t>(frames) * 2, 0.0f);
             BuildReverb();
-            m_limiterGain = 1.0f;
+            ResetLimiter();
             ++m_stats.recovered;
             break;
         }

@@ -9,9 +9,7 @@ campaign is saved by whoever hosts it.
 
 The game is being reworked from a mission-by-mission structure into that open campaign: the design is
 [Docs/REWORK_DESIGN.md](Docs/REWORK_DESIGN.md), and [Docs/MASTER_PLAN.md](Docs/MASTER_PLAN.md) says what is built and what
-is next. The world, the organisation and the organisms are described in
-[Docs/Project_Predation_Lore_Reference.md](Docs/Project_Predation_Lore_Reference.md), which is the source of truth for
-anything the game says about them.
+is next.
 
 ## Status
 
