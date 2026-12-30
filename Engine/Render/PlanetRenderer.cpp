@@ -352,7 +352,7 @@ void PlanetRenderer::Body(bgfx::ViewId view, const glm::mat4& model, const Plane
     const float radius = glm::length(glm::vec3(model[0]));
     const float distance = glm::length(glm::vec3(model[3]) - m_eye);
     const float across = 2.0f * std::asin(std::clamp(radius / std::max(distance, 1.0e-6f), 0.0f, 1.0f)) * m_pixelsPerRadian;
-    const Baked* baked = across >= kBakedFrom ? BakedFor(look) : nullptr;
+    const Baked* baked = m_useMaps && across >= kBakedFrom ? BakedFor(look) : nullptr;
     const bool fromMaps = baked != nullptr && baked->rows >= kBakeHeight && (m_atOnce || baked->doneFrame < m_frame);
     SetLook(look, towardsLight, lightColor, fromMaps ? 4.0f : 0.0f, drift);
     // Its rings' shadow across it

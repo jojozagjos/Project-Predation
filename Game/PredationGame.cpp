@@ -5303,14 +5303,8 @@ void PredationGame::OnRender()
     {
         air.farHaze = glm::vec4(app.GetSkyRenderer().Horizon(air), air.farHaze.w);
     }
-    // Whichever side of the testing area's mirrors the eye is
-    glm::vec4 testMirror = TestMapSpec::kMirrorPlane;
-    float inFront = glm::dot(viewPosition, glm::vec3(testMirror)) + testMirror.w;
-    if (inFront < -TestMapSpec::kMirrorThickness)
-    {
-        testMirror = glm::vec4(-glm::vec3(testMirror), -testMirror.w - TestMapSpec::kMirrorThickness);
-        inFront = -inFront - TestMapSpec::kMirrorThickness;
-    }
+    // The testing area's mirrors have one side
+    const float inFront = glm::dot(viewPosition, glm::vec3(TestMapSpec::kMirrorPlane)) + TestMapSpec::kMirrorPlane.w;
     glm::vec4 siteMirror{0.0f};
     const auto mirrors = m_map == MapChoice::Ship ? m_outpostInteriors.Mirrors() : m_facility.Mirrors();
     if (cv_reflections.Get() && !mirrors.empty() && m_screen == Screen::Playing)
@@ -5355,7 +5349,7 @@ void PredationGame::OnRender()
     {
         app.GetSceneRenderer().RenderReflection(
             Renderer::kViewReflectionSky, Renderer::kViewReflection, m_scene, app.GetMeshes(),
-            testMirror, app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(),
+            TestMapSpec::kMirrorPlane, app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(),
             viewPosition);
     }
     else if (glm::length(glm::vec3(siteMirror)) > 0.5f)

@@ -215,9 +215,12 @@ void BuildTestMap(Scene& scene, MeshLibrary& meshes, PhysicsWorld* physics)
         {
             Material panel = Material::Metal({0.92f, 0.93f, 0.95f}, roughnesses[i]);
             panel.reflectivity = reflectivity[i];
-            builder.AddBox(names[i], AtPosition(-2.2f + 2.2f * static_cast<float>(i),
-                                                kMirrorHeight * 0.5f, kMirrorZ),
-                           {1.9f, kMirrorHeight, kMirrorThickness}, panel);
+            const float x = -2.2f + 2.2f * static_cast<float>(i);
+            constexpr float kHalf = kMirrorThickness * 0.5f;
+            builder.AddBox(names[i], AtPosition(x, kMirrorHeight * 0.5f, kMirrorZ - kHalf * 0.5f), {1.9f, kMirrorHeight, kHalf}, panel);
+            // Its back is plain
+            builder.AddBox("mirror_back", AtPosition(x, kMirrorHeight * 0.5f, kMirrorZ + kHalf * 0.5f), {1.9f, kMirrorHeight, kHalf},
+                           Material::Diffuse({0.13f, 0.135f, 0.14f}, 0.8f));
         }
     }
 

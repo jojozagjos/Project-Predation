@@ -312,6 +312,7 @@ public:
     CinePose BriefingScreen(int index, float& width) const;
     // How high a half is for its width (BriefingPicture's kHigh over kWide)
     static constexpr float kBriefingAspect = 364.0f / 1056.0f;
+    static constexpr float kBriefingWide = 1.8f;
     // What WorldObjects puts aboard
     const WorldObjects::Placements& Placements() const { return m_placements; }
 

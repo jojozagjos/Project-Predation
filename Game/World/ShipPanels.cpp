@@ -1,5 +1,7 @@
 #include "Game/World/ShipPanels.h"
 
+#include "Game/World/ShipMap.h"
+
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
@@ -18,8 +20,7 @@ constexpr float kFrameWide = 0.1f;
 constexpr float kFrameDeep = 0.06f;
 constexpr float kPanelDeep = 0.022f;
 constexpr float kStripDeep = 0.036f;
-constexpr float kSlopeHigh = 0.28f;
-constexpr float kSlopeOut = 0.26f;
+constexpr float kNearCeiling = 0.28f;
 constexpr float kBeamDeep = 0.1f;
 constexpr float kBeamWide = 0.14f;
 constexpr float kThin = 0.1f; // what stands no further out than this hangs on the wall
@@ -268,8 +269,8 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
         const glm::vec3 up{0.0f, 1.0f, 0.0f};
         const float face = glm::dot(run.origin, run.out);
         std::vector<Taken> hung;  // on the wall
-        std::vector<Taken> above; // where the slope goes
-        const float slope = run.high - kSlopeHigh;
+        std::vector<Taken> above; // against it, up by the ceiling
+        const float over = run.high - kNearCeiling;
         const auto note = [&](const glm::vec3& lo, const glm::vec3& hi, float near, float far, float around)
         {
             const float a = std::min(glm::dot(lo, run.along), glm::dot(hi, run.along)) - around;
@@ -284,7 +285,7 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
             {
                 hung.push_back({{a, y0}, {b, y1}});
             }
-            if (near < kSlopeOut && y1 > slope)
+            if (near < kFrameDeep + 0.02f && y1 > over)
             {
                 above.push_back({{a, y0}, {b, y1}});
             }
@@ -297,7 +298,7 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
             const float near = std::min(d0, std::min(d1, d2));
             const float far = std::max(d0, std::max(d1, d2));
             // The back of something is behind it
-            if (near > kSlopeOut || far < -0.02f || (far < 0.02f && glm::dot(triangle.normal, run.out) < 0.3f))
+            if (near > kFrameDeep + 0.02f || far < -0.02f || (far < 0.02f && glm::dot(triangle.normal, run.out) < 0.3f))
             {
                 continue;
             }
@@ -306,8 +307,15 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
         if (fittings != nullptr)
         {
             // What the game hangs there itself: screens, controls
+            glm::vec3 briefing{0.0f};
             for (const ModelSocket& socket : fittings->sockets)
             {
+                // One screen between two marks, wider than anything else that hangs there
+                if (socket.name.rfind("briefing_screen_", 0) == 0)
+                {
+                    briefing += socket.position * 0.5f;
+                    continue;
+                }
                 const float off = glm::dot(socket.position, run.out) - face;
                 if (std::abs(off) < 0.16f && socket.name.rfind("lamp_ceiling", 0) != 0)
                 {
@@ -315,34 +323,23 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
                     note(socket.position - around, socket.position + around, 0.0f, 0.0f, 0.0f);
                 }
             }
+            if (briefing != glm::vec3(0.0f) && std::abs(glm::dot(briefing, run.out) - face) < 0.16f)
+            {
+                const glm::vec3 around = glm::abs(run.along) * (ShipMap::kBriefingWide * 0.5f + 0.1f) + glm::vec3(0.0f, 0.42f, 0.0f);
+                note(briefing - around, briefing + around, 0.0f, 0.0f, 0.0f);
+            }
         }
         for (const Box& box : plan.clear)
         {
             const float a = glm::dot(box.min, run.out) - face;
             const float b = glm::dot(box.max, run.out) - face;
-            if (std::max(a, b) > -0.05f && std::min(a, b) < kSlopeOut)
+            if (std::max(a, b) > -0.05f && std::min(a, b) < kFrameDeep + 0.02f)
             {
                 note(box.min, box.max, 0.0f, 0.0f, 0.0f);
             }
         }
 
-        // The slope, from one end of the wall to the other
-        const auto place = [&](float u, float v, float d) { return glm::vec3(run.origin + run.along * u + up * v + run.out * d); };
         std::array<MeshData, kKinds>& into = rooms[run.room];
-        MeshData& sloped = into[static_cast<size_t>(Kind::Slope)];
-        for (const glm::vec2& span : Stretches(above, run.from, run.to, slope, run.high))
-        {
-            if (span.y - span.x < 0.3f)
-            {
-                continue;
-            }
-            Quad(sloped, {place(span.x, slope, 0.0f), place(span.y, slope, 0.0f), place(span.y, run.high, kSlopeOut), place(span.x, run.high, kSlopeOut)}, run.out - up);
-            for (const float end : {span.x, span.y})
-            {
-                const std::array<glm::vec3, 3> cap{place(end, slope, 0.0f), place(end, run.high, kSlopeOut), place(end, run.high, 0.0f)};
-                Quad(sloped, {cap[0], cap[1], cap[2], cap[2]}, end == span.x ? -run.along : run.along);
-            }
-        }
         if (bare(run.room))
         {
             continue;
@@ -361,7 +358,7 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
             continue;
         }
         const float half = kFrameWide * 0.5f;
-        const float top = slope + kSlopeHigh * (kFrameDeep + 0.01f) / kSlopeOut;
+        const float top = run.high;
         std::vector<float> frames;
         const int bays = std::max(1, static_cast<int>(std::lround((to - from) / kBay)));
         for (int i = 1; i < bays; ++i)
@@ -369,7 +366,7 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
             const float wants = from + (to - from) * static_cast<float>(i) / static_cast<float>(bays);
             for (const float off : {0.0f, 0.1f, -0.1f, 0.2f, -0.2f, 0.3f, -0.3f, 0.4f, -0.4f})
             {
-                if (Free(hung, wants + off - half, wants + off + half, 0.0f, top) && Free(above, wants + off - half, wants + off + half, slope, run.high))
+                if (Free(hung, wants + off - half, wants + off + half, 0.0f, top) && Free(above, wants + off - half, wants + off + half, over, run.high))
                 {
                     frames.push_back(wants + off);
                     break;
@@ -399,7 +396,7 @@ std::vector<Piece> Lay(const Plan& plan, const ModelAsset* fittings)
             panel(Kind::Strip, 1.045f, 1.145f, kStripDeep, 0.012f, true);
             if (plan.uppers)
             {
-                panel(Kind::Upper, 1.17f, slope - 0.02f, kPanelDeep, 0.018f, false);
+                panel(Kind::Upper, 1.17f, run.high - 0.03f, kPanelDeep, 0.018f, false);
             }
         }
     }

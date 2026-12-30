@@ -2097,7 +2097,7 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 2038 | (Your note) One gun, one set of sounds | Each gun has its own magazine, slide or bolt, and dry fire, and never borrows another gun's. |
 | 2039 | (Your note) Fires | A new fire no longer puts out the oldest one at once. It dies down first, and many more can burn. |
 | 2040 | (Your note) Shot glass | A round makes a hole with cracks out from it, and what still reaches the frame stays up. More rounds make more holes. What nothing holds any more falls. |
-| 2041 | (Your note) Mirrors | They show the room on both sides of the glass, not the back of the frame. |
+| 2041 | (Your note) Mirrors | The front shows the room. The back is a plain panel. |
 | 2042 | (Your note) Two at the navigation | Whoever is at the helm keeps it until they step away. |
 | 2043 | (Your note) The navigation screen | Laid out again: places on the left, what is picked on the right with its actions at the foot, the course along the bottom. |
 | 2044 | (Your note) The sun in space | A small hard bright disc with a glow that falls off, and with two suns there are two. The stars dim beside it. |
@@ -2144,3 +2144,6 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 2085 | (Your note) Jets of the suit | Thin fast streams of gas that fade, where they were puffs of smoke. |
 | 2086 | (Your note) House furniture in wrecks | No sofas, notice boards or plant pots in a ship or a station. Rows of metal seats instead. |
 | 2087 | (Your note) The way into a wreck | No tidy door frame stands in the torn hole any more. |
+| 2088 | (Your note) A post over the ship's screen | The wall panels leave room for the whole of the screen now, in every ship. |
+| 2089 | (Your note) Slopes in the ships | Gone. Walls and panels go straight up to the ceiling. |
+| 2090 | (Your note) A planet's picture changing | It is drawn one way from the first moment, and never swaps to another as you look. |

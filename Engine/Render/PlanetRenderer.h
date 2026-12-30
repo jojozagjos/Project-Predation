@@ -29,6 +29,8 @@ public:
     void Keep(const PlanetLook& look);
     // A new body's face all made in the frame it is first drawn, not a little each frame
     void SetAtOnce(bool atOnce) { m_atOnce = atOnce; }
+    // Off, a body is worked out as it is drawn and never changes over to its maps
+    void SetFromMaps(bool fromMaps) { m_useMaps = fromMaps; }
     void SetOutput(bool linear, uint64_t depthTest);
     // A planet or moon
     void Body(bgfx::ViewId view, const glm::mat4& model, const PlanetLook& look, const glm::vec3& towardsLight,
@@ -91,6 +93,7 @@ private:
     uint64_t m_frame = 1;
     bool m_bakedThisFrame = false;
     bool m_atOnce = false;
+    bool m_useMaps = true;
     float m_pixelsPerRadian = 0.0f;
     bgfx::VertexLayout m_layout;
     bgfx::VertexLayout m_lineLayout;

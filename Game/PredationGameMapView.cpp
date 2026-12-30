@@ -643,7 +643,9 @@ void PredationGame::RenderMapPhoto(const StarSystem& system, const Body& ofBody,
     model = glm::rotate(model, turn, glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::vec3 towardsStar = glm::normalize(glm::vec3(-0.75f, 0.25f, 0.6f));
     const glm::vec3 light = glm::mix(system.starColor, glm::vec3(1.0f), 0.3f) * 1.15f;
+    m_planets.SetFromMaps(false);
     m_planets.Body(id, model, look, towardsStar, light, time * 0.02f);
+    m_planets.SetFromMaps(true);
     m_planets.Rings(id, model, look, towardsStar, light);
     m_photoReady = true;
 }

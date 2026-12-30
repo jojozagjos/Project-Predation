@@ -480,7 +480,6 @@ TEST_CASE("Every later ship's rooms are panelled, clear of their doorways, their
         CHECK(kinds[static_cast<int>(ShipPanels::Kind::Frame)] > 2);
         CHECK(kinds[static_cast<int>(ShipPanels::Kind::Upper)] > 2);
         CHECK(kinds[static_cast<int>(ShipPanels::Kind::Beam)] > 2);
-        CHECK(kinds[static_cast<int>(ShipPanels::Kind::Slope)] > 4);
         CHECK(triangles < 14000);
         CHECK(inDoors == 0);
         CHECK(overControls == 0);

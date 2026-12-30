@@ -212,7 +212,7 @@ public:
     void Panels(ShipPanels::Plan plan, const ModelAsset* fittings)
     {
         plan.walls = m_walls;
-        static const Material* const kOf[ShipPanels::kKinds] = {&kRib, &kPanelLower, &kPanelUpper, &kFrame, &kCeiling, &kRib};
+        static const Material* const kOf[ShipPanels::kKinds] = {&kRib, &kPanelLower, &kPanelUpper, &kFrame, &kRib};
         const std::vector<ShipPanels::Piece> pieces = LoadingAside([&] { return ShipPanels::Lay(plan, fittings); });
         m_map.SetShadows(false);
         for (const ShipPanels::Piece& piece : pieces)
@@ -333,7 +333,6 @@ const glm::vec3 kOutpostGreen{0.20f, 0.29f, 0.12f};
 // The cockpit's side windows
 constexpr Opening kSideWindow{-16.3f, -13.0f, 1.0f, 2.1f};
 // The briefing screen
-constexpr float kScreenWidth = 1.8f;
 
 void BayDressing(Builder& b);
 void HatchFrame(Builder& b);
@@ -3515,7 +3514,7 @@ CinePose ShipMap::BriefingScreen(int index, float& width) const
     // One screen between its two marks, its halves one over the other
     CinePose pose = Fitting("briefing_screen_0");
     pose.position = (pose.position + Fitting("briefing_screen_1").position) * 0.5f;
-    width = kScreenWidth;
+    width = kBriefingWide;
     pose.position += pose.rotation * glm::vec3(0.0f, (index == 0 ? 0.5f : -0.5f) * width * kBriefingAspect, 0.0f);
     return pose;
 }
@@ -4310,7 +4309,7 @@ std::vector<DeadScreen> ScreensOf(const ModelAsset& rooms)
     if (find("briefing_screen_0", at) && find("briefing_screen_1", other))
     {
         at.position = (at.position + other.position) * 0.5f;
-        screens.push_back({at, {kScreenWidth, 2.0f * kScreenWidth * ShipMap::kBriefingAspect}, {0.06f, 0.085f, 0.045f, false}});
+        screens.push_back({at, {ShipMap::kBriefingWide, 2.0f * ShipMap::kBriefingWide * ShipMap::kBriefingAspect}, {0.06f, 0.085f, 0.045f, false}});
     }
     if (find("terminal_screen", at))
     {

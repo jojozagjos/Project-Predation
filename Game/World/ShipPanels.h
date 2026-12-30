@@ -9,7 +9,7 @@
 
 namespace pred
 {
-// The panelling of a ship's rooms: frames, panels and a cable strip up their walls, a slope where wall meets ceiling, beams over them.
+// The panelling of a ship's rooms: frames, panels and a cable strip up their walls, beams over them.
 // Drawn only, in the ship's frame, and clear of whatever hangs on a wall or in front of a doorway
 namespace ShipPanels
 {
@@ -19,10 +19,9 @@ enum class Kind : uint8_t
     Lower,
     Upper,
     Strip,
-    Slope,
     Beam
 };
-constexpr int kKinds = 6;
+constexpr int kKinds = 5;
 
 struct Box
 {
@@ -40,7 +39,7 @@ struct Plan
 {
     std::vector<Box> walls; // as they stand, a doorway being where there is none
     std::vector<Box> rooms; // from its floor to its ceiling
-    std::vector<Box> bare;  // left with nothing but the slope
+    std::vector<Box> bare;  // left with plain walls
     std::vector<Box> clear; // nothing laid in here
     bool uppers = true;     // the upper panels
 };
