@@ -380,6 +380,7 @@ struct FacilityLayout
         bool there = false;
         glm::vec3 at{0.0f};
         float yaw = 0.0f;
+        glm::quat lean{1.0f, 0.0f, 0.0f, 0.0f}; // of a wall that does
     };
     Board board;
     // Doorways out a floor under the ground, into a passage to another building (SitePlan)
@@ -470,6 +471,17 @@ struct FacilityLayout
         // How its walls and floors inside are painted, over their own colour
         glm::vec3 walls{1.0f};
         glm::vec3 floors{1.0f};
+        // What they are made of in a station: 0 as in any building
+        enum class Fit : uint8_t
+        {
+            Building,
+            Plate,   // hull panels, a deck of tread plate
+            Shell,   // moulded panels, pale
+            Tile,    // small tiles, clean
+            Grate,   // dark panels, a deck of grating
+            Block    // bare structure
+        };
+        Fit fit = Fit::Building;
         std::array<float, 4> drifted{};
         // Snow lies round it
         bool snowed = false;

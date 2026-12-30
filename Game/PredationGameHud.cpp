@@ -318,35 +318,42 @@ void PredationGame::DrawHud()
         const bool open = m_microphone.Running();
         const float level = std::clamp(m_voiceLevel, 0.0f, 1.0f);
 
-        const ImVec2 origin{viewport->Pos.x + 18.0f, viewport->Pos.y + 18.0f};
-        constexpr float kWidth = 150.0f;
-        constexpr float kHeight = 9.0f;
-        draw->AddRectFilled(origin, {origin.x + kWidth, origin.y + kHeight},
-                            IM_COL32(18, 20, 26, 190), 2.0f);
-
-        const ImU32 colour = !open              ? IM_COL32(90, 94, 104, 200)
-                             : m_voiceSending   ? IM_COL32(120, 210, 130, 230)
-                                                : IM_COL32(220, 180, 90, 230);
-        if (level > 0.001f)
-        {
-            draw->AddRectFilled(origin, {origin.x + kWidth * level, origin.y + kHeight}, colour, 2.0f);
-        }
-
         const bool openMic = cv_voiceOpenMic.Get() || ListenedToAlone();
-        if (openMic)
+        const bool talks = open && m_voiceSending;
+        const float opacity = talks ? 0.95f : open ? 0.55f : 0.35f;
+        const ImU32 plain = ImGui::GetColorU32(ImVec4(0.86f, 0.88f, 0.9f, opacity));
+        const ImU32 lit = ImGui::GetColorU32(talks ? ImVec4(0.93f, 0.61f, 0.25f, 0.95f) : ImVec4(0.86f, 0.88f, 0.9f, 0.6f));
+        const ImU32 dark = ImGui::GetColorU32(ImVec4(0.86f, 0.88f, 0.9f, 0.14f));
+        // A microphone
+        const float x = std::floor(viewport->Pos.x + 25.0f);
+        const float y = std::floor(viewport->Pos.y + 15.0f);
+        draw->AddRectFilled({x - 2.5f, y}, {x + 2.5f, y + 8.0f}, plain, 2.5f);
+        draw->PathArcTo({x, y + 5.0f}, 5.0f, 0.0f, 3.14159f, 10);
+        draw->PathStroke(plain, 0, 1.2f);
+        draw->AddLine({x, y + 10.0f}, {x, y + 13.0f}, plain, 1.2f);
+        draw->AddLine({x - 3.0f, y + 13.0f}, {x + 3.0f, y + 13.0f}, plain, 1.2f);
+        if (!open)
         {
-            const float mark = origin.x + kWidth * std::clamp(cv_voiceThreshold.Get(), 0.0f, 1.0f);
-            draw->AddLine({mark, origin.y - 2.0f}, {mark, origin.y + kHeight + 2.0f},
-                          IM_COL32(240, 200, 120, 220), 1.5f);
+            draw->AddLine({x - 7.0f, y + 13.0f}, {x + 7.0f, y - 1.0f}, plain, 1.2f);
         }
-
-        const std::string talkKey = "hold " + KeyFor(m_app->GetInput(), "voice") + " to talk";
+        // How loud, in ticks as the health is, taller where it starts to be sent
+        constexpr int kTicks = 14;
+        const float heard = open ? level : 0.0f;
+        const int from = openMic ? static_cast<int>(std::ceil(std::clamp(cv_voiceThreshold.Get(), 0.0f, 1.0f) * kTicks)) : -1;
+        for (int i = 0; i < kTicks; ++i)
+        {
+            const float left = x + 13.0f + 5.0f * static_cast<float>(i);
+            const float tall = i == from ? 5.5f : 3.5f;
+            const float middle = y + 6.5f;
+            draw->AddRectFilled({left, middle - tall}, {left + 3.0f, middle + tall}, heard * kTicks > static_cast<float>(i) + 0.25f ? lit : dark);
+        }
         const std::string what = !cv_voiceEnabled.Get() ? std::string("voice off")
-                                 : !open ? (openMic ? std::string("mic not working") : talkKey)
-                                 : m_voiceSending ? std::string("talking")
-                                                  : std::string("listening");
-        draw->AddText({origin.x, origin.y + kHeight + 3.0f}, IM_COL32(200, 205, 215, 200),
-                      what.c_str());
+                                 : !open                ? (openMic ? std::string("no microphone") : KeyFor(m_app->GetInput(), "voice"))
+                                                        : std::string();
+        if (!what.empty())
+        {
+            draw->AddText({x + 13.0f + 5.0f * kTicks + 6.0f, y + 6.5f - ImGui::GetTextLineHeight() * 0.5f}, plain, what.c_str());
+        }
     }
 
     // The version, bottom left, quietly

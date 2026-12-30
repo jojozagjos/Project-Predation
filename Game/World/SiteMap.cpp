@@ -5351,14 +5351,37 @@ bool SiteMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const
     return false;
 }
 
-void SiteMap::ShowGlassDown(Scene& scene, int window, float share)
+const FacilityMap::Machine* SiteMap::MachineNear(const glm::vec3& at, float reach, const std::function<bool(int building)>& powered) const
+{
+    const FacilityMap::Machine* nearest = nullptr;
+    for (size_t b = 0; b < m_buildings.size(); ++b)
+    {
+        if (m_buildings[b] == nullptr || m_buildings[b]->Machines().empty() || !powered(static_cast<int>(b)))
+        {
+            continue;
+        }
+        for (const FacilityMap::Machine& machine : m_buildings[b]->Machines())
+        {
+            // One on another floor hardly at all
+            const glm::vec3 off = (machine.at - at) * glm::vec3(1.0f, 3.0f, 1.0f);
+            if (glm::length(off) < reach)
+            {
+                reach = glm::length(off);
+                nearest = &machine;
+            }
+        }
+    }
+    return nearest;
+}
+
+void SiteMap::ShowGlassDown(Scene& scene, int window, float share, bool teeth)
 {
     for (const std::unique_ptr<FacilityMap>& building : m_buildings)
     {
         const int here = building ? static_cast<int>(building->Windows().size()) : 0;
         if (window >= 0 && window < here)
         {
-            building->ShowGlassDown(scene, window, share);
+            building->ShowGlassDown(scene, window, share, teeth);
             return;
         }
         window -= here;
@@ -5630,6 +5653,17 @@ void SiteMap::KeepCoverOff(std::vector<glm::vec3> places)
 bool SiteMap::CoverOff(float x, float z, float reach) const
 {
     return std::any_of(m_coverOff.begin(), m_coverOff.end(), [&](const glm::vec3& at) { return glm::distance(glm::vec2(at.x, at.z), glm::vec2(x, z)) < reach; });
+}
+
+bool SiteMap::GrassAt(float x, float z, glm::vec3& foot) const
+{
+    Tuft tuft;
+    if (!m_built || m_coverDensity <= 0.0f || m_tufts.empty() || !TuftAt(static_cast<int>(std::floor(x * 0.5f)), static_cast<int>(std::floor(z * 0.5f)), 0, 1.0f, tuft))
+    {
+        return false;
+    }
+    foot = tuft.foot;
+    return true;
 }
 
 bool SiteMap::TuftAt(int px, int pz, int i, float spread, Tuft& out) const

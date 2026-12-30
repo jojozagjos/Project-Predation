@@ -128,6 +128,10 @@ struct Environment
     glm::vec3 shelter{0.0f};
     float shelterWet = 0.0f;
     float shelterSnow = 0.0f;
+    // What has blown in through doors and windows, in pairs: where on the floor and how much (below nothing for rain),
+    // then which way in, half how wide, and how far
+    static constexpr size_t kMostBlownIn = 6;
+    std::array<glm::vec4, kMostBlownIn * 2> blownIn{};
     // The level of open water at the site
     float waterLevel = -1.0e9f;
     // Its clock, seconds
@@ -201,6 +205,8 @@ struct Environment
     float sunDisc = 0.0047f;
     // How much of the sun is hidden behind another world
     float eclipse = 0.0f;
+    // The world over it: which way, and how big in radians, 0 with none
+    glm::vec4 sunHider{0.0f};
     glm::vec3 skySunDirection{0.0f};
     // The air the sky is seen through, on a world and its colour
     float skyAir = 0.0f;

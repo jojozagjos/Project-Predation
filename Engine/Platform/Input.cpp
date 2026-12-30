@@ -85,6 +85,27 @@ void Input::BeginFrame()
     m_mousePressed.fill(false);
     m_mouseDelta = glm::vec2(0.0f);
     m_wheelDelta = 0.0f;
+    // Pressed for one whole frame
+    for (auto it = m_heldActions.begin(); it != m_heldActions.end();)
+    {
+        HeldAction& held = it->second;
+        held.fresh = !held.started;
+        held.started = true;
+        it = !held.fresh && std::chrono::steady_clock::now() >= held.until ? m_heldActions.erase(it) : std::next(it);
+    }
+}
+
+void Input::HoldAction(std::string_view action, float seconds)
+{
+    HeldAction& held = m_heldActions[std::string(action)];
+    held = {};
+    held.until = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(seconds * 1000.0f));
+}
+
+const Input::HeldAction* Input::Held(std::string_view action) const
+{
+    const auto it = m_heldActions.find(std::string(action));
+    return it != m_heldActions.end() && it->second.started ? &it->second : nullptr;
 }
 
 void Input::HandleEvent(const SDL_Event& event)
@@ -409,6 +430,10 @@ void Input::BindAction(std::string_view action, const Binding& binding)
 
 bool Input::IsActionDown(std::string_view action) const
 {
+    if (Held(action) != nullptr)
+    {
+        return true;
+    }
     const auto it = m_actions.find(std::string(action));
     if (it == m_actions.end())
     {
@@ -430,6 +455,10 @@ bool Input::IsActionDownRaw(std::string_view action) const
 
 bool Input::WasActionPressed(std::string_view action) const
 {
+    if (const HeldAction* held = Held(action); held != nullptr && held->fresh)
+    {
+        return true;
+    }
     const auto it = m_actions.find(std::string(action));
     if (it == m_actions.end())
     {

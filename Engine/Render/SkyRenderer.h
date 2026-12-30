@@ -50,6 +50,7 @@ private:
     bgfx::UniformHandle m_uClouds = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uBolt = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uNebula = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uHider = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSight = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uStarTurn = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uTorch = BGFX_INVALID_HANDLE;

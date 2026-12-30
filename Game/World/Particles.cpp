@@ -299,6 +299,25 @@ ParticleLook Particles::SuitVapour()
     return look;
 }
 
+ParticleLook Particles::SuitJet()
+{
+    ParticleLook look;
+    look.look = Sprite::Look::Soft;
+    look.colour = {0.86f, 0.9f, 0.95f};
+    look.endColour = look.colour;
+    look.alpha = 0.24f;
+    look.size = 0.022f;
+    look.endSize = 0.24f;
+    look.vary = 0.25f;
+    look.life = 0.2f;
+    look.speed = 6.5f;
+    look.spread = 0.07f;
+    look.gravity = 0.0f;
+    look.drag = 4.0f;
+    look.smear = 0.035f;
+    return look;
+}
+
 ParticleLook Particles::PadGrit(const glm::vec3& ground)
 {
     // Grit and dust blown off a pad (or the ground) by a ship's lift jets
@@ -446,7 +465,7 @@ void Particles::Sprites(std::vector<Sprite>& out, const std::function<glm::vec3(
         sprite.size = glm::mix(look.size, look.endSize, thrown ? 1.0f - std::exp(-4.0f * t) : t) * particle.scale;
         const glm::vec3 colour = glm::mix(look.colour, look.endColour, t);
         sprite.colour = look.glow > 0.0f ? colour * (look.glow * (look.look == Sprite::Look::Spark ? (1.0f - t) * (1.0f - t) : 1.0f)) : colour * light(particle.at);
-        sprite.alpha = look.alpha * (thrown ? glm::smoothstep(0.0f, 0.06f, t) * (1.0f - t) : 1.0f - glm::smoothstep(0.85f, 1.0f, t));
+        sprite.alpha = look.alpha * (thrown ? glm::smoothstep(0.0f, 0.06f, t) * (1.0f - t) : look.look == Sprite::Look::Soft && look.smear > 0.0f ? (1.0f - t) * (1.0f - t) : 1.0f - glm::smoothstep(0.85f, 1.0f, t));
         const float speed = glm::length(particle.velocity);
         if (particle.laid)
         {

@@ -25,6 +25,8 @@ public:
     void SetCamera(const glm::vec3& eye, float exposure, float pixelsPerRadian);
     // Once a frame, before anything is drawn
     void NewFrame();
+    // Its maps made and kept though it is not drawn, once a frame after NewFrame
+    void Keep(const PlanetLook& look);
     // A new body's face all made in the frame it is first drawn, not a little each frame
     void SetAtOnce(bool atOnce) { m_atOnce = atOnce; }
     void SetOutput(bool linear, uint64_t depthTest);

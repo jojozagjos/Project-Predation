@@ -1373,6 +1373,9 @@ void PredationGame::RegisterCampaignCommands()
                                               e.fogColor.x, e.fogColor.y, e.fogColor.z, e.fogStart, e.fogEnd, e.fogHeight, e.fogFromAmount, e.cloudCover, e.deckCover,
                                               e.cloudDark, e.skyHaze);
                                 PRED_LOG_INFO(Gameplay, "env: the horizon {:.2f} degrees under the level", glm::degrees(std::asin(std::clamp(e.horizonDip, 0.0f, 1.0f))));
+                                const VehicleProp& craft = m_map == MapChoice::Facility ? m_facility.Shuttle() : m_ship.Shuttle();
+                                const glm::vec3 across = craft.Built() ? glm::inverse(craft.Shown().rotation) * -e.sunDirection : glm::vec3(0.0f);
+                                PRED_LOG_INFO(Gameplay, "env: the sun from the shuttle's own side {:.2f} {:.2f} {:.2f}", across.x, across.y, across.z);
                                 PRED_LOG_INFO(Gameplay, "env: weather {} climate {:.2f} spell {:.2f} at clock {:.0f}", m_facility.GetLook().weather,
                                               m_climateAmount, Weather::SpellAt(m_facility.Seed(), m_campaign.clock), m_campaign.clock);
                             });
@@ -1518,6 +1521,11 @@ void PredationGame::RegisterCampaignCommands()
                                             char where[96];
                                             std::snprintf(where, sizeof(where), "It is at yaw %.0f, pitch %.0f", glm::degrees(std::atan2(way.x, -way.z)), glm::degrees(std::asin(std::clamp(way.y, -1.0f, 1.0f))));
                                             m_app->GetConsole().Print(where);
+                                            if (m_cameraMode == CameraMode::Fly)
+                                            {
+                                                m_lookYaw = std::atan2(way.x, -way.z);
+                                                m_lookPitch = std::asin(std::clamp(way.y, -1.0f, 1.0f));
+                                            }
                                         }
                                         return;
                                     }

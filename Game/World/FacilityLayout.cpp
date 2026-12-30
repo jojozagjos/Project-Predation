@@ -4125,6 +4125,11 @@ struct Planner
     // Each room furnished as what it is for (Purpose)
     bool AgainstWall(const FacilityLayout::Room& room, FacilityLayout::Fitting kind)
     {
+        // Neither of them aboard a ship or a station
+        if (plan.outside.hull && (kind == FacilityLayout::Fitting::Noticeboard || kind == FacilityLayout::Fitting::PlantPot))
+        {
+            return false;
+        }
         const glm::vec3 size = FacilityLayout::FittingSize(kind);
         const bool tall = size.z > 1.15f;
         // A mission's bench, with its wall bare over it

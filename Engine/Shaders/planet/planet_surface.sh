@@ -190,6 +190,12 @@ float PlanetRelief(vec3 n, vec4 a, float seed, float craters)
 	return height;
 }
 
+// Along the ground round the poles, the way its maps lie
+vec3 PlanetEast(vec3 n)
+{
+	return normalize(cross(n, vec3(0.0, 1.0, 0.0)) + vec3(1.0e-5, 0.0, 0.0));
+}
+
 // The normal turned by the lie of the ground, for the light to show its relief
 vec3 PlanetBump(vec3 n, vec4 a, vec4 d, float seed, float strength, float craters)
 {

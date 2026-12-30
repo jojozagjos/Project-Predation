@@ -270,6 +270,7 @@ bool Renderer::Init(const RendererDesc& desc)
     // In the order things are sent to it
     bgfx::setViewMode(kViewDebug, bgfx::ViewMode::Sequential);
     bgfx::setViewMode(kViewDecals, bgfx::ViewMode::Sequential);
+    bgfx::setViewMode(kViewMarks, bgfx::ViewMode::Sequential);
     // The lamps' shadows run first, before anything that is lit by them
     {
         std::vector<bgfx::ViewId> order;
@@ -286,6 +287,7 @@ bool Renderer::Init(const RendererDesc& desc)
             if (v == kViewTranslucent)
             {
                 order.push_back(kViewDecals);
+                order.push_back(kViewMarks);
                 order.push_back(kViewStorm);
                 order.push_back(kViewStormSmooth);
                 order.push_back(kViewStorm + 1);
@@ -295,7 +297,7 @@ bool Renderer::Init(const RendererDesc& desc)
             {
                 order.insert(order.end(), {kViewOcclusionFirst, kViewOcclusionFirst + 1, kViewResolve, kViewResolve + 1});
             }
-            if (v != kViewDepth && v != kViewStorm && v != kViewStormSmooth && v != kViewStorm + 1 && v != kViewDecals && v != kViewSolid && v != kViewResolve && v != kViewResolve + 1 && v != kViewOcclusionFirst &&
+            if (v != kViewDepth && v != kViewStorm && v != kViewStormSmooth && v != kViewStorm + 1 && v != kViewDecals && v != kViewMarks && v != kViewSolid && v != kViewResolve && v != kViewResolve + 1 && v != kViewOcclusionFirst &&
                 v != kViewOcclusionFirst + 1 && (v < kViewLampShadowFirst || v >= kViewLampShadowFirst + kViewLampShadowCount))
             {
                 order.push_back(static_cast<bgfx::ViewId>(v));
@@ -473,6 +475,8 @@ void Renderer::BeginFrame()
 
     bgfx::setViewRect(kViewDecals, 0, 0, w, h);
     bgfx::setViewTransform(kViewDecals, glm::value_ptr(impl.turned), glm::value_ptr(projection));
+    bgfx::setViewRect(kViewMarks, 0, 0, w, h);
+    bgfx::setViewTransform(kViewMarks, glm::value_ptr(impl.turned), glm::value_ptr(projection));
     bgfx::setViewRect(kViewDebug, 0, 0, w, h);
     bgfx::setViewTransform(kViewDebug, glm::value_ptr(impl.turned), glm::value_ptr(projection));
 }

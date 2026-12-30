@@ -142,7 +142,7 @@ CinematicBindings PredationGame::CinematicBindingsNow() const
         SitePlan::Footprint(building, 0.0f, lo, hi);
         const glm::vec2 middle = (lo + hi) * 0.5f;
         bindings.anchors["facility"] = {{middle.x, building.GroundLevel(), middle.y}, {}};
-        bindings.anchors["terminal"] = {m_missionPlan.terminal, glm::angleAxis(m_missionPlan.terminalYaw, glm::vec3(0.0f, 1.0f, 0.0f))};
+        bindings.anchors["terminal"] = {m_missionPlan.terminal, m_missionPlan.lean * glm::angleAxis(m_missionPlan.terminalYaw, glm::vec3(0.0f, 1.0f, 0.0f))};
         if (!building.exits.empty())
         {
             // A few metres out from its first way in, facing it
@@ -295,8 +295,9 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
     }
     // Taking off, the ship starts on its gear with its stair out
     const bool leaving = name == "ship_takeoff" || name == "ship_undock";
-    m_stageGear = leaving;
-    m_stageStair = leaving;
+    const bool stands = leaving || name == "ship_new_drive";
+    m_stageGear = stands;
+    m_stageStair = stands;
     const bool standing = ShipLanded() || leaving;
     m_ship.SetGear(standing, m_stageGear);
     m_ship.SetStair(standing, m_stageStair);
@@ -319,7 +320,7 @@ void PredationGame::StartCinematic(const std::string& name, float from, bool fil
         m_shuttleDoors[1].shut = true;
     }
     // Taking off and setting down are filmed where the ship stands
-    m_ship.SetStageAtShip(leaving || name == "ship_land" || name == "ship_dock" || name == "ship_arrive_hull" || name.starts_with("ship_new"));
+    m_ship.SetStageAtShip(leaving || name == "ship_land" || name == "ship_dock" || name.starts_with("ship_arrive_") || name.starts_with("ship_new"));
     m_ship.SnapStage();
     m_cine.Play(found->second, CinematicBindingsNow(), m_scene, m_app->GetMeshes(), *this, from);
     m_cineHandBack = 0.0f;

@@ -208,6 +208,9 @@ public:
     void MeasureLuminance() { m_measureWanted = true; }
     // The world before what is seen through, while there is one drawn (Gathering)
     bgfx::TextureHandle Solid() const { return Gathering() ? m_solidColor : bgfx::TextureHandle BGFX_INVALID_HANDLE; }
+    // The picture without its depth to draw into, and that depth to read; neither with multisampling
+    bgfx::FrameBufferHandle MarksTarget() const { return m_marks; }
+    bgfx::TextureHandle SceneDepth() const { return m_sceneDepth; }
     bool Active() const;
 
 private:
@@ -258,6 +261,7 @@ private:
     bgfx::UniformHandle m_uCloudAt = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uCloudRing = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_sceneDepth = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle m_marks = BGFX_INVALID_HANDLE;
     bgfx::FrameBufferHandle m_ao = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle m_aoColor = BGFX_INVALID_HANDLE;
     bgfx::FrameBufferHandle m_aoBlur = BGFX_INVALID_HANDLE;

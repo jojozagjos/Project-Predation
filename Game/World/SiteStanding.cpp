@@ -183,7 +183,7 @@ std::vector<Outpost::Standing> SiteStanding::About(const SitePlan& plan, uint32_
 {
     std::vector<Outpost::Standing> things;
     const std::vector<const Group*> groups = GroupsOf(plan.type);
-    if (groups.empty() || plan.cavern.There())
+    if (groups.empty() || plan.cavern.There() || plan.ShipDown() || plan.StationDown())
     {
         return things;
     }

@@ -257,6 +257,8 @@ public:
     void SetSuitPrint(Scene& scene, const std::string& name, int number);
     // The helmet lamp's lens lit, as the torch is on
     void SetLampLit(Scene& scene, bool lit);
+    // Where the lens is, or nothing with no helmet on
+    std::optional<glm::vec3> LampPoint(const Scene& scene) const;
     void Build(Scene& scene, MeshLibrary& meshes, const PlayerConfig& playerConfig);
     // Skeleton only, with nothing to draw
     void BuildForSimulation(const PlayerConfig& playerConfig);

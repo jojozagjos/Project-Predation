@@ -214,11 +214,11 @@ bool OutpostInteriors::BreakWindow(Scene& scene, PhysicsWorld& physics, int wind
     return in != nullptr && in->BreakWindow(scene, physics, window, push);
 }
 
-void OutpostInteriors::ShowGlassDown(Scene& scene, int window, float share)
+void OutpostInteriors::ShowGlassDown(Scene& scene, int window, float share, bool teeth)
 {
     if (FacilityMap* in = MapOf(window))
     {
-        in->ShowGlassDown(scene, window, share);
+        in->ShowGlassDown(scene, window, share, teeth);
     }
 }
 

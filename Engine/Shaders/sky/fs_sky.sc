@@ -191,6 +191,23 @@ vec3 StarLayer(vec3 ray, float turned, float many, float share, float power, flo
 	return light;
 }
 
+// A star from space, with no air to spread it: a small hard disc darker and redder at its rim, and its light spilled round it as an eye sees a light far too bright
+// to look at. `wide`: its radius on the sky; `shown`: how much of it nothing is in front of
+vec3 SpaceSun(vec3 ray, vec3 way, float wide, vec3 tint, float power, float shown)
+{
+	float angle = acos(clamp(dot(ray, way), -1.0, 1.0));
+	float pixel = max(length(fwidth(ray)), 0.00005);
+	float r = max(wide, pixel * 2.5);
+	float mu = sqrt(max(1.0 - (angle / r) * (angle / r), 0.0));
+	float disc = 1.0 - smoothstep(r - pixel, r + pixel, angle);
+	vec3 white = mix(tint, vec3(1.0, 0.985, 0.96), 0.72);
+	vec3 face = mix(tint * vec3(1.0, 0.8, 0.62), white, 0.35 + 0.65 * mu) * (0.5 + 0.5 * mu);
+	float off = max(angle - r, 0.0);
+	float near = exp(-off / (r * 0.7 + pixel * 2.0));
+	float glare = near * 6.0 + exp(-off / (r * 2.6 + 0.003)) * 0.7 + exp(-off / 0.035) * 0.1 + exp(-off / 0.12) * 0.018;
+	return (face * disc * 90.0 * shown + mix(tint, white, near) * glare * (0.03 + 0.97 * shown)) * power;
+}
+
 // The sky as it is seen from somewhere in a galaxy. `turned`: how far across the ray goes in a pixel
 vec3 SkyStars(vec3 ray, float turned)
 {
@@ -240,6 +257,8 @@ vec3 SkyStars(vec3 ray, float turned)
 
 #include "sky/sky_sights.sh"
 
+uniform vec4 u_skyHider; // the world over the sun, from the ground: towards it, how big
+
 void main()
 {
 	vec3 ray = normalize(v_ray);
@@ -259,8 +278,8 @@ void main()
 	float offSun = acos(clamp(toSun, -1.0, 1.0));
 	float sunPixel = max(length(fwidth(ray)), 0.00005);
 	// Its disc, too bright to look at, and the air round it lit by it, strongest close in
-	// A little over its size, but not while another world is over it
-	float sunWide = clamp(u_skyRings.z, mix(0.0065, 0.002, smoothstep(0.0, 0.3, u_skyRingColor.w)), 0.03);
+	// A little over its size
+	float sunWide = clamp(u_skyRings.z, 0.0065, 0.03);
 	float sunFace = 1.0 - smoothstep(sunWide - sunPixel, sunWide + sunPixel, offSun);
 	float offEdge = max(offSun - sunWide, 0.0);
 	float aureole = exp(-offEdge / (sunWide * 1.6)) * 1.3 + exp(-offEdge / 0.045) * 0.34 + exp(-offEdge / 0.16) * 0.11 + exp(-offEdge / 0.55) * 0.035;
@@ -282,13 +301,23 @@ void main()
 	aureole *= open;
 	vec3 sunSide = normalize(cross(normalize(u_skySun.xyz), vec3(0.13, 1.0, 0.07)));
 	vec3 sunTop = cross(sunSide, normalize(u_skySun.xyz));
-	vec2 roundSun = normalize(vec2(dot(ray, sunSide), dot(ray, sunTop)) + vec2_splat(1.0e-6));
+	vec2 fromSun = vec2(dot(ray, sunSide), dot(ray, sunTop));
+	vec2 roundSun = normalize(fromSun + vec2_splat(1.0e-6));
+	// The world over it, as much bigger as the sun is drawn
+	float uncovered = 1.0;
+	if (u_skyHider.w > 0.0 && dot(u_skyHider.xyz, u_skySun.xyz) > 0.0)
+	{
+		float grown = sunWide / max(u_skyRings.z, 0.0005);
+		float edge = u_skyHider.w * grown;
+		uncovered = smoothstep(edge - sunPixel, edge + sunPixel, length(fromSun - vec2(dot(u_skyHider.xyz, sunSide), dot(u_skyHider.xyz, sunTop)) * grown));
+	}
+	sunFace *= uncovered;
 	float streamers = 1.0;
 	float corona = 0.0;
 	BRANCH if (offSun < sunWide * 14.0 + 0.2)
 	{
 		streamers = 0.55 + 0.9 * SkyFbm(vec3(roundSun * 5.0, 3.7));
-		corona = smoothstep(0.86, 1.0, hidden) * (exp(-offEdge / (sunWide * 0.45)) * 0.75 + exp(-offEdge / (sunWide * 2.4)) * 0.3 * streamers * streamers);
+		corona = smoothstep(0.86, 1.0, hidden) * uncovered * (exp(-offEdge / (sunWide * 0.45)) * 0.75 + exp(-offEdge / (sunWide * 2.4)) * 0.3 * streamers * streamers);
 	}
 	vec3 sunBehind = (sunWhite * sunFace * 24.0 * (1.0 - haze) + vec3(0.86, 0.92, 1.0) * corona * (1.0 - haze)) * u_skySunColor.w * clamp(up * 4.0 + 0.4, 0.0, 1.0) * step(0.001, u_skySun.w) * (1.0 - inSpace);
 	color += sunBehind;
@@ -342,33 +371,13 @@ void main()
 			float daylight = smoothstep(-0.12, 0.12, sunUp);
 			vec3 onIce = mix(red, mix(gold, vec3_splat(1.0), smoothstep(0.1, 0.4, sunUp)), smoothstep(-0.12, 0.1, sunUp));
 			vec3 lit = onIce * (0.62 * smoothstep(-0.2, 0.02, sunUp) * (1.0 - 0.94 * hidden) * (0.55 + 0.45 * round + 0.6 * pow(toSun, 12.0) * daylight)) + color * 0.6;
-			color = mix(color, max(lit, color), ice * 0.62 * u_skyClouds.y * (1.0 - haze) * (1.0 - inSpace) * smoothstep(0.02, 0.3, u_skyAir.w));
+			color = mix(color, max(lit, color), ice * 0.62 * u_skyClouds.y * (1.0 - smoothstep(0.03, 0.4, u_skyHorizon.w)) * (1.0 - haze) * (1.0 - inSpace) * smoothstep(0.02, 0.3, u_skyAir.w));
 		}
 	}
-	// In space, with no air to spread it, the sun is a small hard disc, blinding, darker at its rim
+	// In space, as big as the star really is from here
 	if (inSpace > 0.001)
 	{
-		// As big as the star really is from here, its rim darker and redder than its middle
-		vec3 sunDir = normalize(u_skySun.xyz);
-		float angle = acos(clamp(dot(ray, sunDir), -1.0, 1.0));
-		float pixelAngle = max(length(fwidth(ray)), 0.00005);
-		float discR = max(u_skyRings.z, pixelAngle * 2.5);
-		float disc = 1.0 - smoothstep(discR - pixelAngle, discR + pixelAngle, angle);
-		float mu = sqrt(max(1.0 - (angle / discR) * (angle / discR), 0.0));
-		vec3 hot = mix(u_skySunColor.rgb, vec3(1.0, 0.98, 0.95), 0.75);
-		vec3 rim = u_skySunColor.rgb * vec3(1.0, 0.78, 0.6);
-		vec3 face = mix(rim, hot, 0.35 + 0.65 * mu) * (0.45 + 0.55 * mu);
-		float outside = max(angle - discR, 0.0);
-		// The light of it spilled round it, as an eye sees a light far too bright to look at
-		float glare = exp(-outside / (discR * 0.8 + pixelAngle * 2.0)) * 0.9 + exp(-outside / (discR * 3.5 + 0.004)) * 0.3 +
-					  exp(-outside / 0.05) * 0.14 + exp(-angle / 0.22) * 0.05;
-		// In fine rays further out
-		glare += exp(-outside / 0.11) * 0.09 * streamers * streamers;
-		glare *= step(0.0, dot(ray, sunDir)) * (1.0 - 0.96 * hidden);
-		glare += corona;
-		// A star is far too bright to look at
-		vec3 discColour = mix(face, vec3(1.0, 0.99, 0.97) * (0.5 + 0.5 * mu), 0.35); // White at its heart, its colour clear
-		color += (discColour * disc * 80.0 + mix(u_skySunColor.rgb, hot, exp(-outside / (discR * 3.0))) * glare) * u_skySunColor.w * inSpace;
+		color += (SpaceSun(ray, normalize(u_skySun.xyz), u_skyRings.z, u_skySunColor.rgb, u_skySunColor.w, 1.0 - hidden) + mix(u_skySunColor.rgb, vec3(1.0, 0.98, 0.95), 0.75) * corona * u_skySunColor.w) * inSpace;
 	}
 
 	// A second sun, where the system has a companion star (u_skySun2)
@@ -385,8 +394,8 @@ void main()
 		vec3 glow2 = u_skySun2Color.rgb * u_skySun2Color.w * mix(pow(to2, sharp2 * 1.6) * 0.25 + pow(to2, sharp2 * 40.0), pow(to2, sharp2 * 0.1) * 0.08, haze);
 		vec3 face2 = mix(u_skySun2Color.rgb, vec3(1.0, 0.99, 0.97), 0.6) * disc2 * u_skySun2Color.w;
 		color += (glow2 + face2 * 6.0 * (1.0 - haze)) * above2 * (1.0 - inSpace);
-		float outside2 = max(angle2 - r2, 0.0);
-		color += (face2 * 80.0 + u_skySun2Color.rgb * u_skySun2Color.w * exp(-outside2 / (r2 * 1.5 + pixel2 * 2.0)) * 0.6) * inSpace;
+		// Far off it is still a sun, and not one more star
+		color += SpaceSun(ray, sun2Dir, u_skySun2.w, u_skySun2Color.rgb, 0.55 * pow(min(u_skySun2Color.w / 0.55, 1.0), 0.4), 1.0) * inSpace;
 	}
 
 	// A planet: a sphere one unit away, as big on the sky as it is asked to be, lit by the sun

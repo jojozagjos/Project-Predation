@@ -20,6 +20,9 @@ constexpr float kFlameLoop = 1.9f; // seconds round the flame's sheet
 // How much of its sheet's width a flame fills, and how far up it its foot is
 constexpr float kFlameFoot = 0.1f;
 constexpr float kGroupReach = 1.7f;
+// Past this many the one nearest out dies down early
+constexpr size_t kManyPatches = 80;
+constexpr float kDiesDown = 1.5f; // seconds
 
 } // namespace
 
@@ -69,6 +72,18 @@ void Flames::Light(const glm::vec3& at, const glm::vec3& normal, float seconds)
     if (m_patches.size() >= kMostPatches)
     {
         m_patches.erase(std::min_element(m_patches.begin(), m_patches.end(), [](const Patch& a, const Patch& b) { return a.left < b.left; }));
+    }
+    if (m_patches.size() >= kManyPatches)
+    {
+        Patch* next = nullptr;
+        for (Patch& each : m_patches)
+        {
+            next = each.left > kDiesDown && (next == nullptr || each.left < next->left) ? &each : next;
+        }
+        if (next != nullptr)
+        {
+            next->left = kDiesDown;
+        }
     }
     Patch patch;
     patch.at = at;
@@ -207,6 +222,8 @@ void Flames::Sprites(std::vector<Sprite>& out) const
         }
         out.push_back(sprite);
     }
+    // Many of them cover one another
+    const float fewer = std::clamp(1.0f - (static_cast<float>(m_patches.size()) - 20.0f) / 60.0f, 0.35f, 1.0f);
     for (const Patch& patch : m_patches)
     {
         const float strength = std::min(patch.left / 1.5f, 1.0f) * std::min(patch.age / 0.3f, 1.0f);
@@ -217,7 +234,7 @@ void Flames::Sprites(std::vector<Sprite>& out) const
         }
         else
         {
-            Standing(out, patch, group, strength);
+            Standing(out, patch, group, strength, fewer);
         }
     }
 }
@@ -245,14 +262,14 @@ Flames::Group Flames::GroupOf(const Patch& patch) const
 }
 
 // On a floor or up a wall
-void Flames::Standing(std::vector<Sprite>& out, const Patch& patch, const Group& group, float strength) const
+void Flames::Standing(std::vector<Sprite>& out, const Patch& patch, const Group& group, float strength, float fewer) const
 {
     const glm::vec3 side = std::abs(patch.normal.y) > 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(glm::cross(patch.normal, glm::vec3(0.0f, 1.0f, 0.0f)));
     const glm::vec3 other = glm::cross(patch.normal, side);
     // Several together are one fire: tall over its middle, low at its edges and drawn in towards it
     const float tall = glm::mix(1.0f, glm::mix(0.72f, 1.75f, group.heart), group.size);
     const glm::vec3 in = (group.middle - patch.at) * (0.35f * group.size);
-    const int tongues = group.size > 0.5f ? kTongues - 2 : kTongues;
+    const int tongues = std::max(static_cast<int>(std::lround(static_cast<float>(group.size > 0.5f ? kTongues - 2 : kTongues) * fewer)), 3);
     for (int i = 0; i < tongues; ++i)
     {
         const float n = static_cast<float>(i) + static_cast<float>(patch.seed % 97u) * 0.37f;
@@ -278,6 +295,7 @@ void Flames::Standing(std::vector<Sprite>& out, const Patch& patch, const Group&
         out.push_back(sprite);
     }
     // And across the gap to each fire by it, so that they burn as one
+    const int across = fewer > 0.7f ? 3 : fewer > 0.45f ? 2 : 1;
     for (const Patch& near : m_patches)
     {
         const float apart = glm::distance(near.at, patch.at);
@@ -286,7 +304,7 @@ void Flames::Standing(std::vector<Sprite>& out, const Patch& patch, const Group&
             continue;
         }
         const float both = strength * std::min(near.left / 1.5f, 1.0f) * std::min(near.age / 0.3f, 1.0f);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < across; ++i)
         {
             const float n = static_cast<float>(i) + static_cast<float>((patch.seed ^ near.seed) % 91u) * 0.43f;
             const float turn = m_clock / (1.3f + 0.7f * std::fmod(n * 0.618f, 1.0f)) + std::fmod(n * 0.7548f, 1.0f);
@@ -298,7 +316,7 @@ void Flames::Standing(std::vector<Sprite>& out, const Patch& patch, const Group&
             sprite.size = (0.85f + 0.35f * std::fmod(again * 0.3247f, 1.0f)) * (0.45f + 0.55f * both) * glm::mix(1.0f, tall, 0.6f);
             sprite.length = sprite.size * 1.1f;
             sprite.along = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) + patch.normal * 0.12f + in);
-            sprite.at = glm::mix(patch.at, near.at, (static_cast<float>(i) + std::fmod(again * 0.618f, 1.0f)) / 3.0f) + side * (0.3f * std::sin(again * 4.1f)) + patch.normal * (patch.normal.y > 0.5f ? 0.06f : 0.16f) +
+            sprite.at = glm::mix(patch.at, near.at, (static_cast<float>(i) + std::fmod(again * 0.618f, 1.0f)) / static_cast<float>(across)) + side * (0.3f * std::sin(again * 4.1f)) + patch.normal * (patch.normal.y > 0.5f ? 0.06f : 0.16f) +
                         sprite.along * (sprite.length * (0.5f - kFlameFoot));
             sprite.colour = glm::vec3(0.3f);
             sprite.clear = 0.6f;
@@ -307,7 +325,7 @@ void Flames::Standing(std::vector<Sprite>& out, const Patch& patch, const Group&
         }
     }
     // The smoke off it, dark, going up and spreading; one column off a big one
-    const int smokes = group.size > 0.4f && group.heart < 0.5f ? 1 : kSmokes;
+    const int smokes = group.size > 0.4f && group.heart < 0.5f ? 1 : std::max(static_cast<int>(std::lround(kSmokes * fewer)), 2);
     for (int i = 0; i < smokes; ++i)
     {
         const float n = static_cast<float>(i) + static_cast<float>(patch.seed % 89u) * 0.53f;

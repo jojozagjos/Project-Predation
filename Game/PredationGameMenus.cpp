@@ -1298,7 +1298,9 @@ void PredationGame::DrawTitleScreen()
     const bool lobby = m_inLobby || m_joinTransport != nullptr || waitingForHost;
     // Its own window each, so none starts at another's size
     const bool loading = !m_settingsOpen && m_titlePage == TitlePage::LoadCampaign;
+    const bool credits = !m_settingsOpen && m_titlePage == TitlePage::Credits;
     if (!(!lobby && m_settingsOpen ? Menu::Page("##titlesettings")
+          : !lobby && credits      ? Menu::Panel("##titlecredits", {1100.0f, 760.0f})
           : !lobby && loading      ? Menu::Panel("##titleload", {1100.0f, 660.0f})
                                    : Menu::Panel(lobby ? "##titlelobby" : "##title", lobby ? ImVec2(860.0f, 0.0f) : ImVec2(560.0f, 0.0f))))
     {
@@ -1330,6 +1332,10 @@ void PredationGame::DrawTitleScreen()
         {
             ImGui::TextColored({0.90f, 0.55f, 0.35f, 1.0f}, "That host is running a different version.");
         }
+        else if (m_client.Unanswered())
+        {
+            ImGui::TextColored({0.90f, 0.55f, 0.35f, 1.0f}, "No answer from that game.");
+        }
         if (Menu::Button("Cancel"))
         {
             StopSession();
@@ -1337,6 +1343,11 @@ void PredationGame::DrawTitleScreen()
         return;
     }
 
+    if (credits)
+    {
+        DrawTitleCredits();
+        return;
+    }
     if (m_titlePage == TitlePage::Browse || m_titlePage == TitlePage::NewCampaign || m_titlePage == TitlePage::LoadCampaign)
     {
         if (m_titlePage == TitlePage::NewCampaign)
@@ -1484,6 +1495,7 @@ void PredationGame::DrawTitleMenu()
 #if PRED_DEV_TOOLS
         entries.push_back({"MODEL EDITOR", 2, {}});
 #endif
+        entries.push_back({"CREDITS", 10, {}});
         entries.push_back({"QUIT", 3, {}});
     }
     else
@@ -1544,6 +1556,9 @@ void PredationGame::DrawTitleMenu()
         m_titlePage = TitlePage::LoadCampaign;
         m_campaignSlotsRead = false;
         m_titleStatus.clear();
+        break;
+    case 10:
+        m_titlePage = TitlePage::Credits;
         break;
     case 1:
         m_settingsOpen = true;

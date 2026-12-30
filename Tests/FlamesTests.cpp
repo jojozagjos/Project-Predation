@@ -3,7 +3,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
+#include <vector>
 
 using namespace pred;
 
@@ -54,6 +56,27 @@ TEST_CASE("However long a burner is held, its fire has a limit", "[flames]")
     sprites.clear();
     flames.Sprites(sprites);
     CHECK(sprites.empty());
+}
+
+TEST_CASE("Fire already burning dies down and is never put out at once by more", "[flames]")
+{
+    Flames flames;
+    constexpr float kStep = 1.0f / 60.0f;
+    std::vector<Flames::Patch> before;
+    for (int i = 0; i < 1500; ++i)
+    {
+        if (i % 6 == 0)
+        {
+            flames.Light({static_cast<float>(i / 6) * 0.7f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 7.0f);
+        }
+        for (const Flames::Patch& was : before)
+        {
+            const bool still = std::any_of(flames.Patches().begin(), flames.Patches().end(), [&](const Flames::Patch& now) { return now.at == was.at; });
+            REQUIRE((still || was.left < 0.05f));
+        }
+        before = flames.Patches();
+        flames.Update(kStep);
+    }
 }
 
 TEST_CASE("The burner throws flame and no other weapon does", "[flames][weapon]")

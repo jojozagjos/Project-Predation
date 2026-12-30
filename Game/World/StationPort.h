@@ -29,8 +29,8 @@ inline constexpr float kDoor = -7.0f;
 void Plan(uint32_t seed, const OutpostStyle& style, Outpost::Layout& out);
 // The station it is part of
 StationPlan Round(uint32_t seed, const Outpost::Layout& layout);
-// Within the building's shell, where the shell is not seen
-bool InShell(const Outpost::Layout& layout, const glm::vec3& at);
+// In the hangar or the building, where the hull round them is not seen
+bool Inside(const Outpost::Layout& layout, const glm::vec3& at);
 // Where somebody stands in the hangar, and the way they face
 glm::vec3 Spawn(int player);
 float SpawnYaw();

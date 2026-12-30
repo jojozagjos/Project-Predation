@@ -54,6 +54,7 @@ bool SkyRenderer::Init(ShaderLibrary& shaders)
     m_uClouds = bgfx::createUniform("u_skyClouds", bgfx::UniformType::Vec4);
     m_uBolt = bgfx::createUniform("u_skyBolt", bgfx::UniformType::Vec4);
     m_uNebula = bgfx::createUniform("u_skyNebula", bgfx::UniformType::Vec4);
+    m_uHider = bgfx::createUniform("u_skyHider", bgfx::UniformType::Vec4);
     m_uSight = bgfx::createUniform("u_skySight", bgfx::UniformType::Vec4, 2);
     m_uStarTurn = bgfx::createUniform("u_skyStarTurn", bgfx::UniformType::Mat4);
     m_uTorch = bgfx::createUniform("u_skyTorch", bgfx::UniformType::Vec4, 4);
@@ -66,7 +67,7 @@ bool SkyRenderer::Init(ShaderLibrary& shaders)
 void SkyRenderer::Shutdown()
 {
     const bgfx::UniformHandle uniforms[] = {m_uRays, m_uDepth, m_uZenith, m_uHorizon, m_uGround, m_uSun, m_uSunColor, m_uSun2, m_uSun2Color,
-                                            m_uGrade, m_uSpace, m_uPlanet, m_uPlanetA, m_uPlanetB, m_uPlanetC, m_uPlanetD, m_uPlanetE, m_uBodies, m_uRings, m_uRingColor, m_uAir, m_uClouds, m_uBolt, m_uNebula, m_uSight, m_uStarTurn, m_uTorch, m_uFog, m_uOwnRings, m_uUp};
+                                            m_uGrade, m_uSpace, m_uPlanet, m_uPlanetA, m_uPlanetB, m_uPlanetC, m_uPlanetD, m_uPlanetE, m_uBodies, m_uRings, m_uRingColor, m_uAir, m_uClouds, m_uBolt, m_uNebula, m_uSight, m_uHider, m_uStarTurn, m_uTorch, m_uFog, m_uOwnRings, m_uUp};
     for (const bgfx::UniformHandle handle : uniforms)
     {
         if (bgfx::isValid(handle))
@@ -79,7 +80,7 @@ void SkyRenderer::Shutdown()
     m_uSpace = m_uPlanet = BGFX_INVALID_HANDLE;
     m_uPlanetA = m_uPlanetB = m_uPlanetC = m_uPlanetD = m_uPlanetE = BGFX_INVALID_HANDLE;
     m_uBodies = BGFX_INVALID_HANDLE;
-    m_uRings = m_uRingColor = m_uAir = m_uClouds = m_uBolt = m_uNebula = m_uSight = m_uStarTurn = m_uTorch = m_uFog = m_uOwnRings = m_uUp = BGFX_INVALID_HANDLE;
+    m_uRings = m_uRingColor = m_uAir = m_uClouds = m_uBolt = m_uNebula = m_uSight = m_uHider = m_uStarTurn = m_uTorch = m_uFog = m_uOwnRings = m_uUp = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_triangle))
     {
         bgfx::destroy(m_triangle);
@@ -207,6 +208,7 @@ void SkyRenderer::Draw(bgfx::ViewId view, const Environment& environment, const 
     bgfx::setUniform(m_uNebula, nebula);
     const glm::vec4 sight[2] = {environment.sight, environment.sightLook};
     bgfx::setUniform(m_uSight, sight, 2);
+    bgfx::setUniform(m_uHider, glm::value_ptr(environment.sunHider));
     // Which way the stars lie (Environment::starTurn)
     const glm::mat4 starTurn(environment.starTurn);
     bgfx::setUniform(m_uStarTurn, glm::value_ptr(starTurn));

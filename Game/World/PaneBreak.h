@@ -8,12 +8,13 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace pred
 {
 
-// A sheet of glass coming apart: cracked right across, a hole knocked in it, the rest slipping out piece by piece
+// A sheet of glass broken: shot, a hole with cracks out from it, the rest held by the frame; burst, all of it comes down
 class PaneBreak
 {
 public:
@@ -44,9 +45,11 @@ public:
 
     // What still stands in the frame let go
     bool Standing() const;
+    // How much of the sheet that is, 0 to 1
+    float StandingShare() const;
     void LetGo();
-    // What stands where a round goes through knocked out of the frame; false for nothing there
-    bool Shot(const glm::vec3& from, const glm::vec3& to);
+    // What stands where a round goes through knocked out of it, and where that was; nothing for a miss
+    std::optional<glm::vec3> Shot(const glm::vec3& from, const glm::vec3& to);
 
     int PieceCount() const { return static_cast<int>(m_pieces.size()); }
 
@@ -64,6 +67,9 @@ private:
         float falls = 0.0f; // when it lets go
         bool down = false;
         bool stays = false; // held by the frame
+        bool framed = false; // right at the edge of the sheet
+        float area = 0.0f;
+        std::vector<size_t> beside; // the pieces along its sides
         size_t chip = 0; // its first, and how many
         size_t chips = 0;
     };
@@ -83,6 +89,8 @@ private:
         uint32_t edge = 0;
         uint32_t edges = 0;
     };
+    // Lets go whatever no longer reaches the frame through its neighbours
+    void DropLoose();
     void Smash(const Piece& piece, float floor);
     bool Tumble(Chip& chip, float dt, float gravity) const;
     void Pose();

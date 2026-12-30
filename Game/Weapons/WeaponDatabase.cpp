@@ -203,11 +203,11 @@ bool WeaponDatabase::LoadFromFile(const std::filesystem::path& file)
         readCues("cycle_sounds", definition.cycleSounds);
         if (definition.reloadSounds.empty())
         {
-            definition.reloadSounds = {{0.18f, "Weapons/mag_out"}, {0.72f, "Weapons/mag_in"}};
+            definition.reloadSounds = {{0.18f, "Weapons/sidearm_mag_out"}, {0.72f, "Weapons/sidearm_mag_in"}};
         }
         if (definition.reloadEmptySounds.empty())
         {
-            definition.reloadEmptySounds = {{0.16f, "Weapons/mag_out"}, {0.62f, "Weapons/mag_in"}, {0.84f, "Weapons/slide"}};
+            definition.reloadEmptySounds = {{0.16f, "Weapons/sidearm_mag_out"}, {0.62f, "Weapons/sidearm_mag_in"}, {0.84f, "Weapons/sidearm_slide"}};
         }
 
         if (const auto it = node.find("size"); it != node.end())

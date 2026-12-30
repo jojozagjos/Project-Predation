@@ -653,7 +653,33 @@ def lock_block(p, rng, back):
     half = 11.4
     y0, y1, y2, y3 = top + 0.02, 5.75, 7.5, 8.4
     z0, z1, z2, z3 = face + 0.35, face + 0.72, face + 1.2, face + 0.85
-    p.prism("Enamel", [(back + 0.03, y0), (z0, y0), (z1, y1), (z2, y2), (z3, y3), (back + 0.03, y3)], "x", -half, half, 0.05, tint=dark)
+    pale = (0.3, 0.3, 0.29)
+    # Under its windows and over them, its ends, and the room behind
+    p.prism("Enamel", [(back + 0.03, y0), (z0, y0), (z1, y1), (z1 - 0.16, y1), (z0 - 0.16, y0 + 0.24), (back + 0.03, y0 + 0.24)], "x", -half, half, 0.0, tint=dark)
+    p.prism("Enamel", [(back + 0.03, y3), (z3, y3), (z2, y2), (z2 - 0.16, y2), (z3 - 0.2, y3 - 0.22), (back + 0.03, y3 - 0.22)], "x", -half, half, 0.0, tint=dark)
+    for s in (-1, 1):
+        x0, x1 = sorted((s * half, s * (half - 0.2)))
+        p.prism("Enamel", [(back + 0.03, y0 + 0.1), (z0 - 0.05, y0 + 0.1), (z1 - 0.03, y1), (z2 - 0.03, y2), (z3 - 0.05, y3 - 0.1), (back + 0.03, y3 - 0.1)], "x", x0, x1, 0.0, tint=dark)
+    p.box("Enamel", (-half + 0.18, y0 + 0.2, back + 0.05), (half - 0.18, y3 - 0.2, back + 0.14), 0.0, tint=pale)
+    for k in range(11):
+        x = -half + 1.05 + k * 2.08
+        p.box("Enamel", (x - 0.98, y0 + 0.36, back + 0.12), (x + 0.98, y0 + 1.3, back + 0.2), 0.02, tint=GREY)
+        p.box("Enamel", (x - 0.98, y0 + 1.36, back + 0.12), (x + 0.98, y3 - 0.62, back + 0.18), 0.02, tint=pale)
+    # Its lamps, the desk along its windows, the screens and chairs at that
+    for x in (-8.4, -4.2, 0.0, 4.2, 8.4):
+        p.box("Enamel", (x - 1.25, y3 - 0.3, back + 1.5), (x + 1.25, y3 - 0.2, back + 1.9), 0.02, tint=GREY)
+        p.box("Lit", (x - 1.15, y3 - 0.32, back + 1.56), (x + 1.15, y3 - 0.29, back + 1.84), 0.0)
+    p.box("Enamel", (-half + 0.6, y1 - 0.2, z1 - 1.0), (half - 0.6, y1 - 0.14, z1 - 0.18), 0.02, tint=(0.09, 0.092, 0.096))
+    for k in range(8):
+        x = -half + 1.5 + k * 2.83
+        p.box("Enamel", (x - 0.55, y0 + 0.24, z1 - 0.92), (x + 0.55, y1 - 0.18, z1 - 0.3), 0.02, tint=GREY)
+        for s in (-1, 1):
+            p.box("Enamel", (x + s * 0.36 - 0.3, y1 - 0.02, z1 - 0.44), (x + s * 0.36 + 0.3, y1 + 0.36, z1 - 0.38), 0.01, tint=DARK)
+            p.box("DarkSteel", (x + s * 0.36 - 0.04, y1 - 0.16, z1 - 0.42), (x + s * 0.36 + 0.04, y1, z1 - 0.38), 0.0)
+        if k % 3 != 1:
+            p.cyl("DarkSteel", (x, y0 + 0.45, z1 - 1.5), 0.04, 0.42, "y", 8)
+            p.box("Enamel", (x - 0.24, y0 + 0.64, z1 - 1.74), (x + 0.24, y0 + 0.74, z1 - 1.26), 0.03, tint=(0.08, 0.085, 0.09))
+            p.box("Enamel", (x - 0.22, y0 + 0.66, z1 - 1.8), (x + 0.22, y0 + 1.36, z1 - 1.72), 0.03, tint=(0.08, 0.085, 0.09))
     p.box("Enamel", (-half - 0.16, y3 - 0.06, back + 0.03), (half + 0.16, y3 + 0.16, z3 + 0.2), 0.04, tint=GREY)
     p.box("Enamel", (-half - 0.12, y0 - 0.1, back + 0.03), (half + 0.12, y0 + 0.14, z0 + 0.14), 0.04, tint=GREY)
     lean = math.degrees(math.atan2(z2 - z1, y2 - y1))
@@ -663,10 +689,7 @@ def lock_block(p, rng, back):
     with p.at((0, (y1 + y2) / 2, (z1 + z2) / 2), pitch=lean):
         for k in range(n):
             x = -half + 0.25 + (k + 0.5) * each
-            p.box("Glazing", (x - each / 2 + 0.13, -rise / 2 + 0.17, -0.02), (x + each / 2 - 0.13, rise / 2 - 0.17, 0.05), 0.0)
-            # The lamps of the room behind, seen through a few of them
-            if k in (2, 3, 7):
-                p.box("Lit", (x - each * 0.3, rise / 2 - 0.42, 0.03), (x + each * 0.3, rise / 2 - 0.34, 0.056), 0.0)
+            p.box("Glass", (x - each / 2 + 0.1, -rise / 2 + 0.15, 0.02), (x + each / 2 - 0.1, rise / 2 - 0.15, 0.03), 0.0)
         for k in range(n + 1):
             x = -half + 0.25 + k * each
             p.box("Enamel", (x - 0.11, -rise / 2 + 0.02, -0.06), (x + 0.11, rise / 2 - 0.02, 0.2), 0.03, tint=GREY)

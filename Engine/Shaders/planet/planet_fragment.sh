@@ -25,13 +25,16 @@ uniform vec4 u_planetRingSize;
 SAMPLER2D(s_planetSurface, 0);
 SAMPLER2D(s_planetDetail, 1);
 
-// Where a direction on the body is in its baked maps
-vec2 BakedAt(vec3 d)
+// A baked map where a direction on the body is. Near a pole a pixel takes in many of its columns, all of them the same small place: only as
+// many are taken as the ground is wide there
+vec4 Baked(sampler2D map, vec3 d)
 {
 	float u = atan2(d.z, d.x) / 6.28318530718 + 0.5;
 	float other = fract(u + 0.5) - 0.5;
 	u = fwidth(u) <= fwidth(other) + 0.001 ? u : other;
-	return vec2(u, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
+	vec2 at = vec2(u, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
+	vec2 narrow = vec2(max(sqrt(max(1.0 - d.y * d.y, 0.0)), 0.004), 1.0);
+	return texture2DGrad(map, at, dFdx(at) * narrow, dFdy(at) * narrow);
 }
 
 // A star's colours, from its coolest gas to its hottest
@@ -340,8 +343,8 @@ void main()
 	if (mode > 3.5)
 	{
 		// Read from its maps
-		vec4 ground = texture2D(s_planetSurface, BakedAt(n));
-		vec4 tip = texture2D(s_planetDetail, BakedAt(n));
+		vec4 ground = Baked(s_planetSurface, n);
+		vec4 tip = Baked(s_planetDetail, n);
 		// Turned as its winds carry it, a world's cloud going round it in a few hours
 		float drift = u_planetMode.z * 0.03;
 		vec3 m = vec3(n.x * cos(drift) - n.z * sin(drift), n.y, n.x * sin(drift) + n.z * cos(drift));
@@ -352,9 +355,9 @@ void main()
 		vec3 Vm = vec3(Vo.x * cos(drift) - Vo.z * sin(drift), Vo.y, Vo.x * sin(drift) + Vo.z * cos(drift));
 		const float kCloudHigh = 0.0025;
 		vec3 cloudAt = normalize(m + (Vm - m * dot(Vm, m)) * kCloudHigh / max(dot(Vm, m), 0.2));
-		surface = vec4(ground.rgb * ground.rgb, texture2D(s_planetDetail, BakedAt(cloudAt)).z);
+		surface = vec4(ground.rgb * ground.rgb, Baked(s_planetDetail, cloudAt).z);
 		sea = ground.a;
-		vec3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+		vec3 t1 = PlanetEast(n);
 		vec3 t2 = cross(n, t1);
 		bumped = normalize(n + t1 * tip.x + t2 * tip.y);
 		// Seen close
@@ -412,14 +415,14 @@ void main()
 		}
 		{
 			// Its thicker heart standing higher than its thin edge
-			float towards = texture2D(s_planetDetail, BakedAt(normalize(cloudAt + sunward * 0.006))).z;
+			float towards = Baked(s_planetDetail, normalize(cloudAt + sunward * 0.006)).z;
 			cloudRelief = mix(clamp(1.0 - (towards - surface.w) * 1.4 + billows, 0.45, 1.3), 1.0, nearRelief < 1.0 || nearRelief > 1.0 ? 0.6 : 0.0) * nearRelief;
 			// No heart to what is all edge
 			cloudRelief = mix(1.0, cloudRelief, smoothstep(0.25, 0.75, surface.w));
 			// The shadow, on the ground under the line to the star through the layer
 			float sunUp = max(dot(Lm, m), 0.12);
 			vec3 shadowAt = normalize(m + (Lm - m * dot(Lm, m)) * kCloudHigh / sunUp);
-			float over = texture2D(s_planetDetail, BakedAt(shadowAt)).z;
+			float over = Baked(s_planetDetail, shadowAt).z;
 			cloudShadow = 1.0 - 0.65 * smoothstep(0.15, 0.7, over) * (1.0 - surface.w);
 		}
 	}

@@ -27,11 +27,12 @@ void Light(Scene& scene, const VehicleProp& prop, const char* glow, float burn)
     {
         return;
     }
-    for (const ModelPart& part : prop.Model()->parts)
+    for (size_t i = 0; i < prop.Model()->parts.size(); ++i)
     {
+        const ModelPart& part = prop.Model()->parts[i];
         if (part.name.find(glow) != std::string::npos)
         {
-            if (MeshRenderer* renderer = scene.GetMeshRenderer(prop.Part(part.name)))
+            if (MeshRenderer* renderer = scene.GetMeshRenderer(prop.PartAt(i)))
             {
                 // Dark and cold until it burns
                 renderer->material.baseColor = part.color * 0.04f;
@@ -48,13 +49,14 @@ std::vector<Jet> Jets(const Scene& scene, const VehicleProp& prop, const char* g
     {
         return jets;
     }
-    for (const ModelPart& part : prop.Model()->parts)
+    for (size_t i = 0; i < prop.Model()->parts.size(); ++i)
     {
+        const ModelPart& part = prop.Model()->parts[i];
         if (part.name.find(glow) == std::string::npos || part.mesh.vertices.empty())
         {
             continue;
         }
-        const Entity entity = prop.Part(part.name);
+        const Entity entity = prop.PartAt(i);
         const MeshRenderer* renderer = scene.GetMeshRenderer(entity);
         const Transform* stands = scene.GetTransform(entity);
         if (renderer == nullptr || !renderer->visible || stands == nullptr)

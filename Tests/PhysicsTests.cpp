@@ -67,6 +67,22 @@ TEST_CASE("A character walks through loose items but not through the world", "[p
 
     physics.Shutdown();
 }
+TEST_CASE("What lies on the floor lies on it, not sunk into it", "[physics]")
+{
+    PhysicsWorld physics;
+    PhysicsWorld::Settings settings;
+    settings.workerThreads = 1;
+    REQUIRE(physics.Init(settings));
+    physics.CreateBox({20.0f, 0.5f, 20.0f}, Transform{{0.0f, -0.5f, 0.0f}}, BodyMotion::Static);
+    const BodyHandle pump = physics.CreateBox({0.23f, 0.17f, 0.17f}, Transform{{0.0f, 0.6f, 0.0f}}, BodyMotion::Dynamic, 1600.0f, PhysicsLayer::Debris);
+    physics.OptimizeBroadPhase();
+    for (int i = 0; i < 240; ++i)
+    {
+        physics.Step(1.0f / 60.0f);
+    }
+    CHECK(std::abs(physics.GetTransform(pump).position.y - 0.17f) < 0.006f);
+}
+
 TEST_CASE("Uploading the same mesh twice does not take twice the buffers", "[render][mesh]")
 {
     MeshData first;

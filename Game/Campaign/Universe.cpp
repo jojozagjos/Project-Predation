@@ -618,6 +618,12 @@ const char* SkySight::Name(Kind kind)
     return kNames[static_cast<size_t>(kind)];
 }
 
+const char* SkySight::Title(Kind kind)
+{
+    static constexpr const char* kTitles[kKinds] = {"", "Black hole", "Pulsar", "Supernova remnant", "Galaxy", "Star cluster"};
+    return kTitles[static_cast<size_t>(kind)];
+}
+
 SkySight SkySight::Make(Kind kind, uint64_t seed)
 {
     static constexpr glm::vec2 kSizes[kKinds] = {{0.0f, 0.0f}, {0.03f, 0.055f}, {0.05f, 0.08f}, {0.1f, 0.2f}, {0.12f, 0.24f}, {0.03f, 0.05f}};

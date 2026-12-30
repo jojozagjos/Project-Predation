@@ -21,7 +21,7 @@ void main()
 	float sea = 0.0;
 	vec4 surface = PlanetAlbedo(n, u_planetA, u_planetB, u_planetC, u_planetD, u_planetMode.y, 0.0, craters, sea);
 	vec3 bumped = PlanetBump(n, u_planetA, u_planetD, u_planetMode.y, 1.0, craters);
-	vec3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	vec3 t1 = PlanetEast(n);
 	vec3 t2 = cross(n, t1);
 	vec3 tip = bumped - n;
 	gl_FragData[0] = vec4(sqrt(max(surface.rgb, vec3_splat(0.0))), sea);

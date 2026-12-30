@@ -23,8 +23,8 @@ constexpr float kTau = 6.28318530718f;
 constexpr int kBakeWidth = 2048;
 constexpr int kBakeHeight = 1024;
 constexpr int kBakeStrip = 128;
-constexpr float kBakedFrom = 48.0f;
-constexpr size_t kBakedKept = 6;
+constexpr float kBakedFrom = 90.0f;
+constexpr size_t kBakedKept = 7;
 
 } // namespace
 
@@ -144,6 +144,14 @@ void PlanetRenderer::NewFrame()
 {
     ++m_frame;
     m_bakedThisFrame = false;
+}
+
+void PlanetRenderer::Keep(const PlanetLook& look)
+{
+    if (IsValid())
+    {
+        BakedFor(look);
+    }
 }
 
 void PlanetRenderer::Forget(Baked& baked)

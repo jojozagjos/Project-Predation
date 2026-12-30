@@ -165,8 +165,10 @@ struct PlayerConfig
 
     // With no weight: pulled along by what is in reach, or by the suit's jets, how fast and how hard
     float floatPull = 1.7f;
-    float floatJets = 3.0f;
-    float floatThrust = 1.7f;
+    float floatJets = 3.6f;
+    float floatThrust = 3.0f;
+    // Pushing off with the legs
+    float floatKick = 3.4f;
 
     // Acceleration, metres per second squared
     float groundAcceleration = 60.0f;

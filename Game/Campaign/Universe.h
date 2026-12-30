@@ -317,6 +317,8 @@ struct SkySight
     };
     static constexpr int kKinds = 6;
     static const char* Name(Kind kind);
+    // As the charts call it
+    static const char* Title(Kind kind);
     // Of a system by its seed
     static SkySight Of(uint64_t seed);
     static SkySight Make(Kind kind, uint64_t seed);

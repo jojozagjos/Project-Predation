@@ -46,6 +46,7 @@ constexpr float kHumEvery = 7.0f;
 constexpr float kHumReach = 12.0f;
 // Power coming back to a building is heard well beyond it
 constexpr float kBreakerReach = 22.0f;
+constexpr int kDeviceTryCover = 1000; // mission_hand: its door or lid, wherever that is among them
 
 const char* WorkedName(MissionRules::Worked worked)
 {
@@ -489,10 +490,10 @@ void PredationGame::RegisterMissionCommands()
                                 }
                                 PressTerminal(m_shipTerminal.Hit(std::atoi(args[1].c_str()), std::atoi(args[2].c_str())));
                             });
-    console.RegisterCommand("mission_hand", "Up close to a device, put the pointer on one of its controls, and press it: mission_hand <control> [press] (-1: the mouse again)",
+    console.RegisterCommand("mission_hand", "Up close to a device, put the pointer on one of its controls, and press it: mission_hand <control|cover> [press] (-1: the mouse again)",
                             [this](const std::vector<std::string>& args)
                             {
-                                m_deviceTry = args.size() >= 2 ? std::atoi(args[1].c_str()) : -1;
+                                m_deviceTry = args.size() >= 2 ? (args[1] == "cover" ? kDeviceTryCover : std::atoi(args[1].c_str())) : -1;
                                 m_deviceTryPress = args.size() >= 3;
                             });
     console.RegisterCommand("mission_work",
@@ -1363,7 +1364,8 @@ void PredationGame::UpdateDevice(float dt)
     if (const auto controls = m_deviceTry >= 0 ? m_missionProps.Controls(m_device, m_scene, m_interactions, true) : std::vector<std::pair<Entity, glm::vec3>>{};
         !controls.empty())
     {
-        const glm::vec3 local = glm::inverse(turn) * (controls[static_cast<size_t>(m_deviceTry) % controls.size()].second - eye);
+        const auto cover = std::find_if(controls.begin(), controls.end(), [&](const auto& control) { return m_missionProps.EdgeOf(m_scene, control.first).has_value(); });
+        const glm::vec3 local = glm::inverse(turn) * ((m_deviceTry == kDeviceTryCover && cover != controls.end() ? *cover : controls[static_cast<size_t>(m_deviceTry) % controls.size()]).second - eye);
         x = local.x / (std::max(-local.z, 0.05f) * halfHorizontal);
         y = local.y / (std::max(-local.z, 0.05f) * halfVertical);
     }
@@ -1420,6 +1422,12 @@ void PredationGame::UpdateDevice(float dt)
     {
         DoDeviceWork();
         m_deviceSide = x < -0.12f ? 0 : x > 0.12f ? 1 : m_deviceSide;
+        // A door by the hand whose palm goes flat on it: on its front to shut it, on its edge to open it
+        if (const std::optional<MissionProps::Edge> door = m_missionProps.EdgeOf(m_scene, under); door.has_value() && glm::length(door->face) > 0.5f)
+        {
+            const float faces = glm::dot(glm::cross(ahead, glm::vec3(0.0f, 1.0f, 0.0f)), door->open > 0.5f ? door->face : door->away);
+            m_deviceSide = faces < -0.35f ? 0 : faces > 0.35f ? 1 : m_deviceSide;
+        }
         m_deviceWorked = under;
         m_deviceGrip = m_missionProps.GripOf(under);
         m_devicePress = 1.0f;
@@ -2097,7 +2105,7 @@ void PredationGame::UpdateMission(float dt)
         else
         {
             // Out of its slot, for whoever is to carry it
-            const glm::vec3 out{-std::sin(m_missionPlan.terminalYaw), 0.0f, -std::cos(m_missionPlan.terminalYaw)};
+            const glm::vec3 out = m_missionPlan.lean * glm::vec3(-std::sin(m_missionPlan.terminalYaw), 0.0f, -std::cos(m_missionPlan.terminalYaw));
             const glm::vec3 inside = m_missionPlan.driveAt + out * (MissionSpec::kDriveIn - MissionSpec::kDriveOut);
             SettleDrive(DropIntoWorld(m_driveItem, 1, -1, -1, inside, glm::vec3(0.0f)), inside);
             ShareSound("World/crate_open", m_missionPlan.driveAt, 0.4f);

@@ -459,7 +459,7 @@ MeshData HullTear::Throat(const std::vector<glm::vec2>& inner, float near, float
         for (size_t which = 0; which + 1 < kRings; ++which)
         {
             const glm::vec3 colour = under ? glm::vec3(0.075f) : ring(k, which + (which == 0 ? 0 : 1)).colour;
-            const uint32_t paint = Paint(colour * (0.65f + 0.5f * Roll(seed + 5u, static_cast<uint32_t>(k * 8u + which))));
+            const uint32_t paint = Paint(colour * (0.9f + 0.12f * Roll(seed + 5u, static_cast<uint32_t>(k * 8u + which))));
             const glm::vec3 a = point(k, which);
             const glm::vec3 b = point(k + 1, which);
             const glm::vec3 c = point(k + 1, which + 1);
@@ -588,6 +588,7 @@ MeshData HullTear::Pit(const std::vector<float>& reach, float depth, uint32_t se
         mean += r / static_cast<float>(count);
     }
     const glm::vec3 back = At({0.0f, 0.0f}, mean - depth);
+    const uint32_t black = Paint(glm::vec3(0.012f));
     glm::vec2 low{1.0e9f};
     glm::vec2 high{-1.0e9f};
     for (size_t k = 0; k < count; ++k)
@@ -597,34 +598,67 @@ MeshData HullTear::Pit(const std::vector<float>& reach, float depth, uint32_t se
         const glm::vec3 inward = -(along * middle.x + up * middle.y);
         const glm::vec3 a = At(edge[k] * 1.04f, reach[k] - depth);
         const glm::vec3 b = At(edge[next] * 1.04f, reach[next] - depth);
-        const uint32_t side = Paint(glm::vec3(0.05f) * (0.6f + 0.6f * Roll(seed, static_cast<uint32_t>(k))));
+        const uint32_t side = Paint(glm::vec3(0.035f));
         for (const float way : {1.0f, -1.0f})
         {
             Face(made, a, b, At(edge[next], reach[next]), inward * way, side);
             Face(made, a, At(edge[next], reach[next]), At(edge[k], reach[k]), inward * way, side);
         }
-        Face(made, a, b, back, out, Paint(glm::vec3(0.05f, 0.043f, 0.034f) * (0.7f + 0.5f * Roll(seed + 9u, static_cast<uint32_t>(k)))));
+        Face(made, a, b, back, out, black);
         low = glm::min(low, edge[k]);
         high = glm::max(high, edge[k]);
+    }
+    // How far across the hole is at a height, and how high at a place along it
+    const auto span = [&](float line, int axis, float& from, float& to)
+    {
+        from = 1.0e9f;
+        to = -1.0e9f;
+        for (size_t k = 0; k < count; ++k)
+        {
+            const glm::vec2 a = edge[k];
+            const glm::vec2 b = edge[(k + 1) % count];
+            if ((a[axis] <= line) != (b[axis] <= line))
+            {
+                const float other = glm::mix(a[1 - axis], b[1 - axis], (line - a[axis]) / (b[axis] - a[axis]));
+                from = std::min(from, other);
+                to = std::max(to, other);
+            }
+        }
+        return to - from > 0.25f;
+    };
+    // Its stringers and pipes, one over another behind its frames
+    const float behind = mean - depth * 0.78f;
+    uint32_t row = 300u;
+    for (float y = low.y + 0.16f + 0.1f * Roll(seed, row); y < high.y - 0.08f; y += 0.3f + 0.14f * Roll(seed, ++row))
+    {
+        float left = 0.0f;
+        float right = 0.0f;
+        if (!span(y, 1, left, right))
+        {
+            continue;
+        }
+        const float kind = Roll(seed, row + 40u);
+        const glm::vec3 paint = kind < 0.4f ? glm::vec3(0.1f, 0.098f, 0.092f) : kind < 0.7f ? glm::vec3(0.16f, 0.13f, 0.06f) : glm::vec3(0.055f, 0.07f, 0.075f);
+        const float thick = kind < 0.4f ? 0.028f : 0.02f + 0.03f * Roll(seed, row + 80u);
+        // Cut through here and there, one end hanging
+        const bool cut = Roll(seed, row + 120u) < 0.45f;
+        const float snap = glm::mix(left, right, 0.3f + 0.4f * Roll(seed, row + 160u));
+        const float drop = 0.08f + 0.16f * Roll(seed, row + 200u);
+        if (!cut)
+        {
+            Tube(made, {At({left - 0.05f, y}, behind), At({right + 0.05f, y}, behind)}, thick, 8, Paint(paint), Paint(paint * 0.4f));
+            continue;
+        }
+        Tube(made, {At({left - 0.05f, y}, behind), At({snap - 0.24f, y}, behind), At({snap - 0.06f, y - drop * 0.6f}, behind + 0.08f)}, thick, 8, Paint(paint), Paint(paint * 0.4f));
+        Tube(made, {At({right + 0.05f, y}, behind), At({snap + 0.34f, y}, behind), At({snap + 0.16f, y - drop}, behind + 0.05f)}, thick, 8, Paint(paint), Paint(paint * 0.4f));
     }
     // Its frames, upright, some of them broken off part way
     const float inside = mean - depth * 0.45f;
     for (float x = low.x + 0.25f + 0.2f * Roll(seed, 200u); x < high.x - 0.12f; x += 0.55f)
     {
-        float bottom = 1.0e9f;
-        float top = -1.0e9f;
-        for (size_t k = 0; k < count; ++k)
-        {
-            const glm::vec2 a = edge[k];
-            const glm::vec2 b = edge[(k + 1) % count];
-            if ((a.x <= x) != (b.x <= x))
-            {
-                const float y = glm::mix(a.y, b.y, (x - a.x) / (b.x - a.x));
-                bottom = std::min(bottom, y);
-                top = std::max(top, y);
-            }
-        }
-        if (top - bottom < 0.25f)
+        float bottom = 0.0f;
+        float top = 0.0f;
+        if (!span(x, 0, bottom, top))
         {
             continue;
         }

@@ -232,6 +232,10 @@ bool PredationGame::RegionLandable(const Body& body, int region) const
 
 void PredationGame::AskCampaign(CampaignAction action, int a, int b, const std::string& text)
 {
+    if ((action == CampaignAction::BuyModule || action == CampaignAction::FitUpgrade) && !m_refitFrom && ShipLanded())
+    {
+        m_refitFrom = m_ship.Look();
+    }
     if (m_sessionMode == SessionMode::Client)
     {
         CampaignRequest request;
@@ -589,7 +593,13 @@ void PredationGame::ChooseLandingRegion(int region)
     m_shipReady = true;
     // Round the orbit to be over it
     const glm::vec3 over = AreaOnGlobe(body->regions[static_cast<size_t>(region)]);
-    if (glm::length(m_campaign.travel.overAt) < 0.5f || glm::dot(glm::normalize(m_campaign.travel.overAt), glm::normalize(over)) < 0.9999f)
+    if (body->kind == BodyKind::Station)
+    {
+        // Nothing to go round
+        Travel::MoveOver(m_campaign, *system, body->index, over, ShipDrive());
+        m_campaign.travel.overSeconds = 0.0f;
+    }
+    else if (glm::length(m_campaign.travel.overAt) < 0.5f || glm::dot(glm::normalize(m_campaign.travel.overAt), glm::normalize(over)) < 0.9999f)
     {
         Travel::MoveOver(m_campaign, *system, body->index, over, ShipDrive());
         // Not while its coming into orbit is filmed
@@ -905,13 +915,35 @@ void PredationGame::UpdateTravel(float dt)
     look.sensors = std::min(m_campaign.Upgrade("sensors"), m_armouryRules.Hull(m_campaign.ship, "sensors"));
     look.modules = m_campaign.modules;
     laps.Mark("Travel: hatch, fittings");
-    m_ship.SetLook(m_scene, m_app->GetMeshes(), look);
+    // Worked on, she is changed once they are done with her
+    const size_t yard = static_cast<size_t>(MissionProps::Device::Shipyard);
+    const bool worked = m_device == MissionProps::Device::Shipyard || m_deviceUsers[yard] != 0;
+    const bool settled = m_screen == Screen::Playing && !m_cine.Active() && m_shipLookFor > 2.0f;
+    m_shipLookFor = m_screen == Screen::Playing && m_map == MapChoice::Ship ? m_shipLookFor + dt : 0.0f;
+    if (!worked || !settled)
+    {
+        m_ship.SetLook(m_scene, m_app->GetMeshes(), look, settled);
+    }
+    // More thrusters on her, tried where she stands
+    if (m_refitFrom && settled && m_device == MissionProps::Device::None && m_ship.Look() == look)
+    {
+        const auto drives = [](const ShipHullLook& of) { return of.drive + static_cast<int>(std::count(of.modules.begin(), of.modules.end(), "drive")); };
+        const bool more = drives(look) > drives(*m_refitFrom);
+        m_refitFrom.reset();
+        if (more && ShipLanded() && !m_ship.InHangar(m_player.State().position) && !ShipMap::Aboard(m_player.State().position))
+        {
+            StartCinematic("ship_new_drive", 0.0f, true);
+        }
+    }
     laps.Mark("Travel: look");
     // The shuttle goes with her, in her own paint
     for (VehicleProp* shuttle : {&m_ship.Shuttle(), &m_facility.Shuttle()})
     {
-        shuttle->Repaint(m_scene, Shuttle::kPaint, m_campaign.colors.shuttleHull);
-        shuttle->Repaint(m_scene, Shuttle::kTrim, m_campaign.colors.shuttleTrim);
+        if (!worked || !settled)
+        {
+            shuttle->Repaint(m_scene, Shuttle::kPaint, m_campaign.colors.shuttleHull);
+            shuttle->Repaint(m_scene, Shuttle::kTrim, m_campaign.colors.shuttleTrim);
+        }
         // Her locker, once it is fitted
         const bool fitted = m_campaign.Upgrade("shuttle") >= 1;
         shuttle->SetPartsHidden(m_scene, "supply_", !fitted);
@@ -935,17 +967,20 @@ void PredationGame::ShowFitting(float dt)
     if (m_fitShip != m_campaign.ship || m_fitSeen.size() != m_campaign.modules.size())
     {
         m_fitShip = m_campaign.ship;
-        m_fitSeen = m_campaign.modules;
+        m_fitSeen = m_ship.Look().modules;
+        m_fitSeen.resize(m_campaign.modules.size());
         m_fitLeft = 0.0f;
     }
     const std::vector<glm::vec3> slots = ShipMap::SlotPlaces();
-    for (size_t i = 0; i < m_fitSeen.size() && i < slots.size(); ++i)
+    // As she stands
+    const std::vector<std::string>& fitted = m_ship.Look().modules;
+    for (size_t i = 0; i < m_fitSeen.size() && i < slots.size() && i < fitted.size(); ++i)
     {
-        if (m_fitSeen[i] == m_campaign.modules[i])
+        if (m_fitSeen[i] == fitted[i])
         {
             continue;
         }
-        m_fitSeen[i] = m_campaign.modules[i];
+        m_fitSeen[i] = fitted[i];
         if (m_map == MapChoice::Ship && m_screen == Screen::Playing && ShipLanded())
         {
             const float out = slots[i].x < 0.0f ? -1.0f : 1.0f;
@@ -1370,19 +1405,28 @@ void PredationGame::UpdateLockouts()
         }
         m_facility.SetLockoutLevel(k, doors[outer].air);
     }
+}
+
+void PredationGame::SetShutRoom()
+{
     // No daylight into the nearest airlock but by its outer door
+    const std::vector<WorldObjects::Door>& doors = m_world.Doors();
     Environment& environment = m_scene.GetEnvironment();
     environment.shutRoom = 0.0f;
     environment.shutRoomLight = 0.0f;
     // The shuttle's cabin with its doors shut, by its own lamps
-    if (InSiteShuttle(m_renderEye))
+    for (int which = 0; which < 2; ++which)
     {
-        CinePose cabin;
-        m_facility.Shuttle().SocketShown("lamp", cabin);
-        ShipSpec::ShuttleCabinBounds(cabin, environment.shutRoomLow, environment.shutRoomHigh);
-        environment.shutRoom = std::clamp(m_shuttleDoors[1].at / Shuttle::kRampShut, 0.0f, 1.0f);
-        environment.shutRoomLight = 0.3f;
-        return;
+        const VehicleProp& shuttle = which == 0 ? m_ship.Shuttle() : m_facility.Shuttle();
+        if (InShuttle(shuttle, m_renderEye))
+        {
+            CinePose cabin;
+            shuttle.SocketShown("lamp", cabin);
+            ShipSpec::ShuttleCabinBounds(cabin, environment.shutRoomLow, environment.shutRoomHigh);
+            environment.shutRoom = std::clamp(m_shuttleDoors[which].at / Shuttle::kRampShut, 0.0f, 1.0f);
+            environment.shutRoomLight = 0.3f;
+            return;
+        }
     }
     float nearest = 30.0f;
     for (const SiteMap::Lockout& room : m_facility.Airlocks())
@@ -2149,7 +2193,7 @@ bool PredationGame::GroundCinematic() const
 
 bool PredationGame::StageAtShip() const
 {
-    return (GroundCinematic() && !m_wayInShown) || (m_cine.Active() && m_cine.Playing().name == "ship_arrive_hull");
+    return (GroundCinematic() && !m_wayInShown) || ComingAlongside();
 }
 
 bool PredationGame::ShuttleFlying() const
@@ -2692,8 +2736,16 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     const double fromStar = std::max(glm::length(here), 1.0e-4);
     environment.sunDisc = std::clamp(static_cast<float>(0.00465 * static_cast<double>(std::max(system.starRadius, 0.05f)) / fromStar), 0.0012f, 0.06f);
     environment.eclipse = 0.0f;
+    environment.sunHider = glm::vec4(0.0f);
     const auto hides = [&](const glm::vec3& way, float angle)
-    { environment.eclipse = std::max(environment.eclipse, PlanetLand::SunHidden(environment.sunDisc, angle, std::acos(std::clamp(glm::dot(way, towardsSun), -1.0f, 1.0f)))); };
+    {
+        const float hidden = PlanetLand::SunHidden(environment.sunDisc, angle, std::acos(std::clamp(glm::dot(way, towardsSun), -1.0f, 1.0f)));
+        if (hidden > environment.eclipse)
+        {
+            environment.eclipse = hidden;
+            environment.sunHider = glm::vec4(way, angle);
+        }
+    };
     // A second sun, where the system has a companion star
     environment.secondSun = glm::vec4(0.0f);
     environment.secondSunColor = glm::vec4(0.0f);
@@ -2852,7 +2904,7 @@ void PredationGame::SetSkyOver(const StarSystem& system, const Body& body, int r
     environment.skyAir = std::max(thick, 0.25f);
     environment.skyAirColor = body.airColor;
     // Through air, not until the sun is well down
-    const float dark = glm::mix(1.0f - day * 0.6f, glm::smoothstep(-0.06f, -0.27f, height), thick);
+    const float dark = std::max(glm::mix(1.0f - day * 0.6f, glm::smoothstep(-0.06f, -0.27f, height), thick), 0.35f * glm::smoothstep(0.96f, 1.0f, environment.eclipse));
     environment.stars = std::clamp(dark * (1.0f - 0.8f * body.clouds), 0.0f, 1.0f);
     // Night not black
     const glm::vec3 night = glm::vec3(0.045f, 0.054f, 0.078f) + nightColour * nightGlow * 0.12f;

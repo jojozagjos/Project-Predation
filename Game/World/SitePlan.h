@@ -354,7 +354,7 @@ struct SitePlan
         // The hall the shuttle sets down in, in the world: its deck's corners, and its height over it
         glm::vec3 dockLow{0.0f};
         glm::vec3 dockHigh{0.0f};
-        // Where nothing has any weight, in the world: the low and high corners of its damaged rooms, or of all round a ship
+        // Where nothing has any weight, in the world: the low and high corners of a dead station's insides, or of all round a ship
         std::vector<std::pair<glm::vec3, glm::vec3>> adrift;
         // Rooms in those that have kept it, and those it comes back to with the power
         std::vector<std::pair<glm::vec3, glm::vec3>> held;
@@ -366,6 +366,8 @@ struct SitePlan
         glm::vec3 World(const glm::vec3& local) const { return at + turn * local; }
         glm::vec3 Local(const glm::vec3& world) const { return glm::conjugate(turn) * (world - at); }
         float Facing(float yaw) const;
+        // What takes a thing facing that way from upright to standing on her decks
+        glm::quat Lean(float yaw) const;
         // Whether a point on the ground is under a ship or within `margin` of her
         bool Over(const glm::vec2& xz, float margin) const;
     };

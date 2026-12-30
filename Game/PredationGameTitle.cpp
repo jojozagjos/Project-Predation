@@ -4,13 +4,16 @@
 #include "Game/PredationGame.h"
 
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Paths.h"
 
 #include <imgui.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <fstream>
 #include <string>
 #include <utility>
 
@@ -191,6 +194,61 @@ void PredationGame::DrawTitleNewCampaign()
     {
         m_campaignChoice = -1;
         PlayChosenCampaign();
+    }
+}
+
+void PredationGame::DrawTitleCredits()
+{
+    struct Section
+    {
+        std::string title;
+        std::vector<std::string> lines;
+        std::vector<std::string> names; // in columns
+    };
+    static const std::vector<Section> kSections = []
+    {
+        std::vector<Section> sections;
+        std::ifstream file(Paths::AssetsRoot() / "Data" / "credits.json");
+        const nlohmann::json data = nlohmann::json::parse(file, nullptr, false);
+        if (data.is_discarded() || !data.contains("sections"))
+        {
+            PRED_LOG_WARN(Gameplay, "No credits to show: Data/credits.json does not read");
+            return sections;
+        }
+        for (const nlohmann::json& each : data["sections"])
+        {
+            sections.push_back({each.value("title", std::string()), each.value("lines", std::vector<std::string>()), each.value("names", std::vector<std::string>())});
+        }
+        return sections;
+    }();
+    Menu::Heading("CREDITS");
+    const float foot = ImGui::GetFrameHeightWithSpacing() * 1.7f;
+    if (ImGui::BeginChild("##credits", {0.0f, -foot}))
+    {
+        for (const Section& section : kSections)
+        {
+            Menu::Section(section.title.c_str());
+            for (const std::string& line : section.lines)
+            {
+                ImGui::TextWrapped("%s", line.c_str());
+            }
+            constexpr int kColumns = 4;
+            if (!section.names.empty() && ImGui::BeginTable(section.title.c_str(), kColumns))
+            {
+                for (const std::string& name : section.names)
+                {
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(name.c_str());
+                }
+                ImGui::EndTable();
+            }
+            ImGui::Spacing();
+        }
+    }
+    ImGui::EndChild();
+    if (Menu::Button("Back"))
+    {
+        m_titlePage = TitlePage::Root;
     }
 }
 

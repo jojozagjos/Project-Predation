@@ -243,6 +243,31 @@ void PredationGame::RegisterShipCommands()
                                             m_seatLookYaw = glm::radians(args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 0.0f);
                                             m_seatLookPitch = glm::radians(args.size() >= 3 ? std::strtof(args[2].c_str(), nullptr) : 0.0f);
                                         });
+    m_app->GetConsole().RegisterCommand("press", "Hold an action down as its key does: press <action> [seconds]",
+                                        [this](const std::vector<std::string>& args)
+                                        {
+                                            if (args.size() >= 2)
+                                            {
+                                                m_app->GetInput().HoldAction(args[1], args.size() >= 3 ? static_cast<float>(std::atof(args[2].c_str())) : 0.1f);
+                                            }
+                                        });
+    m_app->GetConsole().RegisterCommand("turn", "Look another way from where you are: turn <yaw degrees> [pitch degrees]",
+                                        [this](const std::vector<std::string>& args)
+                                        {
+                                            if (args.size() >= 2)
+                                            {
+                                                m_lookYaw = glm::radians(static_cast<float>(std::atof(args[1].c_str())));
+                                                m_lookPitch = args.size() >= 3 ? glm::radians(static_cast<float>(std::atof(args[2].c_str()))) : m_lookPitch;
+                                            }
+                                        });
+    m_app->GetConsole().RegisterCommand("shuttle_launch", "As the host, press the launch control of the shuttle in the ship's bay",
+                                        [this](const std::vector<std::string>&)
+                                        {
+                                            if (IsAuthority() && m_map == MapChoice::Ship)
+                                            {
+                                                PressShipLaunch(LocalPlayerId());
+                                            }
+                                        });
     m_app->GetConsole().RegisterCommand("shuttle_doors", "As the host, open or shut a shuttle's ramp as its controls do (0: the ship's, 1: the site's): shuttle_doors <0|1> <open|shut> [now]",
                                         [this](const std::vector<std::string>& args)
                                         {
@@ -389,6 +414,22 @@ void PredationGame::UpdateShipTravel(float dt)
             m_ship.SetEngines(m_scene, burn);
         }
     }
+    // Its drive lighting and going out, felt through her
+    const bool pushing = underWay && burning && !m_cine.Active();
+    if (pushing != m_shipBurning)
+    {
+        m_shipBurning = pushing;
+        if (!m_cine.Active() && m_screen == Screen::Playing && ShipMap::Aboard(m_renderEye))
+        {
+            m_tremor = std::max(m_tremor, pushing ? 0.55f : 0.3f);
+            if (pushing)
+            {
+                PlayNamed("World/shuttle_launch", ShipMap::ToWorld({0.0f, 1.0f, 26.0f}), 0.7f, 0.5f, false);
+            }
+            QueueSound(pushing ? 0.9f : 0.3f, "Ambience/groan", ShipMap::ToWorld({0.0f, 2.5f, 8.0f}), 0.5f, true);
+        }
+    }
+    m_shipPush += ((pushing ? 1.0f : 0.0f) - m_shipPush) * std::min(dt * 0.8f, 1.0f);
     // The clock runs once the leaving has been seen
     if (!underWay || m_cine.Active() || m_campaignOpen)
     {
@@ -632,7 +673,7 @@ std::vector<PredationGame::ObjectiveNote> PredationGame::ShipNotes()
         {
             say(m_order == OrderState::Briefing ? "Briefing in progress." : "Orders received.");
         }
-        say(m_bayLaunching                                                      ? "Depressurising the bay."
+        say(m_bayLaunching                                                      ? "Depressurizing the bay."
             : m_launchAsked && seated >= everybody && everybody > 0            ? "Launching."
             : seated >= everybody && everybody > 0                             ? "Launch the shuttle."
                                                                                : "Board the shuttle.");

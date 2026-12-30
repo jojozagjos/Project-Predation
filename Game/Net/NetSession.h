@@ -374,6 +374,8 @@ public:
     bool Connecting() const { return m_transport != nullptr && !m_welcomed; }
     bool Connected() const { return m_welcomed; }
     uint8_t PlayerId() const { return m_playerId; }
+    // Asked to be let in, and nobody answered
+    bool Unanswered() const { return m_transport == nullptr && !m_welcomed; }
     JoinRejection Rejection() const { return m_rejection; }
 
     // Once per fixed tick

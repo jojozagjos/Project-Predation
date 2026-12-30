@@ -80,6 +80,8 @@ struct Material
     bool shaped = false;
     // A mark laid on a surface
     bool decal = false;
+    // Blood thrown onto whatever is drawn there instead, where the picture's depth can be read: its kind (1 a splash, 2 a drop, 3 drips, 4 a pool), seed, width and age in seconds
+    glm::vec4 mark{0.0f};
     // Ground that takes the marks of what goes over it (GroundMarks), or what grows on it
     bool soft = false;
     // How much it has been out in the weather, 0 to 1

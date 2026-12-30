@@ -143,7 +143,7 @@ void PredationGame::PlayCues(const std::vector<WeaponSoundCue>& cues, float from
         }
         if (!cue.sound.empty())
         {
-            PlayNamed(cue.sound, at, gain, 0.96f + 0.08f * Random01(), positioned);
+            PlayNamed(cue.sound, at, gain, 0.99f + 0.02f * Random01(), positioned);
             if (IsAuthority())
             {
                 MakeNoise(NoiseKind::Item, at, NoiseReach::kItem * 0.8f, player);
@@ -190,8 +190,11 @@ void PredationGame::UpdateWorldSounds(float dt)
         // Brought up, or put away
         if (m_soundWeapon != kInvalidWeapon || m_weapon.weapon != kInvalidWeapon)
         {
-            PlayNamed(m_weapon.weapon != kInvalidWeapon ? "Weapons/draw" : "Weapons/holster", local.position, 0.45f, 1.0f,
-                      false);
+            const bool up = m_weapon.weapon != kInvalidWeapon;
+            if (const WeaponDefinition* moved = m_weaponData.Get(up ? m_weapon.weapon : m_soundWeapon); moved != nullptr)
+            {
+                PlayNamed("Weapons/" + moved->key + (up ? "_draw" : "_holster"), local.position, 0.45f, 1.0f, false);
+            }
         }
         m_soundWeapon = m_weapon.weapon;
         m_soundReloading = false;
@@ -299,9 +302,9 @@ void PredationGame::UpdateWorldSounds(float dt)
         }
         if (remote.heldItem != heard.held)
         {
-            if (WeaponHeldBy(remote.id) != nullptr)
+            if (const WeaponDefinition* drawn = WeaponHeldBy(remote.id); drawn != nullptr)
             {
-                PlayNamed("Weapons/draw", chest, 0.5f);
+                PlayNamed("Weapons/" + drawn->key + "_draw", chest, 0.5f);
             }
             heard.held = remote.heldItem;
         }
@@ -767,7 +770,9 @@ void PredationGame::UpdateAmbience(float dt)
     const float coming = atSite || atOutpost ? 0.55f * std::min(m_weatherField.Coming(m_renderEye, 60.0f), 1.0f) : 0.0f;
     const float sand = kind == Weather::Kind::Dust ? std::max(amount, coming) : 0.0f;
     const float blizzard = kind == Weather::Kind::Snow ? std::max(glm::smoothstep(0.45f, 0.9f, amount), coming) : 0.0f;
-    const float cabin = atSite && m_facility.Shuttle().Aboard(m_renderEye) ? 1.0f : 0.0f;
+    const float cabin = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Shuttle().Aboard(m_renderEye) ? 1.0f : 0.0f;
+    // Above the air in the shuttle, coming down or going up
+    const bool above = cabin > 0.5f && !atSite;
     // Riding in either shuttle, the ears are in its air
     const bool riding = cabin > 0.5f || (m_map == MapChoice::Ship && m_ship.Built() && m_ship.Shuttle().Aboard(m_renderEye));
     const float under = std::max(m_zoneIndoor, cabin);
@@ -803,7 +808,8 @@ void PredationGame::UpdateAmbience(float dt)
     }
     const float outside = (1.0f - shut) + (0.05f + 0.07f * roofOver) * shut;
     const bool airless = m_map == MapChoice::Facility && m_facility.Built() && (m_facility.Plan().InSpace() || !PlaceConditions(m_facility.Plan().sky.fogEnd).air);
-    const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed && !m_groundStation)) || (airless && under < 0.5f) ? 0.0f : 1.0f;
+    const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed && !m_groundStation)) || (airless && under < 0.5f) || above ? 0.0f : 1.0f;
+    const float blows = airless || above || (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed && !m_groundStation)) ? 0.0f : 1.0f;
     const bool brokenOpen = airless && (m_facility.InRuin(m_renderEye) || (m_openAir > 0.05f && m_airRushes.empty()));
     m_earInVacuum = air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen) && !riding;
     audio.SetVacuum(inGame > 0.5f ? (m_earInVacuum ? 1.0f : airless ? AirlockEmptied(m_renderEye) : 0.0f) : 0.0f);
@@ -815,15 +821,15 @@ void PredationGame::UpdateAmbience(float dt)
     const float targets[kAmbienceLoops] = {
         m_zoneIndoor * (1.0f - m_zoneTight) * (1.0f - cabin),                 // the room (not the shuttle's cabin)
         m_zoneIndoor * (1.0f - m_zoneTight) * 0.8f * (1.0f - cabin) + 0.1f * (1.0f - under) * air * surfaced, // air in the ducts, faint outside
-        ((1.0f - shut) + 0.04f * shut) * windiness * air * (airless ? 0.0f : 1.0f) * surfaced, // wind, a breath of it indoors
+        ((1.0f - shut) + 0.04f * shut) * windiness * air * blows * surfaced, // wind, a breath of it indoors
         m_zoneTight,                                                          // inside the vent itself
         rain * (1.0f - heavy) * outside * dulled,
         rain * heavy * outside * dulled,                                      // heavy rain
         rain * under * (1.0f - cabin) * roofOver * 0.45f * m_weatherHeard,    // on the roof over you, the top floor's
         rain * cabin,                                                         // on the shuttle round you
-        gale * outside * surfaced,                                            // a gale
-        sand * outside * std::min(windiness, 1.3f) * surfaced,                // a sandstorm
-        blizzard * outside * surfaced,                                        // a blizzard
+        gale * outside * surfaced * blows,                                            // a gale
+        sand * outside * std::min(windiness, 1.3f) * surfaced * blows,                // a sandstorm
+        blizzard * outside * surfaced * blows,                                        // a blizzard
         m_zoneShore * ((1.0f - under) + 0.1f * under) * air * dulled,         // water lapping at the shore
         m_zoneFlood * dulled,
         m_underwater,                                                         // under water
@@ -1055,6 +1061,146 @@ void PredationGame::MenuSounds()
     m_menuWasPaused = m_paused;
 }
 
+void PredationGame::UpdateMachineSound(float dt)
+{
+    constexpr float kReach = 12.0f;
+    AudioEngine& audio = m_app->GetAudio();
+    const auto powered = [this](int building)
+    { return !PowerCut(building) && !(m_missionPlan.Valid() && !m_mission.powered && building == m_missionPlan.building); };
+    const bool here = m_screen == Screen::Playing && m_map == MapChoice::Facility && m_facility.Built() && m_facility.Contains(m_renderEye) && !m_earInVacuum && m_underwater < 0.5f;
+    const FacilityMap::Machine* machine = here ? m_facility.MachineNear(m_renderEye, kReach, powered) : nullptr;
+    MachineHum& hum = m_machineHum;
+    const bool same = machine != nullptr && hum.voice != kInvalidVoice && glm::distance(machine->at, hum.at) < 0.1f;
+    // Down before the next one comes up
+    hum.level = std::clamp(hum.level + (same ? dt : -dt) / (same ? 0.8f : 0.35f), 0.0f, 1.0f);
+    if (hum.voice != kInvalidVoice && ((!same && hum.level <= 0.0f) || !audio.IsPlaying(hum.voice)))
+    {
+        audio.Stop(hum.voice);
+        hum.voice = kInvalidVoice;
+    }
+    if (hum.voice == kInvalidVoice && machine != nullptr)
+    {
+        AudioEngine::PlayDesc desc;
+        desc.sound = Sounds(machine->sound).Pick();
+        if (desc.sound == kInvalidSound)
+        {
+            return;
+        }
+        desc.loop = true;
+        desc.gain = 0.0f;
+        desc.position = machine->at;
+        desc.positioned = true;
+        desc.nearDistance = 1.6f;
+        desc.farDistance = kReach;
+        hum.voice = audio.Play(desc);
+        hum.at = machine->at;
+        hum.level = 0.0f;
+    }
+    if (hum.voice != kInvalidVoice)
+    {
+        audio.SetVoiceGain(hum.voice, 0.45f * hum.level * std::clamp(cv_ambienceVolume.Get(), 0.0f, 2.0f));
+        if (m_machineLook <= 0.0f)
+        {
+            m_machineLook = 0.2f;
+            const glm::vec3 way = hum.at - m_renderEye;
+            const float away = glm::length(way);
+            const RayHit wall = away > 1.0f ? m_app->GetPhysics().RayCastStatic(m_renderEye, way / away, away - 0.8f) : RayHit{};
+            audio.SetVoiceOcclusion(hum.voice, wall ? 0.75f : 0.0f);
+        }
+        m_machineLook -= dt;
+    }
+}
+
+void PredationGame::UpdateWildlifeSounds(float dt)
+{
+    const float level = std::clamp(cv_ambienceVolume.Get(), 0.0f, 2.0f);
+    if (m_screen != Screen::Playing || m_map != MapChoice::Facility || !m_facility.Built() || !m_facility.Contains(m_renderEye) || m_earInVacuum || level <= 0.0f)
+    {
+        m_singers = {};
+        return;
+    }
+    const auto play = [&](const char* name, const glm::vec3& at, float gain, float pitch, float near, float far)
+    {
+        AudioEngine::PlayDesc desc;
+        desc.sound = Sounds(name).Pick();
+        if (desc.sound == kInvalidSound)
+        {
+            return;
+        }
+        desc.position = at;
+        desc.positioned = true;
+        desc.gain = gain * level * (1.0f - m_underwater) * m_weatherHeard;
+        desc.pitch = pitch;
+        desc.nearDistance = near;
+        desc.farDistance = far;
+        const VoiceId voice = m_app->GetAudio().Play(desc);
+        if (voice != kInvalidVoice && m_zoneIndoor > 0.5f)
+        {
+            m_app->GetAudio().SetVoiceOcclusion(voice, 0.9f * (1.0f - 0.7f * m_openAir));
+        }
+    };
+    const size_t flocks = m_facility.Animals().FlockCentres().size();
+    m_callsDue.resize(flocks, 2.0f);
+    for (size_t flock = 0; flock < flocks; ++flock)
+    {
+        m_callsDue[flock] -= dt;
+        if (m_callsDue[flock] > 0.0f)
+        {
+            continue;
+        }
+        const std::optional<Wildlife::Caller> caller = m_facility.Animals().CallFrom(flock, Random01());
+        m_callsDue[flock] = 1.0f;
+        if (!caller)
+        {
+            continue;
+        }
+        const bool small = caller->sound == std::string_view("Wildlife/finch");
+        const float far = small ? 60.0f : 190.0f;
+        if (glm::distance(caller->at, m_renderEye) < far)
+        {
+            play(caller->sound, caller->at, small ? 0.4f : 0.6f, 0.92f + 0.16f * Random01(), small ? 5.0f : 14.0f, far);
+        }
+        // All at once when something has put them up, now and then else
+        const float calm = small ? 1.0f + 5.0f * Random01() : 4.0f + 11.0f * Random01();
+        m_callsDue[flock] = glm::mix(calm, 0.25f + 0.5f * Random01(), glm::smoothstep(0.55f, 0.9f, caller->fright));
+    }
+    const bool night = -m_scene.GetEnvironment().sunDirection.y < 0.06f;
+    const bool calm = Weather::KindOf(m_facility.GetLook().weather) == Weather::Kind::None || m_climateAmount < 0.15f;
+    for (Singer& singer : m_singers)
+    {
+        singer.due -= dt;
+        if (singer.due > 0.0f)
+        {
+            continue;
+        }
+        singer.due = 0.5f;
+        const float away = singer.there ? glm::distance(singer.at, m_renderEye) : 1.0e9f;
+        if (!night || !calm)
+        {
+            singer.there = false;
+            continue;
+        }
+        if (away > 30.0f)
+        {
+            // Another, in the grass somewhere round here
+            const float way = glm::two_pi<float>() * Random01();
+            const float out = 7.0f + 16.0f * Random01();
+            singer.there = m_facility.GrassAt(m_renderEye.x + std::cos(way) * out, m_renderEye.z + std::sin(way) * out, singer.at);
+            singer.pitch = 0.94f + 0.1f * Random01();
+            singer.due = 1.0f + 6.0f * Random01();
+            continue;
+        }
+        // Quiet while anybody is on top of it
+        if (away < 3.5f)
+        {
+            singer.due = 5.0f + 4.0f * Random01();
+            continue;
+        }
+        play("Wildlife/cricket", singer.at, 0.16f, singer.pitch, 3.0f, 30.0f);
+        singer.due = Random01() < 0.12f ? 5.0f + 9.0f * Random01() : 1.2f + 0.7f * Random01();
+    }
+}
+
 void PredationGame::UpdateEngineSounds(float dt)
 {
     AudioEngine& audio = m_app->GetAudio();
@@ -1109,13 +1255,16 @@ void PredationGame::UpdateEngineSounds(float dt)
     // The ship's, filmed coming down onto a field or going up off it
     const float burn = GroundCinematic() && m_map == MapChoice::Ship ? 0.6f : 0.0f;
     keep(m_shipEngine, m_shipEngineLevel, burn, m_renderEye, false, 0.85f, engine);
+    // Hers from inside, from her stern: her plant turning over, and the drive under way
+    const bool aboard = m_map == MapChoice::Ship && m_screen == Screen::Playing && !m_cine.Active() && ShipMap::Aboard(m_renderEye);
+    keep(m_shipDrive, m_shipDriveLevel, aboard ? 0.07f + 0.5f * m_shipPush : 0.0f, ShipMap::ToWorld({0.0f, 1.0f, 26.0f}), true, 0.62f, engine, 14.0f, 120.0f);
     // Another ship's, coming in or going at an outpost
     float visiting = 0.0f;
     if (m_screen != Screen::Playing || m_map != MapChoice::Ship || !m_outpostLife.Loudest(m_renderEye, visiting, m_visitorEngineAt))
     {
         visiting = 0.0f;
     }
-    keep(m_visitorEngine, m_visitorEngineLevel, 0.75f * visiting, m_visitorEngineAt, true, 0.85f, engine, 26.0f, 1500.0f);
+    keep(m_visitorEngine, m_visitorEngineLevel, 0.4f * visiting, m_visitorEngineAt, true, 0.85f, engine, 9.0f, 260.0f);
     // The nearest waterfall
     const Fall* nearest = nullptr;
     if (m_screen == Screen::Playing && WaterLand().Built() && WaterLand().GetLook().liquid == SiteMap::Look::Liquid::Water)

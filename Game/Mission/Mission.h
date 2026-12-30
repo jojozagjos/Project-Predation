@@ -143,6 +143,7 @@ struct MissionPlan
     int floor = 0;
     glm::vec3 terminal{0.0f}; // the middle of the terminal, on its bench
     float terminalYaw = 0.0f;
+    glm::quat lean{1.0f, 0.0f, 0.0f, 0.0f}; // of the deck it stands on
     // Where the drive comes out
     glm::vec3 driveAt{0.0f};
     bool powerOut = false;

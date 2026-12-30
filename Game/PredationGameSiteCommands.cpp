@@ -267,7 +267,7 @@ void PredationGame::RegisterSiteCommands()
                             });
     console.RegisterCommand("cam_light", "A lamp on the camera, so bright (0 off): cam_light <0-100>",
                             [this](const std::vector<std::string>& args) { m_cameraLight = args.size() >= 2 ? std::strtof(args[1].c_str(), nullptr) : 10.0f; });
-    console.RegisterCommand("site_find", "Put the free camera before something in the site's buildings, the n-th there is: site_find <window|catwalk|a prop's name> [n]",
+    console.RegisterCommand("site_find", "Put the free camera before something in the site's buildings, the n-th there is: site_find <window|catwalk|torn|a prop's name> [n]",
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.size() < 2)
@@ -276,22 +276,45 @@ void PredationGame::RegisterSiteCommands()
                                 }
                                 int n = args.size() >= 3 ? std::atoi(args[2].c_str()) : 0;
                                 int count = 0;
+                                const auto look = [&](const glm::vec3& from, const glm::vec3& at)
+                                {
+                                    if (count++ != n)
+                                    {
+                                        return;
+                                    }
+                                    const glm::vec3 way = glm::normalize(at - from);
+                                    m_camera.position = from;
+                                    m_cameraMode = CameraMode::Fly;
+                                    m_lookYaw = std::atan2(way.x, -way.z);
+                                    m_lookPitch = std::asin(way.y);
+                                    PRED_LOG_INFO(Gameplay, "site_find: {} {} at {:.1f} {:.1f} {:.1f}", args[1], n, at.x, at.y, at.z);
+                                };
+                                // A wreck's way in, from well off, near by, along its edge, and out of it
+                                const auto torn = [&](const glm::vec3& at, const glm::vec3& out)
+                                {
+                                    const glm::vec3 across = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), out);
+                                    look(at + out * 14.0f + across * 5.0f + glm::vec3(0.0f, 2.0f, 0.0f), at);
+                                    look(at + out * 4.0f, at);
+                                    look(at + out * 1.6f + across * 1.2f, at - across * 1.6f);
+                                    look(at + out * 1.6f - across * 1.2f, at + across * 1.6f + glm::vec3(0.0f, 1.0f, 0.0f));
+                                    look(at - out * 3.0f, at);
+                                };
+                                if (const SitePlan::Hull& hull = m_facility.Plan().hull; args[1] == "torn" && hull.ship != nullptr)
+                                {
+                                    torn(hull.World(hull.ship->breach.at + glm::vec3(0.0f, 1.3f, 0.0f)), hull.turn * glm::vec3(hull.ship->breach.side, 0.0f, 0.0f));
+                                }
                                 for (const FacilityLayout& building : m_facility.Plan().buildings)
                                 {
                                     const FacilityMap::Blueprint drawn = FacilityMap::Draw(building);
-                                    const auto look = [&](const glm::vec3& from, const glm::vec3& at)
+                                    if (args[1] == "torn")
                                     {
-                                        if (count++ != n)
+                                        for (const FacilityLayout::Exit& exit : building.exits)
                                         {
-                                            return;
+                                            const HullTear hole = FacilityMap::TornWay(building, exit);
+                                            torn(hole.at, hole.out);
                                         }
-                                        const glm::vec3 way = glm::normalize(at - from);
-                                        m_camera.position = from;
-                                        m_cameraMode = CameraMode::Fly;
-                                        m_lookYaw = std::atan2(way.x, -way.z);
-                                        m_lookPitch = std::asin(way.y);
-                                        PRED_LOG_INFO(Gameplay, "site_find: {} {} at {:.1f} {:.1f} {:.1f}", args[1], n, at.x, at.y, at.z);
-                                    };
+                                        continue;
+                                    }
                                     if (args[1] == "window")
                                     {
                                         for (const FacilityMap::Piece& pane : drawn.indoorPanes)
@@ -403,7 +426,16 @@ void PredationGame::RegisterSiteCommands()
                             });
     console.RegisterCommand("sky_eclipse", "Put a moon over the sun here, to look at: sky_eclipse <0-1>",
                             [this](const std::vector<std::string>& args)
-                            { m_debugEclipse = args.size() >= 2 ? std::clamp(std::strtof(args[1].c_str(), nullptr), 0.0f, 1.0f) : 1.0f; });
+                            {
+                                m_debugEclipse = args.size() >= 2 ? std::clamp(std::strtof(args[1].c_str(), nullptr), 0.0f, 1.0f) : 1.0f;
+                                const Environment& now = m_scene.GetEnvironment();
+                                const glm::vec3 way = -(glm::length(now.skySunDirection) > 1.0e-6f ? now.skySunDirection : now.sunDirection);
+                                if (m_cameraMode == CameraMode::Fly && glm::length(way) > 1.0e-6f)
+                                {
+                                    m_lookYaw = std::atan2(way.x, -way.z);
+                                    m_lookPitch = std::asin(std::clamp(way.y / glm::length(way), -1.0f, 1.0f));
+                                }
+                            });
     console.RegisterCommand("site_ruin", "Print where the half-fallen buildings of the site broke, for cam_pos: site_ruin",
                             [this](const std::vector<std::string>&)
                             {

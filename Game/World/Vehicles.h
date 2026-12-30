@@ -99,6 +99,10 @@ public:
     const std::vector<BodyHandle>& Bodies() const { return m_bodies; }
     // The drawn piece of one of its parts, to press (a console) or to light (a screen)
     Entity Part(const std::string& name) const;
+    // By its place in the model's list, for where several share a name
+    Entity PartAt(size_t index) const { return m_merged || index >= m_parts.size() ? Entity{} : m_parts[index]; }
+    // Drawn even inside a place not drawn (SceneRenderer::SetHiddenRegions)
+    void SetNeverHidden(Scene& scene);
     // Drawn whole, its parts merged
     void SetMerged(bool merged) { m_merged = merged; }
     void SetFarVisible(Scene& scene);
@@ -109,6 +113,8 @@ public:
     void SetFarShadow(Scene& scene, bool cast);
     // How much it has been out in the weather (Material::weathering), on every part of it
     void SetWeathering(Scene& scene, float weathering);
+    // The same for what hangs from one of its parts, or whose name begins so
+    void SetWeatheringOf(Scene& scene, const std::string& name, float weathering);
     // What is on its glass carried along it (Material::slid)
     void SetSliding(Scene& scene, const glm::vec3& slid, const glm::vec3& slides);
     // Every part the model has in one colour, in another

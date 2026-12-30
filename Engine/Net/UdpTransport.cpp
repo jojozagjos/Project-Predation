@@ -36,7 +36,8 @@ constexpr size_t kHeaderBytes = 12;
 constexpr size_t kMaxDatagram = 1200;
 constexpr float kResendSeconds = 0.10f;
 constexpr float kKeepAliveSeconds = 1.0f;
-constexpr float kTimeoutSeconds = 10.0f;
+// Longer than anybody's machine is busy making a site
+constexpr float kTimeoutSeconds = 30.0f;
 constexpr float kConnectRetrySeconds = 0.25f;
 constexpr float kConnectTimeoutSeconds = 6.0f;
 constexpr size_t kMaxPeers = 16;
@@ -941,7 +942,8 @@ void UdpTransport::Poll(float dt, std::vector<NetPacket>& out)
     std::vector<PeerId> lost;
     for (Peer& peer : m_peers)
     {
-        peer.sinceHeard += dt;
+        // A long frame of our own is not their silence
+        peer.sinceHeard += std::min(dt, 0.5f);
         peer.sinceSent += dt;
 
         if (peer.established && peer.sinceHeard >= kTimeoutSeconds)

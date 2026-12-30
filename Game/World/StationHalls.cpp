@@ -106,7 +106,7 @@ struct Fitter
         }
         for (const FacilityLayout::Exit& exit : layout.exits)
         {
-            Mark(layout.ground, exit.cell, exit.side, exit.bay ? Way::Other : Way::Door);
+            Mark(layout.ground, exit.cell, exit.side, exit.bay || exit.torn ? Way::Other : Way::Door);
         }
         for (const FacilityLayout::Duct& duct : layout.ducts)
         {

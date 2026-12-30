@@ -2073,6 +2073,12 @@ void PredationGame::UpdateCorpses(float dt)
                 const float spread = pool.shown / std::max(pool.size, 0.01f);
                 where->scale = {spread, 1.0f, spread};
             }
+            pool.age += dt;
+            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(pool.entity))
+            {
+                renderer->material.mark.z = std::max(pool.shown, 0.02f);
+                renderer->material.mark.w = pool.age;
+            }
         }
         // In somebody's jaws
         if (corpse.carriedBy >= 0)

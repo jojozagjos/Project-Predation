@@ -20,6 +20,8 @@ constexpr float kEarthRadiusAu = 4.26e-5f;
 // How far its nose is pitched down from the way it goes round
 constexpr float kOrbitPitch = 1.2f; // At 2.3 radii out
 // Under way, how it turns to a new heading
+constexpr float kSunriseAngle = 0.12f; // how far past a world's edge the sun is before all its light is on the ship
+constexpr float kSunriseSeconds = 2.5f;
 constexpr float kTurnRate = 0.18f;
 // Coming down out of orbit in the shuttle
 constexpr float kDiveGather = 4.0f;
@@ -509,15 +511,18 @@ void PredationGame::SetSpaceSky(Environment& environment)
             m_spaceBodies.push_back({body.index, way, angle, distance});
             // Between the ship and the star, it hides it
             const float apart = std::acos(std::clamp(glm::dot(towardsStar, way), -1.0f, 1.0f));
-            shade = std::min(shade, glm::smoothstep(angle - environment.sunDisc, angle + environment.sunDisc, apart));
+            // up slowly from behind it, through its air
+            shade = std::min(shade, glm::smoothstep(angle - environment.sunDisc, angle + environment.sunDisc + kSunriseAngle, apart));
             continue;
         }
         const float fromItsStar = std::max(glm::length(there), 0.05f);
         const float flux = body.radius * body.radius * system->luminosity / (fromItsStar * fromItsStar * distance * distance);
         points.emplace_back(-flux, body.index);
     }
-    environment.sunIntensity *= glm::mix(0.06f, 1.0f, shade);
-    environment.eclipse = 1.0f - shade;
+    // Never all at once, however fast she goes round
+    m_spaceShade = m_spaceShade < 0.0f || CinematicFilmed() ? shade : m_spaceShade + (shade - m_spaceShade) * (1.0f - std::exp(-dt / kSunriseSeconds));
+    environment.sunIntensity *= glm::mix(0.06f, 1.0f, m_spaceShade);
+    environment.eclipse = 1.0f - m_spaceShade;
     std::sort(m_spaceBodies.begin(), m_spaceBodies.end(), [](const SpaceBody& a, const SpaceBody& b) { return a.distance < b.distance; });
     if (!m_spaceBodies.empty())
     {

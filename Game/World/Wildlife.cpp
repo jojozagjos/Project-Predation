@@ -517,6 +517,21 @@ std::vector<glm::vec3> Wildlife::BirdsOf(size_t flock) const
     return out;
 }
 
+std::optional<Wildlife::Caller> Wildlife::CallFrom(size_t flock, float pick) const
+{
+    if (!m_out || flock >= m_flocks.size() || m_flocks[flock].kind == Kind::Hawk || m_flocks[flock].birds.empty())
+    {
+        return std::nullopt;
+    }
+    const Flock& in = m_flocks[flock];
+    const Bird& bird = in.birds[std::min(static_cast<size_t>(pick * static_cast<float>(in.birds.size())), in.birds.size() - 1)];
+    if (bird.shot)
+    {
+        return std::nullopt;
+    }
+    return Caller{in.kind == Kind::Gull ? "Wildlife/gull" : in.kind == Kind::Crow ? "Wildlife/crow" : "Wildlife/finch", bird.at, in.scare};
+}
+
 std::vector<glm::vec3> Wildlife::FishOf(size_t school) const
 {
     std::vector<glm::vec3> out;

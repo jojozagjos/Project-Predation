@@ -2093,3 +2093,54 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 2034 | (Your note) Crashes look like crashes | A deep furrow of torn earth with banks beside it, earth pushed up in front, burnt ground, smoke, small fires, trees knocked over, modules snapped in two, scraps all about, and hulls buckled and gashed. No fire or smoke where there is no air. |
 | 2035 | (Your note) The way into a wreck | The rooms' own wall is torn open as well, where there was a clean wall with a doorway in it. Between it and the skin are torn layers, broken frames, snapped pipes and hanging cables, and the room behind is scorched. |
 | 2036 | (Your note) Bridges over ravines | They are arches of the land itself: wider, the ground and grass of the land going over the top, layered rock under it that spreads down the walls, and fallen rock below. |
+| 2037 | (Your note) Gunshots | Made again from microphones next to the gun, with the open air the shot was fired in left on the end of it. No echo is added and none is cut off. |
+| 2038 | (Your note) One gun, one set of sounds | Each gun has its own magazine, slide or bolt, and dry fire, and never borrows another gun's. |
+| 2039 | (Your note) Fires | A new fire no longer puts out the oldest one at once. It dies down first, and many more can burn. |
+| 2040 | (Your note) Shot glass | A round makes a hole with cracks out from it, and what still reaches the frame stays up. More rounds make more holes. What nothing holds any more falls. |
+| 2041 | (Your note) Mirrors | They show the room on both sides of the glass, not the back of the frame. |
+| 2042 | (Your note) Two at the navigation | Whoever is at the helm keeps it until they step away. |
+| 2043 | (Your note) The navigation screen | Laid out again: places on the left, what is picked on the right with its actions at the foot, the course along the bottom. |
+| 2044 | (Your note) The sun in space | A small hard bright disc with a glow that falls off, and with two suns there are two. The stars dim beside it. |
+| 2045 | (Your note) Eclipses | sky_eclipse shows it: a black disc bites into the sun until only a thin ring is left, the stars come out, and the day darkens. The camera turns to it. |
+| 2046 | (Your note) Sky sights | A black hole, a nebula and the rest are seen from space as well as from the ground, and are marked in the navigation. |
+| 2047 | (Your note) Brightness in space | The lamps of a station's hangar stayed lit round the ship after she left it. The sun coming out from behind a planet comes up over a couple of seconds. |
+| 2048 | (Your note) Floating panes in the ship | They were the glows of those same hangar lamps. |
+| 2049 | (Your note) Station hangars | Made again to belong to the station: a gate, ribs, a deck and walls of the same plates, and no window looks into a wall. |
+| 2050 | (Your note) Different station rooms | Each working station has its own rooms, and every door of it leads into them, not into space. |
+| 2051 | (Your note) Restock stations | They sell stores only. Ships and ship work are at outposts. Named SUPPLY STATION and ORBITAL DEPOT, with no difference between the two. |
+| 2052 | (Your note) Arriving at a station | Has a film of its own, as a planet does. So does an abandoned ship. |
+| 2053 | (Your note) The old films | Taking off, landing, arriving and docking were filmed again. |
+| 2054 | (Your note) New thrusters | Fitting a drive plays a short film of it lighting for the first time. |
+| 2055 | (Your note) Ship parts missing in films | Two parts with one name hid each other. Every part has its own now, and each thruster lights its own nozzle. |
+| 2056 | (Your note) Changing how the ship looks | Shown when you have finished picking, not at every click, and made in the background. |
+| 2057 | (Your note) Abandoned ships | They have what the buyable ones have, can be seen from space and in the film of arriving, and keep the same gravity and light from room to room. |
+| 2058 | (Your note) Wrecks | No landing pad, only things a ship carries, set down the way the hull lies, and nothing in the same place as anything else. |
+| 2059 | (Your note) Zero-G | You push off and drift, thrust shows as jets of gas from the pack, and gravity changes over a second in a doorway, not at once. A drone can fly in it, up and down as well. |
+| 2060 | (Your note) Voices | Heard through the drone as well as from the body, and in rooms with no gravity. |
+| 2061 | (Your note) Airlocks | Everybody can work them, not only the host. |
+| 2062 | (Your note) Thrown out of the lobby | A long load no longer counts as having left. |
+| 2063 | (Your note) Wind in space | None. |
+| 2064 | (Your note) The flashlight | Its beam leaves the lamp on the suit. |
+| 2065 | (Your note) The drone | It can bleed, gathers snow and dust that stay where they land, and flies home in the cabin when the shuttle goes, where it used to be left standing at the site and sink through the ground. |
+| 2066 | (Your note) Snow and dust on things | What has landed stays on the thing it landed on. It comes off in half a minute indoors, and never comes with you to a new life or a new place. Wind carries it in through open doors, windows and the shuttle's ramp, and it spreads over the floor from there. |
+| 2067 | (Your note) Blood | Soaks round edges and onto what it lands on, runs down walls, dries dark, and never hangs in the air. |
+| 2068 | (Your note) Flicker under things on the floor | They sank two centimeters into it. |
+| 2069 | (Your note) Flickering shadows | The shadow of a moving ship, shuttle or drone is drawn every frame. |
+| 2070 | (Your note) Planets | The star shaped fault at the poles is gone, and a planet stays there while you travel. |
+| 2071 | (Your note) The microphone's level | A small row of bars. |
+| 2072 | (Your note) Ships at outposts | Much quieter, and not heard from far off. |
+| 2073 | Credits | On the title menu. |
+| 2074 | Birds and crickets | Birds call from where they fly, all at once when something puts them up. Crickets sing in the grass on calm nights, and stop when you are on top of one. |
+| 2075 | Machines running | Generators, pumps, fridges and server racks are heard near by while a building has power, and stop when it goes out. |
+| 2076 | (Your note) Shutting a box's door | The hand goes flat on the front of the door and pushes it to. It held on to the edge before, and ended up bent backwards. |
+| 2077 | A carton on the code | Nothing is put down on the note with the access code. |
+| 2078 | (Your note) Navigation as it was | The details of what is picked and its course buttons are in the top right corner again, and what the marks are in the bottom right one. |
+| 2079 | (Your note) Pictures of planets | The whole planet is in its picture, and its rings. |
+| 2080 | Haze on the shuttle's windshield | The glass mirrored a light that was only there from half way to the site, a grey haze over space. Glass no longer mirrors it, and the cabin is lit the same on the whole flight. |
+| 2081 | Flicker on the shuttle's walls | A wedge of light flashed on and off at the top left on the way to a site: the box the cabin is lit by was a frame behind the shuttle. It goes with the shuttle now. The dark, grainy patches mirrored in the walls are gone too. |
+| 2082 | A flash in the shuttle | The cabin was far too bright for one frame as the shuttle crossed over to a site, with its shadows not drawn yet. |
+| 2083 | Joining a game that is not there | The JOINING window said nothing once the game had stopped trying. It says there was no answer now. |
+| 2084 | The ship gone for a second | Whoever had joined was back in the ship's bay for a moment as the shuttle crossed over to a site, and the same on the way home. They are told where they are before the flight goes on now. |
+| 2085 | (Your note) Jets of the suit | Thin fast streams of gas that fade, where they were puffs of smoke. |
+| 2086 | (Your note) House furniture in wrecks | No sofas, notice boards or plant pots in a ship or a station. Rows of metal seats instead. |
+| 2087 | (Your note) The way into a wreck | No tidy door frame stands in the torn hole any more. |

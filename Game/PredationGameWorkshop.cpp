@@ -302,17 +302,33 @@ void PredationGame::UpdateStands(float dt)
             PRED_LOG_DEBUG(Gameplay, "An outpost's stand at {:.1f} {:.1f} {:.1f}, facing {:.0f}", at.x, at.y, at.z, place.yaw);
         }
     }
+    const bool yard = ShipyardHere();
+    if (landed && yard != m_standsYard)
+    {
+        // At a station the workshop has nothing for the ship
+        m_standsYard = yard;
+        Stand& workshop = m_stands[0];
+        std::vector<Page> pages = Kinds()[0].pages;
+        if (!yard)
+        {
+            std::erase(pages, Page::Refit);
+        }
+        workshop.view = {pages.front(), 0, 0};
+        workshop.screen.SetPages(std::move(pages), Kinds()[0].title);
+        workshop.dirty = true;
+    }
     for (size_t i = 0; i < m_stands.size(); ++i)
     {
         const Kind& kind = Kinds()[i];
         Stand& stand = m_stands[i];
         if (kind.module == nullptr)
         {
+            const bool here = landed && (yard || kind.stand != Outpost::Stand::Shipyard);
             CinePose at;
             const Outpost::StandPlace place = m_standPlaces[static_cast<size_t>(kind.stand)];
             at.position = ShipMap::ToWorld(place.foot + glm::vec3(0.0f, kStandEye, 0.0f));
             at.rotation = glm::angleAxis(glm::radians(place.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
-            PlaceStand(stand, landed, landed ? at : stand.at);
+            PlaceStand(stand, here, here ? at : stand.at);
         }
         else
         {

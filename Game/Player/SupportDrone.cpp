@@ -426,6 +426,19 @@ void SupportDrone::Step(PhysicsWorld& physics, const Controls& controls, float d
 
     m_ladders = controls.ladders;
 
+    if (controls.weightless && !m_clinging)
+    {
+        m_leapFor = m_hopFor = 0.0f;
+        m_airborneFor = 0.0f;
+        m_form = DroneForm::Swim;
+        m_upendedFor = 0.0f;
+        m_rightingFor = 0.0f;
+        m_drive = glm::vec3(0.0f);
+        m_trackTurn = 0.0f;
+        m_swimming = true;
+        Float(physics, controls, velocity, spin, dt);
+        return;
+    }
     // In water, unless it holds on to something or stands where that is shallow
     const bool standing = controls.underBy < kHalfExtents.y + 0.25f && controls.underBy > -0.5f &&
                           physics.RayCast(m_position, -worldUp, kHalfExtents.y + 0.08f, m_body).hit;
@@ -961,8 +974,83 @@ void SupportDrone::Swim(PhysicsWorld& physics, const Controls& controls, glm::ve
     physics.SetAngularVelocity(m_body, spin);
 }
 
+void SupportDrone::Carry(PhysicsWorld& physics, const glm::vec3& at, const glm::quat& rotation, float lookYaw, float lookPitch)
+{
+    if (!m_active || m_proxy || !physics.IsValid(m_body))
+    {
+        return;
+    }
+    m_deployAt = std::max(m_deployAt, kAwakeAt);
+    m_dock = -1;
+    m_clinging = m_swimming = false;
+    m_leapFor = m_hopFor = m_airborneFor = m_upendedFor = 0.0f;
+    m_form = DroneForm::Drive;
+    m_drive = m_wasGoing = glm::vec3(0.0f);
+    m_trackTurn = 0.0f;
+    m_position = at;
+    m_rotation = rotation;
+    m_lookYaw = lookYaw;
+    m_lookPitch = std::clamp(lookPitch, -kMostPitch, kMostPitch);
+    Transform where = physics.GetTransform(m_body);
+    where.position = at;
+    where.rotation = rotation;
+    physics.SetTransform(m_body, where);
+    physics.SetLinearVelocity(m_body, glm::vec3(0.0f));
+    physics.SetAngularVelocity(m_body, glm::vec3(0.0f));
+}
+
+void SupportDrone::Float(PhysicsWorld& physics, const Controls& controls, glm::vec3 velocity, glm::vec3 spin, float dt)
+{
+    constexpr float kFanSpeed = 3.0f;
+    constexpr float kFanThrust = 3.4f;
+    glm::vec3 wish{0.0f};
+    if (!Disabled())
+    {
+        const glm::vec3 right{std::cos(m_lookYaw), 0.0f, std::sin(m_lookYaw)};
+        wish = Look() * controls.move.y + right * controls.move.x;
+        wish.y += (controls.rise ? 1.0f : 0.0f) - (controls.sink ? 1.0f : 0.0f);
+        wish = glm::length(wish) > 1.0f ? glm::normalize(wish) : wish;
+    }
+    const float push = glm::length(wish);
+    // Held against a wall or a ceiling, it takes hold of it
+    bool pressed = false;
+    if (push > 0.5f && !controls.sink && m_noHoldFor <= 0.0f)
+    {
+        const glm::vec3 way = wish / push;
+        const RayHit met = Cast(physics, m_position, way, kHalfExtents.z + 0.18f);
+        pressed = met.hit && glm::dot(met.normal, way) < -0.7f;
+        if (pressed && (m_pressedFor > kTakesHoldAfter || !met.body.IsValid()))
+        {
+            HoldOn(m_rotation * glm::vec3(0.0f, 1.0f, 0.0f));
+            m_off = glm::normalize(m_off * 0.4f + met.normal);
+            m_swimming = false;
+            Cling(physics, controls, dt);
+            return;
+        }
+    }
+    m_pressedFor = pressed ? m_pressedFor + dt : 0.0f;
+    // Its fans work up to what is asked, and hold it still with nothing asked
+    if (!Disabled())
+    {
+        const glm::vec3 off = wish * (controls.fast ? kFanSpeed * 1.5f : kFanSpeed) - velocity;
+        const float most = (push > 0.05f ? kFanThrust : kFanThrust * 0.45f) * dt;
+        velocity += glm::length(off) > most ? glm::normalize(off) * most : off;
+        physics.SetLinearVelocity(m_body, velocity);
+    }
+    // Level, its nose the way its camera looks, tipped a little into the push
+    const glm::vec3 ahead{std::sin(m_lookYaw), 0.0f, -std::cos(m_lookYaw)};
+    const glm::vec3 across{std::cos(m_lookYaw), 0.0f, std::sin(m_lookYaw)};
+    const glm::quat wanted = Disabled() ? m_rotation
+                                        : glm::angleAxis(-m_lookYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(-0.16f * glm::dot(wish, ahead), glm::vec3(1.0f, 0.0f, 0.0f)) *
+                                              glm::angleAxis(-0.2f * glm::dot(wish, across), glm::vec3(0.0f, 0.0f, 1.0f));
+    spin += ((Disabled() ? spin * 0.98f : SpinTo(m_rotation, wanted, 3.0f, kTurnSpeed * 0.4f)) - spin) * (1.0f - std::exp(-5.0f * dt));
+    physics.SetAngularVelocity(m_body, spin);
+}
+
 void SupportDrone::UpdateVisual(Scene& scene, PhysicsWorld& physics, float dt)
 {
+    m_ridden = glm::vec3(0.0f);
+    m_ride = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     if (!m_active || !physics.IsValid(m_body))
     {
         return;
@@ -1043,6 +1131,23 @@ void SupportDrone::UpdateVisual(Scene& scene, PhysicsWorld& physics, float dt)
     }
 }
 
+void SupportDrone::Ride(Scene& scene, const glm::mat4& moved)
+{
+    m_ridden = glm::vec3(moved[3]);
+    m_ride = glm::normalize(glm::quat_cast(glm::mat3(moved)));
+    for (const std::vector<Entity>* parts : {&m_pieces, &m_headParts})
+    {
+        for (const Entity entity : *parts)
+        {
+            if (Transform* part = scene.GetTransform(entity))
+            {
+                part->position = m_ridden + m_ride * part->position;
+                part->rotation = m_ride * part->rotation;
+            }
+        }
+    }
+}
+
 void SupportDrone::Hit(PhysicsWorld& physics, const glm::vec3& impulse, float damage)
 {
     if (!m_active || !physics.IsValid(m_body))
@@ -1116,7 +1221,7 @@ glm::quat SupportDrone::HeadRotation() const
     const float yaw = !m_proxy && !Disabled() && !Deploying() ? m_lookYaw : m_headYaw;
     const glm::vec3 worldUp{0.0f, 1.0f, 0.0f};
     const glm::quat onBody = m_rotation * glm::angleAxis(-Wrap(yaw - HeadingOf(m_rotation)), worldUp);
-    return glm::normalize(glm::slerp(onBody, glm::angleAxis(-yaw, worldUp), Ease(m_level))) * glm::angleAxis(m_headPitch, glm::vec3(1.0f, 0.0f, 0.0f));
+    return m_ride * glm::normalize(glm::slerp(onBody, glm::angleAxis(-yaw, worldUp), Ease(m_level))) * glm::angleAxis(m_headPitch, glm::vec3(1.0f, 0.0f, 0.0f));
 }
 
 glm::vec3 SupportDrone::HeadPivot() const
@@ -1127,7 +1232,7 @@ glm::vec3 SupportDrone::HeadPivot() const
 glm::vec3 SupportDrone::Eye() const
 {
     // Tipped half as far as it looks, so that it is never down in its own back
-    return HeadPivot() + HeadRotation() * (glm::angleAxis(-0.5f * m_headPitch, glm::vec3(1.0f, 0.0f, 0.0f)) * kLens);
+    return m_ridden + m_ride * HeadPivot() + HeadRotation() * (glm::angleAxis(-0.5f * m_headPitch, glm::vec3(1.0f, 0.0f, 0.0f)) * kLens);
 }
 
 glm::mat4 SupportDrone::ViewMatrix() const

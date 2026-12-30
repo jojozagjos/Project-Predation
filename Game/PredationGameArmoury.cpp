@@ -136,7 +136,7 @@ bool PredationGame::BuyGood(uint8_t player, int good, int count)
 
 bool PredationGame::FitUpgrade(uint8_t player, int upgrade)
 {
-    if (!IsAuthority() || OutpostHere().empty() || upgrade < 0 || upgrade >= static_cast<int>(m_armouryRules.Upgrades().size()))
+    if (!IsAuthority() || !ShipyardHere() || upgrade < 0 || upgrade >= static_cast<int>(m_armouryRules.Upgrades().size()))
     {
         return false;
     }
@@ -192,7 +192,7 @@ void PredationGame::FitGuns()
 bool PredationGame::TakeShip(uint8_t player, int row)
 {
     // A ship at the yard
-    if (!IsAuthority() || OutpostHere().empty() || row < 0 || row >= static_cast<int>(std::size(kShipKinds)))
+    if (!IsAuthority() || !ShipyardHere() || row < 0 || row >= static_cast<int>(std::size(kShipKinds)))
     {
         return false;
     }
@@ -263,7 +263,7 @@ void PredationGame::BringShip()
 
 bool PredationGame::BuyModule(uint8_t player, int module)
 {
-    if (!IsAuthority() || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
+    if (!IsAuthority() || !ShipyardHere() || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
     {
         return false;
     }
@@ -280,7 +280,7 @@ bool PredationGame::BuyModule(uint8_t player, int module)
 bool PredationGame::InstallModule(uint8_t player, int slot, int module)
 {
     const ShipKind* ship = FindShipKind(m_campaign.ship);
-    if (!IsAuthority() || OutpostHere().empty() || ship == nullptr || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
+    if (!IsAuthority() || !ShipyardHere() || ship == nullptr || module < 0 || module >= static_cast<int>(m_armouryRules.Modules().size()))
     {
         return false;
     }
@@ -296,7 +296,7 @@ bool PredationGame::InstallModule(uint8_t player, int slot, int module)
 
 bool PredationGame::RemoveModule(uint8_t player, int slot)
 {
-    if (!IsAuthority() || OutpostHere().empty() || !Armoury::TakeOut(m_campaign, slot))
+    if (!IsAuthority() || !ShipyardHere() || !Armoury::TakeOut(m_campaign, slot))
     {
         return false;
     }
@@ -307,7 +307,7 @@ bool PredationGame::RemoveModule(uint8_t player, int slot)
 
 bool PredationGame::PaintShip(uint8_t player, int part, int colour)
 {
-    if (!IsAuthority() || OutpostHere().empty() || part < 0 || part > ShipTerminal::kPattern)
+    if (!IsAuthority() || !ShipyardHere() || part < 0 || part > ShipTerminal::kPattern)
     {
         return false;
     }
@@ -332,7 +332,7 @@ bool PredationGame::StudySample(uint8_t player, int sample)
         return false;
     }
     m_campaign.studied[def->key] = 1;
-    CampaignState::LogEntry& entry = m_campaign.AddLog("research", def->key, def->name + " analysed", "Worlds with " + def->name + " marked on the star map.");
+    CampaignState::LogEntry& entry = m_campaign.AddLog("research", def->key, def->name + " analyzed", "Worlds with " + def->name + " marked on the star map.");
     entry.time = m_campaign.clock;
     PRED_LOG_INFO(Gameplay, "Player {} analysed a sample of {}", player, def->key);
     CampaignChanged();

@@ -628,6 +628,54 @@ struct Maker
         }
     }
 
+    // The hangar grown into the rest of it: modules against its sides, plant and towers on its roof, a keel under it
+    void BuryBay(const glm::vec3& at)
+    {
+        constexpr float kSideX = 19.3f;
+        constexpr float kRoof = 15.95f;
+        for (const int side : {1, 3})
+        {
+            const glm::vec3 way = Way(side);
+            for (const float z : {-14.6f, 0.4f, 14.6f})
+            {
+                const ModuleShape* const order[] = {&kHab, &kHabLow, &kHabTall};
+                const int first = Pick(3);
+                for (int k = 0; k < 3; ++k)
+                {
+                    const ModuleShape& module = *order[static_cast<size_t>((first + k) % 3)];
+                    const glm::vec3 foot = at + way * (kSideX + 1.7f) + glm::vec3(0.0f, 0.55f, z);
+                    if (z > 10.0f && module.kind == StationPlan::Module::HabTall)
+                    {
+                        continue;
+                    }
+                    if (Join(module, foot, side))
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        // Down its roof
+        const float turned = Chance(0.5f) ? 1.0f : -1.0f;
+        const auto stand = [&](const char* model, const glm::vec3& foot, const glm::quat& turn, const glm::vec3& scale = glm::vec3(1.0f)) { Put(model, at + foot, turn, scale); };
+        const auto tower = [&](const glm::vec3& foot, int kind, float grown)
+        {
+            const float half = kTowers[kind].half;
+            const glm::vec3 on = at + foot;
+            if (Free({on + glm::vec3(-half, 0.3f, -half), on + glm::vec3(half, 30.0f, half)}))
+            {
+                TowerOn(on, kind, grown);
+            }
+        };
+        tower({-5.2f * turned, kRoof + 0.3f, -14.0f}, 1, Range(0.85f, 1.1f));
+        tower({5.4f * turned, kRoof + 0.3f, -8.0f}, 2, Range(0.8f, 1.05f));
+        tower({-6.6f * turned, kRoof + 0.3f, -3.4f}, 3, Range(0.6f, 0.85f));
+        stand("st_tanks", {5.6f * turned, kRoof + 3.0f, 4.4f}, Yaw(0.0f), {0.85f, 0.85f, 0.85f});
+        stand("st_dish", {-7.4f * turned, kRoof, 6.0f}, Yaw(Range(0.0f, 360.0f)));
+        stand("st_mast_a", {9.6f * turned, kRoof - 0.1f, 15.6f}, Yaw(Range(0.0f, 90.0f)), glm::vec3(0.5f));
+        stand("st_keel_wide", {0.0f, -2.62f, 0.0f}, Yaw(0.0f), {1.08f, 1.0f, 1.76f});
+    }
+
     // Masts under the hubs
     void Hanging()
     {
@@ -768,6 +816,7 @@ struct Maker
         Bridges();
         Hanging();
         Arms(3 + Pick(4));
+        BuryBay(plan.dock - glm::vec3(0.0f, 0.0f, 22.0f));
 
         plan.lo = glm::vec3(std::numeric_limits<float>::max());
         plan.hi = glm::vec3(std::numeric_limits<float>::lowest());

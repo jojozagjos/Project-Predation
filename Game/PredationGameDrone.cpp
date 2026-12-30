@@ -238,6 +238,15 @@ void PredationGame::UpdateDrone(const PlayerInput& input, float dt)
             m_droneUnderBy = std::max(controls.underBy, 0.0f);
         }
     }
+    controls.weightless = Adrift(m_supportDrone.Position());
+    // The shuttle does not leave without it: aboard, on the cabin's floor, as it goes
+    if (CinePose cabin; m_map == MapChoice::Facility && m_cine.Active() && m_cine.Playing().name.starts_with("surface_extraction") && m_facility.Shuttle().Socket("arrival", cabin))
+    {
+        const glm::vec3 across = cabin.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 up = cabin.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+        m_supportDrone.Carry(physics, cabin.position + across * ((static_cast<float>(LocalPlayerId() % 4) - 1.5f) * 0.55f) + up * 0.22f, cabin.rotation, input.yaw, input.pitch);
+        return;
+    }
     const bool wasDisabled = m_supportDrone.Disabled();
     m_supportDrone.Step(physics, controls, dt);
     if (wasDisabled && !m_supportDrone.Disabled())

@@ -54,7 +54,7 @@ void PredationGame::BuildPower()
         if (!one.board)
         {
             one.box = m_missionProps.AddBox(m_scene, m_app->GetMeshes(), &m_app->GetTextures(), m_app->GetPhysics(), m_interactions, one.at, one.yaw,
-                                            kSwitchPayload + static_cast<int>(m_switches.size()));
+                                            kSwitchPayload + static_cast<int>(m_switches.size()), building.board.lean);
         }
         // Dead when they come to it
         one.off = !one.board && (SitePlan::Dead(m_facility.Seed()) || m_facility.Plan().ShipDown() || m_facility.Plan().StationDown()) && !(m_missionPlan.Valid() && m_missionPlan.building == power.building && m_mission.stage == MissionState::Stage::Over);
@@ -95,7 +95,7 @@ void PredationGame::UpdateHull(float dt)
     PhysicsWorld& physics = m_app->GetPhysics();
     constexpr float kSettles = 4.0f;
     const bool there = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Plan().InSpace() && !m_facility.Plan().hull.adrift.empty();
-    // A dead one's comes back at its console; one still running has lost it there for good
+    // It comes back at its console
     const bool back = there && SitePlan::Dead(m_facility.Seed()) && HullNow().gravity;
     // And round a ship there is never any
     const bool ship = there && m_facility.Plan().hull.ship != nullptr;
@@ -178,13 +178,13 @@ void PredationGame::ShowAdrift(float dt)
     if (m_adriftSpark <= 0.0f && !rooms.empty())
     {
         m_adriftSpark = 0.7f + 2.6f * unit();
-        const auto& [low, high] = rooms[std::min(static_cast<size_t>(unit() * static_cast<float>(rooms.size())), rooms.size() - 1)];
-        // Off one of its walls
-        glm::vec3 from = glm::mix(low, high, glm::vec3(0.2f + 0.6f * unit(), 0.55f, 0.2f + 0.6f * unit()));
+        // Off a wall somewhere about
+        const glm::vec3 from = m_renderEye + glm::vec3((unit() - 0.5f) * 16.0f, 0.3f, (unit() - 0.5f) * 16.0f);
+        const bool within = std::any_of(rooms.begin(), rooms.end(), [&](const auto& room) { return glm::all(glm::greaterThan(from, room.first)) && glm::all(glm::lessThan(from, room.second)); });
         const float turn = unit() * 6.2831853f;
         const glm::vec3 way{std::cos(turn), 0.35f, std::sin(turn)};
         const RayHit wall = m_app->GetPhysics().RayCastStatic(from, glm::normalize(way), 12.0f);
-        if (wall && glm::distance(from, m_renderEye) < 30.0f)
+        if (within && wall)
         {
             const glm::vec3 at = wall.position + wall.normal * 0.04f;
             ParticleLook look = Particles::Sparks();
@@ -195,11 +195,13 @@ void PredationGame::ShowAdrift(float dt)
         }
     }
     // The jets of each suit afloat
-    const auto jets = [&](const PlayerState& state, const glm::vec3& at, float& clock)
+    const auto jets = [&](const PlayerState& state, const glm::vec3& at, JetFeel& feel)
     {
+        auto& [clock, sounded, was] = feel;
         if (!state.jetting || !state.alive)
         {
             clock = 0.0f;
+            was = state.velocity;
             return;
         }
         clock -= dt;
@@ -207,20 +209,33 @@ void PredationGame::ShowAdrift(float dt)
         {
             return;
         }
-        clock = 0.09f;
+        // As many as the time gone by calls for, whatever the frame rate
+        constexpr float kEvery = 0.012f;
+        const int due = std::min(1 + static_cast<int>(-clock / kEvery), 5);
+        clock = kEvery;
         const glm::vec3 facing{std::sin(state.yaw), 0.0f, -std::cos(state.yaw)};
         const glm::vec3 across{std::cos(state.yaw), 0.0f, std::sin(state.yaw)};
-        const glm::vec3 going = glm::length(state.velocity) > 0.05f ? glm::normalize(state.velocity) : facing;
-        ParticleLook look = Particles::SuitVapour();
-        look.gravity = 0.0f;
-        look.speed = 2.6f;
-        look.spread = 0.16f;
-        look.life = 0.45f;
+        // Blown out against the push: the way it is speeding up, or going
+        glm::vec3 push = state.velocity - was;
+        push = glm::length(push) > 0.02f ? glm::normalize(push) : glm::length(state.velocity) > 0.05f ? glm::normalize(state.velocity) : facing;
+        was = state.velocity;
+        const ParticleLook look = Particles::SuitJet();
+        const bool own = &state == &m_player.State() && m_cameraMode == CameraMode::FirstPerson;
         for (const float side : {-1.0f, 1.0f})
         {
-            m_particles.Emit(at + glm::vec3(0.0f, 0.3f, 0.0f) - facing * 0.3f + across * (side * 0.2f), -going, 2, look);
+            // Four nozzles: by the shoulders and by the hips, the lower ones seen past your own sides
+            const glm::vec3 low = own ? m_renderEye + facing * 0.34f + across * (side * 0.42f) - glm::vec3(0.0f, 0.34f, 0.0f) : at + glm::vec3(0.0f, 0.15f, 0.0f) - facing * 0.2f + across * (side * 0.26f);
+            const glm::vec3 high = own ? low + glm::vec3(0.0f, 0.12f, 0.0f) - facing * 0.2f : at + glm::vec3(0.0f, 0.62f, 0.0f) - facing * 0.24f + across * (side * 0.24f);
+            m_particles.Emit(low, glm::normalize(-push + across * (side * 0.12f)), due * 2, look);
+            m_particles.Emit(high, glm::normalize(-push + across * (side * 0.12f)), due, look);
         }
-        PlayNamed("Player/suit_leak", at, 0.1f, 1.7f + 0.1f * unit(), true);
+        sounded += kEvery * static_cast<float>(due);
+        if (sounded < 0.09f)
+        {
+            return;
+        }
+        sounded = 0.0f;
+                PlayNamed("Player/suit_leak", at, 0.1f, 1.7f + 0.1f * unit(), true);
     };
     jets(m_player.State(), m_player.State().position, m_jetClock[LocalPlayerId()]);
     for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
@@ -291,8 +306,10 @@ void PredationGame::ShowStation(float dt)
         m_stationShown.Build(m_scene, m_app->GetMeshes(), *m_facility.Plan().hull.station, m_stationAt, HullNow().power);
         m_stationShown.SeenFar(m_scene);
         m_stationSeed = m_facility.Seed();
+        PRED_LOG_INFO(Gameplay, "{} {} lies at {:.0f} {:.0f} {:.0f} from the ship", m_facility.Plan().hull.ship != nullptr ? "Ship" : "Station", m_stationSeed, m_stationAt.position.x - ShipSpec::kOrigin.x,
+                      m_stationAt.position.y - ShipSpec::kOrigin.y, m_stationAt.position.z - ShipSpec::kOrigin.z);
         // Back from it, it is where it was left
-        m_stationNear = m_dockingReturn || (m_cine.Active() && (m_cine.Playing().name.starts_with("ship_docking") || m_cine.Playing().name == "ship_arrive_hull")) ? 1.0f : 0.0f;
+        m_stationNear = m_dockingReturn || ComingAlongside() || (m_cine.Active() && m_cine.Playing().name.starts_with("ship_docking")) ? 1.0f : 0.0f;
         m_stationMoved = -1.0f;
     }
     if (m_stationSeed == 0)
@@ -310,7 +327,7 @@ void PredationGame::ShowStation(float dt)
         m_stationNear = 0.0f;
         dt = 0.0f;
     }
-    if (m_cine.Active() && m_cine.Playing().name == "ship_arrive_hull")
+    if (ComingAlongside())
     {
         m_stationNear = 1.0f;
     }

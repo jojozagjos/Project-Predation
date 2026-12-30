@@ -5212,6 +5212,21 @@ void PlayerBody::SetLampLit(Scene& scene, bool lit)
     }
 }
 
+std::optional<glm::vec3> PlayerBody::LampPoint(const Scene& scene) const
+{
+    for (const SuitPiece& piece : m_suit)
+    {
+        const Transform* at = piece.asset->finish == SuitPartAsset::Finish::Lit && piece.bone != kInvalidBone && SuitPieceShown(piece) ? scene.GetTransform(piece.entity) : nullptr;
+        if (at == nullptr || piece.asset->mesh.vertices.empty())
+        {
+            continue;
+        }
+        const AABB box = piece.asset->mesh.ComputeBounds();
+        return at->position + at->rotation * ((box.min + box.max) * 0.5f);
+    }
+    return std::nullopt;
+}
+
 void PlayerBody::PrintSuit(Scene& scene)
 {
     // Each printed patch's print

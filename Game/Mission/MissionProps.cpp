@@ -477,7 +477,7 @@ void MissionProps::Build(Scene& scene, MeshLibrary& meshes, TextureLibrary* text
         float yaw = 0.0f;
         if (BreakerPanel(site.buildings[static_cast<size_t>(plan.building)], at, yaw))
         {
-            BuildBoard(scene, meshes, textures, physics, interactions, at, yaw);
+            BuildBoard(scene, meshes, textures, physics, interactions, at, yaw, site.buildings[static_cast<size_t>(plan.building)].board.lean);
         }
     }
 
@@ -518,10 +518,10 @@ void MissionProps::Build(Scene& scene, MeshLibrary& meshes, TextureLibrary* text
     }
 }
 
-void MissionProps::DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, const glm::vec3& at, float yaw)
+void MissionProps::DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, const glm::vec3& at, float yaw, const glm::quat& lean)
 {
     const glm::vec3 size = MissionSpec::kBreakerSize;
-    const glm::quat turn = ThingTurn(yaw);
+    const glm::quat turn = lean * ThingTurn(yaw);
     const float front = -size.z * 0.5f;
     const float back = size.z * 0.5f - 0.01f; // the face of its back plate, inside
     // Its box, open at the front
@@ -570,9 +570,9 @@ void MissionProps::DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, T
 }
 
 void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
-                              const glm::vec3& at, float yaw)
+                              const glm::vec3& at, float yaw, const glm::quat& lean)
 {
-    DressBoard(m_board, scene, meshes, textures, physics, at, yaw);
+    DressBoard(m_board, scene, meshes, textures, physics, at, yaw, lean);
     const glm::vec3 size = MissionSpec::kBreakerSize;
     Control(scene, interactions, m_board.box, InteractionKind::Device, static_cast<int>(Device::Board), {0.0f, 0.0f, -size.z * 0.5f}, 2.2f);
     Control(scene, interactions, m_board.mainBase, InteractionKind::Breaker, MissionRules::kBoardMain, {0.0f, 0.0f, -0.05f}, 1.9f, true);
@@ -584,10 +584,10 @@ void MissionProps::BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary*
 }
 
 int MissionProps::AddBox(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& at, float yaw,
-                         int payload)
+                         int payload, const glm::quat& lean)
 {
     Board& board = m_boxes.emplace_back();
-    DressBoard(board, scene, meshes, textures, physics, at, yaw);
+    DressBoard(board, scene, meshes, textures, physics, at, yaw, lean);
     Control(scene, interactions, board.box, InteractionKind::Breaker, payload, {0.0f, 0.0f, -MissionSpec::kBreakerSize.z * 0.5f}, 2.2f);
     return static_cast<int>(m_boxes.size()) - 1;
 }
@@ -615,7 +615,7 @@ void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibra
                                  const MissionPlan& plan)
 {
     const glm::vec3 size = MissionSpec::kTerminalSize;
-    const glm::quat turn = ThingTurn(plan.terminalYaw);
+    const glm::quat turn = plan.lean * ThingTurn(plan.terminalYaw);
     m_terminal.body = Model(scene, "mission_terminal", plan.terminal, turn, glm::vec3(0.0f));
     Collider(physics, size, plan.terminal, turn);
 
@@ -661,7 +661,7 @@ void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibra
     if (plan.stand)
     {
         const glm::vec3 stand{MissionSpec::kStandTop.x, MissionSpec::kStandHeight, MissionSpec::kStandTop.z};
-        const glm::vec3 at = plan.terminal - glm::vec3(0.0f, size.y * 0.5f + stand.y * 0.5f, 0.0f);
+        const glm::vec3 at = plan.terminal - plan.lean * glm::vec3(0.0f, size.y * 0.5f + stand.y * 0.5f, 0.0f);
         Model(scene, "mission_station", at, turn, glm::vec3(0.0f));
         Collider(physics, stand, at, turn);
         Model(scene, "mission_station_seam", at, turn, {0.0f, stand.y * 0.5f - 0.12f, 0.0f}, false);
@@ -671,7 +671,7 @@ void MissionProps::BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibra
 void MissionProps::BuildKeypad(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const SitePlan& site,
                                const MissionPlan& plan)
 {
-    const glm::quat turn = ThingTurn(plan.terminalYaw);
+    const glm::quat turn = plan.lean * ThingTurn(plan.terminalYaw);
     const glm::vec3 at = plan.terminal + turn * kPadAt;
     const glm::quat padTurn = turn * glm::angleAxis(kPadTilt, glm::vec3(1.0f, 0.0f, 0.0f));
     m_keypad.body = Model(scene, "mission_keypad", at, padTurn, glm::vec3(0.0f));
@@ -1654,9 +1654,10 @@ std::optional<MissionProps::Edge> MissionProps::EdgeOf(const Scene& scene, Entit
         edge -= away * (0.04f * (1.0f - up));
         found.top = transform->rotation * glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), away, up));
     }
-    if (slab->thick == 2 && std::abs(slab->cover->axis.x) > 0.7f)
+    if (slab->thick == 2)
     {
-        glm::vec3 on = edge + away * 0.025f;
+        // Out at its edge for one that drops, in from it a hand's width for one that swings
+        glm::vec3 on = edge + away * (std::abs(slab->cover->axis.x) > 0.7f ? 0.025f : -0.06f);
         on.z = slab->box.min.z;
         found.faceAt = transform->position + transform->rotation * on;
         found.face = transform->rotation * glm::vec3(0.0f, 0.0f, -1.0f);
@@ -2351,7 +2352,7 @@ void MissionProps::BuildRack(Scene& scene, MeshLibrary& meshes, InteractionSyste
     m_rack.damaged = plan.data == MissionPlan::Data::Damaged;
     m_rack.archive = plan.data == MissionPlan::Data::Archive;
     m_rack.at = plan.terminal;
-    m_rack.turn = ThingTurn(plan.terminalYaw);
+    m_rack.turn = plan.lean * ThingTurn(plan.terminalYaw);
     const glm::vec3& at = m_rack.at;
     const glm::quat& turn = m_rack.turn;
     m_rack.housing = Model(scene, "rack_bay", at, turn, glm::vec3(0.0f));

@@ -102,7 +102,18 @@ void PredationGame::ServeClientRequests()
             index &= kAmmoCrateIndices - 1;
         }
 
-        const Interactable* target = m_interactions.FindByPayload(kind, index);
+        const glm::vec3 from = ReachesFrom(request.player);
+        const auto within = [&](const Interactable& one)
+        {
+            const Transform* stands = m_scene.GetTransform(one.entity);
+            if (stands == nullptr || !one.enabled)
+            {
+                return false;
+            }
+            const glm::vec3 at = stands->position + stands->rotation * one.focusOffset;
+            return glm::distance(at, from) <= one.range + 1.0f && one.FacedFrom(at, from);
+        };
+        const Interactable* target = m_interactions.FindByPayload(kind, index, within);
         // What this machine offers its own player says nothing of theirs; these check for themselves
         const bool checksItself = kind == InteractionKind::Seat || kind == InteractionKind::Terminal || kind == InteractionKind::Launch;
         if (target == nullptr || (!target->enabled && !checksItself))
@@ -115,7 +126,6 @@ void PredationGame::ServeClientRequests()
             continue;
         }
         const glm::vec3 focus = transform->position + transform->rotation * target->focusOffset;
-        const glm::vec3 from = ReachesFrom(request.player);
         const bool ownSeat = kind == InteractionKind::Seat && SeatOf(request.player) == (request.index >= kChairs ? request.index : request.index % kSeats);
         const bool fromCabin = kind == InteractionKind::Launch && (index != 0 ? m_ship.Shuttle() : m_facility.Shuttle()).Aboard(PlayerPosition(request.player) + glm::vec3(0.0f, 1.0f, 0.0f));
         if (kind == InteractionKind::Launch && !fromCabin)
@@ -238,7 +248,7 @@ void PredationGame::ServeClientRequests()
         HandleItemUse(request.player, request.use);
     }
 
-    m_host.SetVoiceEverywhere(CinematicFilmed() || m_screen != Screen::Playing);
+    m_host.SetVoiceEverywhere(CinematicFilmed() || m_screen != Screen::Playing || m_voiceLinked);
 
     for (const NetHost::LockerRequest& request : m_host.TakeLockerAsks())
     {
@@ -1717,6 +1727,7 @@ void PredationGame::SyncRemoteAvatars(float frameDeltaSeconds)
         {
             LeaveCorpse(avatar->body, remote.id);
             avatar->body.Revive();
+            CleanPerson(avatar->id);
             avatar->collapsed = false;
         }
 

@@ -339,9 +339,13 @@ GiantWorld PredationGame::GiantWorldHere()
 
 bool PredationGame::InSiteShuttle(const glm::vec3& at) const
 {
-    // Inside the shuttle's cabin, on its pad
+    return InShuttle(m_facility.Shuttle(), at);
+}
+
+bool PredationGame::InShuttle(const VehicleProp& shuttle, const glm::vec3& at) const
+{
     CinePose cabin;
-    if (!m_facility.Shuttle().Built() || !m_facility.Shuttle().SocketShown("lamp", cabin))
+    if (!shuttle.Built() || !shuttle.SocketShown("lamp", cabin))
     {
         return false;
     }

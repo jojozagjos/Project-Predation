@@ -433,24 +433,38 @@ void PlayerController::StepFloat(const PlayerInput& input, float dt)
         reach = reach || (m_physics != nullptr && m_physics->RayCastStatic(middle, out, 0.95f));
     }
     const bool pushing = glm::length(way) > 0.05f;
+    // Kicked off from what is in reach, the way it looks or is sent
+    if (reach && input.jump && !input.crouchDown)
+    {
+        const glm::vec3 kick = glm::length(input.move) > 0.1f ? glm::normalize(look * input.move.y + side * input.move.x) : look;
+        m_state.velocity += kick * std::max(m_config.floatKick - glm::dot(m_state.velocity, kick), 0.0f);
+        m_kickedFor = 0.7f;
+    }
+    m_kickedFor = std::max(m_kickedFor - dt, 0.0f);
     const float speed = reach ? m_config.floatPull * (input.sprint ? 1.4f : 1.0f) : m_config.floatJets;
     glm::vec3 velocity = m_state.velocity;
     m_state.jetting = false;
-    if (reach)
+    if (reach && m_kickedFor <= 0.0f)
     {
         // Pulled along by the hands, and slowed by them
         velocity += (way * speed - velocity) * (1.0f - std::exp(-(pushing ? 2.2f : 0.6f) * dt));
     }
     else if (pushing && m_fit[SuitFit::Jets] > 0.5f)
     {
-        // The suit's jets, and going on at whatever that came to
+        // The suit's jets, and going on at whatever that came to; what goes any other way is taken off as well
         const float most = std::max(glm::length(velocity), speed);
-        velocity += way * (m_config.floatThrust * dt);
+        const glm::vec3 stray = velocity - way * glm::dot(velocity, way);
+        velocity += way * (m_config.floatThrust * (glm::dot(velocity, way) < 0.0f ? 1.8f : 1.0f) * dt) - stray * (1.0f - std::exp(-0.9f * dt));
         if (const float now = glm::length(velocity); now > most)
         {
             velocity *= most / now;
         }
         m_state.jetting = true;
+    }
+    else if (m_fit[SuitFit::Jets] > 0.5f && m_kickedFor <= 0.0f)
+    {
+        // Let go of, the suit steadies itself slowly
+        velocity *= std::exp(-0.22f * dt);
     }
     if (m_water->settling > 0.0f)
     {

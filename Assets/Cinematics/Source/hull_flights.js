@@ -1,4 +1,4 @@
-// The shuttle's flight from the ship across to a dead station, into its hangar nose first, and back again, and the ship coming in beside one.
+// The shuttle's flight from the ship across to a dead station, into its hangar nose first, and back again, and the ship coming in beside one, or beside a ship adrift.
 // Made from ship_launch.json, ship_docking.json, surface_insertion.json, surface_extraction.json and ship_arrive.json: node Assets/Cinematics/Source/hull_flights.js
 const fs = require("fs");
 const path = require("path");
@@ -42,7 +42,7 @@ const pad = (pose) => ({ p: [-pose.p[0], pose.p[1], -pose.p[2]], r: [pose.r[0], 
 
 // Where the ship lets go of it and the station takes it on, one the same place as the other: the station lies turned to her
 const kLeaves = [0, -48, -160];    // from the hangar, at the end of the launch
-const kComes = [150, 24, 210];     // from the pad, at the start of the way in
+const kComes = [150, -30, 210];    // from the pad, at the start of the way in
 const kTurned = 45;                // heading so far to the left there
 const kSpeed = 24;
 const turned = (v, yaw) => {
@@ -133,28 +133,38 @@ const kGoes = [0, 12, 110], kAway = [0, 2.5, 22];
   });
 }
 
-// The ship coming in beside a dead station: slowing under it, then the two of them
-{
+// The ship coming in beside a dead station, or a ship adrift: over her shoulder as it grows ahead, under her as she brakes, then the two of them
+for (const drifter of [false, true]) {
   const film = read("ship_arrive");
-  const T = 14, still = 9.5;
-  const hangar = toShip([0, 5, 30]);
+  const T = 15.5, still = 10.5, under = 6, both = 10;
+  const there = drifter ? [60, -3, -388] : toShip([0, 5, -40]);
   film.duration = T;
-  film.name = "ship_arrive_hull";
+  film.name = drifter ? "ship_arrive_drifter" : "ship_arrive_hull";
   film.actor_tracks[0].keys = [];
+  const where = (t) => {
+    const left = Math.pow(1 - clamp(t / still), 2.6);
+    return [-40 * left, 16 * left, 700 * left];
+  };
   for (let t = 0; t < T + 0.01; t += 0.1) {
-    const left = Math.pow(1 - clamp(t / still), 2.4);
-    film.actor_tracks[0].keys.push({ t: round(t), position: [round(26 * left), round(14 * left), round(620 * left)], rotation: [0, 0, 0], ease: "linear" });
+    const lean = Math.sin(Math.PI * clamp(t / still)) ** 2;
+    film.actor_tracks[0].keys.push({ t: round(t), position: where(t).map(round), rotation: [round(1.6 * lean), round(-1.2 * lean), round(-2 * lean)], ease: "linear" });
   }
-  const cam = (name, look, keys) => ({ name, anchor: "stage", look_at: "stage", look_offset: look, keys: keys.map(([t, position, fov]) => ({ t, position, rotation: [0, 0, 0], fov, focus: 0, ease: t === 0 ? "linear" : "in_out" })) });
+  const cam = (name, anchor, look, offset, keys, lag) => ({ name, anchor, look_at: look, look_offset: offset, ...(lag ? { lag } : {}),
+    keys: keys.map(([t, position, fov]) => ({ t, position, rotation: [0, 0, 0], fov, focus: 0, ease: t === 0 ? "linear" : "in_out" })) });
   film.cameras = [
-    // From behind her and over: she comes past, and there it is
-    cam("past", [hangar[0] * 0.45, hangar[1] * 0.4, hangar[2] * 0.45], [[0, [52, 34, 170], 48], [6.4, [46, 31, 156], 44]]),
-    // From off the station's side, back at her with it across the picture
-    cam("beside", [10, -14, -70], [[6.4, [165, 30, -300], 50], [T, [150, 26, -285], 46]]),
+    cam("behind", "carrier", "stage", there, [[0, [27, 16, 92], 58], [under, [22, 12, 78], 50]], 0.3),
+    cam("under", "stage", "carrier", [0, 1, 0], [[under, [21, -15, -58], 62], [both, [24, -12, -66], 56]]),
+    drifter ? cam("both", "stage", "stage", [24, 0, -284], [[both, [118, 16, -442], 66], [T, [112, 13, -438], 63]])
+            : cam("both", "stage", "stage", [26, -8, -300], [[both, [78, 26, 96], 74], [T, [71, 22, 86], 71]]),
   ];
-  film.shots = [{ t: 0, camera: "past", blend: 0, ease: "linear" }, { t: 6.4, camera: "beside", blend: 0, ease: "linear" }];
-  film.markers = film.markers.map((m) => ({ ...m, t: m.name === "say" ? 9.5 : m.t }));
-  film.lights = [{ light: "ship_engines", intensity: [[0, 1], [3, 1], [5, 0.1], [T, 0.05]].map(([t, v]) => ({ t, value: v, ease: "in_out" })) }];
-  film.shake = value([[0, 0.1], [3, 0.2], [5.5, 0], [T, 0]]);
-  fs.writeFileSync(path.join(folder, "ship_arrive_hull.json"), JSON.stringify(film));
+  film.shots = [["behind", 0], ["under", under], ["both", both]].map(([camera, t]) => ({ t, camera, blend: 0, ease: "linear" }));
+  film.markers = film.markers.map((m) => ({ ...m, t: m.name === "say" ? 11 : m.t }));
+  film.texts = [];
+  film.fade = [];
+  film.lights = [{ light: "ship_engines", intensity: value([[0, 0.8], [2.5, 0.6], [4, 0.05], [T, 0.05]]) },
+                 { light: "ship_lift", intensity: value([[0, 0], [5.6, 0], [6.6, 0.8], [8.6, 0.6], [10, 0], [T, 0]]) }];
+  film.sounds = [{ t: 0.1, sound: "World/shuttle_launch", volume: 0.5, at: "carrier", music: false }, { t: 6.1, sound: "World/shuttle_launch", volume: 0.7, at: "carrier", music: false }];
+  film.shake = value([[0, 0.05], [3, 0.05], [5, 0], [6.4, 0.12], [8.6, 0.08], [10, 0], [T, 0]]);
+  film.ambient_scale = value([[0, 2.4], [T, 2.4]]);
+  fs.writeFileSync(path.join(folder, film.name + ".json"), JSON.stringify(film));
 }

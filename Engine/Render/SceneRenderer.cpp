@@ -187,6 +187,7 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     m_uWind = bgfx::createUniform("u_wind", bgfx::UniformType::Vec4);
     m_uSurfaceWeather = bgfx::createUniform("u_surfaceWeather", bgfx::UniformType::Vec4);
     m_uShelter = bgfx::createUniform("u_shelter", bgfx::UniformType::Vec4);
+    m_uBlown = bgfx::createUniform("u_blown", bgfx::UniformType::Vec4, static_cast<uint16_t>(Environment::kMostBlownIn * 2));
     m_uMarks = bgfx::createUniform("u_marks", bgfx::UniformType::Vec4, 3);
     m_uWalkers = bgfx::createUniform("u_walkers", bgfx::UniformType::Vec4, static_cast<uint16_t>(m_walkersNow.size()));
     m_uGroundParams = bgfx::createUniform("u_groundParams", bgfx::UniformType::Vec4);
@@ -238,6 +239,9 @@ bool SceneRenderer::Init(ShaderLibrary& shaders)
     const bgfx::ProgramHandle depthProgram = shaders.LoadProgram("vs_shadow", "fs_shadow");
     m_shadowCutProgram = shaders.LoadProgram("vs_shadow_cut", "fs_shadow_cut");
     m_decalProgram = shaders.LoadProgram("vs_decal", "fs_decal");
+    m_markProgram = shaders.LoadProgram("vs_mark", "fs_mark");
+    m_uMark = bgfx::createUniform("u_mark", bgfx::UniformType::Vec4, 5);
+    m_sMarkDepth = bgfx::createUniform("s_markDepth", bgfx::UniformType::Sampler);
     m_sCutout = bgfx::createUniform("s_cutout", bgfx::UniformType::Sampler);
     m_shadowsReady = bgfx::isValid(depthProgram) &&
                      m_sunShadow.Init(kSunShadowSize, depthProgram) &&
@@ -318,7 +322,7 @@ void SceneRenderer::Shutdown()
         m_uSpotShadowMtx,  m_uSpotShadowAxis,  m_uSpotShadowParams, m_sSpotShadow,
         m_uShadowTexelWorld, m_uSunNearShadowMtx, m_uSunNearShadowAxis, m_uSunNearShadowParams,
         m_sSunNearShadow, m_sNormalMap, m_sBlendColor, m_uSurfaceParams,
-        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uMarks, m_uWalkers, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
+        m_sSteepColor, m_sSteepNormal, m_sBlendNormal, m_uBlendParams, m_uBlendShape, m_uSteepParams, m_uWearParams, m_uWind, m_uSurfaceWeather, m_uShelter, m_uBlown, m_uMark, m_sMarkDepth, m_uMarks, m_uWalkers, m_uGroundParams, m_uSunFarShadowMtx, m_uSunFarShadowAxis,
         m_uSunFarShadowParams, m_uSunFarShadowTexel, m_sSunFarShadow};
     for (const bgfx::UniformHandle handle : uniforms)
     {
@@ -346,7 +350,7 @@ void SceneRenderer::Shutdown()
     m_uSunNearShadowMtx = m_uSunNearShadowAxis = m_uSunNearShadowParams = m_sSunNearShadow = BGFX_INVALID_HANDLE;
     m_uSunFarShadowMtx = m_uSunFarShadowAxis = m_uSunFarShadowParams = m_uSunFarShadowTexel = m_sSunFarShadow = BGFX_INVALID_HANDLE;
     m_sNormalMap = m_sBlendColor = m_uSurfaceParams = BGFX_INVALID_HANDLE;
-    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uMarks = m_uWalkers = m_uGroundParams = BGFX_INVALID_HANDLE;
+    m_sSteepColor = m_sSteepNormal = m_sBlendNormal = m_uBlendParams = m_uBlendShape = m_uSteepParams = m_uWearParams = m_uWind = m_uSurfaceWeather = m_uShelter = m_uBlown = m_uMark = m_sMarkDepth = m_uMarks = m_uWalkers = m_uGroundParams = BGFX_INVALID_HANDLE;
 
     if (bgfx::isValid(m_reflectionTarget))
     {
@@ -360,7 +364,7 @@ void SceneRenderer::Shutdown()
     // The programs themselves are owned by the ShaderLibrary
     m_program = BGFX_INVALID_HANDLE;
     m_shadowCutProgram = BGFX_INVALID_HANDLE;
-    m_decalProgram = BGFX_INVALID_HANDLE;
+    m_decalProgram = m_markProgram = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(m_sCutout))
     {
         bgfx::destroy(m_sCutout);
@@ -427,6 +431,7 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
                                      std::clamp(environment.shelterWet, 0.0f, 1.0f), std::clamp(environment.shelterSnow, 0.0f, 1.0f)};
     const float shelter[4] = {environment.shelter.x, environment.shelter.y, environment.shelter.z, environment.waterLevel};
     bgfx::setUniform(m_uShelter, shelter);
+    bgfx::setUniform(m_uBlown, environment.blownIn.data(), static_cast<uint16_t>(environment.blownIn.size()));
     const bool marked = environment.marked && bgfx::isValid(m_marksTexture);
     const float groundParams[4] = {marked ? 1.0f : 0.0f, environment.waterClock, environment.waterWets, environment.waterReach};
     bgfx::setUniform(m_uGroundParams, groundParams);
@@ -862,7 +867,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const auto due = [&](MapDrawn& map, const ShadowMap& shadow, bool turn, const glm::vec3& direction, float moved, bool moverTurn)
     {
         const bool carried = glm::distance(map.anchor, m_shadowAnchor) > 0.001f;
-        // Something flying over it, not every frame
+        // Something moving over it carries its own shadow on it: the finer maps every frame, the coarse ones now and then
         const bool crossed = moverTurn && std::any_of(m_shadowMovers.begin(), m_shadowMovers.end(),
                                          [&](const glm::vec4& mover) { return shadow.Covers(glm::vec3(mover), mover.w); });
         if (!turn && !carried && !crossed && !m_shadowsMoving && map.drawn && map.distance == settings.distance && glm::distance(map.focus, focus) < moved &&
@@ -876,8 +881,8 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     const uint32_t turn = m_shadowTurn++ % 12;
     const glm::vec3 down{0.0f, -1.0f, 0.0f};
     const bool sunFar = settings.sunEnabled && settings.sunFar > 0.0f;
-    bool sunDue = sunFar && due(m_sunDrawn, m_sunShadow, turn % 6 == 1 || turn % 6 == 3, environment.sunDirection, 1.5f, turn % 2 == 1);
-    const bool sunNearDue = settings.sunEnabled && due(m_sunNearDrawn, m_sunNearShadow, turn % (m_outOfDoors ? 2 : 4) == 0, environment.sunDirection, 0.5f, turn % 2 == 0);
+    bool sunDue = sunFar && due(m_sunDrawn, m_sunShadow, turn % 6 == 1 || turn % 6 == 3, environment.sunDirection, 1.5f, true);
+    const bool sunNearDue = settings.sunEnabled && due(m_sunNearDrawn, m_sunNearShadow, turn % (m_outOfDoors ? 2 : 4) == 0, environment.sunDirection, 0.5f, true);
     const bool skyDue = settings.skyEnabled && due(m_skyDrawn, m_skyShadow, turn == 5, down, 1.5f, turn % 4 == 1);
     bool sunFarDue = sunFar && due(m_sunFarDrawn, m_sunFarShadow, turn == 11, environment.sunDirection, 12.0f, turn % 4 == 2);
 
@@ -1468,7 +1473,7 @@ void SceneRenderer::Find(const Scene& scene, const MeshLibrary& meshes, const gl
             // A mark on a surface after the world, over it
             if (renderer.material.decal)
             {
-                out.marks.emplace_back(mesh, model);
+                out.marks.push_back({mesh, model, renderer.material.mark});
                 return;
             }
             const float away = radius > 0.0f ? std::max(apart - radius, 0.0f) : 0.0f;
@@ -1581,8 +1586,18 @@ void SceneRenderer::DrawDecals(bgfx::ViewId view)
     }
     // Multiplied into what is there, on the surface under it
     const uint64_t state = BGFX_STATE_WRITE_RGB | Depth::Test() | BGFX_STATE_CULL_CW | BGFX_STATE_MSAA | BGFX_STATE_BLEND_MULTIPLY;
-    for (const auto& [mesh, model] : m_decals)
+    const bool throws = ThrowsMarks();
+    if (throws)
     {
+        bgfx::setViewFrameBuffer(Renderer::kViewMarks, m_marksTarget);
+    }
+    for (const auto& [mesh, model, mark] : m_decals)
+    {
+        if (throws && mark.x > 0.5f)
+        {
+            ThrowMark(model, mark);
+            continue;
+        }
         PlaceFrom(view, model);
         bgfx::setVertexBuffer(0, mesh->vertexBuffer);
         bgfx::setIndexBuffer(mesh->indexBuffer, 0, mesh->indexCount);
@@ -1590,6 +1605,52 @@ void SceneRenderer::DrawDecals(bgfx::ViewId view)
         bgfx::submit(view, m_decalProgram);
     }
     m_decals.clear();
+}
+
+void SceneRenderer::ThrowMark(const glm::mat4& model, const glm::vec4& mark)
+{
+    static constexpr glm::vec3 kCorners[8] = {{-0.5f, -0.5f, -0.5f}, {0.5f, -0.5f, -0.5f}, {-0.5f, 0.5f, -0.5f}, {0.5f, 0.5f, -0.5f},
+                                              {-0.5f, -0.5f, 0.5f},  {0.5f, -0.5f, 0.5f},  {-0.5f, 0.5f, 0.5f},  {0.5f, 0.5f, 0.5f}};
+    static constexpr uint16_t kFaces[36] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
+    bgfx::VertexLayout layout;
+    layout.begin().add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float).add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true).end();
+    if (bgfx::getAvailTransientVertexBuffer(8, layout) < 8 || bgfx::getAvailTransientIndexBuffer(36) < 36)
+    {
+        return;
+    }
+    const float size = std::max(mark.z, 0.01f);
+    // Only as deep as something it could have run round
+    const float deep = std::clamp(size * 0.3f, 0.035f, 0.22f);
+    const glm::vec3 x = glm::normalize(glm::vec3(model[0]));
+    const glm::vec3 y = glm::normalize(glm::vec3(model[1]));
+    const glm::vec3 z = glm::normalize(glm::vec3(model[2]));
+    const glm::vec3 at = glm::vec3(model[3]) - m_eye;
+    struct Corner
+    {
+        glm::vec3 position;
+        uint32_t colour;
+    };
+    bgfx::TransientVertexBuffer vertices;
+    bgfx::TransientIndexBuffer indices;
+    bgfx::allocTransientVertexBuffer(&vertices, 8, layout);
+    bgfx::allocTransientIndexBuffer(&indices, 36);
+    auto* corners = reinterpret_cast<Corner*>(vertices.data);
+    for (size_t i = 0; i < 8; ++i)
+    {
+        corners[i] = {at + x * (kCorners[i].x * size) + y * (kCorners[i].y * 2.0f * deep) + z * (kCorners[i].z * size), 0xffffffffu};
+    }
+    std::memcpy(indices.data, kFaces, sizeof(kFaces));
+    const glm::vec3 down{0.0f, -1.0f, 0.0f};
+    const glm::vec4 values[5] = {{x, size}, {y, deep}, {z, mark.y}, {at, mark.x}, {mark.w, glm::dot(down, x), glm::dot(down, z), bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f}};
+    const glm::mat4 placed{1.0f};
+    bgfx::setTransform(glm::value_ptr(placed));
+    bgfx::setUniform(m_uMark, glm::value_ptr(values[0]), 5);
+    bgfx::setTexture(0, m_sMarkDepth, m_marksDepth);
+    bgfx::setVertexBuffer(0, &vertices);
+    bgfx::setIndexBuffer(&indices);
+    // Its far sides, so it is there with the eye inside it
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_CULL_CCW | BGFX_STATE_BLEND_MULTIPLY);
+    bgfx::submit(Renderer::kViewMarks, m_markProgram);
 }
 
 void SceneRenderer::DrawGlass(bgfx::ViewId view, const glm::vec3& eye, float water, bool before)

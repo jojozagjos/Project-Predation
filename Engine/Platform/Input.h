@@ -4,6 +4,7 @@
 #include <glm/vec2.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -77,6 +78,8 @@ public:
     bool IsActionDownRaw(std::string_view action) const;
     bool WasActionPressed(std::string_view action) const;
     bool ActionHasKey(std::string_view action, SDL_Scancode key) const;
+    // An action held down for so long without its key, for the console
+    void HoldAction(std::string_view action, float seconds);
     const std::unordered_map<std::string, std::vector<Binding>>& Bindings() const { return m_actions; }
 
     // Parses names such as "W", "F3", "Space", "Left Shift", "Grave", "Mouse1", "LMB"
@@ -97,6 +100,15 @@ private:
 
     std::unordered_map<std::string, std::vector<Binding>> m_actions;
 
+    struct HeldAction
+    {
+        std::chrono::steady_clock::time_point until;
+        bool fresh = true;
+        bool started = false;
+    };
+    std::unordered_map<std::string, HeldAction> m_heldActions;
+
+    const HeldAction* Held(std::string_view action) const;
     bool BindingDown(const Binding& binding) const;
     bool BindingPressed(const Binding& binding) const;
 };

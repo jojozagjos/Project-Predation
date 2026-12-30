@@ -46,6 +46,12 @@ constexpr ImVec4 kAmberText{0.93f, 0.61f, 0.25f, 1.0f};
 constexpr ImVec4 kDimText{0.55f, 0.58f, 0.62f, 1.0f};
 constexpr ImVec4 kGoText{0.47f, 0.86f, 0.55f, 1.0f};
 
+// The panels over the map: how far in from its edges, how far down under the top bar, and how wide each is
+constexpr float kEdge = 16.0f;
+constexpr float kUnder = 74.0f;
+constexpr float kLeftWide = 320.0f;
+constexpr float kRightWide = 340.0f;
+
 constexpr ImGuiWindowFlags kPanel = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 
@@ -126,7 +132,7 @@ struct MapStyle
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 3.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 12.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 5.0f));
     }
     ~MapStyle()
@@ -138,10 +144,30 @@ struct MapStyle
     MapStyle& operator=(const MapStyle&) = delete;
 };
 
+// The box of what the marks are, in the bottom corner
+float LegendHigh(size_t marks)
+{
+    return 2.0f * ImGui::GetStyle().WindowPadding.y + static_cast<float>(marks) * (ImGui::GetTextLineHeight() + 7.0f) - 7.0f;
+}
+
+// The next panel is down the left, or in the top right corner and as tall as what is in it
+void Column(bool right)
+{
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    if (!right)
+    {
+        ImGui::SetNextWindowPos({viewport->Pos.x + kEdge, viewport->Pos.y + kUnder});
+        ImGui::SetNextWindowSize({kLeftWide, viewport->Size.y - kUnder - kEdge});
+        return;
+    }
+    ImGui::SetNextWindowPos({viewport->Pos.x + viewport->Size.x - kEdge - kRightWide, viewport->Pos.y + kUnder});
+    ImGui::SetNextWindowSizeConstraints({kRightWide, 0.0f}, {kRightWide, viewport->Size.y - kUnder - LegendHigh(6) - kEdge - 12.0f});
+}
+
 // A panel's section
 void Section(const char* title)
 {
-    ImGui::Spacing();
+    ImGui::Dummy({0.0f, 5.0f});
     ImGui::TextColored(kAmberText, "%s", title);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     ImGui::GetWindowDrawList()->AddLine({at.x, at.y - 1.0f}, {at.x + ImGui::GetContentRegionAvail().x, at.y - 1.0f}, IM_COL32(236, 156, 64, 70));
@@ -162,7 +188,7 @@ void Wrapped(const ImVec4& colour, const char* format, ...)
 // A panel's title
 void Title(const std::string& title, const std::string& under)
 {
-    ImGui::SetWindowFontScale(1.3f);
+    ImGui::SetWindowFontScale(1.45f);
     ImGui::TextWrapped("%s", title.c_str());
     ImGui::SetWindowFontScale(1.0f);
     if (!under.empty())
@@ -175,7 +201,7 @@ void Title(const std::string& title, const std::string& under)
 void Row(const char* what, const std::string& value, bool known = true)
 {
     ImGui::TextColored(kDimText, "%s", what);
-    ImGui::SameLine(116.0f);
+    ImGui::SameLine(std::max(132.0f, ImGui::CalcTextSize(what).x + 32.0f));
     if (known)
     {
         ImGui::TextWrapped("%s", value.c_str());
@@ -590,9 +616,11 @@ void PredationGame::RenderMapPhoto(const StarSystem& system, const Body& ofBody,
         m_photoBuffer = bgfx::createFrameBuffer(2, attachments, true);
         m_photoTexture = attachments[0];
     }
-    // The world filling most of the frame, a little off square
+    // All of it in the frame, its rings too, a little off square
     const Renderer& renderer = m_app->GetRenderer();
-    const glm::vec3 eye{0.0f, 0.35f, 2.9f};
+    const PlanetLook look = LookNow(body);
+    const float across = alone ? 1.0f : std::max(1.0f, look.rings.y);
+    const glm::vec3 eye = glm::normalize(glm::vec3(0.0f, 0.35f, 2.9f)) * (3.15f * across);
     const glm::mat4 view = glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     const float fov = glm::radians(40.0f);
     const glm::mat4 projection = renderer.HomogeneousDepth() ? glm::perspectiveRH_NO(fov, 1.0f, 0.05f, 50.0f) : glm::perspectiveRH_ZO(fov, 1.0f, 0.05f, 50.0f);
@@ -613,7 +641,6 @@ void PredationGame::RenderMapPhoto(const StarSystem& system, const Body& ofBody,
     }
     glm::mat4 model = glm::rotate(glm::mat4(1.0f), body.tilt, glm::vec3(0.0f, 0.0f, 1.0f));
     model = glm::rotate(model, turn, glm::vec3(0.0f, 1.0f, 0.0f));
-    const PlanetLook look = LookNow(body);
     const glm::vec3 towardsStar = glm::normalize(glm::vec3(-0.75f, 0.25f, 0.6f));
     const glm::vec3 light = glm::mix(system.starColor, glm::vec3(1.0f), 0.3f) * 1.15f;
     m_planets.Body(id, model, look, towardsStar, light, time * 0.02f);
@@ -747,7 +774,8 @@ void PredationGame::UpdateSharedMap(float dt)
     const std::vector<MapViewMessage> moves = m_sessionMode == SessionMode::Host ? m_host.TakeMapViews() : m_client.TakeMapViews();
     for (const MapViewMessage& move : moves)
     {
-        if (move.driver == LocalPlayerId() || move.driver >= kMaxPlayers)
+        // Only from whoever has it
+        if (move.driver == LocalPlayerId() || move.driver >= kMaxPlayers || move.driver != m_mapHolder)
         {
             continue;
         }
@@ -764,7 +792,7 @@ void PredationGame::UpdateSharedMap(float dt)
         }
     }
     // Moved here
-    if (m_mapOpen && !m_mapTransition.active && !MapWatched())
+    if (m_mapOpen && !m_mapTransition.active && m_mapHolder == LocalPlayerId())
     {
         const MapViewMessage now = MapSnapshot();
         if (!m_mapSharedSet || MapMoved(now, m_mapShared))
@@ -976,9 +1004,11 @@ void PredationGame::ApplyMapBody(int body, int region)
     {
         m_mapRegion = region;
     }
-    m_mapView.SetLimits(kBodyNearest, kBodyFurthest);
-    m_mapView.Jump(glm::vec3(0.0f), kBodyFurthest);
-    m_mapView.Focus(glm::vec3(0.0f), 3.0f);
+    // Far enough off for its rings
+    const float across = std::max(1.0f, LookNow(*picked).rings.y);
+    m_mapView.SetLimits(kBodyNearest, kBodyFurthest * across);
+    m_mapView.Jump(glm::vec3(0.0f), kBodyFurthest * across);
+    m_mapView.Focus(glm::vec3(0.0f), 3.5f * across);
     // Looking at the place picked out, or at the day side
     const glm::vec3 sun = SunOverBody(*shown, *picked);
     const glm::vec3 face = m_mapRegion >= 0 ? Globe(picked->regions[static_cast<size_t>(m_mapRegion)].latLon)
@@ -1332,6 +1362,25 @@ void PredationGame::RenderMapGalaxy(bgfx::ViewId sky, bgfx::ViewId lines, const 
     }
 }
 
+SkySight PredationGame::SightOf(uint64_t packed, uint64_t seed) const
+{
+    if (m_sightTest >= 0)
+    {
+        return SkySight::Make(static_cast<SkySight::Kind>(m_sightTest), seed);
+    }
+    return packed != 0x5EEDull && packed != m_universe.Home().Packed() ? SkySight::Of(seed) : SkySight{};
+}
+
+void PredationGame::MapSky(Environment& space, const StarSystem& system) const
+{
+    const SkySight sight = SightOf(system.id.Packed(), system.seed);
+    // Low enough to be in the picture, looking down on the system
+    const float round = std::atan2(sight.towards.x, -sight.towards.z) - 0.6f;
+    constexpr float kDown = 0.36f;
+    space.sight = glm::vec4(std::sin(round) * std::cos(kDown), -std::sin(kDown), -std::cos(round) * std::cos(kDown), sight.size);
+    space.sightLook = {static_cast<float>(sight.kind), sight.turn, static_cast<float>(std::fmod(m_campaign.clock, 7200.0)), sight.own};
+}
+
 void PredationGame::RenderMapSystem(const StarSystem& system, bgfx::ViewId sky, bgfx::ViewId bodies, bgfx::ViewId glow, bgfx::ViewId lines,
                                     const glm::mat4& view, const glm::mat4& projection)
 {
@@ -1344,6 +1393,7 @@ void PredationGame::RenderMapSystem(const StarSystem& system, bgfx::ViewId sky, 
     space.sunColor = system.starColor;
     space.fogColor = glm::vec3(0.0f);
     space.skySun = 0.0f;
+    MapSky(space, system);
     m_app->GetSkyRenderer().Draw(sky, space, view, projection);
 
     const float time = static_cast<float>(std::fmod(m_campaign.clock, 100000.0));
@@ -1451,6 +1501,7 @@ void PredationGame::RenderMapBody(const StarSystem& system, bgfx::ViewId sky, bg
     space.sunColor = system.starColor;
     space.fogColor = glm::vec3(0.0f);
     space.skySun = 1.0f;
+    MapSky(space, system);
     m_app->GetSkyRenderer().Draw(sky, space, view, projection);
 
     // The globe in its own frame, still
@@ -2441,8 +2492,8 @@ void PredationGame::DrawMapBars(const StarSystem* shown)
     const ImVec2 size = viewport->Size;
 
     // Along the top
-    ImGui::SetNextWindowPos({origin.x + 16.0f, origin.y + 14.0f});
-    ImGui::SetNextWindowSize({size.x - 32.0f, 46.0f});
+    ImGui::SetNextWindowPos({origin.x + kEdge, origin.y + 14.0f});
+    ImGui::SetNextWindowSize({size.x - 2.0f * kEdge, 48.0f});
     if (ImGui::Begin("##mapbar", nullptr, kPanel | ImGuiWindowFlags_NoScrollbar))
     {
         ImGui::AlignTextToFramePadding();
@@ -2480,15 +2531,25 @@ void PredationGame::DrawMapBars(const StarSystem* shown)
                 }
             }
         }
+        // The ship, and the course
         const std::string status = ShipStatus();
-        const float statusWidth = ImGui::CalcTextSize(status.c_str()).x;
         const bool canCancel = m_campaign.travel.underway && !m_campaign.travel.interstellar && m_campaign.travel.target >= 0;
-        const float closeWidth = 96.0f;
-        const float cancelWidth = canCancel ? 150.0f : 0.0f;
-        const float statusAt = std::max(ImGui::GetCursorPosX() + 380.0f, (size.x - 32.0f - statusWidth) * 0.5f);
-        ImGui::SameLine(statusAt);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float wide = 26.0f + ImGui::CalcTextSize(status.c_str()).x + (m_campaign.plan.set ? 36.0f + ImGui::CalcTextSize(("Course plotted" + PlanName()).c_str()).x : 0.0f);
+        ImGui::SameLine(0.0f, 40.0f);
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (size.x - 2.0f * kEdge - wide) * 0.5f));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ShipMark(draw, {at.x + 8.0f, at.y + ImGui::GetFrameHeight() * 0.5f}, {0.0f, -1.0f}, 19.0f);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 26.0f);
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(m_campaign.travel.underway ? kAmberText : ImVec4(0.85f, 0.88f, 0.9f, 1.0f), "%s", status.c_str());
+        if (m_campaign.plan.set)
+        {
+            ImGui::SameLine(0.0f, 26.0f);
+            ImGui::TextColored(kDimText, "Course plotted");
+            ImGui::SameLine(0.0f, 10.0f);
+            ImGui::TextColored(kGoText, "%s", PlanName().c_str());
+        }
         // The map is everybody's
         if (m_mapMovedFor > 0.0f && m_mapMovedBy >= 0)
         {
@@ -2497,123 +2558,87 @@ void PredationGame::DrawMapBars(const StarSystem* shown)
             {
                 name = remote.id == m_mapMovedBy ? remote.name : name;
             }
-            ImGui::SameLine(0.0f, 18.0f);
+            ImGui::SameLine(0.0f, 26.0f);
             ImGui::TextColored(ImVec4(0.55f, 0.58f, 0.62f, std::min(m_mapMovedFor, 1.0f)), "moved by %s", name.c_str());
         }
-        ImGui::SameLine(size.x - 32.0f - closeWidth - cancelWidth - 24.0f);
+        ImGui::SameLine(size.x - 2.0f * kEdge - 96.0f - 18.0f - (canCancel ? 158.0f : 0.0f));
         if (canCancel)
         {
-            if (ImGui::Button("Call off course", {cancelWidth - 8.0f, 0.0f}))
+            if (ImGui::Button("Call off course", {150.0f, 0.0f}))
             {
                 AskCampaign(CampaignAction::CancelCourse);
             }
             ImGui::SameLine();
         }
-        if (ImGui::Button("Close   Esc", {closeWidth, 0.0f}))
+        if (ImGui::Button("Close", {96.0f, 0.0f}))
         {
             CloseSystemMap();
+        }
+        if (m_campaign.travel.underway)
+        {
+            // How far along she is
+            const float whole = std::max(m_campaign.travel.duration, 1.0f);
+            const float done = m_campaign.travel.interstellar ? Travel::CrossingDone(m_campaign) : std::clamp(1.0f - TravelTimeLeft() / whole, 0.0f, 1.0f);
+            const ImVec2 low = ImGui::GetWindowPos();
+            const ImVec2 box = ImGui::GetWindowSize();
+            draw->AddRectFilled({low.x, low.y + box.y - 3.0f}, {low.x + box.x * done, low.y + box.y}, kAmber);
         }
     }
     ImGui::End();
 
-    // Down in the corner
+    // What the marks are, down in the corner
+    struct Key
     {
-        struct Key
-        {
-            int mark;
-            const char* words;
-        };
-        std::vector<Key> keys;
-        if (m_mapLevel == MapLevel::Galaxy)
-        {
-            keys = {{1, "Your ship"}, {2, "Destination"}, {3, "Been there"}, {5, "How far the drive reaches"}, {6, "How far the charts reach"}};
-        }
-        else if (m_mapLevel == MapLevel::System)
-        {
-            keys = {{1, "Your ship"}, {2, "Destination"}, {0, "Outpost or restock station: the ship lands there"}, {11, "Station"}, {12, "Abandoned ship"}};
-        }
-        else
-        {
-            keys = {{1, "Your ship"}, {0, "Outpost: the ship lands there"}, {7, "Structure"}, {8, "Wreck"}, {9, "Signal"}, {10, "Survey ground"}};
-        }
-        ImGui::SetNextWindowPos({origin.x + size.x - 16.0f, origin.y + size.y - 64.0f}, ImGuiCond_Always, {1.0f, 1.0f});
-        ImGui::SetNextWindowBgAlpha(0.7f);
-        if (ImGui::Begin("##maplegend", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs))
-        {
-            ImDrawList* draw = ImGui::GetWindowDrawList();
-            const float line = ImGui::GetTextLineHeight();
-            for (const Key& key : keys)
-            {
-                const ImVec2 at = ImGui::GetCursorScreenPos();
-                const ImVec2 middle{at.x + 11.0f, at.y + line * 0.5f};
-                switch (key.mark)
-                {
-                case 0: Diamond(draw, middle, 4.5f, kHub, true); break;
-                case 1: ShipMark(draw, middle, {0.0f, -1.0f}, 17.0f); break;
-                case 2: Diamond(draw, middle, 6.0f, kGo, false); break;
-                case 3: draw->AddCircle(middle, 5.5f, IM_COL32(220, 226, 230, 150), 16, 1.0f); break;
-                case 5: draw->AddLine({middle.x - 7.0f, middle.y}, {middle.x + 7.0f, middle.y}, IM_COL32(236, 156, 64, 200), 1.5f); break;
-                case 7: CategoryMark(draw, middle, "structure", 6.5f, kText); break;
-                case 8: CategoryMark(draw, middle, "wreck", 6.5f, kText); break;
-                case 9: CategoryMark(draw, middle, "signal", 6.5f, kText); break;
-                case 10: CategoryMark(draw, middle, "survey", 6.5f, kText); break;
-                case 11: CategoryMark(draw, middle, "station", 6.0f, kStation); break;
-                case 12: CategoryMark(draw, middle, "drifter", 6.0f, kStation); break;
-                default:
-                    draw->AddLine({middle.x - 7.0f, middle.y}, {middle.x - 2.0f, middle.y}, IM_COL32(120, 170, 220, 160), 1.5f);
-                    draw->AddLine({middle.x + 2.0f, middle.y}, {middle.x + 7.0f, middle.y}, IM_COL32(120, 170, 220, 160), 1.5f);
-                    break;
-                }
-                ImGui::SetCursorScreenPos({at.x + 28.0f, at.y});
-                ImGui::TextColored(kDimText, "%s", key.words);
-                ImGui::Dummy({0.0f, 2.0f});
-            }
-        }
-        ImGui::End();
-    }
-
-    // Along the bottom, each key in its own box and the controls kept apart
+        int mark;
+        const char* words;
+    };
+    std::vector<Key> keys;
+    if (m_mapLevel == MapLevel::Galaxy)
     {
-        using Control = std::pair<const char*, const char*>;
-        static const std::vector<Control> kGlobe{{"Click", "pick an area"}, {"Drag", "turn the globe"}, {"Wheel", "zoom"}, {"Backspace", "back"}, {"Esc", "close"}};
-        static const std::vector<Control> kSpace{{"Click", "pick"}, {"Double-click", "open"}, {"Drag", "turn"}, {"Wheel", "zoom"}, {"Backspace", "back"}, {"Esc", "close"}};
-        const std::vector<Control>& controls = m_mapLevel == MapLevel::Body ? kGlobe : kSpace;
-        constexpr float kGap = 30.0f;
-        float width = 0.0f;
-        for (const auto& [key, does] : controls)
-        {
-            width += ImGui::CalcTextSize(key).x + 14.0f + 8.0f + ImGui::CalcTextSize(does).x + kGap;
-        }
-        width -= kGap;
-        const float high = ImGui::GetTextLineHeight() + 22.0f;
-        const ImVec2 min{origin.x + (size.x - width) * 0.5f - 16.0f, origin.y + size.y - 14.0f - high};
-        const ImVec2 max{min.x + width + 32.0f, min.y + high};
-        ImGui::SetNextWindowPos(min);
-        ImGui::SetNextWindowSize({max.x - min.x, max.y - min.y});
-        ImGui::Begin("##maphelp", nullptr, kPanel | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar);
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->AddRectFilled(min, max, IM_COL32(8, 11, 15, 200), 3.0f);
-        draw->AddRect(min, max, IM_COL32(56, 62, 70, 255), 3.0f);
-        float x = min.x + 16.0f;
-        const float y = min.y + 11.0f;
-        for (size_t i = 0; i < controls.size(); ++i)
-        {
-            const auto& [key, does] = controls[i];
-            const float keyWide = ImGui::CalcTextSize(key).x + 14.0f;
-            draw->AddRectFilled({x, y - 4.0f}, {x + keyWide, y + ImGui::GetTextLineHeight() + 4.0f}, IM_COL32(34, 39, 46, 255), 3.0f);
-            draw->AddRect({x, y - 4.0f}, {x + keyWide, y + ImGui::GetTextLineHeight() + 4.0f}, IM_COL32(110, 118, 128, 255), 3.0f);
-            draw->AddText({x + 7.0f, y}, kText, key);
-            x += keyWide + 8.0f;
-            draw->AddText({x, y}, kDim, does);
-            x += ImGui::CalcTextSize(does).x;
-            if (i + 1 < controls.size())
-            {
-                draw->AddLine({x + kGap * 0.5f, min.y + 8.0f}, {x + kGap * 0.5f, max.y - 8.0f}, IM_COL32(64, 70, 80, 255), 1.0f);
-            }
-            x += kGap;
-        }
-        ImGui::End();
+        keys = {{1, "Your ship"}, {3, "Been there"}, {5, "Drive's reach"}, {6, "Charted"}};
     }
+    else if (m_mapLevel == MapLevel::System)
+    {
+        keys = {{1, "Your ship"}, {0, "Restock"}, {11, "Station"}, {12, "Abandoned ship"}};
+    }
+    else
+    {
+        keys = {{1, "Your ship"}, {0, "Outpost"}, {7, "Structure"}, {8, "Wreck"}, {9, "Signal"}, {10, "Survey"}};
+    }
+    ImGui::SetNextWindowPos({origin.x + size.x - kEdge, origin.y + size.y - kEdge}, ImGuiCond_Always, {1.0f, 1.0f});
+    if (!ImGui::Begin("##maplegend", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs))
+    {
+        ImGui::End();
+        return;
+    }
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    for (const Key& key : keys)
+    {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const ImVec2 middle{at.x + 11.0f, at.y + ImGui::GetTextLineHeight() * 0.5f};
+        switch (key.mark)
+        {
+        case 0: Diamond(draw, middle, 4.5f, kHub, true); break;
+        case 1: ShipMark(draw, middle, {0.0f, -1.0f}, 17.0f); break;
+        case 3: draw->AddCircle(middle, 5.5f, IM_COL32(220, 226, 230, 150), 16, 1.0f); break;
+        case 5: draw->AddLine({middle.x - 7.0f, middle.y}, {middle.x + 7.0f, middle.y}, IM_COL32(236, 156, 64, 200), 1.5f); break;
+        case 7: CategoryMark(draw, middle, "structure", 6.0f, kText); break;
+        case 8: CategoryMark(draw, middle, "wreck", 6.0f, kText); break;
+        case 9: CategoryMark(draw, middle, "signal", 6.0f, kText); break;
+        case 10: CategoryMark(draw, middle, "survey", 6.0f, kText); break;
+        case 11: CategoryMark(draw, middle, "station", 6.0f, kStation); break;
+        case 12: CategoryMark(draw, middle, "drifter", 6.0f, kStation); break;
+        default:
+            draw->AddLine({middle.x - 7.0f, middle.y}, {middle.x - 2.0f, middle.y}, IM_COL32(120, 170, 220, 160), 1.5f);
+            draw->AddLine({middle.x + 2.0f, middle.y}, {middle.x + 7.0f, middle.y}, IM_COL32(120, 170, 220, 160), 1.5f);
+            break;
+        }
+        ImGui::SetCursorScreenPos({at.x + 28.0f, at.y});
+        ImGui::TextColored(kDimText, "%s", key.words);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
+    }
+    ImGui::Dummy({0.0f, 0.0f});
+    ImGui::End();
 }
 
 const CampaignState::Contract* PredationGame::Job(uint64_t system, int body) const
@@ -2631,14 +2656,12 @@ const CampaignState::Contract* PredationGame::Job(uint64_t system, int body) con
 void PredationGame::DrawMapJobs()
 {
     // Beside the panel down the left
-    const auto taken = std::count_if(m_campaign.contracts.begin(), m_campaign.contracts.end(),
-                                     [](const CampaignState::Contract& contract) { return contract.status == CampaignState::Contract::Status::Accepted; });
-    if (taken == 0)
+    if (Contracts::Taken(m_campaign) == 0)
     {
         return;
     }
     const ImVec2 origin = ImGui::GetMainViewport()->Pos;
-    ImGui::SetNextWindowPos({origin.x + 16.0f + (m_mapLevel == MapLevel::Body ? 372.0f : 310.0f) + 12.0f, origin.y + 74.0f});
+    ImGui::SetNextWindowPos({origin.x + kEdge + kLeftWide + 12.0f, origin.y + kUnder});
     ImGui::SetNextWindowSizeConstraints({270.0f, 0.0f}, {270.0f, 400.0f});
     if (ImGui::Begin("##mapjobs", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize))
     {
@@ -2692,8 +2715,7 @@ void PredationGame::DrawMapGalaxyPanels()
     const bool aboard = m_map == MapChoice::Ship;
 
     // Down the left
-    ImGui::SetNextWindowPos({origin.x + 16.0f, origin.y + 74.0f});
-    ImGui::SetNextWindowSize({310.0f, size.y - 74.0f - 70.0f});
+    Column(false);
     if (ImGui::Begin("##mapgalaxylist", nullptr, kPanel))
     {
         Title("Galaxy", "The ship's charts, as far as they go");
@@ -2731,8 +2753,8 @@ void PredationGame::DrawMapGalaxyPanels()
                 const uint64_t packed = id.Packed();
                 ImGui::PushID(std::to_string(packed).c_str());
                 const bool picked = m_mapHasPickedSystem && m_mapPickedSystem == packed;
-                const ImVec2 corner = ImGui::GetCursorScreenPos();
-                if (ImGui::Selectable("##system", picked, ImGuiSelectableFlags_AllowDoubleClick))
+                const ImVec2 corner{ImGui::GetCursorScreenPos().x + 4.0f, ImGui::GetCursorScreenPos().y + 2.0f};
+                if (ImGui::Selectable("##system", picked, ImGuiSelectableFlags_AllowDoubleClick, {0.0f, ImGui::GetTextLineHeight() + 4.0f}))
                 {
                     m_mapPickedSystem = packed;
                     m_mapHasPickedSystem = true;
@@ -2768,7 +2790,7 @@ void PredationGame::DrawMapGalaxyPanels()
                     tag = Number(glm::length(glance.position - ship), 1) + " LY";
                 }
                 const ImVec2 tagSize = ImGui::CalcTextSize(tag.c_str());
-                const float right = corner.x + ImGui::GetContentRegionAvail().x;
+                const float right = corner.x + ImGui::GetContentRegionAvail().x - 4.0f;
                 draw->AddText({right - tagSize.x - 4.0f, corner.y}, tag == "HERE" || tag == "COURSE" ? kAmber : kDim, tag.c_str());
                 const uint8_t known = m_campaign.Known(packed, -1);
                 if ((known & (CampaignState::kKnownVisited | CampaignState::kKnownRecords)) != 0)
@@ -2812,8 +2834,7 @@ void PredationGame::DrawMapGalaxyPanels()
         return;
     }
     const SystemGlance& glance = m_universe.Glance(SystemId::Unpack(m_mapPickedSystem));
-    ImGui::SetNextWindowPos({origin.x + size.x - 16.0f - 340.0f, origin.y + 74.0f});
-    ImGui::SetNextWindowSizeConstraints({340.0f, 0.0f}, {340.0f, 10000.0f});
+    Column(true);
     if (ImGui::Begin("##mapgalaxyinfo", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize))
     {
         const StarDef* star = nullptr;
@@ -2860,6 +2881,10 @@ void PredationGame::DrawMapGalaxyPanels()
                 {
                     Row("Abandoned ships", std::to_string(adrift));
                 }
+                if (const SkySight sight = SightOf(m_mapPickedSystem, system->seed); sight.kind != SkySight::Kind::None)
+                {
+                    Row("In view", SkySight::Title(sight.kind));
+                }
                 const Body* hubWorld = system->Find(system->hub);
                 const bool hasHub = hubWorld != nullptr && system->hubRegion >= 0 && system->hubRegion < static_cast<int>(hubWorld->regions.size());
                 Row("Outpost", hasHub ? "Yes: ships land there" : "None", true);
@@ -2881,9 +2906,8 @@ void PredationGame::DrawMapGalaxyPanels()
             Row("Bodies", "", false);
         }
         Row("CIRRA", MapRecordsText(m_mapPickedSystem), true);
-        ImGui::Spacing();
-        ImGui::Spacing();
-        if (ImGui::Button("Open the system   Enter", {-1.0f, 32.0f}))
+        ImGui::Dummy({0.0f, 6.0f});
+        if (ImGui::Button("Open the system", {-1.0f, 34.0f}))
         {
             ShowMapSystem(m_mapPickedSystem, -1);
         }
@@ -2934,11 +2958,15 @@ void PredationGame::DrawMapSystemPanels(const StarSystem& system)
     }
 
     // Down the left
-    ImGui::SetNextWindowPos({origin.x + 16.0f, origin.y + 74.0f});
-    ImGui::SetNextWindowSize({310.0f, size.y - 74.0f - 70.0f});
+    Column(false);
     if (ImGui::Begin("##mapbodies", nullptr, kPanel))
     {
         Title(system.name, star != nullptr ? star->name : system.star);
+        if (const SkySight sight = SightOf(system.id.Packed(), system.seed); sight.kind != SkySight::Kind::None)
+        {
+            Section("IN VIEW");
+            ImGui::TextUnformatted(SkySight::Title(sight.kind));
+        }
         Section("BODIES");
         if (ImGui::BeginChild("##bodylist", {0.0f, -40.0f}))
         {
@@ -2953,8 +2981,8 @@ void PredationGame::DrawMapSystemPanels(const StarSystem& system)
                 }
                 ImGui::PushID(body.index);
                 const bool picked = body.index == m_mapSelected;
-                const ImVec2 corner = ImGui::GetCursorScreenPos();
-                if (ImGui::Selectable("##body", picked, ImGuiSelectableFlags_AllowDoubleClick))
+                const ImVec2 corner{ImGui::GetCursorScreenPos().x + 4.0f, ImGui::GetCursorScreenPos().y + 2.0f};
+                if (ImGui::Selectable("##body", picked, ImGuiSelectableFlags_AllowDoubleClick, {0.0f, ImGui::GetTextLineHeight() + 4.0f}))
                 {
                     m_mapSelected = body.index;
                     m_mapView.Focus(drawn[body.index].at, drawn[body.index].radius * (station ? body.parent >= 0 ? 80.0f : 40.0f : 12.0f));
@@ -3022,14 +3050,14 @@ void PredationGame::DrawMapSystemPanels(const StarSystem& system)
                 }
                 if (tag != nullptr)
                 {
-                    const float right = corner.x + ImGui::GetContentRegionAvail().x;
+                    const float right = corner.x + ImGui::GetContentRegionAvail().x - 4.0f;
                     draw->AddText({right - ImGui::CalcTextSize(tag).x - 4.0f, corner.y}, tagColour, tag);
                 }
                 ImGui::PopID();
             }
         }
         ImGui::EndChild();
-        if (ImGui::Button("Whole system", {136.0f, 0.0f}))
+        if (ImGui::Button("Whole system", {150.0f, 0.0f}))
         {
             float outermost = 10.0f;
             for (const SystemMapView::Drawn& at : drawn)
@@ -3052,8 +3080,7 @@ void PredationGame::DrawMapSystemPanels(const StarSystem& system)
     {
         return;
     }
-    ImGui::SetNextWindowPos({origin.x + size.x - 16.0f - 340.0f, origin.y + 74.0f});
-    ImGui::SetNextWindowSizeConstraints({340.0f, 0.0f}, {340.0f, 10000.0f});
+    Column(true);
     if (ImGui::Begin("##mapinfo", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize))
     {
         std::string what;
@@ -3103,7 +3130,7 @@ void PredationGame::DrawMapSystemPanels(const StarSystem& system)
         else if (m_photoReady && bgfx::isValid(m_photoTexture))
         {
             const float wide = ImGui::GetContentRegionAvail().x;
-            const float side = std::min(wide, 190.0f);
+            const float side = std::min(wide, 210.0f);
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (wide - side) * 0.5f);
             ImGui::Image(static_cast<ImTextureID>(ImGuiLayer::TextureId(m_photoTexture)), {side, side});
             Wrapped(kDimText, "%s", (m_campaign.Known(system.id.Packed(), picked->index) & CampaignState::kKnownVisited) != 0 ? "Picture on file: taken by the crew." : "Picture on file: from the records.");
@@ -3181,9 +3208,8 @@ void PredationGame::DrawMapSystemPanels(const StarSystem& system)
                     areas > 0 ? (std::to_string(areas) + (areas == 1 ? " area" : " areas")).c_str() : "None.");
         }
 
-        ImGui::Spacing();
-        ImGui::Spacing();
-        if (!station && ImGui::Button(picked->Landable() ? "View the surface   Enter" : "View it closer   Enter", {-1.0f, 32.0f}))
+        ImGui::Dummy({0.0f, 6.0f});
+        if (!station && ImGui::Button(picked->Landable() ? "View the surface" : "View it closer", {-1.0f, 34.0f}))
         {
             ShowMapBody(picked->index);
             ImGui::End();
@@ -3280,8 +3306,7 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
     const auto localTime = [&](const LandingRegion& region) { return LocalTime(sun, region); };
 
     // Down the left
-    ImGui::SetNextWindowPos({origin.x + 16.0f, origin.y + 74.0f});
-    ImGui::SetNextWindowSize({372.0f, size.y - 74.0f - 70.0f});
+    Column(false);
     if (ImGui::Begin("##mapareas", nullptr, kPanel))
     {
         Title(body->name, body->kind == BodyKind::Moon ? "Moon of " + system.bodies[static_cast<size_t>(body->parent)].name : system.name);
@@ -3364,8 +3389,7 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
         return;
     }
     const LandingRegion& region = body->regions[static_cast<size_t>(m_mapRegion)];
-    ImGui::SetNextWindowPos({origin.x + size.x - 16.0f - 340.0f, origin.y + 74.0f});
-    ImGui::SetNextWindowSizeConstraints({340.0f, 0.0f}, {340.0f, 10000.0f});
+    Column(true);
     if (ImGui::Begin("##maparea", nullptr, kPanel | ImGuiWindowFlags_AlwaysAutoResize))
     {
         const RegionKindDef* kind = m_universeData.RegionKind(region.kind);
@@ -3389,7 +3413,7 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
                 list += (list.empty() ? "" : ", ") + name;
             }
             Wrapped(found.empty() ? kDimText : kGoText, "%s",
-                    found.empty() ? (m_campaign.studied.empty() ? "No samples analysed."
+                    found.empty() ? (m_campaign.studied.empty() ? "No samples analyzed."
                                                                 : "No known deposits.")
                                   : list.c_str());
         }
@@ -3412,8 +3436,7 @@ void PredationGame::DrawMapBodyPanels(const StarSystem& system)
         Row("Weather", body->air <= 0.015f ? std::string("None") : weather != nullptr ? weather->name : body->weather, true);
         Row("Temperature", std::to_string(static_cast<int>(std::round(RegionTemperature(*body, region)))) + " C",
             true);
-        ImGui::Spacing();
-        ImGui::Spacing();
+        ImGui::Dummy({0.0f, 6.0f});
         const bool chosen = (here || heading) && m_campaign.travel.region == m_mapRegion;
         const bool port = RegionIsPort(*body, m_mapRegion);
         if (port)

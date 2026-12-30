@@ -478,13 +478,14 @@ TEST_CASE("A station people work at has everything the crew comes for, off its h
         const glm::vec3 door = FacilityMap::ExitOutside(plan, plan.exits.front(), 0.0f);
         CHECK(std::abs(door.x - StationPort::kBack) < 0.5f);
         CHECK(std::abs(door.z - StationPort::kDoor) < 0.1f);
-        for (const Outpost::StandPlace& stand : layout->stands)
+        // The workshop's and the stores': no ships are sold
+        for (const Outpost::Stand trade : {Outpost::Stand::Workshop, Outpost::Stand::Stores})
         {
+            const Outpost::StandPlace& stand = layout->stands[static_cast<size_t>(trade)];
             CHECK(stand.foot.x > layout->buildings.front().box.x);
             CHECK(stand.foot.x < layout->buildings.front().box.z);
         }
         CHECK(glm::distance(layout->stands[0].foot, layout->stands[1].foot) > 3.0f);
-        CHECK(glm::distance(layout->stands[1].foot, layout->stands[2].foot) > 3.0f);
         CHECK(layout->lamps.size() <= Outpost::kMaxLamps);
         const StationPlan round = StationPort::Round(seed, *layout);
         // Nothing of the rest of it in the hangar, or in the ship's way into it and out

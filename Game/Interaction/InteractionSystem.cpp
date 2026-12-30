@@ -101,6 +101,24 @@ const Interactable* InteractionSystem::FindByPayload(InteractionKind kind, int p
     return nullptr;
 }
 
+const Interactable* InteractionSystem::FindByPayload(InteractionKind kind, int payload, const std::function<bool(const Interactable&)>& reached) const
+{
+    const Interactable* any = nullptr;
+    for (const auto& [entity, interactable] : m_interactables)
+    {
+        if (interactable.kind != kind || interactable.payload != payload)
+        {
+            continue;
+        }
+        if (reached(interactable))
+        {
+            return &interactable;
+        }
+        any = any != nullptr ? any : &interactable;
+    }
+    return any;
+}
+
 void InteractionSystem::SetEnabled(Entity entity, bool enabled)
 {
     if (Interactable* interactable = Find(entity))

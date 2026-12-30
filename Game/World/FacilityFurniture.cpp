@@ -113,6 +113,7 @@ struct Round
     bool wall = true;   // stands against a wall
     bool inner = true;
     bool afloat = false; // in the water, whatever is loose washed away
+    bool hull = false;   // aboard a ship or a station
     bool hot = false;    // a drum that gives off radiation
 };
 
@@ -448,7 +449,7 @@ void Build(Maker& m, Fitting kind, const Round& round, Draws& draw, std::pair<gl
             m.Seat({-0.35f, 0.46f, -0.04f});
             m.Seat({0.35f, 0.46f, -0.04f});
         }
-        else if (!round.afloat && round.purpose != Purpose::None && std::min(-round.side.x, round.side.y) > 1.0f && draw.Chance(0.45f))
+        else if (!round.afloat && !round.hull && round.purpose != Purpose::None && std::min(-round.side.x, round.side.y) > 1.0f && draw.Chance(0.45f))
         {
             // Its cloth and its pillows its own
             static constexpr std::array<glm::vec3, 5> kCloth{glm::vec3(1.0f), {1.0f, 0.85f, 0.65f}, {0.9f, 1.0f, 0.75f}, {1.0f, 0.75f, 0.55f}, {0.62f, 0.62f, 0.62f}};
@@ -910,6 +911,7 @@ Round RoundOf(const FacilityLayout& layout, const FacilityLayout::Fitted& fitted
     round.condition = layout.condition;
     round.wall = fitted.wall;
     round.afloat = layout.flooded >= fitted.floor;
+    round.hull = layout.outside.hull;
     // Its own +z and +x, in cells
     const glm::ivec2 behind{static_cast<int>(std::lround(std::sin(fitted.yaw))), static_cast<int>(std::lround(std::cos(fitted.yaw)))};
     const glm::ivec2 across{behind.y, -behind.x};

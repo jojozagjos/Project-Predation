@@ -327,6 +327,7 @@ int Application::Run(Game& game, int argc, char** argv)
             m_sceneRenderer.SetOutputSize(m_renderer.SceneWidth(), m_renderer.SceneHeight());
             m_skyRenderer.SetLinearOutput(bgfx::isValid(sceneTarget));
             m_renderer.BeginFrame();
+            m_sceneRenderer.SetMarksTarget(m_postProcess.MarksTarget(), m_postProcess.SceneDepth());
             m_sceneRenderer.SetEye(m_renderer.Eye());
             m_meshes.TakeLevels();
             game.OnRender();

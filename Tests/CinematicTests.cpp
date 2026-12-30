@@ -375,7 +375,7 @@ TEST_CASE("A camera lagging behind its actor follows where it was, and still loo
 TEST_CASE("The ship's take-off, landing and delivery keep every camera inside the pad's walls", "[cinematic]")
 {
     // An outpost's pads have walls and lamp posts down both long sides
-    for (const char* name : {"ship_takeoff", "ship_land", "ship_new"})
+    for (const char* name : {"ship_takeoff", "ship_land", "ship_new", "ship_new_drive"})
     {
         Cinematic cinematic;
         REQUIRE(cinematic.LoadFromFile(std::filesystem::path(PRED_SOURCE_DIR) / "Assets" / "Cinematics" / (std::string(name) + ".json")));

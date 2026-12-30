@@ -20,6 +20,17 @@ namespace pred
 {
 namespace
 {
+// What the weather settles on
+enum class What : uint8_t
+{
+    Pickup,
+    Person,
+    Corpse,
+    Beast,
+    Giant,
+    Drone
+};
+
 float Unit() { return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX); }
 
 // How deep a person's boot goes in, metres
@@ -375,14 +386,16 @@ void PredationGame::UpdateSoil(PlayerBody& body, uint8_t player, const PlayerSta
         const bool crawling = state.stance == PlayerStance::Prone;
         const float more = gone * loose * (snowy ? 1.6f : 1.0f);
         on.colour = on.up + on.over < 0.01f ? colour : glm::mix(on.colour, colour, std::min(more / 40.0f, 1.0f));
-        on.up += (0.9f - on.up) * std::min(more / (crawling ? 30.0f : 170.0f), 1.0f);
+        // Snow falls off boots again before it gets far up them
+        on.snowy = snowy;
+        on.up += std::max((snowy ? 0.34f : 0.9f) - on.up, 0.0f) * std::min(more / (crawling ? 30.0f : 170.0f), 1.0f);
         on.over += std::max((crawling ? 0.6f : 0.16f) - on.over, 0.0f) * std::min(more / (crawling ? 45.0f : 900.0f), 1.0f);
     }
     // Rain and wading wash it off, and it drops off slowly indoors
     const bool in = ground == nullptr || ground->Plan().Indoors(state.position) || (ground == &m_facility && m_facility.Shuttle().Aboard(state.position)) ||
                     (ground == &m_outpostGround && UnderOutpostRoof(state.position, 0.0f));
     const bool rained = !in && Weather::KindOf(ground->GetLook().weather) == Weather::Kind::Rain;
-    const float off = dt * ((rained ? m_stormNow / 90.0f : 0.0f) + (in ? 1.0f / 240.0f : 0.0f));
+    const float off = dt * ((rained ? m_stormNow / 90.0f : 0.0f) + (in ? 1.0f / (on.snowy ? 30.0f : 240.0f) : 0.0f));
     on.up = std::max(on.up - off - (under > 0.2f ? dt / 8.0f : 0.0f), 0.0f);
     on.over = std::max(on.over - off - (under > 0.9f ? dt / 8.0f : 0.0f), 0.0f);
     const auto steps = [](float value) { return std::round(value * 256.0f) / 256.0f; };
@@ -414,6 +427,12 @@ void PredationGame::UpdateSoil(PlayerBody& body, uint8_t player, const PlayerSta
     body.SetDrenched(m_scene, wet > 0.0f && (raining || on.pours > 0.0f) ? 1.0f + wet : wet, std::round(on.wetUp * 50.0f) / 50.0f);
 }
 
+void PredationGame::CleanPerson(uint8_t player)
+{
+    m_soiled.erase(player);
+    m_settled.erase((static_cast<uint64_t>(What::Person) << 56) | player);
+}
+
 void PredationGame::UpdateSettling(float dt)
 {
     UpdateSoil(m_body, LocalPlayerId(), m_player.State(), dt);
@@ -441,15 +460,6 @@ void PredationGame::UpdateSettling(float dt)
     {
         each.kept = false;
     }
-    enum class What : uint8_t
-    {
-        Pickup,
-        Person,
-        Corpse,
-        Beast,
-        Giant,
-        Drone
-    };
     // How much lies on it now, in steps too small to see
     const auto settle = [&](What what, uint64_t id, const glm::vec3& at, float most, bool old)
     {
@@ -489,7 +499,7 @@ void PredationGame::UpdateSettling(float dt)
     };
     constexpr float kAll = 0.99f;
     // What is alive is warm, and never lies under it
-    constexpr float kLiving = 0.6f;
+    constexpr float kLiving = 0.42f;
     const auto lay = [&](const std::vector<Entity>& parts, float amount)
     {
         for (const Entity part : parts)

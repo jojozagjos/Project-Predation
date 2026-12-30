@@ -145,6 +145,8 @@ void PredationGame::UpdateVoice(float dt)
         m_voiceLevel = m_microphone.LastLevel();
     }
 
+    // In space the suits are linked
+    m_voiceLinked = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Plan().InSpace();
     // Listening
     if (m_sessionMode == SessionMode::Host)
     {
@@ -194,10 +196,16 @@ void PredationGame::UpdateVoice(float dt)
             // In a filmed cinematic everybody is heard as if beside you
             const bool bothSeated = Seated(LocalPlayerId()) && Seated(speaker.id);
             const bool beside = CinematicFilmed() || bothSeated || m_screen != Screen::Playing;
-            audio.SetVoicePosition(speaker.voice, beside ? m_renderEye : VoiceFrom(m_renderEye, SpeakerPosition(speaker)));
+            glm::vec3 heardAt = beside ? m_renderEye : VoiceFrom(m_renderEye, SpeakerPosition(speaker));
+            if (const float far = glm::distance(heardAt, m_renderEye); m_voiceLinked && far > 12.0f)
+            {
+                heardAt = m_renderEye + (heardAt - m_renderEye) * (12.0f / far);
+            }
+            audio.SetVoicePosition(speaker.voice, heardAt);
             // Somebody on the other side of a wall is heard through it
-            const glm::vec3 mouth = SpeakerPosition(speaker) + glm::vec3(0.0f, speaker.id >= kCreatureSpeaker ? 0.0f : 1.5f, 0.0f);
-            const float occlusion = beside ? 0.0f : VoiceOcclusionAt(mouth);
+            const glm::vec3 mouth = SpeakerPosition(speaker) + glm::vec3(0.0f, MouthOver(speaker.id), 0.0f);
+            // Where there is no air it is the suits' own link, and walls do not stop that
+            const float occlusion = beside ? 0.0f : VoiceOcclusionAt(mouth) * (m_voiceLinked ? 0.35f : 1.0f);
             audio.SetVoiceOcclusion(speaker.voice, occlusion);
             // Out of plain earshot, it is the radio that is heard, with its squelch either end
             const bool radio = !beside && listening && speaker.radioFor > 0.0f && (glm::distance(mouth, m_renderEye) > 8.0f || occlusion >= 1.0f);
@@ -266,6 +274,23 @@ glm::vec3 PredationGame::SpeakerPosition(Speaker& speaker) const
     }
     // Somebody we have never been able to put anywhere
     return m_player.State().position + glm::vec3(0.0f, 0.0f, kVoiceRange * 2.0f);
+}
+
+float PredationGame::MouthOver(uint8_t speaker) const
+{
+    glm::vec3 eye{0.0f};
+    if (speaker >= kCreatureSpeaker || DroneOf(speaker, eye))
+    {
+        return 0.0f;
+    }
+    for (const RemotePlayerView& remote : RemotePlayers())
+    {
+        if (remote.id == speaker)
+        {
+            return remote.swimming ? m_player.Config().swimEyeHeight : m_player.Config().EyeHeightForStance(remote.stance) - 0.1f;
+        }
+    }
+    return 1.5f;
 }
 
 float PredationGame::VoiceReach(float peak)

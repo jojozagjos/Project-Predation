@@ -342,15 +342,23 @@ public:
         // The bits lying about once it is broken, and how many of them have come down
         std::vector<glm::vec3> bits;
         size_t lying = 0;
+        bool teeth = true; // what is left round the frame, unless more of it still stands
         glm::vec3 Through() const { return size.x < size.z ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f); }
     };
     const std::vector<Glass>& Windows() const { return m_glass; }
+    // What runs while there is power, and the sound it makes
+    struct Machine
+    {
+        glm::vec3 at{0.0f};
+        const char* sound = "";
+    };
+    const std::vector<Machine>& Machines() const { return m_machines; }
     int WindowOf(BodyHandle body) const;
     bool IsGlass(BodyHandle body) const { return WindowOf(body) >= 0; }
     // The glass knocked out of a window, most of it the way of `push`
     bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
     // A share of a broken one's bits seen on the floor, all of them until told
-    void ShowGlassDown(Scene& scene, int window, float share);
+    void ShowGlassDown(Scene& scene, int window, float share, bool teeth = true);
     const std::vector<Blueprint::Vestibule>& Vestibules() const { return m_vestibules; }
     const std::vector<Blueprint::Seat>& Seats() const { return m_seats; }
     // Its big solid boxes, which nothing is seen through
@@ -400,6 +408,7 @@ private:
     MeshLibrary* m_meshLibrary = nullptr;
     std::vector<BodyHandle> m_bodies;
     std::vector<Glass> m_glass;
+    std::vector<Machine> m_machines;
     // The sheets drawn, those outside and those inside, about `m_glassAt`
     struct Sheets
     {

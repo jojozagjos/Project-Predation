@@ -285,7 +285,9 @@ private:
     void UpdateGiantHold(float dt);
     // What a foot of its throws up, `hard` 0 to 1
     void GiantStep(const glm::vec3& at, float hard);
-    bool InSiteShuttle(const glm::vec3& at) const; // In the shuttle's cabin on its pad
+    bool InSiteShuttle(const glm::vec3& at) const;
+    // Inside a shuttle's cabin
+    bool InShuttle(const VehicleProp& shuttle, const glm::vec3& at) const; // In the shuttle's cabin on its pad
     void DrawGiantMind(); // The creature brain window's
     // A map of what is round it, drawn in the same window
     void DrawMindMap(const glm::vec3& at, const glm::vec3& ahead, const Creature* creature, float span);
@@ -387,6 +389,7 @@ private:
         // What has run out of it onto the ground, wherever it has lain
         struct Pool
         {
+            float age = 0.0f;
             Entity entity;
             MeshHandle mesh;
             glm::vec3 at{0.0f};
@@ -769,6 +772,7 @@ private:
     // The campaign pages and the lobby (PredationGameTitle.cpp)
     void DrawTitleNewCampaign();
     void DrawTitleLoadCampaign();
+    void DrawTitleCredits();
     void DrawHostingChoice();
     // The chosen campaign begun at once, on your own
     void PlayChosenCampaign();
@@ -1691,6 +1695,7 @@ private:
     glm::mat3 m_spaceToWorld{1.0f};
     // How the stars last lay (Environment::starTurn)
     glm::mat3 m_spaceStarTurn{1.0f};
+    float m_spaceShade = -1.0f; // how much of the sun is on the ship in space, or -1 before it is known
     glm::vec3 m_spaceSunLight{1.0f};
     // The planets and moons near enough to have a size
     struct SpaceBody
@@ -1869,6 +1874,8 @@ private:
     bool GroundCinematic() const;
     // Filmed where she is, her own outside away for the stage's (ShipMap::SetStageAtShip)
     bool StageAtShip() const;
+    // The film of coming in beside a station or a ship adrift
+    bool ComingAlongside() const { return m_cine.Active() && m_cine.Playing().name.starts_with("ship_arrive_"); }
     // How far into its dive at the planet the shuttle is, out of the ship's bay
     float LaunchDive() const;
     // Riding the shuttle between space and a site, what each draws its own way eased from one to the other: the light and the air, and the
@@ -2042,6 +2049,7 @@ private:
     bool m_weatherSet = false; // chosen by a command, so sent to whoever joins
     // The shuttle out in it
     float m_shuttleOut = 0.0f;
+    float m_rampOut = 0.0f; // since its ramp came down
     float m_shelterWet = 0.0f;
     float m_shelterSnow = 0.0f;
     // Lightning (UpdateLightning)
@@ -2149,6 +2157,28 @@ private:
     void UpdateAmbience(float dt);
     // The shuttle's and the ship's engines, heard running as long as they run
     void UpdateEngineSounds(float dt);
+    // The birds calling from where they fly, and crickets in the grass at night
+    void UpdateWildlifeSounds(float dt);
+    // The nearest machine running, where a site has power
+    void UpdateMachineSound(float dt);
+    struct MachineHum
+    {
+        VoiceId voice = kInvalidVoice;
+        const char* sound = "";
+        glm::vec3 at{0.0f};
+        float level = 0.0f;
+    };
+    MachineHum m_machineHum;
+    float m_machineLook = 0.0f;
+    std::vector<float> m_callsDue;
+    struct Singer
+    {
+        glm::vec3 at{0.0f};
+        float due = 0.0f;
+        float pitch = 1.0f;
+        bool there = false;
+    };
+    std::array<Singer, 4> m_singers;
     VoiceId m_shuttleEngine = kInvalidVoice;
     VoiceId m_shipEngine = kInvalidVoice;
     VoiceId m_visitorEngine = kInvalidVoice;
@@ -2159,6 +2189,13 @@ private:
     float m_fallLevel = 0.0f;
     glm::vec3 m_fallAt{0.0f};
     float m_shipEngineLevel = 0.0f;
+    // The ship as she was before this player had drives put on her, until it is shown
+    std::optional<ShipHullLook> m_refitFrom;
+    float m_shipLookFor = 0.0f; // how long the ship has stood as she looks
+    VoiceId m_shipDrive = kInvalidVoice;
+    float m_shipDriveLevel = 0.0f;
+    float m_shipPush = 0.0f; // how hard the ship is pushing, eased
+    bool m_shipBurning = false;
     float m_shuttleEnginePace = 0.0f;
     glm::vec3 m_shuttleEngineAt{0.0f};
     // Lightning in a storm
@@ -2282,6 +2319,7 @@ private:
     std::vector<Tracer> m_tracers;
     // Heard where a round landed
     void PlayImpact(const Tracer& tracer);
+    bool DroneNear(const glm::vec3& at) const;
     // Out of something shot, `way` the round was going
     void Bleed(const glm::vec3& at, const glm::vec3& way, const glm::vec3& off);
     // Blood left on a surface, the oldest going when there is too much
@@ -2289,7 +2327,10 @@ private:
     {
         Entity entity;
         MeshHandle mesh;
+        float age = 0.0f;
     };
+    // The mesh of a mark: its own shape laid on what is solid, or a flat one where it is thrown on by the picture's depth
+    BulletHolePlacement LayMark(const MeshData& shape, const glm::vec3& at, const glm::vec3& out, float spin, float size) const;
     enum class Splash : uint8_t
     {
         Splat,
@@ -2634,7 +2675,8 @@ private:
         Root,
         Browse,        // joining somebody else's game
         NewCampaign,   // beginning one, and hosting it
-        LoadCampaign   // carrying one on, and hosting it
+        LoadCampaign,  // carrying one on, and hosting it
+        Credits
     };
     TitlePage m_titlePage = TitlePage::Root;
     // The title's first choice
@@ -2719,7 +2761,13 @@ private:
     bool Adrift(const glm::vec3& at) const;
     void ShowAdrift(float dt);
     float m_adriftSpark = 1.0f;
-    std::array<float, 256> m_jetClock{};
+    struct JetFeel
+    {
+        float clock = 0.0f;
+        float sounded = 0.0f;
+        glm::vec3 was{0.0f};
+    };
+    std::array<JetFeel, 256> m_jetClock{};
     std::array<bool, 256> m_jetsSpent{};
     float m_hullSettling = 0.0f; // seconds left of its weight coming back
     float m_wading = 1.0f; // how the water it stands in slows it, 1 for not at all
@@ -2740,6 +2788,8 @@ private:
     size_t m_facilityDoorsFirst = 0;
     // How full of the sea each of the site's lockouts is now, from its doors
     void UpdateLockouts();
+    // The room round the eye no daylight gets into, with the shuttle where it is drawn
+    void SetShutRoom();
     // The door of an airlock behind whoever is in it, shut by itself once they are all clear of it
     void UpdateAirlocks(float dt);
     void AirlockLights(std::vector<PunctualLight>& lights) const;
@@ -2772,6 +2822,7 @@ private:
     // In a drone by the `drone` command
     bool m_playingDrone = false;
     std::map<uint8_t, SupportDrone> m_remoteDrones;
+    std::vector<glm::vec3> m_shadowWas; // where what casts a shadow as it moves was a frame ago
     // The host's
     std::map<uint8_t, float> m_droneSwatCooldown;
     std::map<uint8_t, glm::vec3> m_droneHeardAt;
@@ -3069,6 +3120,7 @@ private:
     // What everybody has picked up on their suit, by player
     struct Soiled
     {
+        bool snowy = false;
         bool known = false;
         glm::vec2 at{0.0f};
         glm::vec3 colour{0.0f};
@@ -3106,6 +3158,8 @@ private:
         bool kept = false;
     };
     void UpdateSettling(float dt);
+    // Nothing left on them: a new suit
+    void CleanPerson(uint8_t player);
     std::unordered_map<uint64_t, Settled> m_settled;
     float m_settleIn = 0.0f;
     uint32_t m_settledGround = 0;
@@ -3164,7 +3218,7 @@ private:
     int PaneCount() const { return GlassAtOutpost() ? m_outpostInteriors.WindowCount() : m_facility.WindowCount(); }
     const FacilityMap::Glass* Pane(int window) const { return GlassAtOutpost() ? m_outpostInteriors.Window(window) : m_facility.Window(window); }
     int PaneOf(BodyHandle body) const { return GlassAtOutpost() ? m_outpostInteriors.WindowOf(body) : m_facility.WindowOf(body); }
-    void ShowPaneDown(int window, float share);
+    void ShowPaneDown(int window, float share, bool teeth);
     // The host: broken for everybody, and heard
     void BreakWindow(int window, const glm::vec3& at, const glm::vec3& push, int by);
     bool ShowWindowBroken(int window, const glm::vec3& at, const glm::vec3& push, bool quiet);
@@ -3178,6 +3232,22 @@ private:
     // What comes in by broken windows, and on a world with no air what goes out
     void UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Kind kind, float amount, const glm::vec3& ground);
     void ClearWindowAir();
+    // Where the weather gets in: a broken window, a door left open, the shuttle's ramp; and what it has left inside
+    struct Opening
+    {
+        glm::vec3 centre{0.0f};
+        glm::vec3 in{0.0f, 0.0f, 1.0f};
+        float wide = 1.0f;
+        float high = 1.0f;
+        float floor = -1.0e9f;
+        float lain = 0.0f; // 0 to 1
+        float wet = 0.0f;
+        bool open = false;
+    };
+    std::unordered_map<uint32_t, Opening> m_openings;
+    float m_openingsIn = 0.0f;
+    void UpdateBlownIn(float dt, const glm::vec3& wind, Weather::Kind kind, float amount, bool anew);
+    void FindOpenings();
     struct AirRush
     {
         glm::vec3 at{0.0f};
@@ -3318,9 +3388,6 @@ private:
     struct SoundSet
     {
         SoundVariants gunshot;
-        SoundVariants dryFire;
-        SoundVariants reloadOut;
-        SoundVariants reloadIn;
         SoundVariants step;
         SoundVariants land;
         SoundVariants door;
@@ -3402,6 +3469,7 @@ private:
     Outpost::StandPlaces m_standPlaces;
     FieldLook m_standPlacesLook;
     bool m_standPlacesKnown = false;
+    bool m_standsYard = true; // the workshop's pages are an outpost's
     FieldLook m_outpostGroundLook;
     // An outpost is made a little at a time while the ship is on its way down to it, and held back until it is there
     SlicedWork m_outpostWork;
@@ -3421,14 +3489,20 @@ private:
     bool OutpostStanding() const { return m_outpostGroundMade && !m_outpostHeld && !m_outpostGroundLook.style.station; }
     // A station people work at (StationPort), the ship in its hangar (PredationGamePort.cpp)
     int m_sightTest = -1; // a developer's, whatever the system has
+    // The great thing far off to be seen from a system
+    SkySight SightOf(uint64_t packed, uint64_t seed) const;
+    // It and the system's nebula, behind the system map
+    void MapSky(Environment& space, const StarSystem& system) const;
     bool m_groundStation = false; // where the ship stands is one
     bool Docked() const { return m_groundStation && ShipLanded(); }
+    // Ships are sold and worked on at outposts, not at stations
+    bool ShipyardHere() const { return !m_groundStation && !OutpostHere().empty(); }
     // On a world's ground, or on the way down to it or up
     bool OnGround() const { return !m_groundStation && (ShipLanded() || GroundCinematic()); }
     // Whether her way in may be opened: down, and any gate shut on what is outside
     bool WayInMeets() const { return ShipLanded() && (!m_groundStation || (m_portGateAt[0] <= 0.0f && m_portGateAt[1] <= 0.0f)); }
     // How long the ship is coming up to one
-    static constexpr float kPortApproach = 24.0f;
+    static constexpr float kPortApproach = 12.0f;
     StationOutside m_portRound;
     VehicleProp m_portShell;
     // The gate at her stern, and the one ahead of her
@@ -3597,6 +3671,9 @@ private:
     std::vector<std::unique_ptr<Speaker>> m_speakers;
     // Where to play a speaker from, remembering the last place we could put them
     glm::vec3 SpeakerPosition(Speaker& speaker) const;
+    // How far over where a speaker is their mouth is
+    float MouthOver(uint8_t speaker) const;
+    bool m_voiceLinked = false;
     // Speakers from this number up are creatures saying back what they heard
     static constexpr uint8_t kCreatureSpeaker = 32;
     static constexpr float kTalkReach = 9.0f; // metres, talking quietly

@@ -271,7 +271,7 @@ void PredationGame::UpdateFire(float dt)
         }
         if (burner.roar == kInvalidVoice)
         {
-            PlayNamed("Weapons/flame_start", burner.from, 0.8f, 1.0f, true);
+            PlayNamed("Weapons/flamethrower_flame_start", burner.from, 0.8f, 1.0f, true);
         }
         loop(burner.roar, "Weapons/flame", burner.from, 0.9f, 1.0f, 60.0f);
         loop(burner.hiss, "Weapons/flame", glm::mix(burner.from, burner.to, 0.6f), 0.4f, 0.8f, 40.0f);

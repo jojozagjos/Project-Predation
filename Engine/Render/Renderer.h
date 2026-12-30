@@ -47,6 +47,8 @@ public:
     static constexpr bgfx::ViewId kViewStormSmooth = 111;
     // The marks on its surfaces, over the solid world and under the weather
     static constexpr bgfx::ViewId kViewDecals = 115;
+    // Those thrown onto it by its depth, which is only read there
+    static constexpr bgfx::ViewId kViewMarks = 110;
     // The air put into the picture, then the frames gathered (PostProcess)
     static constexpr bgfx::ViewId kViewResolve = 113;
     // The solid world kept, before anything seen through is drawn over it

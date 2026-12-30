@@ -2325,6 +2325,41 @@ const Material& MaterialOf(Kind kind)
 // The middle of a wall clock's face (clutter.py)
 constexpr float kClockHigh = 2.15f;
 
+// A station's inside (FacilityLayout::Outside::Fit)
+Material FitMaterial(Kind kind, const FacilityLayout::Outside& look)
+{
+    struct Part
+    {
+        const char* surface;
+        float metres;
+        glm::vec3 colour;
+        float rough;
+    };
+    struct Set
+    {
+        Part wall;
+        Part floor;
+        Part ceiling;
+    };
+    static const Set kSets[] = {
+        {{"ship_panel", 2.4f, {0.4f, 0.4f, 0.37f}, 0.65f}, {"deck_plate", 1.5f, {0.24f, 0.245f, 0.25f}, 0.65f}, {"ship_panel", 1.5f, {0.2f, 0.205f, 0.21f}, 0.8f}},
+        {{"habitat_shell", 3.0f, {0.62f, 0.6f, 0.54f}, 0.6f}, {"facility_floor", 3.0f, {0.3f, 0.29f, 0.27f}, 0.7f}, {"habitat_shell", 2.4f, {0.55f, 0.54f, 0.5f}, 0.8f}},
+        {{"bay_panel", 1.2f, {0.56f, 0.6f, 0.6f}, 0.45f}, {"bay_panel", 0.9f, {0.34f, 0.38f, 0.39f}, 0.4f}, {"bay_panel", 1.2f, {0.58f, 0.58f, 0.56f}, 0.9f}},
+        {{"hull_plating", 3.0f, {0.27f, 0.28f, 0.29f}, 0.7f}, {"metal_grate", 1.2f, {0.2f, 0.2f, 0.2f}, 0.6f}, {"hull_dark", 3.0f, {0.13f, 0.133f, 0.138f}, 0.85f}},
+        {{"blast_wall", 3.0f, {0.42f, 0.4f, 0.36f}, 0.85f}, {"concrete_slab", 3.0f, {0.3f, 0.3f, 0.29f}, 0.8f}, {"blast_wall", 3.0f, {0.3f, 0.29f, 0.27f}, 0.9f}},
+    };
+    const Set& set = kSets[static_cast<size_t>(look.fit) - 1];
+    if (kind == Kind::Kit)
+    {
+        return Surfaces::Apply(Material::Diffuse(look.accent, 0.6f), "helmet_composite", 0.8f, 0.0f);
+    }
+    const Part& part = kind == Kind::Floor ? set.floor : kind == Kind::Ceiling ? set.ceiling : set.wall;
+    const glm::vec3 tint = kind == Kind::Floor ? look.floors : kind == Kind::Ceiling ? glm::vec3(1.0f) : look.walls;
+    Material made = Surfaces::Apply(Material::Diffuse(part.colour * tint, part.rough), part.surface, part.metres, 0.1f);
+    made.weathering = 0.0f;
+    return made;
+}
+
 // What its outside is made of (FacilityLayout::Outside)
 Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
 {
@@ -2339,6 +2374,10 @@ Material OutsideMaterial(Kind kind, const FacilityLayout::Outside& look)
         case Kind::Fill: return Surfaces::Apply(Material::Diffuse({0.33f, 0.325f, 0.305f}, 0.6f), "ship_panel", 1.5f, 0.0f);
         default: break;
         }
+    }
+    if (look.fit != FacilityLayout::Outside::Fit::Building && (kind == Kind::Floor || kind == Kind::Ceiling || kind == Kind::Wall || kind == Kind::Fill || kind == Kind::Kit))
+    {
+        return FitMaterial(kind, look);
     }
     switch (kind)
     {
@@ -3997,6 +4036,18 @@ void FacilityMap::Build(FacilityLayout layout, uint32_t seed, Scene& scene, Mesh
     for (const std::vector<Dressing>* list : {&blueprint.dressing, &blueprint.furnishing})
     for (const Dressing& dressing : *list)
     {
+        if (dressing.form == Dressing::Form::Model)
+        {
+            static constexpr std::pair<const char*, const char*> kRuns[] = {{"generator", "World/machine_generator"}, {"pump", "World/machine_pump"}, {"fridge", "World/machine_fridge"},
+                                                                            {"rack_a", "World/machine_fan"}, {"rack_b", "World/machine_fan"}};
+            for (const auto& [model, sound] : kRuns)
+            {
+                if (dressing.text == model)
+                {
+                    m_machines.push_back({dressing.centre + glm::vec3(0.0f, 0.8f, 0.0f), sound});
+                }
+            }
+        }
         if (dressing.kind == Kind::Mirror && dressing.form == Dressing::Form::Box)
         {
             // Thinnest across its face
@@ -4233,7 +4284,11 @@ MeshData FacilityMap::SheetsMesh(bool indoor, bool edges) const
                     const float deep = random.Range(0.02f, k == 0 ? 0.24f : 0.15f) * std::min(1.0f, half.y * 2.0f);
                     const float lean = random.Range(0.1f, 0.9f);
                     const glm::vec3 tip = at(from + along * (t + wideTooth * lean) + inward * deep);
-                    if (edges)
+                    if (!glass.teeth)
+                    {
+                        // The sheet itself still stands there
+                    }
+                    else if (edges)
                     {
                         edge(at(from + along * t), tip, glass.Through(), 0.006f);
                         edge(tip, at(from + along * (t + wideTooth)), glass.Through(), 0.006f);
@@ -4317,7 +4372,7 @@ bool FacilityMap::BreakWindow(Scene& scene, PhysicsWorld& physics, int window, c
     return true;
 }
 
-void FacilityMap::ShowGlassDown(Scene& scene, int window, float share)
+void FacilityMap::ShowGlassDown(Scene& scene, int window, float share, bool teeth)
 {
     if (window < 0 || window >= static_cast<int>(m_glass.size()) || !m_glass[static_cast<size_t>(window)].broken)
     {
@@ -4325,9 +4380,10 @@ void FacilityMap::ShowGlassDown(Scene& scene, int window, float share)
     }
     Glass& glass = m_glass[static_cast<size_t>(window)];
     const auto lying = static_cast<size_t>(std::clamp(share, 0.0f, 1.0f) * static_cast<float>(glass.bits.size()) + 0.5f);
-    if (lying != glass.lying)
+    if (lying != glass.lying || teeth != glass.teeth)
     {
         glass.lying = lying;
+        glass.teeth = teeth;
         RedrawSheets(scene, glass.indoor);
     }
 }
@@ -4389,6 +4445,7 @@ void FacilityMap::Clear(Scene& scene, PhysicsWorld& physics, LevelLights* lights
     m_circuits.clear();
     m_bodies.clear();
     m_glass.clear();
+    m_machines.clear();
     m_sheets[0] = Sheets{};
     m_sheets[1] = Sheets{};
     if (m_prints.IsValid())

@@ -219,6 +219,10 @@ public:
     void UpdateCover(Scene& scene, MeshLibrary& meshes, const glm::vec3& eye, float detail);
     // None of it growing up through what stands at these places
     void KeepCoverOff(std::vector<glm::vec3> places);
+    // Whether grass grows about here, and the foot of a tuft of it
+    bool GrassAt(float x, float z, glm::vec3& foot) const;
+    // The nearest machine to a place that runs, and the building it is in
+    const FacilityMap::Machine* MachineNear(const glm::vec3& at, float reach, const std::function<bool(int building)>& powered) const;
     // Its birds and fish (Wildlife), where they are now
     void UpdateWildlife(Scene& scene, MeshLibrary& meshes, double clock, float dt, const glm::vec3& eye, float daylight, float storm,
                         const std::vector<Wildlife::Shot>& shots, const std::vector<glm::vec4>& threats)
@@ -361,7 +365,7 @@ public:
     // Which window a body is the glass of, -1 for none
     int WindowOf(BodyHandle body) const;
     bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
-    void ShowGlassDown(Scene& scene, int window, float share);
+    void ShowGlassDown(Scene& scene, int window, float share, bool teeth = true);
     // Under the deck of the landing platform over the sea
     bool UnderDeck(const glm::vec3& at, float margin = 0.0f) const;
     // What stands up through the sea

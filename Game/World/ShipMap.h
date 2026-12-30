@@ -19,7 +19,9 @@
 
 #include <array>
 #include <cstdint>
+#include <future>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -42,7 +44,7 @@ inline constexpr glm::vec3 kShuttleHome{0.0f, 0.0f, 13.3f};
 // Under way to a site the ship flies bow first at the planet
 inline constexpr glm::vec3 kTravelHeading{0.0f, -0.08f, -1.0f};
 // The shuttle's cabin, from its lamp
-inline constexpr glm::vec3 kShuttleCabinMin{-2.25f, -2.7f, -5.6f};
+inline constexpr glm::vec3 kShuttleCabinMin{-2.25f, -2.7f, -6.6f};
 inline constexpr glm::vec3 kShuttleCabinMax{2.25f, 0.08f, 4.55f};
 // Round the biggest ship there is, as it stands at a pad
 inline constexpr glm::vec4 kLargestShip{-19.0f, -25.0f, 19.0f, 40.0f};
@@ -134,19 +136,6 @@ struct FieldLook
     bool operator==(const FieldLook& other) const = default;
 };
 
-// A ship's way down, in her own frame: its foot, the flat way it runs out, how high it starts over the foot, how far back from the
-// foot her skin is, and how far to one side the control by it is
-struct ShipWay
-{
-    glm::vec3 foot{0.0f};
-    glm::vec3 out{-1.0f, 0.0f, 0.0f};
-    float width = 1.4f;
-    float length = 4.0f;
-    float high = 2.4f;
-    float skin = 4.0f;
-    float control = 0.0f;
-};
-
 // The crew's own ship
 class ShipMap
 {
@@ -163,7 +152,8 @@ public:
     // Its lifts, in the world
     const std::vector<FacilityMap::Lift>& Lifts() const { return m_lifts; }
     // Its outside made again for a look (colours, engines, sensors, modules)
-    void SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look);
+    // `aside`: made on another thread first, and shown once it is
+    void SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look, bool aside = false);
     const ShipHullLook& Look() const { return m_look; }
     // The outside for a look, in the ship's frame
     static ModelAsset HullModel(const ShipHullLook& look, bool stage = false);
@@ -197,8 +187,6 @@ public:
     glm::vec3 WayOut() const;
     // The middle of the foot of a later kind's way in, on the ground; false on the first ship
     bool WayFoot(glm::vec3& foot) const;
-    // Her way down as a station's bridge meets it, in her own frame
-    ShipWay WayDown() const;
     // How high her hull is over the ground she stands on, at a place in her own frame, and a great deal where there is none of it
     float Under(const glm::vec2& at) const;
     // What stands round her at a station, moved off by so much, and seen before she is there
@@ -398,13 +386,13 @@ private:
     std::vector<BodyHandle> m_suitLockerBodies;
     std::vector<Chair> m_chairs;
     int m_chairsMade = 0;
-    void BuildFittings(Scene& scene, MeshLibrary& meshes);
+    void BuildFittings(Scene& scene, MeshLibrary& meshes, std::shared_ptr<ModelAsset> made = nullptr);
     void ClearFittings(Scene& scene);
     VehicleProp m_hull;
     VehicleProp m_panes; // the glass in its windows
     // Its outside solid as it is shaped
     BodyHandle m_hullBody{};
-    void MakeHullSolid(const ModelAsset& hull);
+    void MakeHullSolid(const PhysicsWorld::PreparedMesh& shell);
     VehicleProp m_stageHull;
     // The gear and the stair round the rooms ([0]) and on the stage ([1])
     VehicleProp m_struts[2][ShipLayout::kMaxLegs];
@@ -486,6 +474,17 @@ private:
     std::vector<bool> m_fieldLampsOpen; // whether each is under the open sky, empty until looked at
     float m_fieldLit = -1.0f;
     ShipHullLook m_look;
+    // Her outsides, and her rooms where a module changed, for the look being made
+    struct Making
+    {
+        std::shared_ptr<ModelAsset> hull;
+        std::shared_ptr<ModelAsset> stage;
+        std::shared_ptr<ModelAsset> fittings;
+        PhysicsWorld::PreparedMesh solid; // where what is solid of her changed
+    };
+    std::future<Making> m_making;
+    ShipHullLook m_makingLook;
+    const ShipKind* m_makingKind = nullptr;
     std::vector<Entity> m_entities;
     // The bay's flood lamps
     std::vector<int> m_bayFloods;
@@ -500,6 +499,7 @@ private:
     bool m_stageAtShip = false;
     bool m_showSet = false;
     bool m_hullsFar = false;
+    bool m_fieldAway = false; // a station's, off from where the ship is
     struct Speck
     {
         Entity entity;

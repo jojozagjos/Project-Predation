@@ -1240,7 +1240,7 @@ void PredationGame::DrawAttachments(ImDrawList* list, glm::vec2 min, glm::vec2 m
         {
             // Asked for again, what is on comes off
             AskCampaign(CampaignAction::FitGun, thing < 0 ? on : thing);
-            PlayNamed(thing < 0 ? "Weapons/mag_out" : "Weapons/mag_in", m_renderEye, 0.5f, 1.0f, false);
+            PlayNamed("Weapons/" + weapon->key + (thing < 0 ? "_mag_out" : "_mag_in"), m_renderEye, 0.5f, 1.0f, false);
         }
         tileX += tileWide + 10.0f * s;
     }

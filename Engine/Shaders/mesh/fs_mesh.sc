@@ -39,6 +39,8 @@ uniform vec4 u_farLand;
 uniform vec4 u_fogParams;
 uniform vec4 u_surfaceWeather;
 uniform vec4 u_shelter;
+// What has blown in through doors and windows (Environment::blownIn)
+uniform vec4 u_blown[12];
 // What is pressed into soft ground (GroundMarks): [0] x and y = the near and the far map to a metre, z = a texel of the near one, w = how wet it is
 // [1] rgb = what pressed ground is coloured by, w = how rough it is, of what it was
 // [2] is the colour of what lies on things, w 1 for snow and 0 for blown sand or ash
@@ -1349,16 +1351,36 @@ void main()
 	float foam = 0.0;
 	// The ground along open water wet from it, and what is under it dark with it
 	bool byWater = u_shelter.w > -1.0e8 && v_worldPos.y < u_shelter.w + 1.0;
-	if (u_organic.x < 0.5 && u_baseColor.w > 0.001 && (u_surfaceWeather.x > 0.001 || u_surfaceWeather.y > 0.001 || u_shelter.z > 0.0 || byWater))
+	if (u_organic.x < 0.5 && u_baseColor.w > 0.001 && (u_surfaceWeather.x > 0.001 || u_surfaceWeather.y > 0.001 || u_shelter.z > 0.0 || u_blown[0].w != 0.0 || byWater))
 	{
 		float exposed = u_baseColor.w;
 		float open = smoothstep(0.3, 0.8, skyReaches);
 		float under = u_baseColor.w > 0.995 && u_shelter.z > 0.0
 			? (1.0 - smoothstep(u_shelter.z * 0.8, u_shelter.z, length(v_worldPos.xz - u_shelter.xy))) * (1.0 - open) : 0.0;
+		// Fanned out over the floor inside an opening, thinner further in
+		vec2 blown = vec2_splat(0.0);
+		for (int b = 0; b < 6; b++)
+		{
+			vec4 from = u_blown[b * 2];
+			if (from.w == 0.0)
+			{
+				break;
+			}
+			vec4 way = u_blown[b * 2 + 1];
+			vec3 off = v_worldPos - from.xyz;
+			float along = dot(off.xz, way.xy);
+			if (along > -0.6 && along < way.w && abs(off.y) < 1.0)
+			{
+				float side = abs(off.x * way.y - off.z * way.x);
+				float fan = 1.0 - smoothstep(way.z * 0.7, way.z + 0.25 + 0.4 * max(along, 0.0), side);
+				float lain = abs(from.w) * fan * (1.0 - max(along, 0.0) / way.w);
+				blown = from.w > 0.0 ? vec2(max(blown.x, lain), blown.y) : vec2(blown.x, max(blown.y, lain));
+			}
+		}
 		// Soaked evenly while it rains
 		float soaked = u_surfaceWeather.x * open * smoothstep(0.0, 0.15, exposed);
 		float drying = SurfaceClouds((onBody ? v_localPos.xz : v_worldPos.xz * 0.21) + vec2(5.1, 1.7));
-		float wet = max(smoothstep(drying * 0.6, drying * 0.6 + 0.4, soaked), u_surfaceWeather.z * under) * mix(0.55, 1.0, max(N.y, 0.0));
+		float wet = max(smoothstep(drying * 0.6, drying * 0.6 + 0.4, soaked), max(u_surfaceWeather.z * under, smoothstep(drying * 0.5, drying * 0.5 + 0.3, blown.y))) * mix(0.55, 1.0, max(N.y, 0.0));
 		// Only out under the sky
 		if (byWater && exposed > 0.995 && u_groundParams.z > 0.5 && (open > 0.3 || u_groundParams.z > 2.5))
 		{
@@ -1421,6 +1443,12 @@ void main()
 		// Its patches where they lie on the thing itself, and drifts only on what is kept clear
 		float patches = 1.0 - u_surfaceWeather.y * smoothstep(0.2, 0.7, exposed);
 		float snow = smoothstep(0.0, 0.25, lies - 0.35 * SurfaceClouds(v_localPos.xz * 0.6 + vec2_splat(4.0)) * patches);
+		float inside = 0.0;
+		if (blown.x > 0.0 && !onBody)
+		{
+			float ragged = 0.6 * SurfaceClouds(v_localPos.xz * 1.7 + vec2_splat(2.0)) + 0.4 * SurfaceClouds(v_localPos.xz * 6.5);
+			inside = smoothstep(0.0, 0.16, blown.x * 1.3 - 0.55 * ragged) * facing;
+		}
 		// On somebody it stays where it came down as they move: caked on what looks up as they stand, in clumps down the sides
 		if (worn)
 		{
@@ -1446,6 +1474,7 @@ void main()
 			NoH = max(dot(N, H), 0.0);
 			VoH = max(dot(V, H), 0.0);
 		}
+		snow = max(snow, inside);
 		// Trodden thin, the ground shows through it
 		snow *= 1.0 - 0.7 * printed * (1.0 - smoothstep(0.3, 0.9, u_surfaceWeather.y));
 		// Sand and ash lie thinner, and not on ground that is that already
@@ -1565,11 +1594,11 @@ void main()
 		albedo = mix(albedo, vec3(0.88, 0.92, 0.96) * mix(0.62, 1.05, ice.y), smoothstep(0.0, 0.3, frost));
 		roughness = mix(roughness, mix(0.75, 0.35, ice.y), smoothstep(0.0, 0.3, frost));
 	}
-	if (pane && u_surfaceParams.w < 1.5)
+	// A film of dirt, but a craft's glass is kept clean
+	if (pane && u_surfaceParams.w < 0.5)
 	{
-		vec3 spot = u_surfaceParams.w > 0.5 ? v_localPos : v_worldPos;
-		vec3 n = abs(u_surfaceParams.w > 0.5 ? v_localNormal : v_normal);
-		float film = PaneFilm(n.y > max(n.x, n.z) ? spot.xz : (n.x > n.z ? spot.zy : spot.xy)) * (1.0 - paneFrost) * (u_surfaceParams.w > 0.5 ? 0.2 : 1.0); // a craft's is kept clean
+		vec3 n = abs(v_normal);
+		float film = PaneFilm(n.y > max(n.x, n.z) ? v_worldPos.xz : (n.x > n.z ? v_worldPos.zy : v_worldPos.xy)) * (1.0 - paneFrost);
 		albedo = mix(albedo, vec3(0.6, 0.6, 0.57), film);
 		roughness = mix(roughness, 0.6, film);
 		glassAlpha = glassAlpha + (1.0 - glassAlpha) * film * 0.8;
@@ -1714,7 +1743,8 @@ void main()
 	environmentColor += u_fogColor.rgb * (0.35 * exp(-abs(reflected.y) / (0.05 + roughness * 0.6))) * (1.0 - roughness);
 	// Occluded like the rest of the ambient
 	environmentColor *= mix(u_grade.z, 1.0, skyReaches) * printOpen;
-	environmentColor += vec3(1.0, 0.96, 0.88) * (inRoom * u_shutRoom[1].w);
+	// Not in the glass, which looks out
+	environmentColor += vec3(1.0, 0.96, 0.88) * (pane ? 0.0 : inRoom * u_shutRoom[1].w);
 	// Standing water shows the sky brighter than the hemisphere's average
 	environmentColor *= 1.0 + 0.25 * puddle;
 
@@ -1732,6 +1762,8 @@ void main()
 		vec4 mirrored = dot(way, N) > 0.0 ? LastMirror(v_worldPos + N * 0.02, way, 16.0, 0.35, gl_FragCoord.xy) : vec4_splat(0.0);
 		// A lamp in it no brighter than a surface so rough would spread it
 		mirrored.rgb = min(mirrored.rgb, vec3_splat(mix(12.0, 0.9, smoothstep(0.04, 0.26, roughness))));
+		// Never darker than the shut room it is in
+		mirrored.rgb = mix(mirrored.rgb, max(mirrored.rgb, environmentColor), inRoom);
 		environmentColor = mix(environmentColor, mirrored.rgb, mirrored.a * (1.0 - smoothstep(0.14, 0.32, roughness)));
 	}
 

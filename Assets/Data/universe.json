@@ -201,7 +201,7 @@
      "designations": ["ABANDONED FREIGHTER"], "category": "drifter",
      "read": "Freighter. Running, no answer.", "read_other": "Freighter. No power, no air, no gravity."},
     {"id": "port", "name": "Station", "weight": 0, "charted": true, "space": true, "ship": true, "chance": 0.22, "chance_settled": 0.4, "at_home": 1, "near_planet": 0.5,
-     "designations": ["STATION", "TRADE STATION", "ORBITAL YARD"], "category": "port"}
+     "designations": ["STATION", "SUPPLY STATION", "ORBITAL DEPOT"], "category": "port"}
   ],
   "_space": "Regions with space are places of their own out in a system: chance is how likely a system has one, chance_settled one with an outpost (a second and a third each less likely), at_home how many the home system always has, near_planet how many keep by a planet and not alone.",
 

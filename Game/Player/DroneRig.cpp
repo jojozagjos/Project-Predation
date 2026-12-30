@@ -149,6 +149,9 @@ Material DroneRig::Paint()
 {
     Material paint = Surfaces::Skin("drone");
     paint.weathering = 0.0f;
+    // What settles on it goes with it as it moves
+    paint.surfaceOnThing = true;
+    paint.surfaceOnRest = true;
     return paint;
 }
 

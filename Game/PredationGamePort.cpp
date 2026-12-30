@@ -13,7 +13,7 @@ namespace
 constexpr float kLeaves = 18.0f; // seconds, falling behind
 constexpr float kRolls = 4.5f;   // a gate, from one end of its way to the other
 // Where the ship is from it before she is brought in, and once she is out (ship_dock and ship_undock in ship_flights.js)
-constexpr glm::vec3 kWaits{70.0f, 46.0f, 430.0f};
+constexpr glm::vec3 kWaits{267.6f, 168.4f, 846.8f};
 constexpr glm::vec3 kGone{0.0f, 4.0f, -290.0f};
 // Where it is come up to from: ahead, and to port of the bow
 constexpr glm::vec3 kFrom{-0.22f, 0.05f, -1.0f};
@@ -112,7 +112,7 @@ void PredationGame::UpdatePort(float dt, bool landed, bool coming)
         m_portShell.Show(m_scene, CinePose{at.position});
     }
     m_ship.MoveField(m_scene, off);
-    m_portShell.SetHidden(m_scene, landed && StationPort::InShell(*m_portLayout, m_renderEye - ShipSpec::kOrigin));
+    m_portShell.SetHidden(m_scene, landed && StationPort::Inside(*m_portLayout, m_renderEye - ShipSpec::kOrigin));
     for (size_t end = 0; end < m_portGates.size(); ++end)
     {
         m_portGates[end].Set(m_scene, glm::smoothstep(0.0f, 1.0f, m_portGateAt[end]), off);
@@ -127,6 +127,7 @@ void PredationGame::ClearPort()
     {
         gate.Clear(m_scene);
     }
+    m_ship.MoveField(m_scene, glm::vec3(0.0f));
     m_portLayout.reset();
     m_portMade = false;
     m_portNear = 0.0f;

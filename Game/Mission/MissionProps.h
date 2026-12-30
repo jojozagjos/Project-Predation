@@ -29,7 +29,7 @@ public:
     void Clear(Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
     void Show(Scene& scene, InteractionSystem& interactions, TextureLibrary* textures, const MissionState& state, float time);
     // The breaker box of a building no mission works at: opened and tripped while its power is out, and then switched back on (`payload` when used)
-    int AddBox(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& at, float yaw, int payload);
+    int AddBox(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& at, float yaw, int payload, const glm::quat& lean = glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
     void ShowBox(Scene& scene, InteractionSystem& interactions, int box, bool out, float time, float dt);
     // Every frame
     void Reach(InteractionSystem& interactions, bool aboard, float reach = 2.2f);
@@ -178,7 +178,7 @@ private:
     BodyHandle Collider(PhysicsWorld& physics, const glm::vec3& size, const glm::vec3& at, const glm::quat& turn);
 
     void BuildBoard(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
-                    const glm::vec3& at, float yaw);
+                    const glm::vec3& at, float yaw, const glm::quat& lean);
     void BuildTerminal(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
                        const MissionPlan& plan);
     void BuildTransmitter(Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, InteractionSystem& interactions,
@@ -248,7 +248,7 @@ private:
         bool opened = false;
     } m_board;
     std::vector<Board> m_boxes;
-    void DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, const glm::vec3& at, float yaw);
+    void DressBoard(Board& board, Scene& scene, MeshLibrary& meshes, TextureLibrary* textures, PhysicsWorld& physics, const glm::vec3& at, float yaw, const glm::quat& lean);
 
     // The terminal
     struct Terminal

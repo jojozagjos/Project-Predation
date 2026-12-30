@@ -23,7 +23,7 @@ public:
         float age = 0.0f;
         uint32_t seed = 0;
     };
-    static constexpr size_t kMostPatches = 24;
+    static constexpr size_t kMostPatches = 96;
     static constexpr float kPatchRadius = 0.7f;
 
     // A tenth of a second of the stream, from `from` as far as `to`, where it splashes if it `lands`
@@ -67,7 +67,8 @@ private:
         float heart = 1.0f; // 1 in the midst of them
     };
     Group GroupOf(const Patch& patch) const;
-    void Standing(std::vector<Sprite>& out, const Patch& patch, const Group& group, float strength) const;
+    // `fewer`: 0 to 1, of the flames it would have on its own
+    void Standing(std::vector<Sprite>& out, const Patch& patch, const Group& group, float strength, float fewer) const;
     void UnderCeiling(std::vector<Sprite>& out, const Patch& patch, const Group& group, float strength) const;
     float Random();
     std::vector<Gout> m_gouts;

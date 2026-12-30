@@ -226,6 +226,13 @@ glm::vec3 PredationGame::AirLight(const glm::vec3& at) const
     return glm::min(light, glm::vec3(6.0f));
 }
 
+bool PredationGame::DroneNear(const glm::vec3& at) const
+{
+    constexpr float kReach = 0.45f;
+    return (m_supportDrone.Active() && glm::distance(m_supportDrone.Position(), at) < kReach) ||
+           std::any_of(m_remoteDrones.begin(), m_remoteDrones.end(), [&](const auto& each) { return glm::distance(each.second.Position(), at) < kReach; });
+}
+
 void PredationGame::PlayImpact(const Tracer& tracer)
 {
     ShootStandingGlass(tracer.origin, tracer.to);
@@ -237,6 +244,12 @@ void PredationGame::PlayImpact(const Tracer& tracer)
     const glm::vec3 off = glm::length(tracer.normal) > 0.5f ? glm::normalize(tracer.normal) : -way;
     const PhysicsWorld& physics = m_app->GetPhysics();
     PlayNamed(tracer.surface ? "Weapons/impact_hard" : "Weapons/impact_flesh", tracer.to, tracer.surface ? 0.65f : 0.9f, 0.92f + 0.16f * Random01());
+    if (!tracer.surface && DroneNear(tracer.to))
+    {
+        PlayNamed("Weapons/impact_hard", tracer.to, 0.7f, 1.2f);
+        Burst(tracer.to, glm::normalize(off - way * 0.3f), 18, Particles::Sparks());
+        return;
+    }
     if (!tracer.surface)
     {
         Bleed(tracer.to, way, off);
@@ -388,7 +401,7 @@ void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const gl
     const glm::quat face = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), out);
     const glm::vec3 local = glm::inverse(face) * way;
     const float spin = kind == Splash::Drop ? Random01() * glm::two_pi<float>() : std::atan2(local.x, local.z);
-    const BulletHolePlacement placed = ConformBulletHole(shape, m_app->GetPhysics(), at, out, spin, size);
+    const BulletHolePlacement placed = LayMark(shape, at, out, spin, size);
     if (m_stains.size() < kMostStains)
     {
         Material blood;
@@ -401,7 +414,7 @@ void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const gl
             renderer->castsShadow = false;
             renderer->blocksSky = false;
         }
-        m_stains.push_back({entity, mesh});
+        m_stains.push_back({entity, mesh, 0.0f});
         m_nextStain = m_stains.size() - 1;
     }
     else
@@ -409,9 +422,11 @@ void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const gl
         m_nextStain = (m_nextStain + 1) % m_stains.size();
         m_stains[m_nextStain].mesh = meshes.Replace(m_stains[m_nextStain].mesh, placed.mesh);
     }
-    const BloodStain& stain = m_stains[m_nextStain];
+    BloodStain& stain = m_stains[m_nextStain];
+    stain.age = 0.0f;
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(stain.entity))
     {
+        renderer->material.mark = {kind == Splash::Splat ? 1.0f : kind == Splash::Drop ? 2.0f : 3.0f, std::floor(Random01() * 97.0f), size, 0.0f};
         renderer->mesh = stain.mesh;
         renderer->visible = true;
     }
@@ -420,6 +435,28 @@ void PredationGame::Stain(const glm::vec3& at, const glm::vec3& normal, const gl
         transform->position = placed.position;
         transform->rotation = placed.rotation;
     }
+}
+
+BulletHolePlacement PredationGame::LayMark(const MeshData& shape, const glm::vec3& at, const glm::vec3& out, float spin, float size) const
+{
+    if (!m_app->GetSceneRenderer().ThrowsMarks())
+    {
+        return ConformBulletHole(shape, m_app->GetPhysics(), at, out, spin, size);
+    }
+    BulletHolePlacement placed;
+    const glm::vec3 up{0.0f, 1.0f, 0.0f};
+    placed.rotation = (glm::dot(up, out) < -0.9999f ? glm::angleAxis(glm::pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)) : glm::rotation(up, out)) * glm::angleAxis(spin, up);
+    placed.position = at;
+    // Its bounds, for what is out of sight
+    for (const glm::vec3& corner : {glm::vec3(-0.5f, -0.2f, -0.5f), glm::vec3(0.5f, 0.2f, -0.5f), glm::vec3(0.5f, -0.2f, 0.5f), glm::vec3(-0.5f, 0.2f, 0.5f)})
+    {
+        MeshVertex vertex;
+        vertex.position = corner * size;
+        vertex.normal = up;
+        placed.mesh.vertices.push_back(vertex);
+    }
+    placed.mesh.indices = {0, 2, 1, 0, 3, 2};
+    return placed;
 }
 
 void PredationGame::Pool(Corpse& corpse, const glm::vec3& at)
@@ -441,8 +478,7 @@ void PredationGame::Pool(Corpse& corpse, const glm::vec3& at)
     Corpse::Pool& pool = corpse.pools.back();
     ++pool.bites;
     pool.size = 0.7f + 1.3f * (1.0f - std::exp(-static_cast<float>(pool.bites) / 6.0f));
-    const BulletHolePlacement placed =
-        ConformBulletHole(m_poolShape, m_app->GetPhysics(), pool.at, glm::normalize(ground.normal), static_cast<float>(corpse.id) * 2.1f, pool.size);
+    const BulletHolePlacement placed = LayMark(m_poolShape, pool.at, glm::normalize(ground.normal), static_cast<float>(corpse.id) * 2.1f, pool.size);
     MeshLibrary& meshes = m_app->GetMeshes();
     Transform where;
     where.position = placed.position;
@@ -468,6 +504,7 @@ void PredationGame::Pool(Corpse& corpse, const glm::vec3& at)
     if (MeshRenderer* renderer = m_scene.GetMeshRenderer(pool.entity))
     {
         renderer->mesh = pool.mesh;
+        renderer->material.mark = {4.0f, std::fmod(static_cast<float>(corpse.id) * 7.0f + static_cast<float>(corpse.pools.size()), 97.0f), std::max(pool.shown, 0.02f), pool.age};
         renderer->castsShadow = false;
         renderer->blocksSky = false;
     }
@@ -492,6 +529,14 @@ void PredationGame::UpdateParticles(float dt)
                            const RayHit ground = m_app->GetPhysics().RayCastStatic(at + glm::vec3(0.0f, 0.05f, 0.0f), {0.0f, -1.0f, 0.0f}, 40.0f);
                            return ground ? ground.position.y + 0.005f : -1.0e9f;
                        });
+    for (BloodStain& stain : m_stains)
+    {
+        stain.age += dt;
+        if (MeshRenderer* renderer = m_scene.GetMeshRenderer(stain.entity))
+        {
+            renderer->material.mark.w = stain.age;
+        }
+    }
     for (const glm::vec3& at : m_particles.TakeStains())
     {
         if (const RayHit ground = m_app->GetPhysics().RayCastStatic(at + glm::vec3(0.0f, 0.1f, 0.0f), {0.0f, -1.0f, 0.0f}, 0.4f); ground && Random01() < 0.4f)

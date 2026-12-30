@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,6 +66,14 @@ public:
     // Where each flock is now (as last updated)
     const std::vector<glm::vec3>& FlockCentres() const { return m_centres; }
     bool BirdsOut() const { return m_out; }
+    // One of a flock to call: what its kind sounds like, from where, and how frightened they are (0 to 1)
+    struct Caller
+    {
+        const char* sound = nullptr;
+        glm::vec3 at{0.0f};
+        float fright = 0.0f;
+    };
+    std::optional<Caller> CallFrom(size_t flock, float pick) const;
     // Where each bird of a flock, and each fish of a school, is drawn
     std::vector<glm::vec3> BirdsOf(size_t flock) const;
     std::vector<glm::vec3> FishOf(size_t school) const;

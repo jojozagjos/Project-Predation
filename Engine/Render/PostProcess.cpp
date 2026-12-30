@@ -199,7 +199,7 @@ void PostProcess::DestroyTargets()
         *handle = BGFX_INVALID_HANDLE;
     }
     m_stormColor = m_stormSmoothColor = m_stormUpColor = BGFX_INVALID_HANDLE;
-    for (bgfx::FrameBufferHandle* handle : {&m_solid, &m_composed, &m_gathered[0], &m_gathered[1]})
+    for (bgfx::FrameBufferHandle* handle : {&m_marks, &m_solid, &m_composed, &m_gathered[0], &m_gathered[1]})
     {
         if (bgfx::isValid(*handle))
         {
@@ -338,6 +338,10 @@ bgfx::FrameBufferHandle PostProcess::Prepare(int width, int height, int msaa, in
     }
     const bgfx::TextureHandle attachments[] = {m_sceneColor, depth};
     m_scene = bgfx::createFrameBuffer(2, attachments, true);
+    if (readable)
+    {
+        m_marks = bgfx::createFrameBuffer(1, &m_sceneColor, false);
+    }
     if (readable)
     {
         const bgfx::TextureFormat::Enum format =

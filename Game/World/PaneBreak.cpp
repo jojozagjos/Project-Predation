@@ -177,9 +177,8 @@ PaneBreak::PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, cons
     const glm::vec2 struck{glm::dot(at - sheet.centre, across), glm::dot(at - sheet.centre, up)};
     const glm::vec2 half = sheet.size * 0.5f;
     const float punched = burst ? 0.7f : 0.13f;
-    // Shot, now and then the whole sheet lets go at once; else it slips out a piece at a time and some is left in the frame
-    const bool sheer = !burst && random.Unit() < 0.35f;
-    for (const std::vector<glm::vec2>& shape : Pieces(half, struck, seed))
+    const std::vector<std::vector<glm::vec2>> shapes = Pieces(half, struck, seed);
+    for (const std::vector<glm::vec2>& shape : shapes)
     {
         glm::vec2 middle{0.0f};
         for (const glm::vec2& p : shape)
@@ -255,14 +254,9 @@ PaneBreak::PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, cons
 
         // Knocked clean out where it was struck; the rest holds a moment, then lets go from there outward
         const float off = glm::distance(middle, struck);
-        const float high = middle.y / std::max(half.y, 0.01f) * 0.5f + 0.5f;
         if (off < punched)
         {
             piece.falls = 0.02f * random.Unit();
-        }
-        else if (sheer)
-        {
-            piece.falls = 0.16f + 0.1f * off + 0.12f * random.Unit();
         }
         else if (burst)
         {
@@ -270,21 +264,12 @@ PaneBreak::PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, cons
         }
         else
         {
-            piece.falls = (0.22f + 0.62f * off + 1.1f * random.Unit() * random.Unit()) * glm::mix(1.15f, 0.8f, high);
+            // Less of it shaken loose the further from the hole
+            piece.stays = random.Unit() > 0.65f * std::exp(-(off - punched) / 0.16f);
+            piece.falls = 0.08f + 1.4f * random.Unit() * random.Unit();
         }
-        if (!burst && !sheer && off > 0.3f)
-        {
-            float low = 1.0e9f;
-            float side = 1.0e9f;
-            float top = 1.0e9f;
-            for (const glm::vec2& p : shape)
-            {
-                low = std::min(low, p.y + half.y);
-                top = std::min(top, half.y - p.y);
-                side = std::min(side, half.x - std::abs(p.x));
-            }
-            piece.stays = random.Unit() < (low < 0.002f ? 0.6f : side < 0.002f ? 0.4f : top < 0.002f ? 0.2f : 0.0f);
-        }
+        piece.area = std::abs(Area(shape));
+        piece.framed = std::any_of(shape.begin(), shape.end(), [&](const glm::vec2& p) { return half.x - std::abs(p.x) < 0.002f || half.y - std::abs(p.y) < 0.002f; });
         const float thrown = hard * std::exp(-(burst ? 1.1f : 3.5f) * off);
         const float side = random.Unit() < 0.78f ? 1.0f : -1.0f;
         piece.velocity = through * (thrown * random.Range(0.6f, 1.2f) + side * random.Range(0.25f, 0.6f)) + across * (random.Range(-0.25f, 0.25f) + thrown * (middle.x - struck.x) * 0.5f) +
@@ -295,6 +280,20 @@ PaneBreak::PaneBreak(Scene& scene, MeshLibrary& meshes, const Sheet& sheet, cons
         piece.turn = glm::normalize(glm::quat(glm::vec3(random.Range(-0.014f, 0.014f), random.Range(-0.014f, 0.014f), random.Range(-0.014f, 0.014f))));
         m_pieces.push_back(piece);
     }
+    for (size_t i = 0; i < shapes.size(); ++i)
+    {
+        for (size_t j = i + 1; j < shapes.size(); ++j)
+        {
+            const auto shared = std::count_if(shapes[i].begin(), shapes[i].end(), [&](const glm::vec2& p)
+                                              { return std::any_of(shapes[j].begin(), shapes[j].end(), [&](const glm::vec2& q) { return glm::distance(p, q) < 1.0e-3f; }); });
+            if (shared >= 2)
+            {
+                m_pieces[i].beside.push_back(j);
+                m_pieces[j].beside.push_back(i);
+            }
+        }
+    }
+    DropLoose();
     static uint32_t made = 0;
     const std::string name = "breaking_glass_" + std::to_string(++made);
     m_faceMesh = meshes.CreateDynamic(m_faces, name);
@@ -444,6 +443,54 @@ bool PaneBreak::Standing() const
     return std::any_of(m_pieces.begin(), m_pieces.end(), [](const Piece& piece) { return piece.stays; });
 }
 
+float PaneBreak::StandingShare() const
+{
+    float all = 0.0f;
+    float up = 0.0f;
+    for (const Piece& piece : m_pieces)
+    {
+        all += piece.area;
+        up += piece.stays ? piece.area : 0.0f;
+    }
+    return up / std::max(all, 1.0e-6f);
+}
+
+void PaneBreak::DropLoose()
+{
+    std::vector<bool> held(m_pieces.size(), false);
+    std::vector<size_t> next;
+    for (size_t i = 0; i < m_pieces.size(); ++i)
+    {
+        if (m_pieces[i].stays && m_pieces[i].framed)
+        {
+            held[i] = true;
+            next.push_back(i);
+        }
+    }
+    while (!next.empty())
+    {
+        const size_t at = next.back();
+        next.pop_back();
+        for (const size_t beside : m_pieces[at].beside)
+        {
+            if (m_pieces[beside].stays && !held[beside])
+            {
+                held[beside] = true;
+                next.push_back(beside);
+            }
+        }
+    }
+    SeededRandom random(++m_shaken * 104729u);
+    for (size_t i = 0; i < m_pieces.size(); ++i)
+    {
+        if (m_pieces[i].stays && !held[i])
+        {
+            m_pieces[i].stays = false;
+            m_pieces[i].falls = m_age + random.Range(0.08f, 0.6f);
+        }
+    }
+}
+
 void PaneBreak::LetGo()
 {
     m_age = 0.0f;
@@ -454,31 +501,45 @@ void PaneBreak::LetGo()
     }
 }
 
-bool PaneBreak::Shot(const glm::vec3& from, const glm::vec3& to)
+std::optional<glm::vec3> PaneBreak::Shot(const glm::vec3& from, const glm::vec3& to)
 {
     const glm::vec3 through = glm::normalize(m_sheet.through);
     const float a = glm::dot(from - m_sheet.centre, through);
     const float b = glm::dot(to - m_sheet.centre, through);
     if (a * b > 0.0f || std::abs(a - b) < 1.0e-4f)
     {
-        return false;
+        return std::nullopt;
     }
     const glm::vec3 at = glm::mix(from, to, a / (a - b));
     const glm::vec3 way = glm::normalize(to - from);
+    SeededRandom random(++m_shaken * 15485863u);
     bool struck = false;
     for (Piece& piece : m_pieces)
     {
-        // Knocked by one beside it as well
-        if (!piece.stays || glm::distance(piece.at, at) > piece.reach + 0.06f)
+        const float off = glm::distance(piece.at, at);
+        if (!piece.stays)
         {
             continue;
         }
-        piece.stays = false;
-        piece.falls = m_age;
-        piece.velocity = way * 1.8f + glm::vec3(0.0f, 0.3f, 0.0f);
-        struck = true;
+        if (off < piece.reach + 0.03f)
+        {
+            piece.stays = false;
+            piece.falls = m_age;
+            piece.velocity = way * 1.8f + glm::vec3(0.0f, 0.3f, 0.0f);
+            struck = true;
+        }
+        else if (off < piece.reach + 0.5f && random.Unit() < 0.2f)
+        {
+            piece.stays = false;
+            piece.falls = m_age + random.Range(0.05f, 0.7f);
+        }
     }
-    return struck;
+    if (!struck)
+    {
+        return std::nullopt;
+    }
+    DropLoose();
+    return at;
 }
 
 void PaneBreak::Pose()

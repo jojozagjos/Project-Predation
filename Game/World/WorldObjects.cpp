@@ -255,35 +255,41 @@ MeshData VentGrille(const glm::vec3& size)
 } // namespace
 
 int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
-                            const glm::vec3& position, float yaw)
+                            const glm::vec3& position, float yaw, const glm::quat& lean)
 {
     // Its door on its own -Z face
     const glm::vec3 lockerSize{1.06f, 2.05f, 0.88f};
     constexpr float panelHalfThickness = 0.06f;
     const float lockerInnerHalfWidth = lockerSize.x * 0.5f - panelHalfThickness * 2.0f;
-    const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::quat turn = lean * glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    const auto stands = [&](const glm::vec3& where)
+    {
+        Transform transform = MakeTransform(where, 0.0f);
+        transform.rotation = turn;
+        return transform;
+    };
     const auto at = [&](const glm::vec3& local) { return position + turn * local; };
 
     HidingSpot spot;
     // The shell is a visual and a collider
-    spot.parts = DrawModel(scene, meshes, "locker", MakeTransform(at({0.0f, lockerSize.y * 0.5f, 0.0f}), yaw),
+    spot.parts = DrawModel(scene, meshes, "locker", stands(at({0.0f, lockerSize.y * 0.5f, 0.0f})),
                            glm::translate(glm::mat4(1.0f), {0.0f, -lockerSize.y * 0.5f, 0.0f}), "locker");
     spot.entity = spot.parts.front();
     // Back, fitted between the two sides
     spot.bodies.push_back(physics.CreateBox({lockerInnerHalfWidth, lockerSize.y * 0.5f, panelHalfThickness},
-                      MakeTransform(at({0.0f, lockerSize.y * 0.5f, lockerSize.z * 0.5f - panelHalfThickness}), yaw),
+                      stands(at({0.0f, lockerSize.y * 0.5f, lockerSize.z * 0.5f - panelHalfThickness})),
                       BodyMotion::Static));
     spot.bodies.push_back(physics.CreateBox({panelHalfThickness, lockerSize.y * 0.5f, lockerSize.z * 0.5f},
-                      MakeTransform(at({-lockerSize.x * 0.5f + panelHalfThickness, lockerSize.y * 0.5f, 0.0f}), yaw),
+                      stands(at({-lockerSize.x * 0.5f + panelHalfThickness, lockerSize.y * 0.5f, 0.0f})),
                       BodyMotion::Static));
     spot.bodies.push_back(physics.CreateBox({panelHalfThickness, lockerSize.y * 0.5f, lockerSize.z * 0.5f},
-                      MakeTransform(at({lockerSize.x * 0.5f - panelHalfThickness, lockerSize.y * 0.5f, 0.0f}), yaw),
+                      stands(at({lockerSize.x * 0.5f - panelHalfThickness, lockerSize.y * 0.5f, 0.0f})),
                       BodyMotion::Static));
     {
         const float front = -lockerSize.z * 0.5f + 0.07f;
         const float back = lockerSize.z * 0.5f - panelHalfThickness * 2.0f - 0.005f;
         spot.bodies.push_back(physics.CreateBox({lockerInnerHalfWidth - 0.005f, panelHalfThickness, (back - front) * 0.5f},
-                          MakeTransform(at({0.0f, lockerSize.y - panelHalfThickness, (front + back) * 0.5f}), yaw),
+                          stands(at({0.0f, lockerSize.y - panelHalfThickness, (front + back) * 0.5f})),
                           BodyMotion::Static));
     }
 
@@ -296,6 +302,12 @@ int WorldObjects::AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& phy
     spot.doorIndex = AddDoor(scene, meshes, physics, interactions, at({-lockerInnerHalfWidth, 0.0f, -lockerSize.z * 0.5f}), yaw,
                              yaw + glm::radians(105.0f), doorSize, "locker_door", false, "locker_door");
     spot.doorEntity = m_doors[static_cast<size_t>(spot.doorIndex)].entity;
+    if (std::abs(lean.w) < 0.99999f)
+    {
+        Door& leaning = m_doors[static_cast<size_t>(spot.doorIndex)];
+        leaning.flat = true;
+        leaning.flatTurn = lean;
+    }
     SetDoorOpen(spot.doorIndex, true, interactions);
 
     const auto index = static_cast<int>(m_hidingSpots.size());
@@ -330,24 +342,30 @@ void WorldObjects::ShowAmmoLeft(Scene& scene, const AmmoCrate& crate)
 }
 
 int WorldObjects::AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
-                               float yaw, int loads)
+                               float yaw, int loads, const glm::quat& lean)
 {
     constexpr glm::vec3 crateSize{0.72f, 0.44f, 0.46f};
     constexpr float lidThickness = 0.05f;
     AmmoCrate crate;
     const float bodyHeight = crateSize.y - lidThickness;
-    crate.parts = DrawModel(scene, meshes, "ammo_crate", MakeTransform(position + glm::vec3(0.0f, bodyHeight * 0.5f, 0.0f), yaw),
+    const glm::quat turn = lean * glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    const auto stands = [&](const glm::vec3& where)
+    {
+        Transform transform = MakeTransform(where, 0.0f);
+        transform.rotation = turn;
+        return transform;
+    };
+    crate.parts = DrawModel(scene, meshes, "ammo_crate", stands(position + turn * glm::vec3(0.0f, bodyHeight * 0.5f, 0.0f)),
                             glm::translate(glm::mat4(1.0f), {0.0f, -bodyHeight * 0.5f, 0.0f}), "ammo_crate");
     crate.entity = crate.parts.front();
-    crate.lidRest = position + glm::vec3(0.0f, bodyHeight + lidThickness * 0.5f, 0.0f);
-    crate.lidParts = DrawModel(scene, meshes, "ammo_crate_lid", MakeTransform(crate.lidRest, yaw), glm::translate(glm::mat4(1.0f), {0.0f, -lidThickness * 0.5f, 0.0f}), "ammo_crate_lid");
-    crate.yaw = yaw;
+    crate.lidRest = position + turn * glm::vec3(0.0f, bodyHeight + lidThickness * 0.5f, 0.0f);
+    crate.lidParts = DrawModel(scene, meshes, "ammo_crate_lid", stands(crate.lidRest), glm::translate(glm::mat4(1.0f), {0.0f, -lidThickness * 0.5f, 0.0f}), "ammo_crate_lid");
+    crate.turn = turn;
     crate.loads = loads;
     crate.body = physics.CreateBox({crateSize.x * 0.5f, crateSize.y * 0.5f, crateSize.z * 0.5f},
-                      MakeTransform(position + glm::vec3(0.0f, crateSize.y * 0.5f, 0.0f), yaw), BodyMotion::Static);
+                      stands(position + turn * glm::vec3(0.0f, crateSize.y * 0.5f, 0.0f)), BodyMotion::Static);
 
     // Its count, on the front
-    const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
     for (size_t lamp = 0; lamp < crate.lamps.size(); ++lamp)
     {
         Transform at;
@@ -463,7 +481,7 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     }
     for (const PlacedThing& locker : placements.lockers)
     {
-        const HidingSpot& spot = m_hidingSpots[static_cast<size_t>(AddLocker(scene, meshes, physics, interactions, locker.position, locker.yaw))];
+        const HidingSpot& spot = m_hidingSpots[static_cast<size_t>(AddLocker(scene, meshes, physics, interactions, locker.position, locker.yaw, locker.lean))];
         SeenFromOutside(scene, spot.parts);
         SeenFromOutside(scene, m_doors[static_cast<size_t>(spot.doorIndex)].parts);
     }
@@ -471,7 +489,7 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
     {
         if (crate.armoury)
         {
-            AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw);
+            AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw, -1, crate.lean);
             continue;
         }
         // Left behind: a magazine or three, the same on every machine
@@ -479,7 +497,7 @@ void WorldObjects::AddFacility(Scene& scene, MeshLibrary& meshes, PhysicsWorld& 
                         static_cast<uint32_t>(std::lround(crate.position.y * 7.0f)) * 83492791u;
         roll = (roll ^ (roll >> 15)) * 2246822519u;
         roll ^= roll >> 13;
-        AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw, roll % 9u == 0u ? 0 : 1 + static_cast<int>((roll >> 8) % 3u));
+        AddAmmoCrate(scene, meshes, physics, interactions, crate.position, crate.yaw, roll % 9u == 0u ? 0 : 1 + static_cast<int>((roll >> 8) % 3u), crate.lean);
     }
     for (const PlacedItem& item : placements.items)
     {
@@ -1135,7 +1153,7 @@ void WorldObjects::Update(Scene& scene, PhysicsWorld& physics, InteractionSystem
             constexpr float kHalfDepth = 0.23f;
             const float lift = std::sin(crate.lidAngle) * kHalfDepth;
             const float back = (1.0f - std::cos(crate.lidAngle)) * kHalfDepth;
-            const glm::quat turn = glm::angleAxis(crate.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::quat& turn = crate.turn;
             // Up on its hinges along the back (+z)
             transform->rotation = turn * glm::angleAxis(crate.lidAngle, glm::vec3(1.0f, 0.0f, 0.0f));
             transform->position = crate.lidRest + turn * glm::vec3(0.0f, lift, back);

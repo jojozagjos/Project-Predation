@@ -531,6 +531,7 @@ void LevelLights::Update(Scene& scene, float time)
         const bool powered = light.kind == LightKind::Emergency || Powered(light.circuit);
         const bool unsteady = light.mood == LightMood::Flicker || light.mood == LightMood::Failing;
         light.level = powered ? (m_calm && unsteady ? 0.7f : MoodLevel(light.mood, light.seed, time)) * light.turned : light.battery;
+        light.level = light.circuit >= m_awayFrom && light.circuit < m_awayTo ? 0.0f : light.level;
         // Something creeping near it
         if (light.level > 0.0f && m_disturbRadius > 0.0f)
         {

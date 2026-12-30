@@ -315,8 +315,8 @@ void PredationGame::PlayGunshot(const WeaponDefinition* weapon, const glm::vec3&
     // Carries across a site, unless it is muffled
     desc.nearDistance = muffled ? 3.0f : 7.0f;
     desc.farDistance = muffled ? 50.0f : 220.0f;
-    // Dry in your own hands, and next to nothing of the room round anybody else's
-    desc.reverbSend = own ? 0.0f : 0.25f;
+    // A little of the room round it
+    desc.reverbSend = own ? 0.14f : 0.25f;
     m_app->GetAudio().Play(desc);
 }
 

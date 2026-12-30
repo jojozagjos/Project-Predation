@@ -4,6 +4,7 @@
 
 #include <glm/vec3.hpp>
 
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -35,6 +36,8 @@ public:
     Interactable* Find(Entity entity);
     const Interactable* Find(Entity entity) const;
     const Interactable* FindByPayload(InteractionKind kind, int payload) const;
+    // One of those answering to it that `reached` says yes to, or any of them: an airlock's door has a lever each side
+    const Interactable* FindByPayload(InteractionKind kind, int payload, const std::function<bool(const Interactable&)>& reached) const;
     void SetEnabled(Entity entity, bool enabled);
     void SetVerb(Entity entity, std::string verb);
 

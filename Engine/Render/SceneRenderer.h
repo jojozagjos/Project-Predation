@@ -164,6 +164,13 @@ public:
     void Draw(bgfx::ViewId view, const Scene& scene, const MeshLibrary& meshes, const glm::vec3& cameraPosition);
     // The marks laid on what Draw drew (Material::decal), which it leaves
     void DrawDecals(bgfx::ViewId view);
+    // Where marks are thrown by the picture's depth (Material::mark), or invalid and they are drawn as their meshes
+    void SetMarksTarget(bgfx::FrameBufferHandle target, bgfx::TextureHandle depth)
+    {
+        m_marksTarget = target;
+        m_marksDepth = depth;
+    }
+    bool ThrowsMarks() const { return bgfx::isValid(m_marksTarget) && bgfx::isValid(m_marksDepth) && bgfx::isValid(m_markProgram); }
     // The glass gathered by the last Draw (Material::glass), over everything drawn before it
     // The farthest of it first. `before`: only what has water at `water` between it and the eye, to be drawn before that water
     void DrawGlass(bgfx::ViewId view, const glm::vec3& eye, float water = -1.0e9f, bool before = false);
@@ -245,6 +252,13 @@ private:
     };
     std::vector<Seen> m_seen;
     std::vector<uint32_t> m_order;
+    void ThrowMark(const glm::mat4& model, const glm::vec4& mark);
+    struct Decal
+    {
+        const Mesh* mesh = nullptr;
+        glm::mat4 model{1.0f};
+        glm::vec4 mark{0.0f}; // Material::mark
+    };
     // What a worker finds among its share of the scene (Draw)
     struct Found
     {
@@ -252,7 +266,7 @@ private:
         // Out of sight, and never drawn yet
         std::vector<std::pair<const Mesh*, const Material*>> unready;
         std::vector<GlassDraw> glass;
-        std::vector<std::pair<const Mesh*, glm::mat4>> marks;
+        std::vector<Decal> marks;
         size_t occluded = 0;
     };
     std::vector<Found> m_found;
@@ -292,7 +306,12 @@ private:
     glm::vec4 m_cameraNow{0.0f};
     bgfx::ProgramHandle m_shadowCutProgram = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle m_decalProgram = BGFX_INVALID_HANDLE;
-    std::vector<std::pair<const Mesh*, glm::mat4>> m_decals;
+    std::vector<Decal> m_decals;
+    bgfx::ProgramHandle m_markProgram = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle m_marksTarget = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle m_marksDepth = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uMark = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_sMarkDepth = BGFX_INVALID_HANDLE;
     std::vector<GlassDraw> m_glassDraws;
     bgfx::UniformHandle m_sCutout = BGFX_INVALID_HANDLE;
 
@@ -367,6 +386,7 @@ private:
     bgfx::UniformHandle m_uWind = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uSurfaceWeather = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uShelter = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle m_uBlown = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uMarks = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uWalkers = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uGroundParams = BGFX_INVALID_HANDLE; // x = 1 with anything pressed into the ground

@@ -95,15 +95,15 @@ ShotResult PredationGame::ShotThroughGlass(FireEvent shot, int shooter)
     return result;
 }
 
-void PredationGame::ShowPaneDown(int window, float share)
+void PredationGame::ShowPaneDown(int window, float share, bool teeth)
 {
     if (GlassAtOutpost())
     {
-        m_outpostInteriors.ShowGlassDown(m_scene, window, share);
+        m_outpostInteriors.ShowGlassDown(m_scene, window, share, teeth);
     }
     else
     {
-        m_facility.ShowGlassDown(m_scene, window, share);
+        m_facility.ShowGlassDown(m_scene, window, share, teeth);
     }
 }
 
@@ -174,7 +174,7 @@ bool PredationGame::ShowWindowBroken(int window, const glm::vec3& at, const glm:
         breaking.window = window;
         breaking.pane = std::make_unique<PaneBreak>(m_scene, m_app->GetMeshes(), pane, at, hard, burst, static_cast<uint32_t>(window) * 97u + 13u);
         breaking.pieces = breaking.pane->PieceCount();
-        ShowPaneDown(window, 0.0f);
+        ShowPaneDown(window, 0.0f, !breaking.pane->Standing());
         m_breakingPanes.push_back(std::move(breaking));
     }
     // The dust and splinters off where it was struck
@@ -219,9 +219,17 @@ void PredationGame::ShootStandingGlass(const glm::vec3& from, const glm::vec3& t
 {
     for (BreakingPane& breaking : m_breakingPanes)
     {
-        if (breaking.pane != nullptr && breaking.pane->Shot(from, to))
+        if (breaking.pane == nullptr)
+        {
+            continue;
+        }
+        if (const std::optional<glm::vec3> at = breaking.pane->Shot(from, to))
         {
             breaking.still = false;
+            const glm::vec3 way = glm::normalize(to - from);
+            Burst(*at, way, 10, Particles::GlassGrains(1.4f));
+            Burst(*at, -way, 4, Particles::GlassGrains(0.8f));
+            PlayNamed("World/glass_hit", *at, 0.9f, 0.95f + 0.2f * Unit());
         }
     }
 }
@@ -275,15 +283,25 @@ void PredationGame::UpdateBreakingPanes(float dt)
         const int after = breaking.down * 4 / std::max(breaking.pieces, 1);
         if (after != before || !falling)
         {
-            ShowPaneDown(breaking.window, falling ? static_cast<float>(after) * 0.25f : 1.0f);
+            ShowPaneDown(breaking.window, falling ? static_cast<float>(after) * 0.25f * (1.0f - breaking.pane->StandingShare()) : 1.0f - breaking.pane->StandingShare(), !breaking.pane->Standing());
         }
         breaking.still = !falling;
     }
-    // Only so many left lying in pieces, the oldest of them tidied to what the window keeps under it
+    // Only so many kept in pieces: the oldest with nothing standing first, tidied to what the window keeps under it
     constexpr size_t kLying = 10;
-    if (m_breakingPanes.size() > kLying && m_breakingPanes.front().still)
+    constexpr size_t kMost = 24;
+    if (m_breakingPanes.size() > kLying)
     {
-        m_breakingPanes.erase(m_breakingPanes.begin());
+        auto oldest = std::find_if(m_breakingPanes.begin(), m_breakingPanes.end(), [](const BreakingPane& breaking) { return breaking.still && !breaking.pane->Standing(); });
+        if (oldest == m_breakingPanes.end() && m_breakingPanes.size() > kMost && m_breakingPanes.front().still)
+        {
+            oldest = m_breakingPanes.begin();
+        }
+        if (oldest != m_breakingPanes.end())
+        {
+            ShowPaneDown(oldest->window, 1.0f, true);
+            m_breakingPanes.erase(oldest);
+        }
     }
 }
 
@@ -393,6 +411,114 @@ void PredationGame::ClearWindowAir()
     m_breakingPanes.clear();
 }
 
+void PredationGame::FindOpenings()
+{
+    for (auto& [id, gap] : m_openings)
+    {
+        gap.open = false;
+    }
+    const PhysicsWorld& physics = m_app->GetPhysics();
+    const auto found = [&](uint32_t id, const glm::vec3& centre, const glm::vec3& in, float wide, float high, float floor)
+    {
+        const auto [at, fresh] = m_openings.try_emplace(id);
+        Opening& gap = at->second;
+        if (floor < -1.0e8f && (fresh || gap.floor < -1.0e8f))
+        {
+            const RayHit under = physics.RayCastStatic(centre + in * 0.9f, {0.0f, -1.0f, 0.0f}, 8.0f);
+            gap.floor = under ? under.position.y : centre.y - high * 0.5f;
+        }
+        gap.floor = floor < -1.0e8f ? gap.floor : floor;
+        gap.centre = centre;
+        gap.in = in;
+        gap.wide = wide;
+        gap.high = high;
+        gap.open = true;
+    };
+    constexpr float kNear = 40.0f;
+    for (int window = 0; window < PaneCount(); ++window)
+    {
+        const FacilityMap::Glass* glass = Pane(window);
+        if (glass->broken && !glass->indoor && glm::distance(glass->centre, m_renderEye) < kNear)
+        {
+            found(static_cast<uint32_t>(window), glass->centre, WindowInward(*glass), std::max(glass->size.x, glass->size.z), glass->size.y, -1.0e9f);
+        }
+    }
+    const bool site = m_map == MapChoice::Facility && m_facility.Built();
+    const auto within = [&](const glm::vec3& at) { return site ? m_facility.Indoors(at) : UnderOutpostRoof(at, 0.0f); };
+    for (size_t i = 0; i < m_world.Doors().size(); ++i)
+    {
+        const WorldObjects::Door& door = m_world.Doors()[i];
+        if (door.flat || !door.IsOpen())
+        {
+            continue;
+        }
+        const glm::quat shut = glm::angleAxis(door.closedYaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::vec3 centre = door.hinge + shut * door.panelOffset;
+        if (glm::distance(centre, m_renderEye) > kNear)
+        {
+            continue;
+        }
+        const glm::vec3 through = shut * glm::vec3(0.0f, 0.0f, 1.0f);
+        const bool one = within(centre + through * 1.1f);
+        if (one != within(centre - through * 1.1f))
+        {
+            found(0x10000u + static_cast<uint32_t>(i), centre, one ? through : -through, door.rollUp ? 2.6f : 1.1f, 2.1f, -1.0e9f);
+        }
+    }
+    const VehicleProp& shuttle = m_facility.Shuttle();
+    if (site && shuttle.Built() && !shuttle.Hidden() && m_shuttleDoors[1].at <= 0.0f && !m_cine.Active())
+    {
+        const CinePose& stands = shuttle.Shown();
+        found(0x20000u, stands.Apply({0.0f, 1.9f, 3.7f}), stands.rotation * glm::vec3(0.0f, 0.0f, -1.0f), 3.2f, 2.6f, stands.Apply({0.0f, 0.62f, 3.7f}).y);
+    }
+}
+
+void PredationGame::UpdateBlownIn(float dt, const glm::vec3& wind, Weather::Kind kind, float amount, bool anew)
+{
+    if (anew)
+    {
+        m_openings.clear();
+    }
+    m_openingsIn -= dt;
+    if (m_openingsIn <= 0.0f)
+    {
+        m_openingsIn = 0.25f;
+        FindOpenings();
+    }
+    const bool rain = kind == Weather::Kind::Rain;
+    for (auto& [id, gap] : m_openings)
+    {
+        const bool blows = gap.open && kind != Weather::Kind::None && amount > 0.05f;
+        const float drive = blows ? amount * std::clamp(0.55f + 0.09f * glm::dot(wind, gap.in), 0.3f, 1.4f) : 0.0f;
+        // Lying in under a minute, and gone again far slower: snow melts, dust stays
+        gap.lain = std::clamp(gap.lain + dt * (rain || !blows ? (m_coverSnowy || rain ? -1.0f / 420.0f : 0.0f) : drive / 40.0f), 0.0f, 1.0f);
+        gap.wet = std::clamp(gap.wet + dt * (rain && blows ? drive / 45.0f : -1.0f / 200.0f), 0.0f, 1.0f);
+    }
+    std::erase_if(m_openings, [](const auto& each) { return !each.second.open && each.second.lain <= 0.0f && each.second.wet <= 0.0f; });
+    // The nearest of them, as they are drawn
+    std::array<glm::vec4, Environment::kMostBlownIn * 2>& drawn = m_scene.GetEnvironment().blownIn;
+    drawn.fill(glm::vec4(0.0f));
+    std::vector<std::pair<float, const Opening*>> near;
+    for (const auto& [id, gap] : m_openings)
+    {
+        if (gap.lain > 0.01f || gap.wet > 0.01f)
+        {
+            near.emplace_back(glm::distance(gap.centre, m_renderEye), &gap);
+        }
+    }
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    size_t put = 0;
+    for (size_t i = 0; i < near.size() && put < Environment::kMostBlownIn; ++i)
+    {
+        const Opening& gap = *near[i].second;
+        const bool dry = gap.lain >= gap.wet;
+        const float much = dry ? gap.lain : gap.wet;
+        drawn[put * 2] = {gap.centre.x, gap.floor, gap.centre.z, dry ? much : -much};
+        drawn[put * 2 + 1] = {gap.in.x, gap.in.z, gap.wide * 0.5f, 1.0f + 3.4f * much};
+        ++put;
+    }
+}
+
 void PredationGame::UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Kind kind, float amount, const glm::vec3& ground)
 {
     if (!m_facility.Built() && !GlassAtOutpost())
@@ -409,25 +535,23 @@ void PredationGame::UpdateWindowAir(float dt, const glm::vec3& wind, Weather::Ki
         constexpr float kEvery = 1.0f / 30.0f;
         for (; m_blownDue >= kEvery; m_blownDue -= kEvery)
         {
-            for (int window = 0; window < PaneCount(); ++window)
+            for (const auto& [id, gap] : m_openings)
             {
-                const FacilityMap::Glass* glass = Pane(window);
-                if (!glass->broken || glass->indoor || glm::distance(glass->centre, m_renderEye) > 24.0f)
+                if (!gap.open || glm::distance(gap.centre, m_renderEye) > 24.0f)
                 {
                     continue;
                 }
-                const glm::vec3 in = WindowInward(*glass);
+                const glm::vec3 in = gap.in;
                 // Hardest with the wind on it, a little of it eddying in whichever way it blows
                 const float drive = std::clamp(0.45f + 0.11f * glm::dot(wind, in), 0.3f, 1.5f);
-                const RayHit under = physics.RayCastStatic(glass->centre + in * 0.9f, {0.0f, -1.0f, 0.0f}, 8.0f);
-                const float floor = under ? under.position.y + 0.005f : -1.0e9f;
-                const float wide = std::max(glass->size.x, glass->size.z);
-                const glm::vec3 across{in.z, 0.0f, in.x};
-                const auto from = [&] { return glass->centre + in * 0.08f + across * ((Unit() - 0.5f) * wide * 0.94f) + glm::vec3(0.0f, (Unit() - 0.5f) * glass->size.y * 0.94f, 0.0f); };
+                const float floor = gap.floor + 0.005f;
+                const float wide = gap.wide;
+                const glm::vec3 across{in.z, 0.0f, -in.x};
+                const auto from = [&] { return gap.centre + in * 0.08f + across * ((Unit() - 0.5f) * wide * 0.94f) + glm::vec3(0.0f, (Unit() - 0.5f) * gap.high * 0.94f, 0.0f); };
                 const glm::vec3 aside = across * std::clamp(glm::dot(wind, across) * 0.06f, -0.7f, 0.7f);
                 const auto some = [&](float perSecond)
                 {
-                    const float each = perSecond * amount * drive * wide * glass->size.y * kEvery;
+                    const float each = perSecond * amount * drive * std::min(wide * gap.high, 4.0f) * kEvery;
                     return static_cast<int>(each) + (Unit() < each - std::floor(each) ? 1 : 0);
                 };
                 ParticleLook look;

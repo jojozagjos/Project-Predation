@@ -10,6 +10,7 @@
 #include "Game/World/LevelLights.h"
 #include "Game/World/MapBuilder.h"
 #include "Game/World/Outpost.h"
+#include "Game/World/ScreenHousing.h"
 #include "Game/World/ShipAdrift.h"
 #include "Game/World/ShipPanels.h"
 #include "Game/World/Surfaces.h"
@@ -36,8 +37,8 @@ using namespace ShipSpec;
 
 // The dust past the windows under way
 const glm::vec3 kDustColour{0.75f, 0.82f, 1.0f};
-constexpr float kDustGlow = 2.6f;
-constexpr float kDustLength = 3.2f;
+constexpr float kDustGlow = 7.0f;
+constexpr float kDustLength = 9.0f;
 
 // Worn industrial
 const Material kWall = Material::Diffuse({0.30f, 0.33f, 0.33f}, 0.8f);
@@ -324,6 +325,7 @@ constexpr float kStairSlotTo = KestrelStation::kAirlockTo + kStairWide + 0.12f;
 constexpr float kPortSkin = -(kHalf + kWallT + 0.25f);
 // The circuit the outpost's lamps are on, round the rooms
 constexpr int kFieldCircuit = 9001;
+constexpr int kRoomCircuits = 5000; // and up: an outpost's rooms (OutpostInteriors)
 constexpr int kSpareFieldCircuit = 9003;
 constexpr size_t kFieldLamps = Outpost::kMaxLamps;
 // What is planted at an outpost
@@ -739,7 +741,34 @@ std::shared_ptr<const ModelAsset> ShipModel(const std::string& name)
 }
 
 // The kind of ship it is (ShipMap::SetKind), and each later kind's rooms as its model lays them out
-const ShipKind* g_kind = &kShipKinds[0];
+// The crew's kind of ship, or for a moment another on the thread that makes it
+struct CurrentKind
+{
+    const ShipKind* crews = &kShipKinds[0];
+    static const ShipKind*& Other()
+    {
+        thread_local const ShipKind* other = nullptr;
+        return other;
+    }
+    const ShipKind* Get() const { return Other() != nullptr ? Other() : crews; }
+    operator const ShipKind*() const { return Get(); }
+    const ShipKind* operator->() const { return Get(); }
+    CurrentKind& operator=(const ShipKind* kind)
+    {
+        crews = kind;
+        return *this;
+    }
+};
+CurrentKind g_kind;
+
+struct AsKind
+{
+    explicit AsKind(const ShipKind& kind) : was(CurrentKind::Other()) { CurrentKind::Other() = &kind; }
+    ~AsKind() { CurrentKind::Other() = was; }
+    AsKind(const AsKind&) = delete;
+    AsKind& operator=(const AsKind&) = delete;
+    const ShipKind* was;
+};
 
 const ShipLayout* LayoutOf(const ShipKind& kind)
 {
@@ -906,7 +935,7 @@ void ShipMap::ClearFittings(Scene& scene)
     m_suitLockerBodies.clear();
 }
 
-void ShipMap::BuildFittings(Scene& scene, MeshLibrary& meshes)
+void ShipMap::BuildFittings(Scene& scene, MeshLibrary& meshes, std::shared_ptr<ModelAsset> made)
 {
     // What is in the rooms
     ClearFittings(scene);
@@ -923,7 +952,7 @@ void ShipMap::BuildFittings(Scene& scene, MeshLibrary& meshes)
             m_chairs.push_back({{kOrigin + socket.position, socket.Rotation()}, socket.position.y - floor, here});
         }
     }
-    const auto model = std::make_shared<ModelAsset>(FittingsModel(m_look));
+    const auto model = made != nullptr ? std::move(made) : std::make_shared<ModelAsset>(FittingsModel(m_look));
     m_fittings.SetMerged(true);
     m_fittings.Build(scene, meshes, nullptr, model, Pose(glm::vec3(0.0f)), 0, "ship_fittings_");
     m_fittings.SetWeathering(scene, 0.0f);
@@ -1012,7 +1041,7 @@ MeshData ShellOf(const ModelAsset& hull)
 }
 } // namespace
 
-void ShipMap::MakeHullSolid(const ModelAsset& hull)
+void ShipMap::MakeHullSolid(const PhysicsWorld::PreparedMesh& shell)
 {
     if (m_physics == nullptr)
     {
@@ -1023,8 +1052,7 @@ void ShipMap::MakeHullSolid(const ModelAsset& hull)
         m_physics->DestroyBody(m_hullBody);
         m_hullBody = {};
     }
-    const MeshData shell = ShellOf(hull);
-    if (shell.indices.empty())
+    if (!shell.Valid())
     {
         return;
     }
@@ -1348,6 +1376,40 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         }
     }
     GearHousings(model, look.primary);
+    if (stage)
+    {
+        // The doors under her bay, shut
+        const std::shared_ptr<ModelAsset> doors = Vehicles::Load("hangar_doors");
+        const glm::mat4 bay = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, kDeck, (kDoorsFront + kDoorsBack) * 0.5f));
+        for (const ModelPart& part : doors->parts)
+        {
+            if (!part.visible || part.name.starts_with("solid_"))
+            {
+                continue;
+            }
+            ModelPart placed = part;
+            placed.name = name("bay_door");
+            placed.shape = PartShape::Mesh;
+            placed.mesh.Clear();
+            placed.mesh.Append(doors->BuildPartMesh(part), bay * doors->PartMatrixAt(part, nullptr, 0.0f));
+            placed.parent.clear();
+            placed.position = glm::vec3(0.0f);
+            placed.rotation = glm::vec3(0.0f);
+            placed.size = glm::vec3(1.0f);
+            model.parts.push_back(std::move(placed));
+        }
+        // Dark glass with the light of the rooms low behind it
+        for (ModelPart& part : model.parts)
+        {
+            if (part.name.starts_with("fx_glass"))
+            {
+                part.color = {0.05f, 0.047f, 0.04f};
+                part.emissive = 1.0f;
+                part.roughness = 0.05f;
+                part.metallic = 0.5f;
+            }
+        }
+    }
     return model;
 }
 
@@ -1450,7 +1512,7 @@ void ShipMap::SetField(Scene& scene, MeshLibrary& meshes, bool shown, const Fiel
     {
         m_field.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
         m_fieldDressing.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
-        m_fieldThings.SetHidden(scene, !shown || (m_showingStage && !m_stageAtShip));
+        m_fieldThings.SetHidden(scene, !shown || m_fieldAway || (m_showingStage && !m_stageAtShip));
     }
 }
 
@@ -1506,7 +1568,7 @@ void ShipMap::MakeField(Scene& scene, MeshLibrary& meshes, const FieldLook& look
         m_fieldLampsOpen.clear();
         m_field.SetHidden(scene, !m_fieldShown);
         m_fieldDressing.SetHidden(scene, !m_fieldShown);
-        m_fieldThings.SetHidden(scene, !m_fieldShown);
+        m_fieldThings.SetHidden(scene, !m_fieldShown || m_fieldAway);
     }
 }
 
@@ -2254,7 +2316,7 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     m_hull.Build(scene, meshes, nullptr, hull, Pose(glm::vec3(0.0f)), 0, "ship_hull_");
     m_hull.SetOverGround(scene);
     m_panes.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(PanesModel()), Pose(glm::vec3(0.0f)), 0, "ship_pane_");
-    MakeHullSolid(*hull);
+    MakeHullSolid(PhysicsWorld::PrepareMesh(ShellOf(*hull)));
     m_stageHull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(HullModel(m_look, true)), {kStage, {1.0f, 0.0f, 0.0f, 0.0f}}, 0,
                       "ship_stage_");
     // A later kind's ramps, its way in
@@ -2439,13 +2501,44 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     }
 }
 
-void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look)
+void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& look, bool aside)
 {
     if (look == m_look && m_hull.Built())
     {
         return;
     }
     const bool refit = look.modules != m_look.modules;
+    const bool reshaped = refit || look.drive != m_look.drive || look.sensors != m_look.sensors;
+    Making made;
+    if (aside && m_built)
+    {
+        if (m_making.valid() && m_making.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        {
+            return;
+        }
+        if (!m_making.valid() || !(m_makingLook == look) || m_makingKind != g_kind)
+        {
+            m_makingLook = look;
+            m_makingKind = g_kind;
+            m_making = std::async(std::launch::async,
+                                  [look, refit, reshaped, kind = g_kind.Get()]
+                                  {
+                                      const AsKind as(*kind);
+                                      Making each{std::make_shared<ModelAsset>(HullModel(look)), std::make_shared<ModelAsset>(HullModel(look, true)), nullptr, {}};
+                                      if (reshaped)
+                                      {
+                                          each.solid = PhysicsWorld::PrepareMesh(ShellOf(*each.hull));
+                                      }
+                                      if (refit)
+                                      {
+                                          each.fittings = std::make_shared<ModelAsset>(FittingsModel(look));
+                                      }
+                                      return each;
+                                  });
+            return;
+        }
+        made = m_making.get();
+    }
     m_look = look;
     if (!m_built)
     {
@@ -2453,18 +2546,21 @@ void ShipMap::SetLook(Scene& scene, MeshLibrary& meshes, const ShipHullLook& loo
     }
     if (refit)
     {
-        BuildFittings(scene, meshes);
+        BuildFittings(scene, meshes, made.fittings);
     }
     // Both outsides made again for it, where they are now
     const CinePose home = m_hull.Home();
     const CinePose stage = m_stageHull.Home();
-    const auto hull = std::make_shared<ModelAsset>(HullModel(m_look));
+    const auto hull = made.hull != nullptr ? made.hull : std::make_shared<ModelAsset>(HullModel(m_look));
     m_hull.Clear(scene, nullptr);
     m_stageHull.Clear(scene, nullptr);
     m_hull.Build(scene, meshes, nullptr, hull, home, 0, "ship_hull_");
     m_hull.SetOverGround(scene);
-    MakeHullSolid(*hull);
-    m_stageHull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(HullModel(m_look, true)), stage, 0, "ship_stage_");
+    if (reshaped)
+    {
+        MakeHullSolid(made.solid.Valid() ? made.solid : PhysicsWorld::PrepareMesh(ShellOf(*hull)));
+    }
+    m_stageHull.Build(scene, meshes, nullptr, made.stage != nullptr ? made.stage : std::make_shared<ModelAsset>(HullModel(m_look, true)), stage, 0, "ship_stage_");
     // The stair's flaps, in the paint
     BuildRamps(scene, meshes);
     for (int which = 0; which < 2 && g_kind->starter; ++which)
@@ -2612,14 +2708,6 @@ float PodMiddle(int leg)
 namespace
 {
 // Everything here made as for another kind of ship while it lasts
-struct AsKind
-{
-    explicit AsKind(const ShipKind& kind) : was(g_kind) { g_kind = &kind; }
-    ~AsKind() { g_kind = was; }
-    AsKind(const AsKind&) = delete;
-    AsKind& operator=(const AsKind&) = delete;
-    const ShipKind* was;
-};
 } // namespace
 
 ModelAsset ShipMap::VisitorHull(const ShipKind& kind, const ShipHullLook& look)
@@ -3299,36 +3387,6 @@ bool ShipMap::WayFoot(glm::vec3& foot) const
     return true;
 }
 
-ShipWay ShipMap::WayDown() const
-{
-    ShipWay way;
-    way.out = WayOut();
-    glm::vec3 foot;
-    if (g_kind->starter)
-    {
-        way.foot = {kStairEdge - kStairRun, KestrelStation::kSlabTop, (KestrelStation::kAirlockFrom + KestrelStation::kAirlockTo) * 0.5f};
-        way.out = {-1.0f, 0.0f, 0.0f};
-        way.width = KestrelStation::kAirlockTo - KestrelStation::kAirlockFrom + 2.0f * kStairWide;
-        way.length = kStairRun;
-        way.high = kStairTop - KestrelStation::kSlabTop;
-    }
-    else if (WayFoot(foot))
-    {
-        const ShipLayout::Ramp& ramp = LayoutOf(*g_kind)->ramps.front();
-        way.foot = foot - kOrigin;
-        way.out = ramp.down;
-        way.width = ramp.width;
-        way.length = m_ramps.front().way.reach;
-        way.high = ramp.hinge.y - way.foot.y;
-    }
-    way.skin = way.length;
-    if (!g_kind->starter)
-    {
-        way.control = std::abs(glm::dot(HatchControl(1).position - kOrigin - way.foot, glm::vec3(-way.out.z, 0.0f, way.out.x)));
-    }
-    return way;
-}
-
 float ShipMap::Under(const glm::vec2& at) const
 {
     constexpr float kNone = 1000.0f;
@@ -3364,6 +3422,18 @@ void ShipMap::MoveField(Scene& scene, const glm::vec3& off)
     {
         m_field.Show(scene, at);
         m_fieldDressing.Show(scene, at);
+    }
+    // What stands about in it is only there with it
+    const bool away = glm::length(off) > 0.01f;
+    if (m_lights != nullptr)
+    {
+        // Its lamps and its rooms' only light it where they hang
+        m_lights->SetAway(kRoomCircuits, away ? kFieldCircuit + 1 : kRoomCircuits);
+    }
+    if (away != m_fieldAway)
+    {
+        m_fieldAway = away;
+        m_fieldThings.SetHidden(scene, !m_fieldShown || away || (m_showingStage && !m_stageAtShip));
     }
 }
 
@@ -3460,17 +3530,9 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
     if (!m_hullsFar)
     {
         m_hullsFar = true;
-        for (VehicleProp* hull : {&m_hull, &m_stageHull})
-        {
-            for (const ModelPart& part : hull->Model()->parts)
-            {
-                if (MeshRenderer* renderer = scene.GetMeshRenderer(hull->Part(part.name)))
-                {
-                    renderer->farVisible = true;
-                    renderer->ignoresHiddenRegions = hull == &m_stageHull;
-                }
-            }
-        }
+        FarVisible(scene, m_hull);
+        FarVisible(scene, m_stageHull);
+        m_stageHull.SetNeverHidden(scene);
         std::vector<VehicleProp*> stage{&m_stairLanding[1], &m_stairRamp[1], &m_stairFlap[1]};
         for (int i = 0; i < 4; ++i)
         {
@@ -3482,17 +3544,7 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
         }
         for (VehicleProp* prop : stage)
         {
-            if (!prop->Built())
-            {
-                continue;
-            }
-            for (const ModelPart& part : prop->Model()->parts)
-            {
-                if (MeshRenderer* renderer = scene.GetMeshRenderer(prop->Part(part.name)))
-                {
-                    renderer->ignoresHiddenRegions = true;
-                }
-            }
+            prop->SetNeverHidden(scene);
         }
     }
     // Or the stage where the ship stands, taking off or setting down
@@ -3514,7 +3566,7 @@ void ShipMap::ShowFor(Scene& scene, const glm::vec3& eye, bool title)
     {
         m_field.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
         m_fieldDressing.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
-        m_fieldThings.SetHidden(scene, !m_fieldShown || (stage && !m_stageAtShip));
+        m_fieldThings.SetHidden(scene, !m_fieldShown || m_fieldAway || (stage && !m_stageAtShip));
     }
     if (m_hatch.Built())
     {
@@ -3621,7 +3673,7 @@ void ShipMap::UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float d
     };
     if (m_dust.empty())
     {
-        const MeshHandle mesh = meshes.Upload(Primitives::Box({0.05f, 0.05f, kDustLength}), "ship_dust");
+        const MeshHandle mesh = meshes.Upload(Primitives::Box({0.075f, 0.075f, kDustLength}), "ship_dust");
         const Material glow = Material::Emissive(kDustColour, kDustGlow);
         for (int i = 0; i < 700; ++i)
         {
@@ -3637,7 +3689,7 @@ void ShipMap::UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float d
             m_dust.push_back(speck);
         }
     }
-    const bool show = speed > 0.0f;
+    const bool show = speed > 0.0f && !m_showingStage;
     if (show != m_dustShown)
     {
         m_dustShown = show;
@@ -3645,7 +3697,7 @@ void ShipMap::UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float d
         {
             if (MeshRenderer* renderer = scene.GetMeshRenderer(speck.entity))
             {
-                renderer->visible = show && !m_showingStage;
+                renderer->visible = show;
             }
         }
     }
@@ -3655,7 +3707,7 @@ void ShipMap::UpdateDust(Scene& scene, MeshLibrary& meshes, float speed, float d
     }
     // The ship goes forward
     const glm::quat lie = glm::rotation(glm::vec3(0.0f, 0.0f, -1.0f), along);
-    const float streak = std::clamp(speed * 0.03f, 0.08f, kDustLength * 1.3f) / kDustLength;
+    const float streak = std::clamp(speed * 0.05f, 0.08f, kDustLength * 1.5f) / kDustLength;
     const float fade = glm::smoothstep(3.0f, 70.0f, speed);
     for (Speck& speck : m_dust)
     {
@@ -3733,6 +3785,20 @@ void ShipMap::Anchors(std::map<std::string, CinePose>& anchors) const
     anchors["cockpit"] = Fitting("anchor_cockpit");
     anchors["briefing"] = Fitting("anchor_briefing");
     anchors["engines"] = g_kind->starter ? Pose({0.0f, 1.3f, kStern + 6.0f}) : Fitting("anchor_engines");
+    {
+        // The middle of all her drives' nozzles
+        glm::vec3 nozzles{0.0f};
+        float count = 0.0f;
+        for (const ModelPart& part : m_hull.Model()->parts)
+        {
+            if (part.name.find("fx_engine_glow") != std::string::npos && !part.mesh.vertices.empty())
+            {
+                nozzles += glm::vec3(part.LocalMatrix() * glm::vec4(part.mesh.vertices.front().position, 1.0f));
+                count += 1.0f;
+            }
+        }
+        anchors["stern"] = Pose(count > 0.0f ? nozzles / count : glm::vec3(0.0f, 1.3f, kStern));
+    }
     anchors["stage"] = {m_stageAtShip ? kOrigin : kStage, {1.0f, 0.0f, 0.0f, 0.0f}};
 }
 
@@ -4214,6 +4280,88 @@ std::vector<MeshData> TornOff(const MeshData& skin, const std::vector<float>& ac
     return torn;
 }
 
+namespace
+{
+// Every screen a ship has, where her fittings' model marks it, with nothing on it
+struct DeadScreen
+{
+    CinePose at;
+    glm::vec2 size{1.0f};
+    ScreenHousingStyle style;
+};
+std::vector<DeadScreen> ScreensOf(const ModelAsset& rooms)
+{
+    const auto find = [&](const char* name, CinePose& at)
+    {
+        for (const ModelSocket& socket : rooms.sockets)
+        {
+            if (socket.name == name)
+            {
+                at = {socket.position, socket.Rotation()};
+                return true;
+            }
+        }
+        return false;
+    };
+    const glm::vec3 across{1.0f, 0.0f, 0.0f};
+    std::vector<DeadScreen> screens;
+    CinePose at;
+    CinePose other;
+    if (find("briefing_screen_0", at) && find("briefing_screen_1", other))
+    {
+        at.position = (at.position + other.position) * 0.5f;
+        screens.push_back({at, {kScreenWidth, 2.0f * kScreenWidth * ShipMap::kBriefingAspect}, {0.06f, 0.085f, 0.045f, false}});
+    }
+    if (find("terminal_screen", at))
+    {
+        at.position += at.rotation * glm::vec3(0.0f, 0.0f, 0.027f);
+        screens.push_back({at, {ShipMap::kTerminalWide, ShipMap::kTerminalHigh}, {0.05f, 0.07f, 0.04f, false}});
+    }
+    if (find("loadout_screen", at))
+    {
+        screens.push_back({at, {1.1f, 0.62f}, {0.04f, 0.06f, 0.012f, false}});
+    }
+    if (find("console", at))
+    {
+        at.position.y += 1.068f;
+        at.rotation = at.rotation * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(-glm::half_pi<float>(), across);
+        screens.push_back({at, {1.04f, 0.46f}, {0.03f, 0.03f, 0.03f, false}});
+    }
+    for (const auto& [name, size] : {std::pair{"panel_nav", glm::vec2(0.82f, 0.46f)}, std::pair{"panel_comms", glm::vec2(0.82f, 0.46f)}, std::pair{"panel_bay", glm::vec2(1.2f, 0.72f)}})
+    {
+        if (find(name, at))
+        {
+            const bool flat = std::abs((at.rotation * glm::vec3(0.0f, 0.0f, 1.0f)).y) > 0.7f;
+            screens.push_back({at, size, flat ? ScreenHousingStyle{0.035f, 0.05f, 0.03f + size.y * 0.42f, false} : ScreenHousingStyle{0.045f, 0.065f, 0.04f, false}});
+        }
+    }
+    if (find("helm", at))
+    {
+        constexpr float kTilt = 25.0f;
+        constexpr float kHigh = 0.21f;
+        at.position.y += 0.017f + kHigh * std::sin(glm::radians(kTilt));
+        at.rotation = at.rotation * glm::angleAxis(glm::radians(kTilt - 90.0f), across);
+        screens.push_back({at, {1.12f, 2.0f * kHigh}, {0.035f, 0.05f, 0.03f + kHigh * 0.84f, false}});
+    }
+    return screens;
+}
+
+// The doors under her bay, shut or hanging open
+ModelAsset BayDoorsOf(bool open)
+{
+    const std::shared_ptr<ModelAsset> doors = Vehicles::Load("hangar_doors");
+    ModelAsset model = *doors;
+    for (ModelPart& part : model.parts)
+    {
+        if (open && part.name.starts_with("fx_hinge_"))
+        {
+            part.rotation.z = part.name == "fx_hinge_left" ? -88.0f : 88.0f;
+        }
+    }
+    return model;
+}
+} // namespace
+
 void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, LevelLights* lights, const AdriftPlan& plan, const glm::vec3& at, const glm::quat& turn, uint32_t group, bool dead, int circuit, const std::vector<glm::vec4>& burnt)
 {
     Clear(scene, physics);
@@ -4230,6 +4378,20 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
     {
         const glm::vec3 front = turn * FacingOf(yaw);
         return std::atan2(-front.x, -front.z);
+    };
+    const auto lean = [&](float yaw)
+    {
+        const glm::vec3 up{0.0f, 1.0f, 0.0f};
+        return turn * glm::angleAxis(yaw, up) * glm::angleAxis(-facing(yaw), up);
+    };
+    // What is on her goes with her where she lies over
+    const bool leans = std::abs(turn.w) < 0.99999f;
+    const auto laid = [leans](ModelAsset& model)
+    {
+        for (ModelPart& part : model.parts)
+        {
+            part.surfaceOnThing = part.surfaceOnThing || leans;
+        }
     };
     ModelAsset hull = AdriftHull(plan);
     HullTear tear;
@@ -4302,6 +4464,7 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
             m_bodies.push_back(body);
         }
     }
+    laid(fitted);
     m_fittings.SetMerged(true);
     m_fittings.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(fitted)), home, 0, "adrift_fittings_");
     m_fittings.SetWeathering(scene, 0.0f);
@@ -4397,10 +4560,97 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
         map.SetTurn(at, turn);
         map.AddMesh("adrift_gash", Transform{}, gashes, Material::Diffuse(glm::vec3(1.0f), 0.65f), false);
     }
+    for (ModelPart& part : hull.parts)
+    {
+        part.emissive = dead ? 0.0f : part.emissive;
+    }
+    laid(hull);
     m_hull.SetMerged(true);
     m_hull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(hull)), home, 0, "adrift_hull_");
     m_hull.SetFarVisible(scene);
     m_panes.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(PanesModel()), home, 0, "adrift_pane_");
+    // Her bay's doors: hanging open for whoever comes aboard that way, shut on one come down
+    {
+        const ModelAsset doors = BayDoorsOf(!torn);
+        const glm::vec3 middle{0.0f, 0.0f, (kDoorsFront + kDoorsBack) * 0.5f};
+        for (const ModelPart& part : doors.parts)
+        {
+            if (!part.name.starts_with("door_"))
+            {
+                continue;
+            }
+            MeshData mesh;
+            mesh.Append(doors.BuildPartMesh(part), doors.PartMatrixAt(part, nullptr, 0.0f));
+            Transform where;
+            where.position = home.Apply(middle);
+            where.rotation = turn;
+            const BodyHandle body = physics.CreateMeshBody(mesh, where);
+            physics.SetOverlapGroup(body, group);
+            physics.SetTag(body, Surfaces::StepOfSet("deck_plate", true));
+            m_bodies.push_back(body);
+        }
+        m_ways.emplace_back();
+        m_ways.back().SetMerged(true);
+        m_ways.back().Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(doors), {home.Apply(middle), turn}, 0, torn ? "adrift_bay_shut_" : "adrift_bay_open_");
+        m_ways.back().SetFarVisible(scene);
+    }
+    // Her suit locker, the controls by her way in, and every screen with nothing on it
+    for (const ModelSocket& socket : rooms->sockets)
+    {
+        const bool locker = socket.name == "suit_locker";
+        if (!locker && !socket.name.starts_with("hatch_control_"))
+        {
+            continue;
+        }
+        const CinePose stands{home.Apply(socket.position), turn * socket.Rotation()};
+        ModelAsset model = *ShipModel(locker ? "suit_locker" : "door_control");
+        for (ModelPart& part : model.parts)
+        {
+            part.emissive = dead ? 0.0f : part.emissive;
+        }
+        laid(model);
+        for (const ModelPart& part : model.parts)
+        {
+            if (part.name.starts_with("solid_") && part.shape == PartShape::Mesh && !part.mesh.vertices.empty())
+            {
+                const AABB box = part.mesh.ComputeBounds();
+                Transform where;
+                where.position = stands.Apply((box.min + box.max) * 0.5f);
+                where.rotation = stands.rotation;
+                const BodyHandle body = physics.CreateBox(glm::max((box.max - box.min) * 0.5f, glm::vec3(0.005f)), where, BodyMotion::Static);
+                physics.SetOverlapGroup(body, group);
+                physics.SetTag(body, Surfaces::StepOfSet("", true));
+                m_bodies.push_back(body);
+            }
+        }
+        m_ways.emplace_back();
+        m_ways.back().SetMerged(true);
+        m_ways.back().Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(model)), stands, 0, "adrift_" + socket.name + "_");
+        m_ways.back().SetWeathering(scene, 0.0f);
+    }
+    {
+        MapBuilder map(scene, meshes, nullptr, "adrift_screen_");
+        map.BeginBatching();
+        map.Track(&m_entities, &m_bodies, &m_meshes);
+        map.SetTurn(at, turn);
+        if (torn)
+        {
+            map.SetTears({tear});
+        }
+        Material glass = Material::Diffuse(glm::vec3(0.006f, 0.007f, 0.008f), 0.12f);
+        glass.weathering = 0.0f;
+        for (const DeadScreen& screen : ScreensOf(*rooms))
+        {
+            Transform where;
+            where.position = at + screen.at.position;
+            where.rotation = screen.at.rotation;
+            map.AddMesh("adrift_screen", where, ScreenBezelMesh(screen.size, screen.style), ScreenBezelMaterial());
+            Transform pane = where;
+            pane.position += where.rotation * glm::vec3(0.0f, 0.0f, -0.001f);
+            map.AddMesh("adrift_glass", pane, Primitives::Box({screen.size.x, screen.size.y, 0.002f}), glass);
+        }
+        map.FlushBatches();
+    }
     LoadingRest();
 
     // Her way in left down
@@ -4489,17 +4739,17 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
         const float yaw = std::atan2(-front.x, -front.z);
         if (socket.name == "locker")
         {
-            m_placements.lockers.push_back({home.Apply(socket.position), facing(yaw)});
+            m_placements.lockers.push_back({home.Apply(socket.position), facing(yaw), false, lean(yaw)});
         }
         else if (socket.name.starts_with("ammo_") && m_placements.ammoCrates.empty())
         {
-            m_placements.ammoCrates.push_back({home.Apply(socket.position), facing(yaw), true});
+            m_placements.ammoCrates.push_back({home.Apply(socket.position), facing(yaw), true, lean(yaw)});
         }
     }
     if (layout == nullptr)
     {
-        m_placements.lockers.push_back({home.Apply({kHalf - 0.47f, kDeck, 0.75f}), facing(glm::radians(90.0f))});
-        m_placements.ammoCrates.push_back({home.Apply({1.28f, kDeck, -2.45f}), facing(glm::radians(-90.0f)), true});
+        m_placements.lockers.push_back({home.Apply({kHalf - 0.47f, kDeck, 0.75f}), facing(glm::radians(90.0f)), false, lean(glm::radians(90.0f))});
+        m_placements.ammoCrates.push_back({home.Apply({1.28f, kDeck, -2.45f}), facing(glm::radians(-90.0f)), true, lean(glm::radians(-90.0f))});
     }
 }
 

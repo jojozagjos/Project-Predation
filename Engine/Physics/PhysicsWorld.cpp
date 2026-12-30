@@ -370,6 +370,10 @@ bool PhysicsWorld::Init(const Settings& settings)
     impl.system->Init(settings.maxBodies, 0, settings.maxBodyPairs, settings.maxContactConstraints,
                       impl.broadPhaseLayers, impl.objectVsBroadPhaseFilter, impl.objectLayerPairFilter);
     impl.system->SetGravity(ToJolt(settings.gravity));
+    // How far what lies on something sinks into it
+    JPH::PhysicsSettings solver = impl.system->GetPhysicsSettings();
+    solver.mPenetrationSlop = 0.004f;
+    impl.system->SetPhysicsSettings(solver);
 
     impl.initialized = true;
     PRED_LOG_INFO(Physics, "Physics initialized: {} worker threads, max {} bodies, gravity {:.2f} m/s^2",

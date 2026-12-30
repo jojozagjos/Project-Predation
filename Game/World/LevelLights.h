@@ -126,6 +126,12 @@ public:
     uint32_t Generation() const { return m_generation; }
     void SetPowered(int circuit, bool powered);
     bool Powered(int circuit) const;
+    // Every light on these circuits out, its battery with it: where they hang is not there
+    void SetAway(int from, int to)
+    {
+        m_awayFrom = from;
+        m_awayTo = to;
+    }
 
     // Flicker, failure and power, applied
     void Update(Scene& scene, float time);
@@ -150,6 +156,8 @@ public:
 private:
     std::vector<Light> m_lights;
     std::vector<int> m_unpowered;
+    int m_awayFrom = 0;
+    int m_awayTo = 0;
     size_t m_doorsSeen = static_cast<size_t>(-1);
     float m_boundsMargin = 0.05f;
     uint32_t m_generation = 1;

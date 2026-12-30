@@ -816,7 +816,11 @@ Suggested order when we reach it: 13 and 14 first (they make the rest safe), the
 
 ---
 
-## Phase 11 -- Space places: stations and derelicts
+## Phase 11 -- Space places: stations and derelicts -- DONE 2026-12-29
+
+(Built: working stations, dead ones and abandoned ships, on the map and seen from space, each with its film of arriving; the
+hangar and its gate; zero-G for the crew and the drone; the jobs. Not built: people, which are in Phase 13, and small points of
+interest to fly past.)
 
 Your direction (2026-10-12): stations are places you can **get things at** and **have missions at**, and some are
 abandoned.
@@ -839,7 +843,7 @@ crew walk across. **No cinematic** for docking -- it is all in play.
 **Your answers (2026-12-28):**
 
 - All different, one family, generated: a long spine with modules on it, in the manner of the stations in the Alien films.
-- A working station does what an outpost does and nothing more. Every other one is a site: some only abandoned and still running, some dead.
+- A working station sells stores. Ships and ship work are at outposts only (2026-12-29). Every other one is a site: some only abandoned and still running, some dead.
 - A dead station has no gravity in its damaged parts: you float, much as you swim. Its power brings the gravity back.
 - Some have a creature or a small group, some have nothing. No giants.
 - The ship docks at the working ones; the shuttle goes to the others, as to any site.
@@ -852,9 +856,8 @@ crew walk across. **No cinematic** for docking -- it is all in play.
 - New models are fine for all of it, and for anything at a site or an outpost that needs the same.
 - They are places of their own in a system, on the map like its worlds: some keep by a planet, some are alone between the orbits.
 
-**How a working one is made:** a hall with a glass front stands off the ship's port side, a building round a concourse is behind it
-(the outposts' own, with all three counters in it), and the rest of the station is joined to the back of that. A bridge like an
-airport's turns and slides out to whichever ship she is, so no ship needs a door in a special place.
+**How a working one is made:** the ship flies into a hangar, the gate shuts behind her, and a door from the hangar leads into the
+halls (the outposts' own, with their counters). The rest of the station is built round that.
 
 **What the pictures have in common** (Sevastopol, Renaissance, Gateway), to build ours from without copying any:
 
@@ -902,6 +905,11 @@ crashed on a planet.)
 
 ## Phase 14 -- Sound
 
+**Where it is (2026-12-29):** built -- ambience by place and weather, the ship's hum and creaks, footsteps by surface, recorded water,
+creature voices by body, birds and crickets from where they are, machines heard while a building has power. Waiting on you: your
+recordings for every spoken line, and whether the suit radio should be able to fail (it changes how the game plays). Outposts are
+kept quiet, as you asked.
+
 - Ambience by place and weather; the ship's hum and creaks; outposts' activity; machinery on a powered site; a suit
   radio (so comms can fail); creature voices by body; more footstep surfaces; recorded water sounds in place of the
   made ones.
@@ -915,6 +923,9 @@ crashed on a planet.)
 ---
 
 ## Phase 15 -- Interface, settings, credits
+
+**Where it is (2026-12-29):** built -- the map reworked (one person has it at a time, everything in space is on it), settings (quality
+presets, subtitles, audio, controls, interface size, colour-safe lights), the save and load screens, and the credits screen.
 
 - Polish of what Phase 4 makes (the map's categories, contracts and leads, the objective list, the ping) once it has been
   played; settings (quality preset, audio, controls, accessibility); a **credits screen** (also needed for the CC-BY

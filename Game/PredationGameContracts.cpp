@@ -1061,6 +1061,18 @@ void PredationGame::CarryInShuttles()
         if (i == 1)
         {
             m_missionProps.CarryCrate(m_scene, now, shuttle.Hidden());
+            const auto ride = [&](SupportDrone& drone)
+            {
+                if (away && drone.Active() && shuttle.WithinHome(drone.Position(), 0.0f))
+                {
+                    drone.Ride(m_scene, moved);
+                }
+            };
+            ride(m_supportDrone);
+            for (auto& [owner, drone] : m_remoteDrones)
+            {
+                ride(drone);
+            }
         }
     }
 }

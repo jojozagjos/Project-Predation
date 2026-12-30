@@ -469,6 +469,16 @@ TEST_CASE("A pane of glass cracks into pieces that fill it exactly, and all of t
         CHECK_FALSE(falling);
         CHECK(pane.Standing() == (static_cast<int>(landed.size()) < pane.PieceCount()));
         CHECK_FALSE((burst && pane.Standing()));
+        if (!burst)
+        {
+            // Shot, a hole in it and most of it still up; shot again, a second hole
+            const float before = pane.StandingShare();
+            CHECK(before > 0.5f);
+            CHECK(before < 0.99f);
+            CHECK_FALSE(pane.Shot({0.2f, 1.6f, -1.0f}, {0.2f, 1.6f, 1.0f}));
+            CHECK(pane.Shot({-0.8f, 1.2f, -1.0f}, {-0.8f, 1.2f, 1.0f}));
+            CHECK(pane.StandingShare() < before);
+        }
         // And what the frame held, knocked out of it
         pane.LetGo();
         for (int i = 0; i < 600 && pane.Update(1.0f / 60.0f, 9.81f, landed); ++i)

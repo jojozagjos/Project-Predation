@@ -41,6 +41,8 @@ public:
         bool inWater = false;
         float underBy = 0.0f;
         float surface = 0.0f;
+        // Nothing weighs anything where it is
+        bool weightless = false;
         // What it can climb that nothing else walks into
         const std::vector<Ladder>* ladders = nullptr;
     };
@@ -81,6 +83,9 @@ public:
     void Step(PhysicsWorld& physics, const Controls& controls, float dt);
     // After it: where the body is, onto the drawn pieces
     void UpdateVisual(Scene& scene, PhysicsWorld& physics, float dt);
+
+    // Carried along at a place, its driver looking about: the shuttle takes it up when it leaves
+    void Carry(PhysicsWorld& physics, const glm::vec3& at, const glm::quat& rotation, float lookYaw, float lookPitch);
 
     // Under water, it swims (Step)
     bool Swimming() const { return m_swimming; }
@@ -129,6 +134,9 @@ public:
     // The same, watched from outside while it comes out
     glm::mat4 Picture(glm::vec3& eye) const;
     glm::vec3 LookDirection() const;
+    // Drawn, and seeing, from where what it stands in has gone, until the next UpdateVisual
+    void Ride(Scene& scene, const glm::mat4& moved);
+    glm::vec3 ShownPosition() const { return m_ridden + m_ride * m_position; }
 
     // The light on its mast, which its driver switches
     bool lightOn = false;
@@ -150,6 +158,7 @@ private:
     glm::vec3 WatchedAt() const { return m_position + glm::vec3(0.0f, 0.06f, 0.0f); }
     glm::quat HeadRotation() const;
     void Swim(PhysicsWorld& physics, const Controls& controls, glm::vec3 velocity, glm::vec3 spin, float dt);
+    void Float(PhysicsWorld& physics, const Controls& controls, glm::vec3 velocity, glm::vec3 spin, float dt);
 
     bool m_active = false;
     bool m_swimming = false;
@@ -167,6 +176,8 @@ private:
     std::vector<glm::vec3> m_headRest; // and on the camera head, from its pivot
     glm::vec3 m_position{0.0f};
     glm::quat m_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 m_ridden{0.0f};
+    glm::quat m_ride{1.0f, 0.0f, 0.0f, 0.0f};
     float m_health = kMaxHealth;
     float m_rebootLeft = 0.0f;
     float m_upendedFor = 0.0f;

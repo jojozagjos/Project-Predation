@@ -48,7 +48,7 @@ public:
     const FacilityMap::Glass* Window(int window) const;
     int WindowOf(BodyHandle body) const;
     bool BreakWindow(Scene& scene, PhysicsWorld& physics, int window, const glm::vec3& push);
-    void ShowGlassDown(Scene& scene, int window, float share);
+    void ShowGlassDown(Scene& scene, int window, float share, bool teeth = true);
     // The walls and floors that hide the most from the eye
     void FillOccluders(OcclusionBuffer& into, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& eye) const;
     // Under one of their roofs

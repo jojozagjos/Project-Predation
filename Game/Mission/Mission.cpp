@@ -49,7 +49,7 @@ bool BreakerPanel(const FacilityLayout& building, glm::vec3& at, float& yaw)
     if (building.board.there)
     {
         yaw = building.board.yaw;
-        at = building.board.at + Facing(yaw) * (MissionSpec::kBreakerSize.z * 0.5f + 0.03f) + glm::vec3(0.0f, MissionSpec::kBreakerHeight, 0.0f);
+        at = building.board.at + building.board.lean * (Facing(yaw) * (MissionSpec::kBreakerSize.z * 0.5f + 0.03f) + glm::vec3(0.0f, MissionSpec::kBreakerHeight, 0.0f));
         return true;
     }
     for (const FacilityLayout::Placed& thing : building.things)
@@ -287,7 +287,16 @@ void PlaceExtra(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     std::vector<const SiteSystems::Terminal*> benches;
     for (const SiteSystems::Terminal* terminal : systems.OpenTerminals())
     {
-        if (terminal->spot.building != plan.building)
+        const FacilityLayout& in = site.buildings[static_cast<size_t>(terminal->spot.building)];
+        const FacilityLayout::Fitted& on = in.fittings[terminal->fitting];
+        FacilityLayout::Placed place;
+        place.floor = on.floor;
+        place.at = on.at;
+        place.yaw = on.yaw;
+        const glm::vec3 size = FacilityLayout::FittingSize(on.kind);
+        // Not on top of the note with the code
+        const bool noted = plan.code != 0 && glm::distance(FacilityMap::PlacedAgainstWall(in, place, size.y) + glm::vec3(0.0f, size.z, 0.0f), plan.clue) < 0.5f;
+        if (terminal->spot.building != plan.building && !noted)
         {
             benches.push_back(terminal);
         }
@@ -519,9 +528,9 @@ void PlaceAboard(MissionPlan& plan, const SitePlan& site, uint32_t seed)
     plan.floor = 0;
     plan.stand = true;
     plan.terminalYaw = site.hull.Facing(ship.deskYaw);
-    // Its foot let into a deck that leans
-    plan.terminal = site.hull.World(ship.desk) + glm::vec3(0.0f, MissionSpec::kStandHeight + MissionSpec::kTerminalSize.y * 0.5f - (site.ShipDown() ? 0.04f : 0.0f), 0.0f);
-    plan.driveAt = plan.terminal + Facing(plan.terminalYaw) * (MissionSpec::kTerminalSize.z * 0.5f + MissionSpec::kDriveOut) - glm::vec3(0.0f, MissionSpec::kSlotDrop, 0.0f);
+    plan.lean = site.hull.Lean(ship.deskYaw);
+    plan.terminal = site.hull.World(ship.desk) + plan.lean * glm::vec3(0.0f, MissionSpec::kStandHeight + MissionSpec::kTerminalSize.y * 0.5f, 0.0f);
+    plan.driveAt = plan.terminal + plan.lean * (Facing(plan.terminalYaw) * (MissionSpec::kTerminalSize.z * 0.5f + MissionSpec::kDriveOut) - glm::vec3(0.0f, MissionSpec::kSlotDrop, 0.0f));
     plan.circuits = {site.buildings.front().lamps.front().circuit};
     plan.mapGiven = true;
     plan.downloadSeconds = plan.kind == MissionPlan::Kind::Restore ? random.Range(20.0f, 32.0f) : random.Range(35.0f, 60.0f);

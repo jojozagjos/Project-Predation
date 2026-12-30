@@ -237,6 +237,17 @@ void PredationGame::RegisterCommands()
                                                   std::max(pane.size.x, pane.size.z), pane.size.y, pane.Through().x, pane.Through().z, pane.indoor ? " indoor" : "", pane.tough ? " tough" : "");
                                 }
                             });
+    console.RegisterCommand("window_shoot", "As the host, a round straight ahead from the eye, through any glass in its way",
+                            [this](const std::vector<std::string>&)
+                            {
+                                FireEvent shot;
+                                shot.origin = m_renderEye;
+                                shot.direction = -glm::transpose(glm::mat3(m_app->GetRenderer().ViewMatrix()))[2];
+                                shot.range = 60.0f;
+                                shot.damage = 30.0f;
+                                ShootStandingGlass(shot.origin, shot.origin + shot.direction * shot.range);
+                                ShotThroughGlass(shot, -1);
+                            });
     console.RegisterCommand("creature_take", "Have the nearest creature pick a thing up and keep it, or put down what it has: creature_take [item]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -973,6 +984,19 @@ void PredationGame::RegisterCommands()
                             });
     console.RegisterCommand("lab", "Go to the creature lab: everybody in the game",
                             [this](const std::vector<std::string>&) { GoToMap(MapChoice::Lab); });
+    console.RegisterCommand("blood", "Blood where you look, as off something shot: blood [times]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const glm::vec3 way = -glm::transpose(glm::mat3(m_app->GetRenderer().ViewMatrix()))[2];
+                                const int times = args.size() >= 2 ? std::clamp(std::atoi(args[1].c_str()), 1, 40) : 1;
+                                for (int i = 0; i < times; ++i)
+                                {
+                                    if (const RayHit hit = m_app->GetPhysics().RayCastStatic(m_renderEye, way, 30.0f))
+                                    {
+                                        Bleed(hit.position - way * 0.5f, way, -way);
+                                    }
+                                }
+                            });
     console.RegisterCommand("testmap", "Go to the testing area: everybody in the game",
                             [this](const std::vector<std::string>&) { GoToMap(MapChoice::TestMap); });
     console.RegisterCommand("ship", "Go aboard the ship: everybody in the game",
@@ -1017,7 +1041,8 @@ void PredationGame::RegisterCommands()
                                 m_editor.Camera().position = m_camera.position;
                                 m_lookYaw = -round;
                                 m_lookPitch = -up;
-                                PRED_LOG_INFO(Gameplay, "Station {}: {}, {} pieces, {:.0f} by {:.0f} by {:.0f} m", seed, StationPlan::FormName(plan.form), plan.pieces.size(),
+                                PRED_LOG_INFO(Gameplay, "Station {}: {}, its hangar's mouth at {:.0f} {:.0f} {:.0f}, {} pieces, {:.0f} by {:.0f} by {:.0f} m", seed, StationPlan::FormName(plan.form),
+                                              where.position.x + plan.dock.x, where.position.y + plan.dock.y, where.position.z + plan.dock.z, plan.pieces.size(),
                                               plan.hi.x - plan.lo.x, plan.hi.y - plan.lo.y, plan.hi.z - plan.lo.z);
                             });
 
@@ -1512,6 +1537,44 @@ void PredationGame::RegisterCommands()
                                 m_app->GetSceneRenderer().TrianglesByName(true);
                             });
 
+    console.RegisterCommand("scene_look", "Name what is in the middle of the picture, the nearest first, by its box: scene_look [how far, metres]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const float far = args.size() > 1 ? std::strtof(args[1].c_str(), nullptr) : 60.0f;
+                                const glm::vec3 way = -glm::transpose(glm::mat3(m_app->GetRenderer().ViewMatrix()))[2];
+                                std::vector<std::pair<float, std::string>> found;
+                                m_scene.ForEachMeshRenderer(
+                                    [&](Entity entity, const Transform& transform, const MeshRenderer& renderer)
+                                    {
+                                        const Mesh* mesh = m_app->GetMeshes().Get(renderer.mesh);
+                                        if (mesh == nullptr || !mesh->bounds.IsValid())
+                                        {
+                                            return;
+                                        }
+                                        const glm::quat turn = glm::inverse(transform.rotation);
+                                        const glm::vec3 from = turn * (m_renderEye - transform.position);
+                                        const glm::vec3 along = turn * way;
+                                        const glm::vec3 a = (mesh->bounds.min * transform.scale - from) / (along + glm::vec3(1.0e-7f));
+                                        const glm::vec3 b = (mesh->bounds.max * transform.scale - from) / (along + glm::vec3(1.0e-7f));
+                                        const glm::vec3 lo = glm::min(a, b);
+                                        const glm::vec3 hi = glm::max(a, b);
+                                        const float in = std::max({lo.x, lo.y, lo.z});
+                                        const float out = std::min({hi.x, hi.y, hi.z});
+                                        if (in > 0.0f && in < out && in < far)
+                                        {
+                                            const glm::vec3 size = (mesh->bounds.max - mesh->bounds.min) * transform.scale;
+                                            char line[260];
+                                            std::snprintf(line, sizeof(line), "%6.2f m  %s  %.2f x %.2f x %.2f  at %.2f %.2f %.2f", in, m_scene.Name(entity).c_str(), size.x, size.y, size.z,
+                                                          transform.position.x, transform.position.y, transform.position.z);
+                                            found.emplace_back(in, line);
+                                        }
+                                    });
+                                std::sort(found.begin(), found.end());
+                                for (size_t i = 0; i < found.size() && i < 14; ++i)
+                                {
+                                    m_app->GetConsole().Print(found[i].second);
+                                }
+                            });
     console.RegisterCommand("scene_hide", "Leave out everything drawn whose name starts so, to see what it costs: scene_hide <start of a name> [0 to show it again]",
                             [this](const std::vector<std::string>& args)
                             {
@@ -1745,7 +1808,16 @@ void PredationGame::RegisterNetCommands()
             m_app->GetConsole().Print("Joining " + address + ":" + std::to_string(port));
         });
 
-    console.RegisterCommand("title", "Leave the game for the title screen, as the pause menu's quit does", [this](const std::vector<std::string>&) { ReturnToTitle(); });
+    console.RegisterCommand("title", "Leave the game for the title screen, as the pause menu's quit does, or open its credits: title [credits]",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                if (args.size() >= 2 && args[1] == "credits")
+                                {
+                                    m_titlePage = TitlePage::Credits;
+                                    return;
+                                }
+                                ReturnToTitle();
+                            });
     console.RegisterCommand("net_leave", "Leave the session, or stop hosting",
                             [this](const std::vector<std::string>&)
                             {

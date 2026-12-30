@@ -71,7 +71,7 @@ public:
             }
             const std::string meshName = m_prefix + batch.name + "_batch#" + std::to_string(m_boxCount++);
             const MeshHandle mesh = Uploaded(m_meshes.Upload(batch.mesh, meshName, batch.material.cutout));
-            const Entity entity = m_scene.CreateMeshEntity(batch.name, Transform{}, mesh, batch.material);
+            const Entity entity = m_scene.CreateMeshEntity(batch.name, Placed(Transform{}), mesh, batch.material);
             Keep(entity);
             if (MeshRenderer* renderer = m_scene.GetMeshRenderer(entity))
             {
@@ -106,6 +106,7 @@ public:
     {
         m_about = about;
         m_turn = turn;
+        m_leans = std::abs(turn.w) < 0.99999f;
     }
     // And has these holes torn in it, in the frame it is added in
     void SetTears(std::vector<HullTear> tears) { m_tears = std::move(tears); }
@@ -155,7 +156,7 @@ public:
                 Keep(m_physics->CreateBox(size * 0.5f, placed, BodyMotion::Static), material);
             }
             Blacken(box, transform);
-            AddToBatch(name, box, placed.Matrix(), placed.position, material);
+            AddToBatch(name, box, transform.Matrix(), placed.position, Laid(material));
             return;
         }
         const int across = std::max(1, static_cast<int>(std::ceil(size.x / tile)));
@@ -222,13 +223,13 @@ public:
                 high = glm::max(high, vertex.position);
             }
             const glm::vec3 middle = data.vertices.empty() ? transform.position : glm::vec3(transform.Matrix() * glm::vec4((low + high) * 0.5f, 1.0f));
-            AddToBatch(name, data, transform.Matrix(), middle, material);
+            AddToBatch(name, data, wanted.Matrix(), middle, Laid(material));
         }
         else
         {
             // Numbered like the boxes above, and for the same reason
             const MeshHandle mesh = Uploaded(m_meshes.Upload(data, m_prefix + name + "#" + std::to_string(m_boxCount++)));
-            Keep(m_scene.CreateMeshEntity(name, transform, mesh, material));
+            Keep(m_scene.CreateMeshEntity(name, transform, mesh, Laid(material)));
         }
         if (collide && m_physics != nullptr)
         {
@@ -298,6 +299,12 @@ public:
     }
 
 private:
+    // Its surface goes with it where it leans
+    Material Laid(Material material) const
+    {
+        material.surfaceOnThing = material.surfaceOnThing || (m_leans && !material.surfaceNatural);
+        return material;
+    }
     Transform Placed(Transform transform) const
     {
         transform.position = m_about + m_turn * (transform.position - m_about);
@@ -582,6 +589,7 @@ private:
     float m_outdoorDistance = 0.0f;
     glm::vec3 m_about{0.0f};
     glm::quat m_turn{1.0f, 0.0f, 0.0f, 0.0f};
+    bool m_leans = false;
     std::vector<HullTear> m_tears;
     std::vector<glm::vec4> m_soot;
     std::vector<Batch> m_batches;

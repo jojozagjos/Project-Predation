@@ -234,9 +234,6 @@ bool PredationGame::OnInit(Application& app)
             m_soundKeys[SoundKey(name)] = name;
         }
         m_sounds.gunshot = Sounds("Weapons/shot");
-        m_sounds.dryFire = Sounds("Weapons/dry_fire");
-        m_sounds.reloadOut = Sounds("Weapons/mag_out");
-        m_sounds.reloadIn = Sounds("Weapons/mag_in");
         m_sounds.step = Sounds("Player/step");
         m_sounds.land = Sounds("Player/land");
         m_sounds.door = Sounds("World/door");
@@ -857,6 +854,8 @@ void PredationGame::BuildModelYard()
 void PredationGame::GoToMap(MapChoice map)
 {
     FinishSite();
+    m_soiled.clear();
+    m_settled.clear();
     float yaw = 0.0f;
     std::string arrived;
     switch (map)
@@ -959,6 +958,8 @@ void PredationGame::GoToMap(MapChoice map)
     m_player.State().yaw = m_lookYaw;
     if (m_sessionMode == SessionMode::Host)
     {
+        // Where they are first, then who stands where in it and what is seen of getting there
+        SendShipState();
         for (const RemotePlayerView& remote : m_host.Remotes())
         {
             // At the site, each in their own place in the shuttle
@@ -1314,6 +1315,7 @@ void PredationGame::UpdateMantleStow()
 void PredationGame::RespawnLocalPlayer(const glm::vec3& position)
 {
     m_player.Respawn(position);
+    CleanPerson(LocalPlayerId());
     // Standing, whatever you were doing when you died
     m_crouchToggleState = false;
     m_proneToggleState = false;
@@ -2057,12 +2059,12 @@ void PredationGame::SettleDrive(int pickup, const glm::vec3& at)
     {
         return;
     }
-    const glm::vec3 out{-std::sin(m_missionPlan.terminalYaw), 0.0f, -std::cos(m_missionPlan.terminalYaw)};
+    const glm::vec3 out = m_missionPlan.lean * glm::vec3(-std::sin(m_missionPlan.terminalYaw), 0.0f, -std::cos(m_missionPlan.terminalYaw));
     const glm::vec3 inside = m_missionPlan.driveAt + out * (MissionSpec::kDriveIn - MissionSpec::kDriveOut);
     const bool already = glm::distance(at, m_missionPlan.driveAt) < 0.02f;
     if (already || glm::distance(at, inside) < 0.02f)
     {
-        m_world.SlideOut(pickup, m_app->GetPhysics(), inside, m_missionPlan.driveAt, glm::angleAxis(m_missionPlan.terminalYaw, glm::vec3(0.0f, 1.0f, 0.0f)), already);
+        m_world.SlideOut(pickup, m_app->GetPhysics(), inside, m_missionPlan.driveAt, m_missionPlan.lean * glm::angleAxis(m_missionPlan.terminalYaw, glm::vec3(0.0f, 1.0f, 0.0f)), already);
     }
 }
 
@@ -2345,7 +2347,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
     if (weaponInput.trigger && !m_dryTriggerWas && EquippedWeapon() != nullptr && m_weapon.rounds <= 0 &&
         m_weapon.reserve <= 0 && !m_weapon.IsReloading())
     {
-        PlayNamed("Weapons/dry_fire", MuzzlePosition(), 0.6f, 1.0f, false);
+        PlayNamed("Weapons/" + EquippedWeapon()->key + "_dry_fire", MuzzlePosition(), 0.6f, 1.0f, false);
     }
     m_dryTriggerWas = weaponInput.trigger;
 
@@ -2553,9 +2555,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
     if (m_arriveBeside && m_siteToBuild == 0 && !m_siteWork.Running() && m_facility.Built() && IsAuthority() && m_screen == Screen::Playing && !m_cine.Active())
     {
         m_arriveBeside = false;
-        if (m_map == MapChoice::Ship && m_facility.Plan().InSpace() && m_shipOrbiting == m_facility.Seed() && !m_campaign.travel.underway && HasCinematic("ship_arrive_hull"))
+        if (m_map == MapChoice::Ship && m_facility.Plan().InSpace() && m_shipOrbiting == m_facility.Seed() && !m_campaign.travel.underway)
         {
-            PlayCinematic("ship_arrive_hull", 0.0f, true);
+            if (const char* film = m_facility.Plan().hull.ship != nullptr ? "ship_arrive_drifter" : "ship_arrive_hull"; HasCinematic(film))
+            {
+                PlayCinematic(film, 0.0f, true);
+            }
         }
     }
     // Down onto a hub's field once the ship is over it and it is made
@@ -3353,6 +3358,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
             {
                 // Wet soon and snowed on slowly as it has been out longer
                 shuttle.SetWeathering(m_scene, std::min(m_shuttleOut * kSnowing, 0.99f));
+                // Its ramp and what is in its drone lockers only once they are open to it
+                const ShuttleDoors& doors = m_shuttleDoors[1];
+                m_rampOut = doors.at >= Shuttle::kRampShut ? 0.0f : m_rampOut + (doors.at <= 0.0f ? deltaSeconds : 0.0f);
+                shuttle.SetWeatheringOf(m_scene, "fx_ramp_hinge", std::min(m_rampOut / 160.0f, 0.99f));
+                shuttle.SetWeatheringOf(m_scene, "dock_", 0.0f);
                 if (deltaSeconds > 1.0e-4f)
                 {
                     const CinePose& now = shuttle.Shown();
@@ -3390,6 +3400,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 surface.shelterWet = surface.shelterSnow = 0.0f;
             }
             m_stormNow = falling ? look.weatherAmount : 0.0f;
+            UpdateBlownIn(deltaSeconds, glm::vec3(std::cos(windAngle), 0.0f, std::sin(windAngle)) * windSpeed, kind, m_stormNow, anew);
             UpdateSettling(deltaSeconds);
             UpdateLightning(deltaSeconds, falling ? (kind == Weather::Kind::Rain   ? glm::smoothstep(0.75f, 0.95f, look.weatherAmount)
                                                      : kind == Weather::Kind::Ash ? 0.6f * glm::smoothstep(0.85f, 1.0f, look.weatherAmount)
@@ -3468,7 +3479,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     {
         // Orbits the torso along the look direction, or the drone driven
         const bool drone = m_supportDrone.Active();
-        const glm::vec3 focus = drone ? m_supportDrone.Position() + glm::vec3(0.0f, 0.38f, 0.0f) : (m_body.GetPose().GlobalPosition(m_body.Rig().head) +
+        const glm::vec3 focus = drone ? m_supportDrone.ShownPosition() + glm::vec3(0.0f, 0.38f, 0.0f) : (m_body.GetPose().GlobalPosition(m_body.Rig().head) +
                                  m_body.GetPose().GlobalPosition(m_body.Rig().pelvis)) *
                                 0.5f +
                                 (m_mySeat >= 0 || m_standBlend < 1.0f ? glm::vec3(0.0f) : m_player.View().renderPosition - m_bodyPosedAt);
@@ -3592,6 +3603,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 const glm::vec3 jolt = Shaking(static_cast<float>(m_time), 26.0f) * (m_tremor * m_tremor) * lifted;
                 shaken.eyePosition += jolt * 0.06f * shake;
                 shaken.pitch += glm::radians(jolt.x * 0.8f) * shake;
+            }
+            if (m_shipPush > 0.02f && m_map == MapChoice::Ship && ShipMap::Aboard(shaken.eyePosition))
+            {
+                // Under way, the drive through the deck
+                shaken.eyePosition += Shaking(static_cast<float>(m_time), 21.0f) * (0.0016f * m_shipPush * shake);
             }
             const float bob = std::clamp(cv_headBob.Get(), 0.0f, 1.0f);
             shaken.eyePosition.y -= shaken.bobOffset * (1.0f - bob) + shaken.landingDip * (1.0f - shake);
@@ -3827,6 +3843,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     environment.skyAbove = 1.0f;
     environment.sunDisc = 0.0047f;
     environment.eclipse = 0.0f;
+    environment.sunHider = glm::vec4(0.0f);
     environment.airHaze = 0.03f;
     environment.cloudCover = 0.0f;
     environment.deckCover = 0.0f;
@@ -3877,6 +3894,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         const bool hull = atSite && m_facility.Plan().InSpace();
         const bool inShip = hull || (!atSite && (title || inSpace || m_ship.Contains(m_renderEye)));
         m_facility.ShowHull(m_scene, m_renderEye);
+        ShowStation(m_lastFrameSeconds);
         m_ship.ShowFor(m_scene, m_renderEye, title);
         m_ship.LightBayDoors(m_scene, m_levelLights);
         environment.stars = 0.0f;
@@ -3903,9 +3921,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
             environment.nebulaSeed = static_cast<float>((h >> 20) & 0x3FFu) * 0.37f;
             const StarSystem* system = m_campaignOpen ? CurrentSystem() : nullptr;
             const uint64_t seed = system != nullptr ? system->seed : which;
-            const SkySight sight = m_sightTest >= 0                                                 ? SkySight::Make(static_cast<SkySight::Kind>(m_sightTest), seed)
-                                   : system != nullptr && m_campaign.system != m_universe.Home().Packed() ? SkySight::Of(seed)
-                                                                                                 : SkySight{};
+            const SkySight sight = SightOf(which, seed);
             environment.sight = glm::vec4(sight.towards, sight.size);
             environment.sightLook = {static_cast<float>(sight.kind), sight.turn, static_cast<float>(std::fmod(m_campaign.clock, 7200.0)), sight.own};
         }
@@ -4028,6 +4044,11 @@ void PredationGame::OnUpdate(double dt, double alpha)
                 // All of it gone into that colour before its edge, SiteTerrain::kFar out
                 environment.fogStart = 6500.0f;
                 environment.fogEnd = 10500.0f;
+            }
+            // The ship going up from a pad or down to one
+            if (m_cine.Active() && !atSite && (m_cine.Playing().name == "ship_takeoff" || m_cine.Playing().name == "ship_land"))
+            {
+                environment.skyAbove = std::exp(-std::max(m_renderEye.y, 0.0f) / 7000.0f);
             }
             // The weather thickens it far more
             const SiteMap::Look& look = groundMap.GetLook();
@@ -4246,13 +4267,10 @@ void PredationGame::OnUpdate(double dt, double alpha)
             const float fog = sampler.FogScale(m_cine.Time());
             environment.fogStart *= fog;
             environment.fogEnd *= fog;
-            if (atSite)
-            {
-                const float light = sampler.AmbientScale(m_cine.Time());
-                environment.ambientSky *= light;
-                environment.ambientGround *= light;
-                environment.sunIntensity *= light;
-            }
+            const float light = sampler.AmbientScale(m_cine.Time());
+            environment.ambientSky *= light;
+            environment.ambientGround *= light;
+            environment.sunIntensity *= atSite ? light : 1.0f;
         }
         // The fog as asked for, last, over everything above
         if (atSite)
@@ -4753,7 +4771,9 @@ void PredationGame::OnUpdate(double dt, double alpha)
                     }
                 }
                 PunctualLight torch;
-                const float out = std::max(cv_torchReach.Get(), 1.15f);
+                // Out of the helmet's lamp, clear of the helmet
+                from = avatar->body.LampPoint(m_scene).value_or(from);
+                constexpr float out = 0.12f;
                 const RayHit wall = m_app->GetPhysics().RayCastStatic(from, forward, out + 0.3f);
                 torch.position = from + forward * (wall ? std::max(wall.distance - 0.3f, 0.05f) : out);
                 torch.direction = forward;
@@ -5100,7 +5120,7 @@ void PredationGame::UpdateFallenMagazines(float dt)
         if (!fallen.landed && fallen.speed > 1.2f && speed < fallen.speed * 0.8f)
         {
             fallen.landed = true;
-            PlayNamed("Weapons/mag_out", at.position, 0.5f, 0.78f, true);
+            PlayNamed("Weapons/carbine_mag_out", at.position, 0.5f, 0.83f, true);
         }
         fallen.speed = speed;
     }
@@ -5151,6 +5171,17 @@ void PredationGame::OnRender()
 
     // A new frame for the planets
     m_planets.NewFrame();
+    // The world the crew is at, left or is going to always ready, whatever the map shows
+    if (const StarSystem* system = m_campaignOpen && m_screen == Screen::Playing ? CurrentSystem() : nullptr)
+    {
+        for (const int at : {m_campaign.body, m_campaign.travel.from, m_campaign.travel.target})
+        {
+            if (const Body* body = system->Find(at); body != nullptr && body->kind != BodyKind::Station)
+            {
+                m_planets.Keep(LookNow(*body));
+            }
+        }
+    }
     // The system map into its own target, before the UI that shows it
     RenderSystemMap();
     RenderPlanetShot();
@@ -5162,6 +5193,7 @@ void PredationGame::OnRender()
     }
 
     const glm::vec3 viewPosition = m_renderEye;
+    SetShutRoom();
     // The title is its world and nothing else, wherever was left for it
     app.GetSceneRenderer().SetOnlyNear(ShipSpec::kStage, m_screen == Screen::Title ? ShipSpec::kStageReach : 0.0f);
     // Depth from the sun and depth from overhead, both fitted around the eye
@@ -5184,92 +5216,7 @@ void PredationGame::OnRender()
             }
         }
     }
-    app.GetSceneRenderer().SetBehindGlass(app.GetPostProcess().Solid());
-    app.GetSceneRenderer().SetShadowsMoving(filmed);
-    app.GetSceneRenderer().SetShadowMovers(m_outpostLife.Flying());
-    app.GetSceneRenderer().SetShadowAnchor(shadowAnchor);
-    app.GetSceneRenderer().RenderShadows(Renderer::kViewSunShadow, Renderer::kViewSunNearShadow, Renderer::kViewSunFarShadow, Renderer::kViewSkyShadow,
-                                         Renderer::kViewSpotShadow, m_scene, app.GetMeshes(),
-                                         viewPosition);
-
-    app.GetSkyRenderer().SetBrightness(cv_skyBrightness.Get());
-    // The air far off the very colour the sky is over the horizon
-    if (Environment& air = m_scene.GetEnvironment(); air.farHaze.w > 0.0f)
-    {
-        air.farHaze = glm::vec4(app.GetSkyRenderer().Horizon(air), air.farHaze.w);
-    }
-    const float inFront =
-        glm::dot(viewPosition, glm::vec3(TestMapSpec::kMirrorPlane)) + TestMapSpec::kMirrorPlane.w;
-    glm::vec4 siteMirror{0.0f};
-    const auto mirrors = m_map == MapChoice::Ship ? m_outpostInteriors.Mirrors() : m_facility.Mirrors();
-    if (cv_reflections.Get() && !mirrors.empty() && m_screen == Screen::Playing)
-    {
-        const glm::vec3 forward = -glm::vec3(glm::inverse(app.GetRenderer().ViewMatrix())[2]);
-        const float reach = std::min(cv_reflectionDistance.Get(), 26.0f);
-        float best = 1.0e9f;
-        for (const auto& [centre, axis] : mirrors)
-        {
-            const glm::vec3 toEye = viewPosition - centre;
-            const float distance = glm::length(toEye);
-            const glm::vec3 out = glm::dot(axis, toEye) >= 0.0f ? axis : -axis;
-            const float facing = distance > 1e-3f ? glm::dot(forward, -toEye / distance) : 1.0f;
-            if (distance >= reach || glm::dot(out, toEye) < 0.07f * distance || facing < 0.45f)
-            {
-                continue;
-            }
-            const float score = distance * (2.0f - facing);
-            if (score >= best)
-            {
-                continue;
-            }
-            // Not one behind a wall
-            const glm::vec3 across = glm::normalize(glm::cross(out, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-6f));
-            bool seen = distance < 0.6f;
-            for (int ray = 0; ray < 9 && !seen; ++ray)
-            {
-                const glm::vec3 at = centre + out * 0.06f + across * (static_cast<float>(ray % 3 - 1) * 0.4f) + glm::vec3(0.0f, static_cast<float>(ray / 3 - 1) * 0.35f, 0.0f);
-                const float far = glm::distance(at, viewPosition);
-                seen = !m_app->GetPhysics().RayCastStatic(viewPosition, (at - viewPosition) / std::max(far, 1e-4f), far);
-            }
-            if (!seen)
-            {
-                continue;
-            }
-            best = score;
-            // Across its face, a few millimetres out from its middle
-            siteMirror = glm::vec4(out, -glm::dot(out, centre + out * 0.003f));
-        }
-    }
-    if (cv_reflections.Get() && m_map == MapChoice::TestMap && inFront > 0.05f && inFront < cv_reflectionDistance.Get())
-    {
-        app.GetSceneRenderer().RenderReflection(
-            Renderer::kViewReflectionSky, Renderer::kViewReflection, m_scene, app.GetMeshes(),
-            TestMapSpec::kMirrorPlane, app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(),
-            viewPosition);
-    }
-    else if (glm::length(glm::vec3(siteMirror)) > 0.5f)
-    {
-        app.GetSceneRenderer().RenderReflection(Renderer::kViewReflectionSky, Renderer::kViewReflection, m_scene, app.GetMeshes(), siteMirror,
-                                                app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), viewPosition, 30.0f);
-    }
-    else
-    {
-        // Explicitly, rather than by leaving it alone
-        app.GetSceneRenderer().NoReflection();
-    }
-    // The sky behind the world, where none of it is, and the bodies in it
-    app.GetSkyRenderer().Draw(Renderer::kViewSky, m_scene.GetEnvironment(), app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), true);
-    if (!m_scene.GetEnvironment().fogBehind)
-    {
-        DrawSpaceBodies();
-        DrawSiteGlobe();
-    }
-    app.GetSceneRenderer().SetCullFrustum(app.GetRenderer().ProjectionMatrix() * app.GetRenderer().ViewMatrix());
-    if (m_skyInShip)
-    {
-        app.GetSceneRenderer().SetDrawRegion(m_renderEye, 1200.0f);
-    }
-    // Each place drawn only to an eye near it
+    // Each place drawn only to an eye near it, its shadows as well
     {
         std::vector<std::pair<glm::vec3, glm::vec3>> hidden;
         const auto far = [&](glm::vec3 low, glm::vec3 high, float reach)
@@ -5319,6 +5266,119 @@ void PredationGame::OnRender()
             app.GetSceneRenderer().ShowRooms();
         }
         app.GetSceneRenderer().SetHiddenRegions(std::move(hidden));
+    }
+    app.GetSceneRenderer().SetBehindGlass(app.GetPostProcess().Solid());
+    app.GetSceneRenderer().SetShadowsMoving(filmed);
+    // Whatever has moved since the last frame
+    std::vector<glm::vec4> movers = m_outpostLife.Flying();
+    size_t kept = 0;
+    const auto moving = [&](bool there, const glm::vec3& at, float reach)
+    {
+        m_shadowWas.resize(std::max(m_shadowWas.size(), kept + 1), at);
+        glm::vec3& was = m_shadowWas[kept++];
+        if (there && glm::distance(was, at) > 0.002f)
+        {
+            movers.push_back(glm::vec4(at, reach));
+        }
+        was = at;
+    };
+    for (const VehicleProp* craft : {&m_ship.StageHull(), &m_ship.Shuttle(), &m_facility.Shuttle()})
+    {
+        moving(craft->Built(), craft->Shown().position, craft == &m_ship.StageHull() ? 30.0f : 9.0f);
+    }
+    moving(m_supportDrone.Active(), m_supportDrone.Position(), 1.0f);
+    for (const auto& [owner, drone] : m_remoteDrones)
+    {
+        moving(drone.Active(), drone.Position(), 1.0f);
+    }
+    app.GetSceneRenderer().SetShadowMovers(movers);
+    app.GetSceneRenderer().SetShadowAnchor(shadowAnchor);
+    app.GetSceneRenderer().RenderShadows(Renderer::kViewSunShadow, Renderer::kViewSunNearShadow, Renderer::kViewSunFarShadow, Renderer::kViewSkyShadow,
+                                         Renderer::kViewSpotShadow, m_scene, app.GetMeshes(),
+                                         viewPosition);
+
+    app.GetSkyRenderer().SetBrightness(cv_skyBrightness.Get());
+    // The air far off the very colour the sky is over the horizon
+    if (Environment& air = m_scene.GetEnvironment(); air.farHaze.w > 0.0f)
+    {
+        air.farHaze = glm::vec4(app.GetSkyRenderer().Horizon(air), air.farHaze.w);
+    }
+    // Whichever side of the testing area's mirrors the eye is
+    glm::vec4 testMirror = TestMapSpec::kMirrorPlane;
+    float inFront = glm::dot(viewPosition, glm::vec3(testMirror)) + testMirror.w;
+    if (inFront < -TestMapSpec::kMirrorThickness)
+    {
+        testMirror = glm::vec4(-glm::vec3(testMirror), -testMirror.w - TestMapSpec::kMirrorThickness);
+        inFront = -inFront - TestMapSpec::kMirrorThickness;
+    }
+    glm::vec4 siteMirror{0.0f};
+    const auto mirrors = m_map == MapChoice::Ship ? m_outpostInteriors.Mirrors() : m_facility.Mirrors();
+    if (cv_reflections.Get() && !mirrors.empty() && m_screen == Screen::Playing)
+    {
+        const glm::vec3 forward = -glm::vec3(glm::inverse(app.GetRenderer().ViewMatrix())[2]);
+        const float reach = std::min(cv_reflectionDistance.Get(), 26.0f);
+        float best = 1.0e9f;
+        for (const auto& [centre, axis] : mirrors)
+        {
+            const glm::vec3 toEye = viewPosition - centre;
+            const float distance = glm::length(toEye);
+            const glm::vec3 out = glm::dot(axis, toEye) >= 0.0f ? axis : -axis;
+            const float facing = distance > 1e-3f ? glm::dot(forward, -toEye / distance) : 1.0f;
+            if (distance >= reach || glm::dot(out, toEye) < 0.07f * distance || facing < 0.45f)
+            {
+                continue;
+            }
+            const float score = distance * (2.0f - facing);
+            if (score >= best)
+            {
+                continue;
+            }
+            // Not one behind a wall
+            const glm::vec3 across = glm::normalize(glm::cross(out, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1e-6f));
+            bool seen = distance < 0.6f;
+            for (int ray = 0; ray < 9 && !seen; ++ray)
+            {
+                const glm::vec3 at = centre + out * 0.06f + across * (static_cast<float>(ray % 3 - 1) * 0.4f) + glm::vec3(0.0f, static_cast<float>(ray / 3 - 1) * 0.35f, 0.0f);
+                const float far = glm::distance(at, viewPosition);
+                seen = !m_app->GetPhysics().RayCastStatic(viewPosition, (at - viewPosition) / std::max(far, 1e-4f), far);
+            }
+            if (!seen)
+            {
+                continue;
+            }
+            best = score;
+            // Across its face, a few millimetres out from its middle
+            siteMirror = glm::vec4(out, -glm::dot(out, centre + out * 0.003f));
+        }
+    }
+    if (cv_reflections.Get() && m_map == MapChoice::TestMap && inFront > 0.05f && inFront < cv_reflectionDistance.Get())
+    {
+        app.GetSceneRenderer().RenderReflection(
+            Renderer::kViewReflectionSky, Renderer::kViewReflection, m_scene, app.GetMeshes(),
+            testMirror, app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(),
+            viewPosition);
+    }
+    else if (glm::length(glm::vec3(siteMirror)) > 0.5f)
+    {
+        app.GetSceneRenderer().RenderReflection(Renderer::kViewReflectionSky, Renderer::kViewReflection, m_scene, app.GetMeshes(), siteMirror,
+                                                app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), viewPosition, 30.0f);
+    }
+    else
+    {
+        // Explicitly, rather than by leaving it alone
+        app.GetSceneRenderer().NoReflection();
+    }
+    // The sky behind the world, where none of it is, and the bodies in it
+    app.GetSkyRenderer().Draw(Renderer::kViewSky, m_scene.GetEnvironment(), app.GetRenderer().ViewMatrix(), app.GetRenderer().ProjectionMatrix(), true);
+    if (!m_scene.GetEnvironment().fogBehind)
+    {
+        DrawSpaceBodies();
+        DrawSiteGlobe();
+    }
+    app.GetSceneRenderer().SetCullFrustum(app.GetRenderer().ProjectionMatrix() * app.GetRenderer().ViewMatrix());
+    if (m_skyInShip)
+    {
+        app.GetSceneRenderer().SetDrawRegion(m_renderEye, 1200.0f);
     }
     app.GetSceneRenderer().SetOutOfDoors((m_facility.Built() && m_facility.Contains(m_renderEye)) ? !m_facility.Indoors(m_renderEye) : GlassAtOutpost() && !m_outpostInteriors.Indoors(m_renderEye));
     glm::vec2 ownLow{-1.0e9f};

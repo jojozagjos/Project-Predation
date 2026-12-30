@@ -736,6 +736,17 @@ void VehicleProp::SetSkyShade(Scene& scene, const glm::vec3& about, float width)
     }
 }
 
+void VehicleProp::SetNeverHidden(Scene& scene)
+{
+    for (const Entity entity : m_parts)
+    {
+        if (MeshRenderer* renderer = scene.GetMeshRenderer(entity))
+        {
+            renderer->ignoresHiddenRegions = true;
+        }
+    }
+}
+
 Entity VehicleProp::Part(const std::string& name) const
 {
     if (m_model == nullptr || m_merged)
@@ -832,6 +843,19 @@ void VehicleProp::SetWeathering(Scene& scene, float weathering)
     for (const Entity part : m_parts)
     {
         if (MeshRenderer* renderer = scene.GetMeshRenderer(part))
+        {
+            renderer->material.weathering = weathering;
+        }
+    }
+}
+
+void VehicleProp::SetWeatheringOf(Scene& scene, const std::string& name, float weathering)
+{
+    for (size_t i = 0; m_model != nullptr && i < m_parts.size() && i < m_model->parts.size(); ++i)
+    {
+        const ModelPart& part = m_model->parts[i];
+        MeshRenderer* renderer = part.parent == name || part.name.starts_with(name) ? scene.GetMeshRenderer(m_parts[i]) : nullptr;
+        if (renderer != nullptr)
         {
             renderer->material.weathering = weathering;
         }

@@ -141,6 +141,7 @@ private:
     Debug m_debug;
     bool m_attached = false;
     bool m_letGo = false; // by what held it, and not down yet
+    float m_kickedFor = 0.0f; // since pushing off, afloat
     float m_letGoFor = 0.0f;
     // Just out of the water
     bool m_standFromWater = false;

@@ -1047,7 +1047,8 @@ TEST_CASE("A site's ground is level where people built, the world's own shape el
                             ++near;
                         }
                     }
-                    CHECK(blocked * 2 > ways);
+                    // Round a crash the valleys are the land's own, and nobody cut them
+                    CHECK(blocked * 2 >= ways + (SitePlan::KindOf(plan.seed) == SitePlan::SiteKind::Wreck ? 0 : 1));
                     CHECK(blocked < ways);
                     CHECK(openNear * 10 > near * 8);
                 }
@@ -3601,7 +3602,8 @@ TEST_CASE("Every valley cut into the cliffs has something at its end", "[site][t
                 CHECK(terrain.PastRoam(valley.end.x, valley.end.y) < -15.0f);
             }
         }
-        CHECK(built >= 1);
+        // Nobody ever built anything where something came down
+        CHECK((built == 0) == (SitePlan::KindOf(plan.seed) == SitePlan::SiteKind::Wreck));
         CHECK(std::count_if(plan.yards.begin(), plan.yards.end(), [](const SitePlan::Yard& yard) { return yard.valley; }) == built);
         plan.ClearValleys();
         CHECK(std::none_of(plan.yards.begin(), plan.yards.end(), [](const SitePlan::Yard& yard) { return yard.valley; }));

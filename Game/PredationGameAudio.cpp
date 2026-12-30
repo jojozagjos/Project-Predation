@@ -406,6 +406,8 @@ void PredationGame::UpdateSounds(float dt)
 
     UpdateAmbience(dt);
     UpdateEngineSounds(dt);
+    UpdateWildlifeSounds(dt);
+    UpdateMachineSound(dt);
     UpdateTension(dt);
     UpdateMusic(dt);
     if (m_screen != Screen::Playing)

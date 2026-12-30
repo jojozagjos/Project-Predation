@@ -138,7 +138,7 @@ public:
         float used = 0.0f;       // of the magazine that is open
         float lidAngle = 0.0f;
         float lidTarget = 0.0f;
-        float yaw = 0.0f;
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
         BodyHandle body;
     };
 
@@ -201,6 +201,8 @@ public:
         float yaw = 0.0f; // which way it faces out
         // An ammunition crate that is the ship's armoury's, and not a few magazines found
         bool armoury = false;
+        // On a deck that is not level
+        glm::quat lean{1.0f, 0.0f, 0.0f, 0.0f};
     };
     struct PlacedItem
     {
@@ -271,10 +273,10 @@ private:
                 const glm::vec3& hinge, float closedYaw, float openYaw, const glm::vec3& panelSize,
                 const std::string& name, bool registerInteractable, const std::string& model = "door_room", const MeshData* shape = nullptr);
     int AddLocker(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions,
-                  const glm::vec3& position, float yaw);
+                  const glm::vec3& position, float yaw, const glm::quat& lean = glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
     static void ShowAmmoLeft(Scene& scene, const AmmoCrate& crate);
     int AddAmmoCrate(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, InteractionSystem& interactions, const glm::vec3& position,
-                     float yaw, int loads = -1);
+                     float yaw, int loads = -1, const glm::quat& lean = glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
     // Removes a pickup from the world, whether it was taken or fell out of the level
     void Despawn(Pickup& pickup, Scene& scene, PhysicsWorld& physics, InteractionSystem& interactions);
 
