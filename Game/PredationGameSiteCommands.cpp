@@ -418,6 +418,17 @@ void PredationGame::RegisterSiteCommands()
                                 }
                                 m_app->GetConsole().PrintError("No open ground that leans that much here.");
                             });
+    console.RegisterCommand("planet_weather", "See every world under one weather from space and in the navigation: planet_weather <clear|snow|heavy_snow|blizzard|fog|rain|storm|dust|sandstorm|ash|ash_storm|off>",
+                            [this](const std::vector<std::string>& args)
+                            {
+                                const std::string wanted = args.size() >= 2 ? args[1] : std::string("off");
+                                if (wanted != "off" && m_universeData.Weather(wanted) == nullptr)
+                                {
+                                    m_app->GetConsole().PrintError("No weather called " + wanted + ".");
+                                    return;
+                                }
+                                m_debugPlanetWeather = wanted == "off" ? std::string() : wanted;
+                            });
     console.RegisterCommand("sky_companion", "See a second sun in the sky here, as a binary system has one: sky_companion <close|far|none>",
                             [this](const std::vector<std::string>& args)
                             {

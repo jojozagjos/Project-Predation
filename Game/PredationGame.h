@@ -2799,6 +2799,7 @@ private:
     std::vector<float> m_airlockHeld;
     std::vector<uint8_t> m_airlockOpen; // how each airlock's open door was opened
     int m_debugCompanion = 0; // sky_companion
+    std::string m_debugPlanetWeather; // planet_weather
     float m_debugEclipse = 0.0f; // sky_eclipse
     void PreviewCompanion(Environment& environment, const glm::vec3& first, const glm::vec3& starLight) const;
     void SiteWaterLook(glm::vec3& tint, float& clarity) const;

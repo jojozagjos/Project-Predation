@@ -16,7 +16,6 @@ uniform vec4 u_planetBehind;
 uniform vec4 u_planetBehindFog;
 uniform mat4 u_planetFarTurn;
 uniform vec4 u_planetFar[7];     // the land past a site's rim
-uniform vec4 u_planetTowns[4]; // where people have lights on: which way, and how bright
 uniform vec4 u_planetWeather[16]; // over parts of it: which way and how much, then its colour and how wide, below nothing for a storm
 uniform vec4 u_planetSite;
 uniform vec4 u_planetSiteColor;
@@ -554,18 +553,6 @@ void main()
 		float cloudy = smoothstep(0.35, 0.75, PlanetFbm(n * 40.0 + vec3_splat(u_planetMode.y)) + surface.w * 0.3);
 		colour += vec3(0.7, 0.75, 1.0) * flash * cloudy * smoothstep(0.4, 0.8, surface.w) * (1.0 - lit) * 1.2;
 	}
-	// The lights of where people live
-	float townNight = (1.0 - smoothstep(-0.12, 0.08, facing)) * (1.0 - 0.75 * surface.w) * (1.0 - siteNear);
-	float townGrain = step(0.72, PlanetHash(floor(n * 900.0))) * 0.8;
-	float towns = 0.0;
-	LOOP
-	for (int k = 0; k < 4; ++k)
-	{
-		vec3 off = n - u_planetTowns[k].xyz;
-		float apart = dot(off, off);
-		towns += (exp(-apart * 26000.0) * 1.4 + exp(-apart * 3600.0) * townGrain + 0.08 / (1.0 + apart * 9000.0) * step(apart, 0.004)) * u_planetTowns[k].w;
-	}
-	colour += vec3(1.0, 0.72, 0.4) * towns * townNight;
 	// The sun off open water
 	float mirror = max(dot(reflect(-L, N), V), 0.0);
 	float open = sea * (1.0 - surface.w) * step(0.0, facing);

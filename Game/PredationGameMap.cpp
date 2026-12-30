@@ -99,11 +99,11 @@ PlanetLook PredationGame::LookOf(const Body& body)
     if (!body.gas && body.air >= 0.015f)
     {
         const std::string& w = body.weather;
-        // A sea world under clear skies
-        const float clear = body.oceanAmount > 0.8f && body.clouds < 0.3f ? 0.4f : 1.0f;
+        // Open sea between the clouds of a sea world with clear skies
+        const float open = body.oceanAmount > 0.8f && body.clouds < 0.3f ? 0.7f : 1.0f;
         const auto more = [&](float clouds, float storms) {
-            look.clouds = std::max(look.clouds, clouds * clear);
-            look.storms = std::max(look.storms, storms * clear);
+            look.clouds = std::max(look.clouds, clouds * open);
+            look.storms = std::max(look.storms, storms);
         };
         if (w == "rain")
         {
@@ -139,15 +139,13 @@ PlanetLook PredationGame::LookOf(const Body& body)
 
 PlanetLook PredationGame::LookNow(const Body& body) const
 {
-    PlanetLook look = LookOf(body);
-    size_t towns = 0;
-    for (const LandingRegion& region : body.regions)
+    if (!m_debugPlanetWeather.empty() && body.weather != m_debugPlanetWeather)
     {
-        if (region.kind == "outpost" && region.charted && towns < look.towns.size())
-        {
-            look.towns[towns++] = glm::vec4(AreaOnGlobe(region), 1.0f);
-        }
+        Body shown = body;
+        shown.weather = m_debugPlanetWeather;
+        return LookNow(shown);
     }
+    PlanetLook look = LookOf(body);
     const WeatherDef* weather = m_universeData.Weather(body.weather);
     if (body.gas || body.air <= 0.015f || weather == nullptr || Weather::KindOf(weather->particles) == Weather::Kind::None)
     {

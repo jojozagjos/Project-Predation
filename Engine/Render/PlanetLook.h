@@ -39,9 +39,6 @@ struct PlanetLook
     static constexpr int kMostWeather = 8;
     std::array<Weather, kMostWeather> weather{};
     int weatherCount = 0;
-    // Where people have lights on at night: which way out from its middle, and how bright
-    static constexpr int kMostTowns = 4;
-    std::array<glm::vec4, kMostTowns> towns{};
 
     static PlanetLook Plain(const glm::vec3& color, float air)
     {

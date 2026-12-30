@@ -2147,3 +2147,4 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 2088 | (Your note) A post over the ship's screen | The wall panels leave room for the whole of the screen now, in every ship. |
 | 2089 | (Your note) Slopes in the ships | Gone. Walls and panels go straight up to the ceiling. |
 | 2090 | (Your note) A planet's picture changing | It is drawn one way from the first moment, and never swaps to another as you look. |
+| 2091 | (Your note) Weather from space | Storms, rain and the rest show on every world as they are on its ground, sea worlds with clear skies among them, and their storms have lightning. The outposts' lights are gone from the planets. `planet_weather` shows any weather. |
