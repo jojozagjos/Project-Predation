@@ -1034,7 +1034,7 @@ void PredationGame::UpdateOutpostLife(float dt)
     {
         return;
     }
-    const bool shown = m_map == MapChoice::Ship && (ShipLanded() || GroundCinematic());
+    const bool shown = m_map == MapChoice::Ship && (ShipLanded() || GroundCinematic()) && (!m_portMade || m_portOff == glm::vec3(0.0f));
     m_outpostLife.Update(m_scene, m_app->GetPhysics(), m_campaign.clock + m_outpostLifeShift, m_player.State().position, !shown);
     if (!shown || m_outpostLife.Blasts().empty())
     {

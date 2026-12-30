@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <string_view>
+#include <utility>
 
 namespace pred
 {
@@ -89,6 +90,10 @@ PredationGame::HullState PredationGame::HullNow() const
 
 bool PredationGame::NoAirAt(const glm::vec3& at) const
 {
+    if (m_portMade && m_map == MapChoice::Ship && m_bayAir < 0.4f && StationPort::Beside(at - ShipSpec::kOrigin))
+    {
+        return true;
+    }
     if (m_map != MapChoice::Facility || !m_facility.Built())
     {
         return false;
@@ -121,14 +126,13 @@ void PredationGame::HearAfloat(float dt)
         desc.sound = Sounds("Player/suit_leak").Pick();
         desc.loop = true;
         desc.positioned = false;
-        desc.helmet = true;
         desc.gain = 0.0f;
         desc.pitch = 1.35f;
         m_jetVoice = desc.sound != kInvalidSound ? audio.Play(desc) : kInvalidVoice;
     }
     if (m_jetVoice != kInvalidVoice)
     {
-        audio.SetVoiceGain(m_jetVoice, 0.2f * m_jetHeard * std::clamp(cv_effectsVolume.Get(), 0.0f, 2.0f));
+        audio.SetVoiceGain(m_jetVoice, (m_earInVacuum ? 0.55f : 0.2f) * m_jetHeard * std::clamp(cv_effectsVolume.Get(), 0.0f, 2.0f));
         if (m_jetHeard <= 0.02f)
         {
             audio.Stop(m_jetVoice);
@@ -139,26 +143,27 @@ void PredationGame::HearAfloat(float dt)
     {
         return;
     }
+    const float felt = m_earInVacuum ? 3.0f : 1.0f;
     // A glove closing on something, boots leaving it, and what it runs into: through the suit, dull
     m_gripHeard = std::max(m_gripHeard - dt, 0.0f);
     if (grips > 0 && m_gripHeard <= 0.0f)
     {
-        m_gripHeard = 1.1f;
-        PlaySound(Sounds("Items/land_metal").Pick(), me.position, 0.05f, 0.6f + 0.12f * Random01(), false, true);
+        m_gripHeard = 0.3f;
+        PlaySound(Sounds("Items/land_metal").Pick(), me.position, 0.08f * felt, 0.6f + 0.12f * Random01(), false);
     }
     if (pushed)
     {
-        PlaySound(Sounds("Player/land").Pick(), me.position, 0.3f, 0.7f + 0.08f * Random01(), false, true);
+        PlaySound(Sounds("Player/land").Pick(), me.position, 0.3f * felt, 0.7f + 0.08f * Random01(), false);
     }
     if (bump > 0.9f)
     {
-        PlaySound(Sounds("Player/land").Pick(), me.position, std::min(0.12f * bump, 0.5f), 0.6f + 0.1f * Random01(), false, true);
+        PlaySound(Sounds("Player/land").Pick(), me.position, std::min(0.12f * bump, 0.5f) * felt, 0.6f + 0.1f * Random01(), false);
     }
 }
 
 bool PredationGame::Adrift(const glm::vec3& at) const
 {
-    return !m_hullWeight && m_facility.Built() && m_facility.Plan().hull.Adrift(at, m_hullBack);
+    return !m_hullWeight && m_facility.Built() && m_facility.Plan().hull.Adrift(at, m_hullBack, m_cabinHeld);
 }
 
 void PredationGame::ClearFloaters()
@@ -333,7 +338,10 @@ void PredationGame::UpdateHull(float dt)
         MakeFloaters();
     }
     UpdateFloaters(dt);
-    if (weight != m_hullWeight || back != m_hullBack || (there && !weight && m_hullOf != m_facility.Seed()))
+    // The shuttle keeps its weight with its air
+    const bool cabin = m_cine.Active() || m_shuttleDoors[1].air > 0.05f;
+    const bool turned = std::exchange(m_cabinHeld, cabin) != cabin;
+    if (weight != m_hullWeight || back != m_hullBack || (turned && there && !weight) || (there && !weight && m_hullOf != m_facility.Seed()))
     {
         const bool returned = ship && back && !m_hullBack && m_hullOf == m_facility.Seed();
         m_hullWeight = weight;
@@ -352,7 +360,7 @@ void PredationGame::UpdateHull(float dt)
         }
         else
         {
-            std::vector<std::pair<glm::vec3, glm::vec3>> holds = m_facility.Plan().hull.held;
+            std::vector<std::pair<glm::vec3, glm::vec3>> holds = cabin ? m_facility.Plan().hull.held : std::vector<std::pair<glm::vec3, glm::vec3>>{};
             if (back)
             {
                 holds.insert(holds.end(), rooms.begin(), rooms.end());
@@ -373,7 +381,7 @@ void PredationGame::UpdateHull(float dt)
         {
             m_swimWater.weightless = [this](const glm::vec3& at)
             {
-                if (!m_facility.Built() || !m_facility.Plan().hull.Adrift(at + glm::vec3(0.0f, 0.3f, 0.0f), m_hullBack))
+                if (!m_facility.Built() || !m_facility.Plan().hull.Adrift(at + glm::vec3(0.0f, 0.3f, 0.0f), m_hullBack, m_cabinHeld))
                 {
                     return false;
                 }
@@ -458,10 +466,14 @@ void PredationGame::JetSprites(std::vector<Sprite>& out) const
         const glm::vec3 way = -feel.push;
         const glm::vec3 side = glm::normalize(glm::cross(way, std::abs(way.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
         const glm::vec3 over = glm::cross(side, way);
-        constexpr int kPuffs = 16;
+        constexpr int kPuffs = 22;
         int which = 0;
-        for (const glm::vec3& nozzle : body.Nozzles(way))
+        const std::array<glm::vec3, 4> nozzles = body.Nozzles();
+        const glm::vec3 middle = (nozzles[0] + nozzles[1] + nozzles[2] + nozzles[3]) * 0.25f;
+        for (const glm::vec3& nozzle : nozzles)
         {
+            // Off its corner, clear of the body
+            const glm::vec3 blown = glm::normalize(way + glm::normalize(nozzle - middle) * 0.45f);
             const glm::vec3 lit = AirLight(nozzle) * glm::vec3(0.86f, 0.9f, 0.95f);
             for (int p = 0; p < kPuffs; ++p)
             {
@@ -471,10 +483,10 @@ void PredationGame::JetSprites(std::vector<Sprite>& out) const
                 const float t = round - std::floor(round);
                 const float turn = std::floor(round) * 2.4f + n * 1.9f;
                 Sprite puff;
-                puff.at = nozzle + way * (0.62f * feel.strength * (1.0f - std::exp(-2.2f * t))) + (side * std::cos(turn) + over * std::sin(turn)) * (0.07f * t);
+                puff.at = nozzle + blown * (0.5f * feel.strength * t) + (side * std::cos(turn) + over * std::sin(turn)) * (0.05f * t * t);
                 puff.look = Sprite::Look::Soft;
-                puff.size = 0.022f + 0.17f * t;
-                puff.alpha = 0.26f * feel.strength * (1.0f - t) * (1.0f - t);
+                puff.size = 0.035f + 0.13f * t;
+                puff.alpha = 0.34f * feel.strength * (1.0f - t) * (1.0f - t);
                 puff.colour = lit;
                 out.push_back(puff);
             }

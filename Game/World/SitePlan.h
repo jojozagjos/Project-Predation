@@ -359,7 +359,7 @@ struct SitePlan
         // Rooms in those that have kept it, and those it comes back to with the power
         std::vector<std::pair<glm::vec3, glm::vec3>> held;
         std::vector<std::pair<glm::vec3, glm::vec3>> restored;
-        bool Adrift(const glm::vec3& point, bool back = false) const;
+        bool Adrift(const glm::vec3& point, bool back = false, bool cabin = true) const;
         // A ship left drifting, or one come down on the land, her frame's middle at `at` and turned so (ShipAdrift)
         std::shared_ptr<const AdriftPlan> ship;
         glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};

@@ -421,7 +421,7 @@ public:
     // Where a burner's pilot flame is, if that is what is held and shown
     bool PilotPoint(glm::vec3& out, glm::vec3& along) const;
     // Where the gas comes out of its pack, blown out `along`: high and low on either side
-    std::array<glm::vec3, 4> Nozzles(const glm::vec3& along) const;
+    std::array<glm::vec3, 4> Nozzles() const;
     // How many times a hand has taken hold of something, afloat, since this was last asked
     int TakeGrips() { return std::exchange(m_grips, 0); }
     // And whether its legs have pushed off
@@ -835,8 +835,13 @@ private:
         float reached = 1.0f; // from where it was to there
         float in = 0.0f;
         float wait = 0.0f;
+        // What it last let go of, and how long ago
+        glm::vec3 last{0.0f};
+        float since = 9.0f;
     };
     std::array<Grip, 2> m_floatGrip;
+    // The left hand let go of what it helps hold, to swim or pull along with, 0 to 1
+    float m_swimFree = 0.0f;
     int m_grips = 0;
     bool m_pushed = false;
     // And its feet on what they push off from
@@ -845,6 +850,8 @@ private:
     float m_pushFor = 9.0f;
     glm::vec3 m_floatWas{0.0f};
     bool m_floated = false;
+    // The left hand has something to do with what is held
+    bool SupportBusy() const;
     void UpdateGrips(const PlayerState& state, PhysicsWorld& physics, const glm::vec3& front, const glm::vec3& right, float dt);
     float m_swimRoll = 0.0f;
     float m_swimStroking = 0.0f;

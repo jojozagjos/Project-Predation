@@ -60,6 +60,8 @@ struct Layout
         size_t index = 0; // which it is, whoever is on it
     };
     std::vector<Berth> berths;
+    // Where other ships stand at a station, each a hangar of its own
+    std::vector<glm::vec3> bays;
     // What turns out on the land round it, `high` over the ground there
     struct Spinner
     {

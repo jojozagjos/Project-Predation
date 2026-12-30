@@ -195,7 +195,7 @@ public:
     // Where each lift jet of the ship shown on the stage blows from, in the world
     std::vector<glm::vec3> LiftJets(const Scene& scene) const;
     // What her engines and lift jets are throwing out
-    void Plumes(const Scene& scene, double seconds, float air, const glm::vec3& smoke, std::vector<Sprite>& sprites) const;
+    void Plumes(const Scene& scene, double seconds, float air, const glm::vec3& smoke, float ground, std::vector<Sprite>& sprites) const;
     // The lamps kept ready for its rooms' ceilings (and its lifts' cars)
     static constexpr size_t kCeilingLamps = 320;
 

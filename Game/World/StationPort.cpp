@@ -134,18 +134,21 @@ bool Building(uint32_t seed, Random& random, Outpost::Layout& out)
 }
 
 // The wall a mouth is in, `out` the way it opens along z
-void Mouth(Works& w, float at, float out)
+void Mouth(Works& w, float at, float out, float x0, float x1, float middle)
 {
     Outpost::Layout& gave = w.kit.out;
     const float half = kMouth * 0.5f;
-    const auto across = [&](Finish finish, float from, float to, float x0, float y0, float x1, float y1, bool solid = true)
-    { w.Box(finish, {x0, y0, std::min(at + out * from, at + out * to)}, {x1, y1, std::max(at + out * from, at + out * to)}, solid); };
-    const float x0 = kBack - 0.5f;
-    const float x1 = kFront + 0.5f;
+    const auto across = [&](Finish finish, float from, float to, float a0, float y0, float a1, float y1, bool solid = true)
+    { w.Box(finish, {a0, y0, std::min(at + out * from, at + out * to)}, {a1, y1, std::max(at + out * from, at + out * to)}, solid); };
+    // Where the two hangars meet nothing goes out past the wall between them
+    const float l0 = x0 == kFront + 0.5f ? 0.0f : 1.0f;
+    const float l1 = x1 == kFront + 0.5f ? 0.0f : 1.0f;
+    const float m0 = middle - half;
+    const float m1 = middle + half;
     for (const auto& [from, to] : {std::pair{0.0f, 0.45f}, std::pair{2.35f, kDeep}})
     {
         const float wider = from > 1.0f ? 0.4f : 0.0f;
-        for (const glm::vec4& r : {glm::vec4(x0 - wider, -0.6f, -half, kHigh + 0.5f + wider), glm::vec4(half, -0.6f, x1 + wider, kHigh + 0.5f + wider), glm::vec4(-half, kMouthHigh, half, kHigh + 0.5f + wider)})
+        for (const glm::vec4& r : {glm::vec4(x0 - wider * l0, -0.6f, m0, kHigh + 0.5f + wider), glm::vec4(m1, -0.6f, x1 + wider * l1, kHigh + 0.5f + wider), glm::vec4(m0, kMouthHigh, m1, kHigh + 0.5f + wider)})
         {
             across(Finish::Panel, from, to, r.x, r.y, r.z, r.w);
             Surface(gave, true, from > 1.0f ? "hull_plating" : "ship_panel", from > 1.0f ? 4.0f : 3.0f, from > 1.0f ? kOutside : kHull * 0.85f, 0.75f);
@@ -153,7 +156,7 @@ void Mouth(Works& w, float at, float out)
     }
     // Ribs, plates and plant on the outside of it
     Random& random = w.kit.random;
-    for (const auto& [left, right] : {std::pair{x0 - 0.4f, -half - 3.2f}, std::pair{half + 3.2f, x1 + 0.4f}})
+    for (const auto& [left, right] : {std::pair{x0 - 0.4f * l0, m0 - 3.2f}, std::pair{m1 + 3.2f, x1 + 0.4f * l1}})
     {
         const int bays = std::max(static_cast<int>((right - left) / 5.0f), 1);
         const float bay = (right - left) / static_cast<float>(bays);
@@ -169,33 +172,196 @@ void Mouth(Works& w, float at, float out)
             }
         }
     }
-    across(Finish::DarkSteel, kDeep - 0.1f, kDeep + 1.1f, x0 - 0.5f, kHigh + 0.2f, x1 + 0.5f, kHigh + 1.4f, false);
-    across(Finish::DarkSteel, kDeep - 0.1f, kDeep + 1.0f, x0 - 0.5f, -1.9f, x1 + 0.5f, -0.75f, false);
+    across(Finish::DarkSteel, kDeep - 0.1f, kDeep + 1.1f, x0 - 0.5f * l0, kHigh + 0.2f, x1 + 0.5f * l1, kHigh + 1.4f, false);
+    across(Finish::DarkSteel, kDeep - 0.1f, kDeep + 1.0f, x0 - 0.5f * l0, -1.9f, x1 + 0.5f * l1, -0.75f, false);
     // Its sill, and the slot the gate goes away into
-    across(Finish::Steel, -0.02f, kDeep + 0.05f, -half - 0.02f, -0.7f, half + 0.02f, -0.012f);
+    across(Finish::Steel, -0.02f, kDeep + 0.05f, m0 - 0.02f, -0.7f, m1 + 0.02f, -0.012f);
     Surface(gave, true, "deck_plate", 1.5f, kDeck, 0.75f);
     across(Finish::DarkSteel, 0.44f, 2.36f, x0, kMouthHigh + 0.45f, x1, kMouthHigh + 1.1f, false);
     for (const float side : {-1.0f, 1.0f})
     {
         const float a = side < 0.0f ? x0 - 0.35f : x1 - 0.1f;
-        across(Finish::DarkSteel, 0.44f, 2.36f, a, -0.55f, a + 0.45f, kHigh + 0.4f, false);
+        if ((side < 0.0f ? l0 : l1) > 0.0f)
+        {
+            across(Finish::DarkSteel, 0.44f, 2.36f, a, -0.55f, a + 0.45f, kHigh + 0.4f, false);
+        }
         // Its edge painted, inside and out, and lamps up beside it
-        const float e0 = side < 0.0f ? -half - 0.7f : half;
+        const float e0 = side < 0.0f ? m0 - 0.7f : m1;
         across(Finish::Warning, -0.05f, 0.05f, e0, 0.0f, e0 + 0.7f, kMouthHigh + 0.7f, false);
         across(Finish::Warning, kDeep - 0.05f, kDeep + 0.05f, e0, 0.0f, e0 + 0.7f, kMouthHigh + 0.7f, false);
         for (int k = 0; k < 5; ++k)
         {
             const float y = 1.2f + 3.6f * static_cast<float>(k);
-            const float u = side * (half + 1.7f);
+            const float u = middle + side * (half + 1.7f);
             across(Finish::Lit, kDeep - 0.02f, kDeep + 0.06f, u - 0.2f, y, u + 0.2f, y + 2.2f, false);
             across(Finish::Lit, -0.06f, 0.02f, u - 0.14f, y, u + 0.14f, y + 1.4f, false);
         }
     }
-    across(Finish::Warning, -0.05f, 0.05f, -half + 0.001f, kMouthHigh, half - 0.001f, kMouthHigh + 0.7f, false);
-    across(Finish::Warning, kDeep - 0.05f, kDeep + 0.05f, -half + 0.001f, kMouthHigh, half - 0.001f, kMouthHigh + 0.7f, false);
+    across(Finish::Warning, -0.05f, 0.05f, m0 + 0.001f, kMouthHigh, m1 - 0.001f, kMouthHigh + 0.7f, false);
+    across(Finish::Warning, kDeep - 0.05f, kDeep + 0.05f, m0 + 0.001f, kMouthHigh, m1 - 0.001f, kMouthHigh + 0.7f, false);
     // Nobody out of it
     const float edge = at + out * 0.3f;
-    w.Bump({-half, 0.0f, std::min(edge, edge + out * 0.3f)}, {half, kMouthHigh, std::max(edge, edge + out * 0.3f)});
+    w.Bump({m0, 0.0f, std::min(edge, edge + out * 0.3f)}, {m1, kMouthHigh, std::max(edge, edge + out * 0.3f)});
+}
+
+// The wall between the two hangars: windows through it, and the airlock from one to the other
+void Between(Works& w, int frames, float bay)
+{
+    Outpost::Layout& out = w.kit.out;
+    const float x0 = kFront;
+    const float x1 = kFront + 0.5f;
+    const auto wall = [&](float z0, float z1, float y0, float y1)
+    {
+        w.Box(Finish::Panel, {x0, y0, z0}, {x1, y1, z1});
+        Surface(out, true, "ship_panel", 3.0f, kHull, 0.75f);
+    };
+    for (int i = 0; i < frames; ++i)
+    {
+        const float a = kBow + bay * static_cast<float>(i);
+        const float b = a + bay;
+        const float mid = (a + b) * 0.5f;
+        const bool lock = i == 3;
+        if (!lock && (i < 2 || i > 6))
+        {
+            wall(a, b, 0.0f, kHigh);
+            continue;
+        }
+        const float half = lock ? kLockHalf : 4.2f;
+        const float low = lock ? 0.0f : 1.1f;
+        const float high = lock ? kLockHigh : 4.7f;
+        wall(a, mid - half, 0.0f, high);
+        wall(mid + half, b, 0.0f, high);
+        wall(a, b, high, kHigh);
+        if (lock)
+        {
+            continue;
+        }
+        wall(mid - half, mid + half, 0.0f, low);
+        w.Box(Finish::Glass, {x0 + 0.2f, low, mid - half}, {x0 + 0.3f, high, mid + half});
+        for (const float side : {-1.0f, 1.0f})
+        {
+            const float f0 = side < 0.0f ? x0 - 0.07f : x1 + 0.001f;
+            const float f1 = side < 0.0f ? x0 - 0.001f : x1 + 0.07f;
+            w.Box(Finish::DarkSteel, {f0, low - 0.18f, mid - half - 0.18f}, {f1, low, mid + half + 0.18f}, false);
+            w.Box(Finish::DarkSteel, {f0, high, mid - half - 0.18f}, {f1, high + 0.18f, mid + half + 0.18f}, false);
+            w.Box(Finish::DarkSteel, {f0, low, mid - half - 0.18f}, {f1, high, mid - half}, false);
+            w.Box(Finish::DarkSteel, {f0, low, mid + half}, {f1, high, mid + half + 0.18f}, false);
+        }
+        for (const float z : {mid - half / 3.0f, mid + half / 3.0f})
+        {
+            w.Box(Finish::DarkSteel, {x0 + 0.1f, low, z - 0.06f}, {x0 + 0.4f, high, z + 0.06f});
+        }
+    }
+    // The airlock
+    const float end = x1 + kLockDeep;
+    constexpr float kWide = 1.7f;
+    for (const float side : {-1.0f, 1.0f})
+    {
+        const float z0 = kLock + side * kWide;
+        const float z1 = kLock + side * (kWide + 0.3f);
+        w.Box(Finish::PanelDark, {x1 + 0.001f, 0.0f, std::min(z0, z1)}, {end, 3.1f, std::max(z0, z1)});
+        const float d0 = kLock + side * kLockHalf;
+        const float d1 = kLock + side * (kWide + 0.3f);
+        w.Box(Finish::PanelDark, {end, 0.0f, std::min(d0, d1)}, {end + 0.5f, 5.1f, std::max(d0, d1)});
+        w.Box(Finish::Lit, {x1 + 0.6f, 2.2f, z0 - side * 0.05f - 0.03f}, {end - 0.6f, 2.32f, z0 - side * 0.05f + 0.03f}, false);
+        // Round its doors
+        for (const float x : {x0 - 0.05f, end + 0.45f})
+        {
+            const float e = kLock + side * (kLockHalf + 0.18f);
+            const float f = kLock + side * kLockHalf;
+            w.Box(Finish::Warning, {x, 0.0f, std::min(e, f)}, {x + 0.1f, kLockHigh + 0.18f, std::max(e, f)}, false);
+        }
+    }
+    w.Box(Finish::PanelDark, {end, kLockHigh, kLock - kLockHalf}, {end + 0.5f, 5.1f, kLock + kLockHalf});
+    w.Box(Finish::PanelDark, {x1 + 0.001f, 2.7f, kLock - kWide}, {end, 3.1f, kLock + kWide});
+    for (const float x : {x0 - 0.05f, end + 0.45f})
+    {
+        w.Box(Finish::Warning, {x, kLockHigh, kLock - kLockHalf}, {x + 0.1f, kLockHigh + 0.18f, kLock + kLockHalf}, false);
+    }
+    w.Lamp({(x1 + end) * 0.5f, 2.6f, kLock}, {0.0f, -1.0f, 0.0f}, kWhite, 14.0f, 6.0f, 100.0f, 160.0f);
+}
+
+// The hangar beside it
+void Beyond(Kit& kit)
+{
+    Works w{kit, {0.0f, 0.0f}, 0.0f};
+    Outpost::Layout& out = kit.out;
+    Random& random = kit.random;
+    const float left = kFront + 0.5f;
+    w.Box(Finish::Steel, {left, -0.6f, kBow}, {kFar + 0.5f, 0.0f, kStern});
+    Surface(out, true, "deck_plate", 1.5f, kDeck * 1.25f, 0.75f);
+    w.Box(Finish::Panel, {left, kHigh, kBow}, {kFar + 0.5f, kHigh + 0.5f, kStern});
+    Surface(out, true, "ship_panel", 3.0f, kHull * 0.75f, 0.8f);
+    w.Box(Finish::Panel, {kFar, 0.0f, kBow}, {kFar + 0.5f, kHigh, kStern});
+    Surface(out, true, "ship_panel", 3.0f, kHull, 0.75f);
+    Mouth(w, kBow, -1.0f, left, kFar + 0.5f, kBeside);
+    Mouth(w, kStern, 1.0f, left, kFar + 0.5f, kBeside);
+    const auto frames = static_cast<int>(std::round((kStern - kBow) / 10.6f));
+    const float bay = (kStern - kBow) / static_cast<float>(frames);
+    for (int i = 0; i <= frames; ++i)
+    {
+        const float z = std::clamp(kBow + bay * static_cast<float>(i), kBow + 0.65f, kStern - 0.65f);
+        for (const float x : {left - 0.02f, kFar - 0.8f})
+        {
+            w.Box(Finish::DarkSteel, {x, 0.0f, z - 0.3f}, {x + 0.82f, kHigh, z + 0.3f});
+        }
+        w.Box(Finish::DarkSteel, {left, kHigh - 0.4f, z - 0.2f}, {kFar, kHigh - 0.02f, z + 0.2f}, false);
+        w.Box(Finish::DarkSteel, {left + 0.7f, kHigh - 2.3f, z - 0.16f}, {kFar - 0.7f, kHigh - 2.0f, z + 0.16f}, false);
+        constexpr int kBraces = 12;
+        const float reach = (kFar - left - 1.2f) / static_cast<float>(kBraces);
+        for (int k = 0; k < kBraces; ++k)
+        {
+            const float x = left + 0.6f + reach * static_cast<float>(k);
+            const bool up = k % 2 == 0;
+            w.Beam(Finish::DarkSteel, {x, up ? kHigh - 2.15f : kHigh - 0.3f, z}, {x + reach, up ? kHigh - 0.3f : kHigh - 2.15f, z}, 0.14f, 0.14f);
+        }
+    }
+    w.Box(Finish::Steel, {kFar - 4.1f, kHigh - 3.4f, kBow + 0.02f}, {kFar - 2.7f, kHigh - 2.35f, kStern - 0.02f}, false);
+    // What has come off the ships, along the far wall
+    for (int i = 0; i < frames; ++i)
+    {
+        const float z = kBow + bay * (static_cast<float>(i) + 0.5f);
+        w.Box(Finish::Lit, {kFar - 0.06f, 5.0f, z - 2.4f}, {kFar + 0.01f, 5.3f, z + 2.4f}, false);
+        const float x = kFar - 0.9f;
+        switch (random.Int(0, 4))
+        {
+        case 0:
+        case 1:
+            w.Container({x - 2.4f, 0.0f, z}, 90.0f, Outpost::BoxColour(random));
+            if (random.Chance(0.4f))
+            {
+                w.Container({x - 2.4f, 2.6f, z}, 90.0f, Outpost::BoxColour(random));
+            }
+            break;
+        case 2:
+            w.Pallets({x - 1.2f, 0.0f, z - 1.6f}, random.Int(1, 3));
+            w.Pallets({x - 1.2f, 0.0f, z + 1.4f}, random.Int(1, 2));
+            break;
+        case 3:
+            w.Drums({x - 0.8f, 0.0f, z}, random.Int(3, 6));
+            break;
+        default:
+            break;
+        }
+    }
+    for (const float side : {-1.0f, 1.0f})
+    {
+        const float x = kBeside + side * 19.0f;
+        w.Box(Finish::Warning, {x - 0.15f, 0.0f, kBow + 0.4f}, {x + 0.15f, 0.006f, kStern - 0.4f}, false);
+    }
+    for (float z = kBow + 1.5f; z < kStern - 3.0f; z += 6.0f)
+    {
+        w.Box(Finish::White, {kBeside - 0.12f, 0.0f, z}, {kBeside + 0.12f, 0.006f, z + 3.0f}, false);
+    }
+    for (int i = 0; i < frames; i += 2)
+    {
+        const float z = kBow + bay * (static_cast<float>(i) + 0.5f);
+        for (const float x : {kBeside - 20.0f, kBeside + 18.0f})
+        {
+            w.Lamp({x, kHigh - 3.2f, z}, {0.0f, -1.0f, 0.0f}, kWhite, 620.0f, 46.0f, 95.0f, 150.0f, true, 1.0f);
+        }
+    }
+    out.bays.push_back({kBeside, kFloor, kStands});
 }
 
 // Where the ship stands
@@ -209,9 +375,7 @@ void Hangar(Kit& kit, const glm::vec4& box)
     Surface(out, true, "deck_plate", 1.5f, kDeck * 1.25f, 0.75f);
     w.Box(Finish::Panel, {kBack - 0.9f, kHigh, kBow}, {kFront + 0.5f, kHigh + 0.5f, kStern});
     Surface(out, true, "ship_panel", 3.0f, kHull * 0.75f, 0.8f);
-    // The wall across from the building, and the one the building is in
-    w.Box(Finish::Panel, {kFront, 0.0f, kBow}, {kFront + 0.5f, kHigh, kStern});
-    Surface(out, true, "ship_panel", 3.0f, kHull, 0.75f);
+    // The wall the building is in
     const float z0 = box.y - 0.6f;
     const float z1 = box.w + 0.6f;
     w.Box(Finish::Panel, {kBack - 0.85f, kFit, z0}, {kBack - 0.6f, kHigh, z1});
@@ -225,12 +389,13 @@ void Hangar(Kit& kit, const glm::vec4& box)
     {
         w.Box(Finish::PanelDark, {kBack - 0.5f, 0.0f, a}, {kBack - 0.05f, kFit, b});
     }
-    Mouth(w, kBow, -1.0f);
-    Mouth(w, kStern, 1.0f);
+    Mouth(w, kBow, -1.0f, kBack - 0.5f, kFront + 0.5f, 0.0f);
+    Mouth(w, kStern, 1.0f, kBack - 0.5f, kFront + 0.5f, 0.0f);
     // Its frames, up the walls and over
     const FacilityMall::Board board = FacilityMall::NameBoard(out.buildings.front().layout);
     const auto frames = static_cast<int>(std::round((kStern - kBow) / 10.6f));
     const float bay = (kStern - kBow) / static_cast<float>(frames);
+    Between(w, frames, bay);
     for (int i = 0; i <= frames; ++i)
     {
         const float z = std::clamp(kBow + bay * static_cast<float>(i), kBow + 0.65f, kStern - 0.65f);
@@ -281,7 +446,8 @@ void Hangar(Kit& kit, const glm::vec4& box)
         const float z = kBow + bay * (static_cast<float>(i) + 0.5f);
         const float x = kFront - 0.9f;
         w.Box(Finish::Lit, {kFront - 0.06f, 5.0f, z - 2.4f}, {kFront + 0.01f, 5.3f, z + 2.4f}, false);
-        switch (random.Int(0, 6))
+        // Nothing in front of the windows and the airlock
+        switch (i >= 2 && i <= 6 ? 6 : random.Int(0, 6))
         {
         case 0:
         case 1:
@@ -314,7 +480,7 @@ void Hangar(Kit& kit, const glm::vec4& box)
         w.Prop("bench", {kBack + 1.2f, 0.0f, kDoor + side * 6.0f}, 270.0f);
         w.Prop("bin", {kBack + 1.1f, 0.0f, kDoor + side * 7.6f});
     }
-    w.Prop("pad_fire_point", {kFront - 1.4f, 0.0f, kDoor}, 90.0f);
+    w.Prop("pad_fire_point", {kFront - 1.4f, 0.0f, kLock - 3.4f}, 90.0f);
     w.Prop("pad_fire_point", {kBack + 0.9f, 0.0f, z1 + 2.0f}, 270.0f);
     // On the deck: her lane, where she stands, and the way across to the building
     for (const float side : {-1.0f, 1.0f})
@@ -353,9 +519,9 @@ void Shell(Kit& kit, const glm::vec4& box)
     w.Box(Finish::Panel, {x0, -1.4f, z0}, {x1, kShellTop, z1}, false);
     Surface(out, false, "hull_plating", 4.0f, kOutside, 0.7f);
     // The hangar's side and top, as the building's
-    w.Box(Finish::Panel, {kFront + 0.42f, -0.6f, kBow - 0.01f}, {kFront + 0.6f, kHigh + 0.55f, kStern + 0.01f}, false);
+    w.Box(Finish::Panel, {kFar + 0.42f, -0.6f, kBow - 0.01f}, {kFar + 0.6f, kHigh + 0.55f, kStern + 0.01f}, false);
     Surface(out, false, "hull_plating", 4.0f, kOutside, 0.7f);
-    w.Box(Finish::Panel, {kBack - 0.92f, kHigh + 0.4f, kBow - 0.01f}, {kFront + 0.43f, kHigh + 0.6f, kStern + 0.01f}, false);
+    w.Box(Finish::Panel, {kBack - 0.92f, kHigh + 0.4f, kBow - 0.01f}, {kFar + 0.43f, kHigh + 0.6f, kStern + 0.01f}, false);
     Surface(out, false, "hull_plating", 4.0f, kOutside * 0.9f, 0.7f);
     // A lip round its top, and plates along its foot
     for (const float side : {-1.0f, 1.0f})
@@ -416,9 +582,9 @@ void Shell(Kit& kit, const glm::vec4& box)
     for (int i = 0; i <= ribs; ++i)
     {
         const float z = std::clamp(kBow + apart * static_cast<float>(i), kBow + 0.6f, kStern - 0.6f);
-        w.Box(Finish::DarkSteel, {kFront + 0.55f, -1.6f, z - 0.45f}, {kFront + 1.3f, kHigh + 1.2f, z + 0.45f}, false);
-        w.Box(Finish::DarkSteel, {kBack - 0.95f, kHigh + 0.45f, z - 0.45f}, {kFront + 0.46f, kHigh + 1.18f, z + 0.45f}, false);
-        w.Box(Finish::DarkSteel, {kBack - 0.95f, -1.58f, z - 0.45f}, {kFront + 0.46f, -0.58f, z + 0.45f}, false);
+        w.Box(Finish::DarkSteel, {kFar + 0.55f, -1.6f, z - 0.45f}, {kFar + 1.3f, kHigh + 1.2f, z + 0.45f}, false);
+        w.Box(Finish::DarkSteel, {kBack - 0.95f, kHigh + 0.45f, z - 0.45f}, {kFar + 0.46f, kHigh + 1.18f, z + 0.45f}, false);
+        w.Box(Finish::DarkSteel, {kBack - 0.95f, -1.58f, z - 0.45f}, {kFar + 0.46f, -0.58f, z + 0.45f}, false);
         if (i == ribs)
         {
             continue;
@@ -428,10 +594,10 @@ void Shell(Kit& kit, const glm::vec4& box)
         {
             const float deep = random.Range(0.62f, 1.05f);
             const float long_ = random.Range(1.8f, 3.6f);
-            w.Box(random.Chance(0.4f) ? Finish::Steel : Finish::PanelDark, {kFront + 0.55f, y - 1.6f, middleZ - long_}, {kFront + deep, y + random.Range(0.6f, 2.2f), middleZ + long_}, false);
+            w.Box(random.Chance(0.4f) ? Finish::Steel : Finish::PanelDark, {kFar + 0.55f, y - 1.6f, middleZ - long_}, {kFar + deep, y + random.Range(0.6f, 2.2f), middleZ + long_}, false);
         }
-        w.Box(Finish::Lit, {kFront + 0.55f, 20.6f, middleZ - 3.4f}, {kFront + 0.56f, 21.2f, middleZ + 3.4f}, false);
-        const float x = random.Range(kBack + 8.0f, kFront - 8.0f);
+        w.Box(Finish::Lit, {kFar + 0.55f, 20.6f, middleZ - 3.4f}, {kFar + 0.56f, 21.2f, middleZ + 3.4f}, false);
+        const float x = random.Range(kBack + 8.0f, kFar - 8.0f);
         w.Box(i % 2 == 0 ? Finish::Steel : Finish::PanelDark, {x - random.Range(2.0f, 5.0f), kHigh + 0.55f, middleZ - 3.0f}, {x + random.Range(2.0f, 5.0f), kHigh + random.Range(1.4f, 3.2f), middleZ + 3.0f}, false);
     }
 }
@@ -447,9 +613,11 @@ glm::vec3 Spawn(int player)
 
 float SpawnYaw() { return glm::half_pi<float>(); }
 
+bool Beside(const glm::vec3& at) { return at.x > kFront + 0.5f + kLockDeep && at.x < kFar && at.z > kBow - 0.5f && at.z < kStern + 0.5f && at.y > kFloor - 0.5f && at.y < kFloor + kHigh; }
+
 bool Inside(const Outpost::Layout& layout, const glm::vec3& at)
 {
-    if (at.x > kBack - 1.0f && at.x < kFront && at.z > kBow - 0.5f && at.z < kStern + 0.5f && at.y > kFloor - 0.5f && at.y < kFloor + kHigh)
+    if (at.x > kBack - 1.0f && at.x < kFar && at.z > kBow - 0.5f && at.z < kStern + 0.5f && at.y > kFloor - 0.5f && at.y < kFloor + kHigh)
     {
         return true;
     }
@@ -474,10 +642,11 @@ void Plan(uint32_t seed, const OutpostStyle& style, Outpost::Layout& out)
         return;
     }
     const glm::vec4 box = out.buildings.front().box;
-    out.slab = {box.x, std::min(box.y, kBow), kFront, std::max(box.w, kStern)};
+    out.slab = {box.x, std::min(box.y, kBow), kFar, std::max(box.w, kStern)};
     Kit kit{out, out.made, style, random};
     Colours(kit);
     Hangar(kit, box);
+    Beyond(kit);
     // What it is called, on the board over the way into the building
     const FacilityMall::Board board = FacilityMall::NameBoard(out.buildings.front().layout);
     const glm::vec3 along{board.facing.z, 0.0f, -board.facing.x};
@@ -552,7 +721,7 @@ StationPlan Round(uint32_t seed, const Outpost::Layout& layout)
         put("st_tanks", {mid + 2.0f + s * 3.0f, kFloor + 1.7f, z}, 90.0f);
     }
     // The rest of the station built up round the hangar: modules down its far side in two rows, towers and plant on its roof
-    static constexpr const char* kBeside[] = {"st_hab", "st_drum", "st_hab"};
+    static constexpr const char* kModules[] = {"st_hab", "st_drum", "st_hab"};
     for (int row = 0; row < 2; ++row)
     {
         int next = random.Int(0, 2);
@@ -563,7 +732,7 @@ StationPlan Round(uint32_t seed, const Outpost::Layout& layout)
                 continue;
             }
             const float grown = random.Range(0.92f, 1.06f);
-            put(kBeside[next++ % 3], {kFront + 0.65f + 11.2f * grown, kFloor + 3.1f + 12.4f * static_cast<float>(row) + random.Range(-0.3f, 0.3f), z}, 90.0f, glm::vec3(grown));
+            put(kModules[next++ % 3], {kFar + 0.65f + 11.2f * grown, kFloor + 3.1f + 12.4f * static_cast<float>(row) + random.Range(-0.3f, 0.3f), z}, 90.0f, glm::vec3(grown));
         }
     }
     const float over = kFloor + kHigh + 0.9f;
@@ -576,7 +745,13 @@ StationPlan Round(uint32_t seed, const Outpost::Layout& layout)
         put(random.Chance(0.5f) ? "st_dish" : "st_mast_a", {-x - 9.0f, over - 0.2f, z + random.Range(-6.0f, 6.0f)}, 45.0f * static_cast<float>(random.Int(0, 7)), glm::vec3(random.Range(0.7f, 1.0f)));
         put("st_tanks", {random.Range(-4.0f, 0.0f) - x * 0.3f, over + 2.9f, z + 10.5f}, 90.0f * static_cast<float>(random.Int(0, 1)));
     }
-    for (const float x : {-23.0f, 13.0f})
+    for (float z = kBow + 16.0f; z < kStern - 10.0f; z += 25.0f)
+    {
+        const float x = kBeside + (which % 2 == 0 ? -1.0f : 1.0f) * random.Range(4.0f, 18.0f);
+        put(kPlant[which++ % 3], {x, over, z + random.Range(-3.0f, 3.0f)}, 90.0f * static_cast<float>(random.Int(0, 3)), glm::vec3(random.Range(0.8f, 1.1f)));
+        put("st_tanks", {2.0f * kBeside - x, over + 2.9f, z + 6.0f}, 90.0f * static_cast<float>(random.Int(0, 1)));
+    }
+    for (const float x : {-23.0f, 13.0f, 48.5f, 84.0f})
     {
         for (const float z : {-19.5f, 33.5f})
         {

@@ -28,6 +28,7 @@ struct Look
     float reach = 9.0f; // how long it is at full burn, against the jet's radius
     float air = 0.0f;   // 0 in the empty of space, 1 where there is air to smoke in
     glm::vec3 smoke{0.3f};
+    float ground = -1.0e9f; // how high the ground under it is, for one blowing down
 };
 
 // Lights every part of it named so by how hard it burns

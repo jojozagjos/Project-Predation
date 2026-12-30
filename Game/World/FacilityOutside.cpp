@@ -1119,6 +1119,8 @@ std::vector<Window> Windows(const FacilityLayout& layout)
     return Builder{layout, unused}.Plan();
 }
 
+void Glaze(const FacilityLayout& layout, FacilityMap::Blueprint& out) { Builder{layout, out}.Glaze(); }
+
 // A pipe's bend
 MeshData PipeBend(float radius, float thick, float turn)
 {

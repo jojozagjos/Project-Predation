@@ -180,6 +180,22 @@ void PredationGame::SetSpaceSky(Environment& environment)
         offset = out * Travel::OrbitRadius(*at);
         wantForward = along * std::cos(kOrbitPitch) - out * std::sin(kOrbitPitch);
         wantUp = out * std::cos(kOrbitPitch) + along * std::sin(kOrbitPitch);
+        if (at->kind == BodyKind::Station)
+        {
+            // Lying still beside it, the sun off her starboard bow and over it
+            const glm::vec3 sunward = glm::normalize(glm::vec3(-system->PositionD(at->index, clock)));
+            const glm::vec3 seen = glm::normalize(glm::vec3(0.87f, 0.09f, -0.49f));
+            const glm::quat first = glm::normalize(glm::quat(seen, sunward));
+            const glm::vec3 top = first * glm::vec3(0.0f, 1.0f, 0.0f);
+            const auto across = [&](const glm::vec3& v) { return glm::normalize(v - sunward * glm::dot(v, sunward) + glm::vec3(1.0e-6f, 0.0f, 0.0f)); };
+            const glm::vec3 a = across(top);
+            const glm::vec3 b = across(glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::quat lies = glm::angleAxis(std::atan2(glm::dot(glm::cross(a, b), sunward), glm::dot(a, b)), sunward) * first;
+            wantForward = lies * glm::vec3(0.0f, 0.0f, -1.0f);
+            wantUp = lies * glm::vec3(0.0f, 1.0f, 0.0f);
+            along = wantForward;
+            out = wantUp;
+        }
         course = along;
         courseUp = out;
         held = true;
@@ -469,7 +485,7 @@ void PredationGame::SetSpaceSky(Environment& environment)
     // No brighter than a clear noon on the ground, however near the star
     environment.sunIntensity = 1.7f * std::clamp(std::sqrt(system->luminosity) / fromStar, 0.35f, 1.3f);
     // As big as the star is from here
-    environment.sunDisc = std::clamp(0.00465f * std::max(system->starRadius, 0.1f) / fromStar * 1.3f, 0.0012f, 0.06f);
+    environment.sunDisc = std::clamp(0.00465f * std::max(system->starRadius, 0.1f) / fromStar * 1.3f, 0.0042f, 0.06f);
 
     m_spaceSunLight = environment.sunColor * environment.sunIntensity;
     // A companion star, where the system has one (StarSystem::companion)

@@ -2319,7 +2319,7 @@ void PredationGame::OnFixedUpdate(double fixedDt)
             // Its igniter, and the gas going nowhere
             if (!m_smotheredWas)
             {
-                PlaySound(Sounds("Weapons/flamethrower_no_air").Pick(), DrawnMuzzle(), 0.6f, 1.0f, false, true);
+                PlaySound(Sounds("Weapons/flamethrower_no_air").Pick(), DrawnMuzzle(), m_earInVacuum ? 1.4f : 0.6f, 1.0f, false);
             }
             m_smotheredWas = true;
             weaponInput.trigger = false;
@@ -3012,6 +3012,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
         UpdateShuttleDoors(deltaSeconds);
         // What rides in the shuttles with them
         UpdateShuttleScreens(deltaSeconds);
+        UpdateAirScreens();
         CarryInShuttles();
         // The heat round them going into the air
         UpdatePlasma(deltaSeconds);
@@ -4875,6 +4876,14 @@ void PredationGame::OnUpdate(double dt, double alpha)
         environment.sceneLights.clear();
         PRED_PROFILE_SCOPE("Update: gather lamps");
         m_levelLights.Gather(environment.sceneLights);
+        // The ship filmed from outside: her rooms' own lamps are not to light the hull that flies past them
+        if (m_cine.Active() && m_cineFilm && !m_wayInShown && m_ship.StageHull().Built() && !m_ship.StageHull().Hidden())
+        {
+            glm::vec3 low;
+            glm::vec3 high;
+            ShipMap::RoomBounds(low, high);
+            std::erase_if(environment.sceneLights, [&](const PunctualLight& light) { return glm::all(glm::greaterThan(light.position, low)) && glm::all(glm::lessThan(light.position, high)); });
+        }
         for (PunctualLight& lamp : environment.sceneLights)
         {
             lamp.intensity *= std::max(cv_lampScale.Get(), 0.0f);

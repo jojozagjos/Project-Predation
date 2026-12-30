@@ -1279,11 +1279,11 @@ void SitePlan::ClearValleys()
     }
 }
 
-bool SitePlan::Hull::Adrift(const glm::vec3& point, bool back) const
+bool SitePlan::Hull::Adrift(const glm::vec3& point, bool back, bool cabin) const
 {
     const auto in = [&](const std::vector<std::pair<glm::vec3, glm::vec3>>& rooms)
     { return std::any_of(rooms.begin(), rooms.end(), [&](const auto& room) { return glm::all(glm::greaterThanEqual(point, room.first)) && glm::all(glm::lessThanEqual(point, room.second)); }); };
-    return in(adrift) && !in(held) && !(back && in(restored));
+    return in(adrift) && !(cabin && in(held)) && !(back && in(restored));
 }
 
 namespace
@@ -1543,7 +1543,12 @@ SitePlan SitePlan::GenerateHull(uint32_t seed)
     building.outside.adrift = Dead(seed);
     building.outside.surface = "ship_panel";
     building.outside.cladding = {0.2f, 0.205f, 0.212f};
-    building.outside.windows = FacilityLayout::Outside::Windows::None;
+    // Out into space, one kind to a station
+    using Windows = FacilityLayout::Outside::Windows;
+    static constexpr Windows kWindows[] = {Windows::Punched, Windows::Strip, Windows::Punched, Windows::Tall};
+    building.outside.windowEvery = 2;
+    building.outside.windows = kWindows[Mix(seed, 0x91Du) % std::size(kWindows)];
+    building.outside.windowSize = building.outside.windows == Windows::Punched ? 1.5f : 1.0f;
     building.outside.label = "BLOCK A";
     // Left behind, never burnt out
     Neglect(building, seed, 0);

@@ -812,7 +812,7 @@ void PredationGame::UpdateAmbience(float dt)
     const float blows = airless || above || (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed && !m_groundStation)) ? 0.0f : 1.0f;
     const bool brokenOpen = airless && (m_facility.InRuin(m_renderEye) || (m_openAir > 0.05f && m_airRushes.empty()));
     // Inside a hull that holds none as well
-    const bool hollow = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Plan().InSpace() && NoAirAt(m_renderEye);
+    const bool hollow = ((m_map == MapChoice::Facility && m_facility.Built() && m_facility.Plan().InSpace()) || (m_portMade && m_map == MapChoice::Ship)) && NoAirAt(m_renderEye);
     const float cabinEmpty = cabin > 0.5f && airless ? 1.0f - m_shuttleDoors[1].air : 0.0f;
     m_earInVacuum = ((air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen)) || hollow) && !riding;
     const float inAir = hollow ? 0.0f : 1.0f;

@@ -3386,6 +3386,10 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     {
         FacilityOutside::Dress(layout, out);
     }
+    else
+    {
+        FacilityOutside::Glaze(layout, out);
+    }
     FacilityMall::Draw(layout, out);
     for (const FacilityLayout::Stairwell& well : layout.stairwells)
     {

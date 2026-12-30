@@ -1109,6 +1109,12 @@ private:
     TextureHandle m_shuttleScreenTexture;
     Entity m_shuttleScreens[2];
     float m_shuttleScreenIn = 0.0f;
+    // The cabin's pressure, on the wall over the ramp's control in each
+    void UpdateAirScreens();
+    std::array<TextureHandle, 2> m_airScreenTextures;
+    std::array<Entity, 2> m_airScreens;
+    std::array<Entity, 2> m_airCases;
+    std::array<int, 2> m_airScreenShows{-1, -1};
 
     // Sitting down, in the shuttle and aboard the ship (PredationGameSeats.cpp)
     static constexpr int kSeats = 4;
@@ -2778,6 +2784,7 @@ private:
         glm::vec3 centre{0.0f};
     };
     std::vector<Floater> m_floaters;
+    bool m_cabinHeld = true; // the shuttle has its weight
     uint32_t m_floatersOf = 0;
     float m_floaterNudge = 0.0f;
     void MakeFloaters();
@@ -3538,6 +3545,16 @@ private:
     VehicleProp m_portShell;
     // The gate at her stern, and the one ahead of her
     std::array<HangarGate, 2> m_portGates;
+    // The hangar beside it, and the doors and lamps of the airlock into it
+    std::array<HangarGate, 2> m_bayGates;
+    std::array<Entity, 2> m_bayDoors;
+    std::array<Entity, 2> m_bayLamps;
+    std::array<BodyHandle, 2> m_bayDoorBodies;
+    std::array<float, 2> m_bayDoorAt{};
+    int m_bayDoorLast = 0; // the one that opened last
+    float m_bayAir = 1.0f;
+    float m_bayLockAir = 1.0f;
+    void UpdateBay(float dt, const glm::vec3& off, bool landed);
     std::array<float, 2> m_portGateAt{};
     std::array<float, 2> m_portGateWants{};
     void PortGate(const std::string& what);

@@ -1260,6 +1260,91 @@ void PredationGame::UpdateShuttleScreens(float dt)
     m_app->GetTextures().Update(m_shuttleScreenTexture, canvas.image);
 }
 
+void PredationGame::UpdateAirScreens()
+{
+    constexpr int kWide = 192;
+    constexpr int kHigh = 128;
+    constexpr float kScreenWide = 0.3f;
+    constexpr float kScreenHigh = kScreenWide * static_cast<float>(kHigh) / static_cast<float>(kWide);
+    constexpr glm::vec3 kAirScreen{-2.213f, 2.52f, 2.0f};
+    for (size_t i = 0; i < 2; ++i)
+    {
+        const VehicleProp& shuttle = i == 0 ? m_ship.Shuttle() : m_facility.Shuttle();
+        const bool there = shuttle.Built() && !shuttle.Hidden();
+        Entity& screen = m_airScreens[i];
+        if (!there)
+        {
+            if (MeshRenderer* renderer = screen.IsValid() ? m_scene.GetMeshRenderer(screen) : nullptr)
+            {
+                renderer->visible = false;
+            }
+            continue;
+        }
+        if (!m_airScreenTextures[i].IsValid())
+        {
+            m_airScreenTextures[i] = m_app->GetTextures().CreateDynamic(kWide, kHigh, "shuttle_air_screen_" + std::to_string(i));
+        }
+        if (!screen.IsValid() || m_scene.GetTransform(screen) == nullptr)
+        {
+            Material picture = Material::Diffuse(glm::vec3(1.0f), 0.35f);
+            picture.baseColorTexture = m_airScreenTextures[i];
+            picture.emissive = glm::vec3(1.05f);
+            picture.emissiveTextured = true;
+            MakeScreenGlass(picture);
+            // Glass and case as one, so they ride together
+            const ScreenHousingStyle style{0.02f, 0.03f, 0.03f, false};
+            screen = m_scene.CreateMeshEntity("shuttle_air_screen", Transform{}, m_app->GetMeshes().Upload(TerminalQuad(kScreenWide, kScreenHigh), "shuttle_air_screen"), picture);
+            m_airCases[i] = m_scene.CreateMeshEntity("shuttle_air_case", Transform{}, m_app->GetMeshes().Upload(ScreenBezelMesh({kScreenWide, kScreenHigh}, style), "shuttle_air_case"),
+                                                     ScreenBezelMaterial());
+        }
+        const CinePose& at = shuttle.Shown();
+        for (const Entity part : {screen, m_airCases[i]})
+        {
+            if (Transform* placed = m_scene.GetTransform(part))
+            {
+                // Off the port wall; the picture looks along its -z and its case along +z
+                placed->rotation = at.rotation * glm::angleAxis(part == screen ? -glm::half_pi<float>() : glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+                placed->position = at.Apply(kAirScreen);
+            }
+            if (MeshRenderer* renderer = m_scene.GetMeshRenderer(part))
+            {
+                renderer->visible = true;
+            }
+        }
+
+        const float air = m_shuttleDoors[i].air;
+        const bool vacuum = i == 1 && m_facility.GetLook().airless;
+        const bool open = m_shuttleDoors[i].at < Shuttle::kRampShut;
+        const bool moving = air > 0.0f && air < 1.0f;
+        const int kpa = static_cast<int>(std::lround(101.0f * air));
+        const int shows = kpa * 8 + (vacuum ? 4 : 0) + (open ? 2 : 0) + (m_shuttleDoors[i].shut ? 1 : 0);
+        if (shows == m_airScreenShows[i])
+        {
+            continue;
+        }
+        m_airScreenShows[i] = shows;
+        ScreenCanvas canvas(kWide, kHigh);
+        const Rgb ink{214, 226, 232};
+        const Rgb dim{104, 124, 134};
+        const Rgb state = air < 0.05f ? Rgb{255, 96, 72} : moving ? Rgb{255, 176, 64} : Rgb{110, 220, 150};
+        canvas.Clear({6, 12, 16});
+        canvas.Fill(0.0f, 0.0f, static_cast<float>(kWide), 20.0f, {16, 30, 38});
+        canvas.Text(8, 3, "CABIN AIR", ink, 2);
+        const std::string figure = std::to_string(kpa);
+        canvas.Text(10, 32, figure.c_str(), state, 5);
+        canvas.Text(130, 52, "KPA", dim, 2);
+        // How full
+        for (int cell = 0; cell < 12; ++cell)
+        {
+            const float x = 10.0f + 14.5f * static_cast<float>(cell);
+            canvas.Fill(x, 78.0f, x + 11.0f, 92.0f, (static_cast<float>(cell) + 0.5f) / 12.0f < air ? state : Rgb{24, 40, 48});
+        }
+        canvas.Text(10, 104, air < 0.05f ? "NO AIR" : moving ? (m_shuttleDoors[i].shut ? "FILLING" : "EMPTYING") : "NORMAL", state, 2);
+        canvas.Lines();
+        m_app->GetTextures().Update(m_airScreenTextures[i], canvas.image);
+    }
+}
+
 // F3: the Mission tab
 
 void PredationGame::DrawMissionPanel()

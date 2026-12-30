@@ -268,6 +268,55 @@ OutpostLife::Flight OutpostLife::FlightOf(const Visit& visit)
     return flight;
 }
 
+OutpostLife::Flight OutpostLife::HangarFlightOf(const Visit& visit)
+{
+    constexpr float kOver = 3.5f; // the deck, as she comes in
+    Flight flight;
+    const float t = visit.since;
+    if (visit.stage == Stage::Coming)
+    {
+        const float left = std::clamp(1.0f - t / 36.0f, 0.0f, 1.0f);
+        flight.along = -900.0f * std::pow(left, 2.3f);
+        flight.high = kOver * (1.0f - Smoothed((t - 36.0f) / 10.0f));
+        flight.drive = 0.5f * Smoothed((left - 0.55f) / 0.3f);
+        flight.lift = 0.6f * Smoothed((t - 12.0f) / 8.0f) * (1.0f - Smoothed((t - 45.0f) / 1.5f));
+        flight.legs = Smoothed((t - 27.0f) / 6.0f);
+    }
+    else if (visit.stage == Stage::Leaving)
+    {
+        const float away = std::max(t - 14.0f, 0.0f);
+        flight.high = kOver * Smoothed((t - 9.0f) / 5.0f);
+        flight.along = 0.9f * away * away;
+        flight.lift = 0.6f * Smoothed((t - 7.0f) / 3.0f) * (1.0f - Smoothed((away - 14.0f) / 6.0f));
+        flight.drive = Smoothed((away - 10.0f) / 5.0f);
+        flight.legs = 1.0f - Smoothed((away - 1.0f) / 5.0f);
+    }
+    return flight;
+}
+
+OutpostLife::Bay OutpostLife::BayOf(const Visit& visit)
+{
+    const float t = visit.since;
+    const auto through = [t](float from, float to) { return std::clamp((t - from) / (to - from), 0.0f, 1.0f); };
+    Bay bay;
+    if (visit.stage == Stage::Coming)
+    {
+        bay.air = 1.0f - through(5.0f, 13.0f) + through(38.0f, 46.0f);
+        bay.stern = Smoothed(through(14.0f, 18.5f)) - Smoothed(through(32.0f, 36.5f));
+    }
+    else if (visit.stage == Stage::Leaving)
+    {
+        bay.air = 1.0f - through(0.0f, 6.0f) + through(33.0f, 41.0f);
+        bay.bow = Smoothed(through(6.5f, 11.0f)) - Smoothed(through(27.0f, 31.5f));
+    }
+    return bay;
+}
+
+OutpostLife::Bay OutpostLife::BayNow() const
+{
+    return m_station && m_uses.size() > 1 ? BayOf(At(m_seed, m_berths[1].index, static_cast<int>(m_uses[1].size()), m_clock)) : Bay{};
+}
+
 void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const Outpost::Layout& layout, uint32_t seed, bool abandoned, const glm::vec3& origin,
                         const std::function<float(float, float)>& ground, const std::function<bool(float, float)>& dry)
 {
@@ -295,6 +344,14 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
 
     // The ships that call here: each kind at the one pad, where it fits
     m_berths = layout.berths;
+    m_station = !layout.bays.empty();
+    for (const glm::vec3& at : layout.bays)
+    {
+        Outpost::Layout::Berth bay;
+        bay.at = at;
+        bay.index = m_berths.size();
+        m_berths.push_back(bay);
+    }
     m_uses.assign(m_berths.size(), {});
     for (Outpost::Layout::Berth& berth : m_berths)
     {
@@ -349,7 +406,8 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
         {
             pads[m_berths[b].index] = b;
         }
-        const size_t best = *std::min_element(pads.begin(), pads.end(), [&](size_t a, size_t b) { return m_uses[a].size() < m_uses[b].size(); });
+        // The first is the crew's own at a station
+        const size_t best = *std::min_element(pads.begin() + (m_station ? 1 : 0), pads.end(), [&](size_t a, size_t b) { return m_uses[a].size() < m_uses[b].size(); });
         Ship ship;
         ship.berth = best;
         ship.lo = lo;
@@ -455,7 +513,7 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
                 prop->SetHidden(scene, !ship.shown);
             }
             const Outpost::Layout::Berth& berth = m_berths[b];
-            const Flight flight = here ? FlightOf(visit) : Flight{};
+            const Flight flight = !here ? Flight{} : m_station ? HangarFlightOf(visit) : FlightOf(visit);
             const glm::quat turned = glm::angleAxis(glm::radians(flight.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
             const glm::vec3 stands{berth.at.x, berth.at.y - KestrelStation::kSlabTop, berth.at.z};
             // Down on its legs, which give under it
@@ -487,14 +545,14 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
                 feet.position -= turned * glm::vec3(0.0f, ship.sprung.reach, 0.0f);
                 ship.feet.SetHidden(scene, !ship.shown || flight.legs <= 0.01f);
                 ship.feet.Show(scene, feet);
-                const float shade = 1.0f - Smoothed((flight.high - 0.3f) / 13.0f);
+                const float shade = 1.0f - Smoothed(m_station ? (std::abs(flight.along) - 40.0f) / 30.0f : (flight.high - 0.3f) / 13.0f);
                 for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs, &ship.feet})
                 {
                     prop->SetSkyShade(scene, ship.at, shade);
                 }
                 Exhaust::Light(scene, ship.jets, "fx_engine_glow", ship.drive);
                 Exhaust::Light(scene, ship.jets, "fx_lift_glow", ship.lift);
-                if (ship.shown && ship.lift > 0.05f && flight.high < 24.0f)
+                if (ship.shown && !m_station && ship.lift > 0.05f && flight.high < 24.0f)
                 {
                     for (const Exhaust::Jet& jet : Exhaust::Jets(scene, ship.jets, "fx_lift_glow", {0.0f, -1.0f, 0.0f}))
                     {
@@ -541,6 +599,7 @@ void OutpostLife::Plumes(const Scene& scene, double seconds, const glm::vec3& sm
         }
         if (ship.lift > 0.02f)
         {
+            look.ground = ship.berth < m_berths.size() ? m_berths[ship.berth].at.y : -1.0e9f;
             for (const Exhaust::Jet& jet : Exhaust::Jets(scene, ship.jets, "fx_lift_glow", {0.0f, -1.0f, 0.0f}))
             {
                 Exhaust::Plume(jet, look, ship.lift, seconds, sprites);

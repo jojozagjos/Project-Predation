@@ -1518,15 +1518,12 @@ bool PlayerBody::PilotPoint(glm::vec3& out, glm::vec3& along) const
     return true;
 }
 
-std::array<glm::vec3, 4> PlayerBody::Nozzles(const glm::vec3& along) const
+std::array<glm::vec3, 4> PlayerBody::Nozzles() const
 {
-    const glm::mat4 chest = m_pose.Global(m_rig.chest);
-    // Gas blown ahead leaves from beside the shoulders and the hips, clear of the body
-    const bool ahead = glm::dot(glm::vec3(chest[2]), along) < -0.3f;
-    const float x = ahead ? 0.27f : 0.2f;
-    const float z = ahead ? 0.0f : 0.26f;
-    const auto at = [&](float side, float y) { return glm::vec3(chest * glm::vec4(side * x, y, z, 1.0f)); };
-    return {at(-1.0f, 0.08f), at(1.0f, 0.08f), at(-1.0f, -0.26f), at(1.0f, -0.26f)};
+    // The four corners of the pack on its back, where it is modelled
+    const glm::mat4 chest = m_pose.Global(m_rig.chest) * m_suitInverseBind[static_cast<size_t>(m_rig.chest)];
+    const auto at = [&](float side, float y) { return glm::vec3(chest * glm::vec4(side * 0.135f, y, 0.19f, 1.0f)); };
+    return {at(-1.0f, 1.43f), at(1.0f, 1.43f), at(-1.0f, 1.1f), at(1.0f, 1.1f)};
 }
 
 // Two failures with one cause
@@ -4657,6 +4654,15 @@ void PlayerBody::UpdateHeldBy(const PlayerState& state, const PlayerView& view, 
     }
 }
 
+bool PlayerBody::SupportBusy() const
+{
+    if (m_hasWeapon)
+    {
+        return m_reloadRunning || m_weaponPose.reloading || m_weaponPose.aim > 0.05f || m_weaponPose.kick > 0.05f || m_weaponPose.draw < 1.0f || m_weaponPose.holster < 1.0f || m_weaponPose.cycle < 1.0f;
+    }
+    return m_hasHeldItem && (m_itemPose.left > 0.01f || glm::length(m_itemPose.offset) > 0.01f || m_itemPose.port != nullptr);
+}
+
 void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, const glm::vec3& front, const glm::vec3& right, float dt)
 {
     const glm::vec3 gained = m_floated ? state.velocity - m_floatWas : glm::vec3(0.0f);
@@ -4683,7 +4689,7 @@ void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, co
         m_pushed = m_pushed || m_pushFor == 0.0f;
     }
 
-    const bool free = state.floating && state.alive && !state.jetting && m_pushFor > 0.45f && !m_hasWeapon && !m_hasHeldItem;
+    const bool free = state.floating && state.alive && !state.jetting && m_pushFor > 0.45f;
     const float span = m_rig.upperArmLength + m_rig.lowerArmLength + kShoulderReach;
     const float speed = glm::length(state.velocity);
     const glm::vec3 going = speed > 0.15f ? state.velocity / speed : glm::vec3(0.0f);
@@ -4694,35 +4700,57 @@ void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, co
         const Grip& other = m_floatGrip[static_cast<size_t>(1 - side)];
         const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
         const glm::vec3 out = right * (side == kLeft ? -1.0f : 1.0f);
+        // Something in the right hand leaves the left one to pull with
+        const bool can = free && ((!m_hasWeapon && !m_hasHeldItem) || (side == kLeft && !SupportBusy()));
         grip.wait = std::max(grip.wait - dt, 0.0f);
+        grip.since = std::min(grip.since + dt, 9.0f);
         if (grip.held)
         {
             grip.reached = std::min(grip.reached + dt / kReaches, 1.0f);
             const glm::vec3 to = grip.at - shoulder;
             // Let go of once it is behind, or out of reach
-            if (!free || (grip.reached >= 1.0f && glm::length(to) > span + 0.15f) || glm::dot(to, going) < -0.15f || glm::dot(to, out) < -0.22f)
+            if (!can || (grip.reached >= 1.0f && glm::length(to) > span + 0.15f) || glm::dot(to, going) < -0.15f || glm::dot(to, out) < -0.22f)
             {
                 grip.held = false;
-                grip.wait = 0.35f;
+                grip.wait = 0.02f;
+                grip.last = grip.at;
+                grip.since = 0.0f;
             }
         }
-        else if (free && grip.wait <= 0.0f && (!other.held || other.reached > 0.7f))
+        else if (can && grip.wait <= 0.0f && (!other.held || other.reached > 0.7f))
         {
             // As far ahead as it reaches, where the eyes can see it
             float best = 1.0e9f;
             // From where the shoulder will be by the time the hand is there
-            const glm::vec3 then = shoulder + going * (speed * kReaches * 1.35f);
+            glm::vec3 then = shoulder + going * (speed * kReaches * 1.35f);
+            // Not from inside of what is in the way
+            if (const float on = glm::distance(then, shoulder); on > 0.01f)
+            {
+                if (const RayHit hit = physics.RayCastStatic(shoulder, going, on + 0.15f))
+                {
+                    then = shoulder + going * std::max(hit.distance - 0.15f, 0.0f);
+                }
+            }
             const glm::vec3 high(0.0f, 0.12f, 0.0f);
             const glm::vec3 low(0.0f, -0.8f, 0.0f);
+            // Nothing between the shoulder and it
+            const auto open = [&](const glm::vec3& at)
+            {
+                const glm::vec3 to = at - shoulder;
+                const float far = glm::length(to);
+                return far < 0.01f || !physics.RayCastStatic(shoulder, to / far, far);
+            };
             for (const glm::vec3& way : {out, glm::normalize(out + going * 0.6f + high), glm::normalize(out + going + high), glm::normalize(out * 0.75f + going + high), glm::normalize(out * 0.55f + going + high),
                                          glm::normalize(out * 0.4f + going + high), glm::normalize(front + out * 0.3f + high), glm::normalize(out * 0.4f - glm::vec3(0.0f, 1.0f, 0.0f)), glm::normalize(out * 0.4f + going + low),
                                          glm::normalize(front + out * 0.3f + low)})
             {
                 const RayHit hit = physics.RayCastStatic(then, way, span * 0.95f);
                 const float worth = 0.4f * hit.distance - glm::dot(way, going);
-                // Nothing it would have to let go of again at once
-                const bool lasts = speed <= 0.15f || glm::dot(hit.position - then, going) > 0.18f;
-                if (holdable(hit) && hit.distance > 0.16f && worth < best && lasts && glm::dot(hit.position - then, out) > -0.1f)
+                // Not the place it has just let go of, nor one it would let go of at once
+                const glm::vec3 from = hit.position - then;
+                const bool again = grip.since < 1.2f && glm::distance(hit.position, grip.last) < 0.35f;
+                const bool lasts = glm::dot(from, going) > -0.05f && glm::dot(from, out) > -0.15f;
+                if (holdable(hit) && hit.distance > 0.16f && worth < best && lasts && !again && open(hit.position + hit.normal * 0.05f))
                 {
                     best = worth;
                     grip.at = hit.position + hit.normal * 0.05f;
@@ -4730,7 +4758,7 @@ void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, co
                     grip.held = true;
                 }
             }
-            grip.wait = 0.15f;
+            grip.wait = 0.1f;
             if (grip.held)
             {
                 grip.from = m_hands[static_cast<size_t>(side)].position;
@@ -4927,9 +4955,20 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         m_palmFace[static_cast<size_t>(side)] = glm::normalize(glm::mix(glm::mix(treadPalm, strokePalm, m_swimStroking), -grip.normal, gripped * 0.98f));
     }
     // Something in its hands
+    const bool carries = m_hasWeapon || HoldingWithBoth();
+    const bool pulls = carries && !SupportBusy() && (speed > 0.35f || m_floatGrip[kLeft].held);
+    m_swimFree = std::clamp(m_swimFree + (pulls ? dt / 0.35f : -dt / 0.25f), 0.0f, 1.0f);
     if (m_hasWeapon || m_hasHeldItem)
     {
+        const ArmPlace loose = ArmNow(kLeft);
+        const glm::vec3 palm = m_palmFace[kLeft];
         UpdateArms(state, view, physics, dt);
+        if (carries && m_swimFree > 0.0f)
+        {
+            PlaceArm(kLeft, ArmNow(kLeft), loose, glm::smoothstep(0.0f, 1.0f, m_swimFree));
+            m_palmFace[kLeft] = palm * glm::smoothstep(0.5f, 1.0f, m_swimFree);
+            m_hands[kLeft].position = m_pose.GlobalPosition(m_rig.hand[kLeft]);
+        }
     }
     else
     {
@@ -5532,6 +5571,11 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
     const bool fresh = std::exchange(m_itemFresh, false) && m_hasHeldItem && !climbing;
     for (int side = 0; side < 2; ++side)
     {
+        // Off the gun, to swim with
+        if (swimming && side == kLeft && m_hasWeapon && m_swimFree >= 0.5f)
+        {
+            want[side] = 0.0f;
+        }
         // Swimming, an empty hand cupped a little, the fingers together
         if (swimming && want[side] < 0.12f)
         {
@@ -5562,7 +5606,7 @@ void PlayerBody::UpdateGrip(float dt, bool swimming)
             wantThumb[side] = reach.grip == WorkGrip::Point ? 0.7f : there ? cv_pinchThumb.Get() : 0.15f;
         }
         // Whatever overrides the hand as a whole closes the index finger and thumb with it
-        const bool onGun = m_hasWeapon && !climbing && !lying && !m_seated && !m_rising && (side == kRight || swimming || m_flatness <= 0.5f);
+        const bool onGun = m_hasWeapon && !climbing && !lying && !m_seated && !m_rising && (side == kRight || (swimming ? m_swimFree < 0.5f : m_flatness <= 0.5f));
         if (!onGun && (swimming || lying || m_flatness > 0.5f || m_seated || m_rising))
         {
             wantIndex[side] = want[side];

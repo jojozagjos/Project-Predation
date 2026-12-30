@@ -1,5 +1,7 @@
 #include "Game/World/StationHalls.h"
 
+#include "Game/World/FacilityOutside.h"
+
 #include "Game/World/PropKit.h"
 
 #include <glm/gtc/constants.hpp>
@@ -103,6 +105,11 @@ struct Fitter
         for (const FacilityLayout::Window& window : layout.windows)
         {
             Mark(window.floor, window.cell, window.side == 0 ? 1 : 3, Way::Other);
+        }
+        for (const FacilityOutside::Window& window : FacilityOutside::Windows(layout))
+        {
+            const int across = window.side == 0 || window.side == 2 ? window.line : window.line - 1;
+            Mark(window.floor, window.side >= 2 ? glm::ivec2(window.bay, across) : glm::ivec2(across, window.bay), window.side, Way::Other);
         }
         for (const FacilityLayout::Exit& exit : layout.exits)
         {

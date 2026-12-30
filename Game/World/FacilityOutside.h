@@ -28,6 +28,8 @@ struct Window
     bool tall = false; // a bar across it, two thirds up
 };
 std::vector<Window> Windows(const FacilityLayout& layout);
+// Only the frames of them, for a building inside a hull
+void Glaze(const FacilityLayout& layout, FacilityMap::Blueprint& out);
 // How wide a window's frame is all round
 inline constexpr float kWindowFrame = 0.08f;
 inline constexpr float kWindowBar = 0.68f; // how far up a tall one its bar goes across

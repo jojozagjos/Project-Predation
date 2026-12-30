@@ -54,6 +54,16 @@ public:
         float legs = 1.0f; // how far down
     };
     static Flight FlightOf(const Visit& visit);
+    // The same into a station's hangar and out of it, and what that hangar does for it
+    static Flight HangarFlightOf(const Visit& visit);
+    struct Bay
+    {
+        float stern = 0.0f; // its gates, 1 open
+        float bow = 0.0f;
+        float air = 1.0f;
+    };
+    static Bay BayOf(const Visit& visit);
+    Bay BayNow() const;
 
     void Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics, const Outpost::Layout& layout, uint32_t seed, bool abandoned, const glm::vec3& origin,
                const std::function<float(float, float)>& ground, const std::function<bool(float, float)>& dry);
@@ -106,6 +116,7 @@ private:
     double m_clock = 0.0;
     bool m_built = false;
     uint32_t m_seed = 0;
+    bool m_station = false;
     std::vector<Outpost::Layout::Berth> m_berths; // in the world, each turned the way ships come in to it
     std::vector<std::vector<size_t>> m_uses;      // which ships use each
     std::vector<Ship> m_ships;

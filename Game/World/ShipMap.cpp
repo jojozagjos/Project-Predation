@@ -3752,11 +3752,12 @@ void ShipMap::SetLift(Scene& scene, float lift)
     Exhaust::Light(scene, m_stageHull, "fx_lift_glow", m_lift);
 }
 
-void ShipMap::Plumes(const Scene& scene, double seconds, float air, const glm::vec3& smoke, std::vector<Sprite>& sprites) const
+void ShipMap::Plumes(const Scene& scene, double seconds, float air, const glm::vec3& smoke, float ground, std::vector<Sprite>& sprites) const
 {
     Exhaust::Look look;
     look.air = air;
     look.smoke = smoke;
+    look.ground = ground;
     for (const VehicleProp* hull : {&m_hull, &m_stageHull})
     {
         if (hull->Hidden())

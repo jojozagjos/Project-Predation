@@ -94,7 +94,10 @@ void Plume(const Jet& jet, const Look& look, float burn, double seconds, std::ve
     const float seed = Hash(jet.at.x * 0.013f + jet.at.y * 0.37f) * 50.0f;
     const float beat = static_cast<float>(std::fmod(seconds, 600.0));
     const float flicker = 0.92f + 0.08f * std::sin(beat * 61.0f + seed) * std::sin(beat * 37.0f + seed * 2.0f);
-    const float reach = r * look.reach * (0.35f + 0.65f * hard) * flicker;
+    // No longer than there is room for over the ground
+    const float room = jet.out.y < -0.5f ? std::max((jet.at.y - look.ground) / -jet.out.y, 0.05f) : 1.0e9f;
+    const float full = r * look.reach * (0.35f + 0.65f * hard) * flicker;
+    const float reach = std::min(full, room * 0.88f);
     const auto blot = [&](const glm::vec3& at, float wide, float length, const glm::vec3& colour, float alpha)
     {
         Sprite sprite;
@@ -113,20 +116,16 @@ void Plume(const Jet& jet, const Look& look, float burn, double seconds, std::ve
     blot(jet.at + jet.out * (reach * 0.35f), r * 1.7f, reach * 0.7f, glm::mix(look.edge, look.core, 0.5f), 0.45f * hard);
     blot(jet.at + jet.out * (reach * 0.21f), r * 1.05f, reach * 0.42f, look.core, 0.8f * hard);
     // The throat alight, seen up the bell
-    for (const auto& [out, wide, strength] : {std::tuple{0.06f, 1.9f, 0.75f}, std::tuple{0.45f, 1.7f, 0.4f}})
-    {
-        Sprite throat;
-        throat.at = jet.at + jet.out * (r * out + 0.25f); // clear of the plate, or it fades into it
-        throat.look = Sprite::Look::Soft;
-        throat.glow = 1.0f;
-        throat.size = r * wide;
-        throat.length = r * wide;
-        throat.along = up;
-        throat.across = side;
-        throat.colour = glm::mix(look.core, look.edge, out);
-        throat.alpha = strength * hard * flicker;
-        sprites.push_back(throat);
-    }
+    Sprite throat;
+    throat.at = jet.at + jet.out * (r * 0.06f + 0.25f); // clear of the plate, or it fades into it
+    throat.look = Sprite::Look::Soft;
+    throat.glow = 1.0f;
+    throat.size = r * 1.5f;
+    throat.length = r * 1.6f;
+    throat.along = jet.out;
+    throat.colour = look.core;
+    throat.alpha = 0.6f * hard * flicker;
+    sprites.push_back(throat);
     // In air the flame is squeezed and swells again, brighter where it is narrow
     for (int k = 0; k < 4 && look.air > 0.2f; ++k)
     {
@@ -148,8 +147,12 @@ void Plume(const Jet& jet, const Look& look, float burn, double seconds, std::ve
         const float age = glm::fract(run);
         const float turn = std::floor(run) * 2.4f + n * 2.399963f;
         const float off = r * (0.25f + 0.55f * Hash(turn)) * (0.6f + 1.1f * age);
-        const glm::vec3 at = jet.at + jet.out * (reach * 1.25f * age + r * (0.8f + 0.9f * age)) + (side * std::cos(turn) + up * std::sin(turn)) * off;
-        blot(at, r * (0.45f + 0.75f * age), r * (1.6f + 1.8f * age), glm::mix(look.core, look.edge, glm::smoothstep(0.0f, 0.45f, age)),
+        const float along = reach * 1.25f * age + r * (0.8f + 0.9f * age);
+        const float length = std::min(r * (1.6f + 1.8f * age), room);
+        // What would go into the ground goes out over it
+        const float most = std::max(room - length * 0.5f, 0.0f);
+        const glm::vec3 at = jet.at + jet.out * std::min(along, most) + (side * std::cos(turn) + up * std::sin(turn)) * (off + std::max(along - most, 0.0f));
+        blot(at, r * (0.45f + 0.75f * age), length, glm::mix(look.core, look.edge, glm::smoothstep(0.0f, 0.45f, age)),
              0.26f * hard * (1.0f - age) * (1.0f - age) * glm::smoothstep(0.0f, 0.06f, age));
     }
     // Past the flame, what the air makes of it
@@ -163,7 +166,9 @@ void Plume(const Jet& jet, const Look& look, float burn, double seconds, std::ve
             const float age = glm::fract(run);
             const float turn = std::floor(run) * 1.7f + n * 2.399963f;
             Sprite puff;
-            puff.at = jet.at + jet.out * (reach * (0.65f + 2.6f * age)) + (side * std::cos(turn) + up * std::sin(turn)) * (r * 1.3f * age);
+            const float along = full * (0.65f + 2.6f * age);
+            const float most = std::max(room - r * (0.8f + 2.5f * age), 0.0f);
+            puff.at = jet.at + jet.out * std::min(along, most) + (side * std::cos(turn) + up * std::sin(turn)) * (r * 1.3f * age + std::max(along - most, 0.0f));
             puff.look = Sprite::Look::Puff;
             puff.frame = 0.25f + 0.7f * age;
             puff.turn = turn;
