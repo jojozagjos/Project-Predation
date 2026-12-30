@@ -265,6 +265,8 @@ constexpr float kSupportReturnSeconds = 0.22f;
 constexpr float kSeamSeconds = 0.2f;
 // An arm all the way up from hanging, or down
 constexpr float kArmSeamSeconds = 0.3f;
+// Down out of sight, with no weight
+constexpr float kArmDipSeconds = 0.11f;
 // The wrist keeps turning a little after the hand is back
 constexpr float kSupportTurnSeconds = 0.5f;
 // How far the support shoulder comes forward so the hand can stay where it holds the weapon
@@ -2741,14 +2743,32 @@ void PlayerBody::SeamArms(bool free, bool swimming, float dt)
         m_armSeam = 0.0f;
     }
     m_carriedWas = carrying;
-    // A weapon comes up with its own hands on it, but for hands that were out in front of the eye
-    m_armSeam = free && (!m_hasWeapon || swimming) ? std::min(m_armSeam + dt / kArmSeamSeconds, 1.0f) : 1.0f;
+    // A weapon comes up with its own hands on it
+    m_armSeam = free && (!m_hasWeapon || swimming) ? std::min(m_armSeam + dt / (swimming && m_hasWeapon ? kArmDipSeconds : kArmSeamSeconds), 1.0f) : 1.0f;
     const float share = glm::smoothstep(0.0f, 1.0f, m_armSeam);
     const glm::mat4 chest = m_pose.Global(m_rig.chest);
     const glm::mat4 holdingHand = m_pose.Global(m_rig.hand[kRight]);
     // Both read before either is moved: moving one poses every bone after it again
     const std::array<ArmPlace, 2> wanted{ArmNow(kLeft), ArmNow(kRight)};
-    if (m_armSeam < 1.0f)
+    // Hands out in front of the eye, with no weight: down out of sight first, and up again with what they hold
+    const bool dips = swimming && (m_hasWeapon || m_hasHeldItem);
+    const float down = m_hasWeapon ? 1.0f : kArmDipSeconds / kArmSeamSeconds;
+    const float raised = glm::smoothstep(down, 1.0f, m_armSeam);
+    const glm::vec3 under = glm::vec3(chest * glm::vec4(0.0f, -0.42f, 0.12f, 0.0f));
+    if (m_armSeam < 1.0f && dips)
+    {
+        const bool falling = m_armSeam < down;
+        for (int side = 0; side < 2; ++side)
+        {
+            const ArmPlace held = wanted[static_cast<size_t>(side)];
+            const ArmPlace from = falling ? m_armFrom[static_cast<size_t>(side)].In(chest) : held;
+            ArmPlace low = from;
+            low.wrist += under;
+            low.elbow += under * 0.5f;
+            PlaceArm(side, from, low, falling ? glm::smoothstep(0.0f, down, m_armSeam) : 1.0f - raised);
+        }
+    }
+    else if (m_armSeam < 1.0f)
     {
         for (int side = 0; side < 2; ++side)
         {
@@ -2765,7 +2785,14 @@ void PlayerBody::SeamArms(bool free, bool swimming, float dt)
         return;
     }
     // What is held stays in the hand as it is shown; what takes both comes up between them
-    if (m_hasHeldItem && !m_hasWeapon && m_itemHold.support)
+    if (dips)
+    {
+        if (m_hasHeldItem && !m_hasWeapon)
+        {
+            m_heldItemTransform.position += under * (1.0f - raised) * (m_armSeam < down ? 2.0f : 1.0f);
+        }
+    }
+    else if (m_hasHeldItem && !m_hasWeapon && m_itemHold.support)
     {
         m_heldItemTransform.position.y -= 0.45f * (1.0f - share);
     }
@@ -4676,7 +4703,7 @@ void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, co
             if (!free || (grip.reached >= 1.0f && glm::length(to) > span + 0.15f) || glm::dot(to, going) < -0.15f || glm::dot(to, out) < -0.22f)
             {
                 grip.held = false;
-                grip.wait = 0.02f;
+                grip.wait = 0.35f;
             }
         }
         else if (free && grip.wait <= 0.0f && (!other.held || other.reached > 0.7f))
@@ -4693,7 +4720,9 @@ void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, co
             {
                 const RayHit hit = physics.RayCastStatic(then, way, span * 0.95f);
                 const float worth = 0.4f * hit.distance - glm::dot(way, going);
-                if (holdable(hit) && hit.distance > 0.16f && worth < best)
+                // Nothing it would have to let go of again at once
+                const bool lasts = speed <= 0.15f || glm::dot(hit.position - then, going) > 0.18f;
+                if (holdable(hit) && hit.distance > 0.16f && worth < best && lasts && glm::dot(hit.position - then, out) > -0.1f)
                 {
                     best = worth;
                     grip.at = hit.position + hit.normal * 0.05f;
@@ -4701,7 +4730,7 @@ void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, co
                     grip.held = true;
                 }
             }
-            grip.wait = 0.1f;
+            grip.wait = 0.15f;
             if (grip.held)
             {
                 grip.from = m_hands[static_cast<size_t>(side)].position;

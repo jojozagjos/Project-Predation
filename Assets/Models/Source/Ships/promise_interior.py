@@ -646,9 +646,6 @@ for x in (BAY_HALF - 0.05,):
             box("ladder_bracket", (x - 0.09, y, zz + 0.008), (BAY_HALF, y + 0.05, zz + 0.032), dark, bevel=0.003)
     for y in [0.3 + 0.3 * i for i in range(17)]:
         cyl("ladder_rung", (x - 0.1, y, 12.54), 0.015, 0.45, "z", bare, segments=6)
-# Floor paint
-for (x0, x1, z0, z1) in ((-0.06, 0.06, 4.0, 4.6), (-0.06, 0.06, 18.4, 19.0)):
-    box("bay_mark", (x0, 0.0, z0), (x1, 0.004, z1), white_paint)
 s.socket("anchor_hangar", (0.0, 0.0, 13.3))
 
 # The engine room

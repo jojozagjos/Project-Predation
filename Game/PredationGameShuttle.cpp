@@ -27,6 +27,8 @@ constexpr float kControlRange = 1.8f;
 constexpr glm::vec3 kRampFoot{0.0f, 0.03f, 6.2f};
 // How long air goes on blowing out round it
 constexpr float kHissSeconds = 1.9f;
+// Its cabin's air let out before the ramp is, where there is none outside, or let back in after it is up
+constexpr float kPumpSeconds = 3.0f;
 
 bool Inside(const glm::vec3& p, const glm::vec3& low, const glm::vec3& high)
 {
@@ -70,7 +72,8 @@ void PredationGame::RampSteam(std::vector<Sprite>& out) const
     {
         const ShuttleDoors& doors = m_shuttleDoors[static_cast<size_t>(s)];
         const VehicleProp& prop = s == 0 ? m_ship.Shuttle() : m_facility.Shuttle();
-        if ((doors.hiss < 0.0f && doors.landed < 0.0f) || !prop.Built())
+        // Nothing to blow about where there is no air
+        if ((doors.hiss < 0.0f && doors.landed < 0.0f) || !prop.Built() || (s == 1 && m_facility.GetLook().airless))
         {
             continue;
         }
@@ -299,6 +302,7 @@ void PredationGame::SetShuttleDoors(int shuttle, bool shut, bool atOnce)
     {
         doors.at = shut ? Shuttle::kRampShut : 0.0f;
         doors.was = doors.at;
+        doors.air = shut ? 1.0f : 0.0f;
     }
     if (m_sessionMode == SessionMode::Host)
     {
@@ -349,6 +353,7 @@ void PredationGame::ApplyShuttleDoorsEvent(const WorldEventMessage& event)
     {
         doors.at = std::clamp(event.amount, 0.0f, Shuttle::kRampShut);
         doors.was = doors.at;
+        doors.air = doors.shut ? 1.0f : 0.0f;
     }
 }
 
@@ -394,8 +399,18 @@ void PredationGame::UpdateShuttleDoors(float dt)
             const glm::vec3 local = glm::inverse(home.rotation) * (body - home.position);
             onRamp = onRamp || Inside(local, kRampSweepLow, kRampSweepHigh);
         }
+        // Its cabin is its own airlock where there is no air outside
+        const bool vacuum = s == 1 && m_facility.GetLook().airless;
+        const bool sealed = doors.at >= Shuttle::kRampShut;
+        const float held = doors.air;
+        doors.air = !vacuum ? 1.0f : !sealed ? 0.0f : std::clamp(doors.air + (doors.shut ? dt : -dt) / kPumpSeconds, 0.0f, 1.0f);
+        if (vacuum && sealed && !m_cine.Active() && ((held >= 1.0f && doors.air < 1.0f) || (held <= 0.0f && doors.air > 0.0f)))
+        {
+            PlayNamed(doors.shut ? "World/airlock_fill" : "World/airlock_drain", home.Apply({0.0f, 2.4f, 0.5f}), 0.75f, 1.35f);
+        }
+        const bool pumping = vacuum && sealed && doors.air > 0.0f && doors.air < 1.0f;
         // Towards where it is wanted
-        const float target = doors.shut ? Shuttle::kRampShut : 0.0f;
+        const float target = doors.shut || (sealed && vacuum && doors.air > 0.0f) ? Shuttle::kRampShut : 0.0f;
         float way = target > doors.at ? 1.0f : target < doors.at ? -1.0f : 0.0f;
         if (way > 0.0f && onRamp)
         {
@@ -438,7 +453,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
         }
         doors.hiss = doors.hiss >= 0.0f && doors.hiss < kHissSeconds + 2.0f ? doors.hiss + dt : -1.0f;
         doors.landed = doors.landed >= 0.0f && doors.landed < 2.0f ? doors.landed + dt : -1.0f;
-        doors.turning = doors.at != target ? std::min(doors.turning + dt * 4.0f, 1.0f) : std::max(doors.turning - dt * 2.0f, 0.0f);
+        doors.turning = doors.at != target || pumping ? std::min(doors.turning + dt * 4.0f, 1.0f) : std::max(doors.turning - dt * 2.0f, 0.0f);
 
         // Solid as it stands
         prop.SetRest(m_scene, Shuttle::kDoorsClip, doors.at);
@@ -466,7 +481,7 @@ void PredationGame::UpdateShuttleDoors(float dt)
         }
 
         // The controls
-        const bool moving = doors.at != target;
+        const bool moving = doors.at != target || pumping;
         const bool locked = m_cine.Active() || (s == 0 && m_ship.BayPressure() < 1.0f);
         for (int i = 0; i < Shuttle::kDoorControls; ++i)
         {

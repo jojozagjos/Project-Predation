@@ -228,13 +228,16 @@ void Hangar(Kit& kit, const glm::vec4& box)
     Mouth(w, kBow, -1.0f);
     Mouth(w, kStern, 1.0f);
     // Its frames, up the walls and over
+    const FacilityMall::Board board = FacilityMall::NameBoard(out.buildings.front().layout);
     const auto frames = static_cast<int>(std::round((kStern - kBow) / 10.6f));
     const float bay = (kStern - kBow) / static_cast<float>(frames);
     for (int i = 0; i <= frames; ++i)
     {
         const float z = std::clamp(kBow + bay * static_cast<float>(i), kBow + 0.65f, kStern - 0.65f);
         const bool built = z > z0 - 0.6f && z < z1 + 0.6f; // over the building's front
-        const float foot = built ? kFit + 0.3f : 0.0f;
+        // Up off the board its name is on
+        const bool named = std::abs(z - board.at.z) < board.size.x * 0.5f + 0.6f;
+        const float foot = named ? std::max(kFit + 0.3f, board.at.y - kFloor + board.size.y * 0.5f + 0.3f) : built ? kFit + 0.3f : 0.0f;
         w.Box(Finish::DarkSteel, {kFront - 0.8f, 0.0f, z - 0.3f}, {kFront + 0.02f, kHigh, z + 0.3f});
         w.Box(Finish::DarkSteel, {kBack - 0.62f, foot, z - 0.3f}, {kBack + 0.45f, kHigh, z + 0.3f});
         w.Box(Finish::Warning, {kFront - 0.83f, 0.4f, z - 0.33f}, {kFront - 0.4f, 0.62f, z + 0.33f}, false);
@@ -477,17 +480,10 @@ void Plan(uint32_t seed, const OutpostStyle& style, Outpost::Layout& out)
     Hangar(kit, box);
     // What it is called, on the board over the way into the building
     const FacilityMall::Board board = FacilityMall::NameBoard(out.buildings.front().layout);
-    const float mark = style.mark ? 4.2f : 0.0f;
     const glm::vec3 along{board.facing.z, 0.0f, -board.facing.x};
     const glm::vec3 face = board.at + board.facing * 0.02f;
     const float yaw = std::atan2(board.facing.x, board.facing.z) * kDegrees;
-    const float room = board.size.x - mark - 0.6f;
-    using Sign = KestrelStation::Sign;
-    out.signs.push_back({"outpost_name", {}, face + along * (mark * 0.5f), yaw, room, std::min(1.35f, room * 0.12f), Sign::Style::Painted, false, kit.plate});
-    if (style.mark)
-    {
-        out.signs.push_back({"logo_ops", {}, face - along * ((board.size.x - mark) * 0.5f - 0.1f), yaw, mark, 0.9f, Sign::Style::Logo});
-    }
+    Outpost::NameSigns(out.signs, face, along, yaw, board.size, style.mark, kit.plate);
     Outpost::Layout outside;
     Kit shell{outside, outside.made, style, random};
     Colours(shell);

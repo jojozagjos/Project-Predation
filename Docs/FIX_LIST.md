@@ -2158,3 +2158,28 @@ Status: **Open**, **Doing**, **Done** (commit), **Planned** (a bigger piece that
 | 2099 | (Your note) Airlock with no air | With no air on either side the door opens as soon as its bolts are drawn, with no pumping, steam or turning lamp, and the gauge reads empty. It works in full again once the air is back. Station airlocks have wall panels and grab rails. |
 | 2100 | (Your note) Sound in zero gravity | Inside a hull with no air, room hum, vents and distant sounds are gone. What is left comes through the suit: the gas, gloves taking hold, boots pushing off and bumps. Creatures do not hear voices there, and hear other noise from less far. |
 | 2101 | Loose things and sparks in dead stations | Paper, bags and fallen chairs no longer lie on floors where nothing would stay down, and sparks, dust and blood no longer fall there. |
+| 2102 | (Your note) Ships landing at outposts had no suspension | Their legs were one solid piece with the hull. The feet now meet the pad first, the legs give under the weight and the hull settles, as on your own ship. |
+| 2103 | (Your note) Flickering on the first ship's step | The lining of the slot the stair comes out of lay in the same plane as the hull's cut edge. It stands a few millimeters in from it now, and so does the flap. |
+| 2104 | (Your note) The names on outposts | The owner's mark and the name were two sizes on a white board. They are one height, side by side in the middle of a dark board, on planets and at stations. |
+| 2105 | (Your note) The ammunition box on the floor | It is on the gear bench in the first ship. |
+| 2106 | (Your note) The ship's landing and take-off far too fast | The film began 23 km up and fell at kilometers a second, outrunning the ground. She comes in from half a kilometer up and leaves at a believable climb. |
+| 2107 | (Your note) The sound in the helmet in space | Removed, file and all. |
+| 2108 | (Your note) A shadow under the ship in space | The shade from overhead, right under a sky, was still on out in space. It is off out there. |
+| 2109 | (Your note) The shuttle opened straight to vacuum | Its cabin is its own airlock now: where there is no air outside it is pumped out before the ramp goes down, and filled again once it is up. An open cabin uses your oxygen. |
+| 2110 | (Your note) An abandoned ship with its power on | Every abandoned ship is dead until its power is turned on. |
+| 2111 | (Your note) White lines by the drop hatch | Two old floor marks in the first ship, taken out. |
+| 2112 | (Your note) Dust at the shuttle's back in space | No air, no dust: neither the hiss of vapor nor the dust under the ramp. |
+| 2113 | (Your note) The suit's gas floating by itself | It was loose particles left behind as you moved. It is fixed to the pack's nozzles, narrow where it leaves and widening. |
+| 2114 | (Your note) Hands grabbing over and over in zero-G | Going sideways the trailing hand took hold of what it had to let go of at once. A hand takes only what it can keep for a while and rests between, and the sound is quieter and no more than about once a second. |
+| 2115 | (Your note) Sounds too clear with no air | Anything not close by is silent, and what is touched is a quiet, dull thud. |
+| 2116 | (Your note) The abandoned ship gone after leaving it | It was taken away while the site was made again. It stays beside the ship until she leaves. |
+| 2117 | (Your note) Shadows appearing as the camera came near a station | The widest sun shadows reached 360 m. In space they reach 900 m. |
+| 2118 | (Your note) Flickering under the airlock's outer door | A steel sill over where the two floors met. |
+| 2119 | (Your note) Too bright in space with no lights | A dead station is as dark as a site without power. Take a flashlight. |
+| 2120 | (Your note) More floating about in stations and ships with no weight | Cartons, cans, totes, toolboxes and other loose things drift about the rooms, bump off the walls and off you, and fall when the weight comes back. |
+| 2121 | (Your note) Stations and ships did not turn with the sky | The ship circled them while they stood still. She holds still beside them, and when she turns away they swing round with the stars and fall astern. |
+| 2122 | (Your note) The light jumped going in and out of a ship | Into and out of a station it eases over about a second. At an outpost the ship's inside uses the same sky as outside. |
+| 2123 | (Your note) A pillar across the outpost station's name | The frames start above the board. |
+| 2124 | (Your note) Hands through items when equipping in zero-G | The hands go down out of sight and come up with the item already in them. |
+| 2125 | (Your note) The flamethrower with no air | Its igniter clicks and a breath of gas goes nowhere: a sound of its own. |
+| 2126 | (Your note) The ship very bright once landed at an outpost station | Not seen again in the new build with the door shut; the changes to how the light goes between inside and outside most likely settled it. |

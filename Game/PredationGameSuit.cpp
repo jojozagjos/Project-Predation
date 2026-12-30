@@ -280,7 +280,7 @@ SuitConditions PredationGame::SuitConditionsAt(const glm::vec3& at, bool carryin
     {
         // Air wherever it is running, but for the dock, open to nothing
         const bool in = m_facility.Indoors(at + glm::vec3(0.0f, 0.6f, 0.0f)) || m_facility.Shuttle().Aboard(at);
-        out.sheltered = in && (HullNow().air || m_facility.Shuttle().Aboard(at)) && OpenToOutside(at + glm::vec3(0.0f, 0.6f, 0.0f)) < 0.05f;
+        out.sheltered = in && (m_facility.Shuttle().Aboard(at) ? m_shuttleDoors[1].air > 0.4f : HullNow().air) && OpenToOutside(at + glm::vec3(0.0f, 0.6f, 0.0f)) < 0.05f;
         out.breathable = false;
         out.cold = out.sheltered ? 0.0f : 0.35f;
         return out;

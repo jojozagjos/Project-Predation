@@ -1186,6 +1186,7 @@ private:
         float hiss = -1.0f;  // since it cracked open, seconds
         float landed = -1.0f; // since it came down on the ground
         float turning = 0.0f; // how long it has been moving
+        float air = 1.0f;     // in its cabin, where there is none outside
         Entity controls[Shuttle::kDoorControls];
     };
     std::array<ShuttleDoors, 2> m_shuttleDoors;
@@ -2769,13 +2770,33 @@ private:
     float m_jetHeard = 0.0f;
     void ShowAdrift(float dt);
     float m_adriftSpark = 1.0f;
+    // What is left loose in a hull with no weight, drifting about its rooms until its weight is back
+    struct Floater
+    {
+        std::vector<Entity> parts;
+        BodyHandle body;
+        glm::vec3 centre{0.0f};
+    };
+    std::vector<Floater> m_floaters;
+    uint32_t m_floatersOf = 0;
+    float m_floaterNudge = 0.0f;
+    void MakeFloaters();
+    void ClearFloaters();
+    void UpdateFloaters(float dt);
     struct JetFeel
     {
-        float clock = 0.0f;
+        float strength = 0.0f;
         glm::vec3 was{0.0f};
         glm::vec3 push{0.0f};
     };
-    std::array<JetFeel, 256> m_jetClock{};
+    std::array<JetFeel, 256> m_jetFeel{};
+    // The gas out of each suit's pack, fixed to it
+    void JetSprites(std::vector<Sprite>& out) const;
+    float m_gripHeard = 0.0f; // seconds until another is heard
+    bool m_smotheredWas = false;
+    // How far into a hull's own light the eye is, eased
+    float m_hullInside = 0.0f;
+    float m_skyClear = 0.0f; // out in space, nothing overhead shading what is under it
     std::array<bool, 256> m_jetsSpent{};
     float m_hullSettling = 0.0f; // seconds left of its weight coming back
     float m_wading = 1.0f; // how the water it stands in slows it, 1 for not at all
@@ -3502,6 +3523,7 @@ private:
     SkySight SightOf(uint64_t packed, uint64_t seed) const;
     // It and the system's nebula, behind the system map
     void MapSky(Environment& space, const StarSystem& system) const;
+    glm::quat m_stationHeld{1.0f, 0.0f, 0.0f, 0.0f}; // how the ship lay while beside it
     bool m_groundStation = false; // where the ship stands is one
     bool Docked() const { return m_groundStation && ShipLanded(); }
     // Ships are sold and worked on at outposts, not at stations
@@ -3606,7 +3628,7 @@ private:
         float weight = 0.0f; // how much of it is heard now, eased
         float occlusion = 0.0f;
     };
-    static constexpr int kAmbienceLoops = 15;
+    static constexpr int kAmbienceLoops = 14;
     AmbienceLoop m_ambienceLoops[kAmbienceLoops] = {{"Ambience/room_tone", 0.3f},
                                        {"Ambience/vent", 0.14f},
                                        {"Weather/wind", 0.25f},
@@ -3620,8 +3642,7 @@ private:
                                        {"Weather/blizzard", 0.4f},
                                        {"Ambience/shore", 0.4f},
                                        {"Ambience/flood_lap", 0.5f},
-                                       {"Ambience/underwater", 0.5f},
-                                       {"Player/suit_air", 0.16f}};
+                                       {"Ambience/underwater", 0.5f}};
     // Where the listener is, measured a few times a second
     float m_zoneProbeAt = 0.0f;
     // How much of the weather outside reaches the ears

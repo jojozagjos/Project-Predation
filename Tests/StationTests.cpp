@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Game/Mission/Mission.h"
+#include "Game/World/FacilityMap.h"
 #include "Game/World/Outpost.h"
 #include "Game/World/PropKit.h"
 #include "Game/World/ShipAdrift.h"
@@ -495,6 +496,38 @@ TEST_CASE("A station people work at has everything the crew comes for, off its h
         }
         CHECK(round.pieces.size() > 20);
     }
+}
+
+TEST_CASE("Nothing of a station's rooms stands in its hangar", "[station][hangar]")
+{
+    int seen = 0;
+    for (uint16_t seed = 1; seed <= 25; ++seed)
+    {
+        const auto which = SitePlan::SeedFor(seed, SitePlan::SiteKind::Hulk);
+        ++seen;
+        const SitePlan plan = SitePlan::Generate(which);
+        const glm::vec3 low = plan.hull.dockLow + glm::vec3(0.6f, 0.02f, 0.6f);
+        const glm::vec3 high = plan.hull.dockHigh - glm::vec3(0.6f, 0.0f, 0.6f);
+        for (const FacilityLayout& building : plan.buildings)
+        {
+            const FacilityMap::Blueprint shape = FacilityMap::Draw(building);
+            const auto look = [&](const glm::vec3& centre, const glm::vec3& size, const std::string& what)
+            {
+                const glm::vec3 a = centre - size * 0.5f;
+                const glm::vec3 b = centre + size * 0.5f;
+                INFO("seed " << seed << " " << what << " at " << centre.x - plan.hull.dockLow.x << " " << centre.y - plan.hull.dockLow.y << " " << centre.z - plan.hull.dockLow.z << " size " << size.x << " " << size.y << " " << size.z);
+                CHECK_FALSE((glm::all(glm::lessThan(a, high)) && glm::all(glm::greaterThan(b, low))));
+            };
+            for (const std::vector<FacilityMap::Dressing>* things : {&shape.dressing, &shape.furnishing})
+            {
+                for (const FacilityMap::Dressing& thing : *things)
+                {
+                    look(thing.centre, glm::vec3(0.02f), "thing " + thing.text + " kind " + std::to_string(static_cast<int>(thing.kind)));
+                }
+            }
+        }
+    }
+    CHECK(seen > 10);
 }
 
 TEST_CASE("Nothing of a station but its hangar is in its hangar", "[station][hangar]")

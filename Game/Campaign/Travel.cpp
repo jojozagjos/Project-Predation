@@ -371,8 +371,11 @@ glm::vec3 OverGlobe(const CampaignState& campaign, double clock)
 void OrbitFrame(const CampaignState& campaign, const StarSystem& system, int body, double clock, glm::vec3& out, glm::vec3& along)
 {
     const CampaignState::Travel& travel = campaign.travel;
+    // Beside a station or a ship, nothing to go round
+    const Body* about = system.Find(body);
+    const bool still = about != nullptr && about->kind == BodyKind::Station;
     // Going round to be over somewhere, or held over it
-    if (glm::length(travel.overAt) > 0.5f && system.Find(body) != nullptr)
+    if (glm::length(travel.overAt) > 0.5f && about != nullptr && !still)
     {
         const Steered steered = SteeredAt(travel, clock);
         out = Unit(system.FromOver(body, steered.at, clock), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -395,7 +398,7 @@ void OrbitFrame(const CampaignState& campaign, const StarSystem& system, int bod
     glm::vec3 way = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), first);
     way = glm::length(way) > 1.0e-4f ? way : glm::cross(glm::vec3(1.0f, 0.0f, 0.0f), first);
     way = Unit(way - first * glm::dot(way, first), glm::vec3(0.0f, 0.0f, 1.0f));
-    const double turns = (clock - travel.orbitSince) / kOrbitSeconds;
+    const double turns = still ? 0.0 : (clock - travel.orbitSince) / kOrbitSeconds;
     const float angle = static_cast<float>((turns - std::floor(turns)) * static_cast<double>(kTau));
     out = first * std::cos(angle) + way * std::sin(angle);
     along = -first * std::sin(angle) + way * std::cos(angle);

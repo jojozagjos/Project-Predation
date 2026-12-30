@@ -56,6 +56,7 @@ struct ShadowSettings
     glm::vec3 skyOnlyAt{0.0f};
     // How far the sky reaches everything, whatever its map has over it (0 to 1)
     float skyOpen = 0.0f;
+    float farReach = 360.0f; // how far round the widest sun map goes, metres
     // 0 draws the scene, 1 draws the sun's occlusion on its own, 2 the sky's
     int debugView = 0;
 };

@@ -291,6 +291,8 @@ constexpr float kWallT = 0.25f;
 constexpr float kDoorTop = 2.2f;
 constexpr float kDoorHalf = 0.7f;
 constexpr float kHalf = 3.4f;
+// The ammunition box on the first ship's gear bench
+constexpr glm::vec3 kBenchAmmo{2.4f, 0.92f, -3.36f};
 constexpr float kBayHalf = 5.4f;  // the bay
 constexpr float kNose = -17.0f;
 constexpr float kNoseFloor = -19.05f;
@@ -1263,10 +1265,10 @@ ModelAsset ShipMap::HullModel(const ShipHullLook& look, bool stage)
         HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotTop, doorTo}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, kStairSlotTo - 0.005f},
                 dark, 0.8f, 0.3f);
         HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotLow - 0.04f, kStairSlotFrom - 0.04f},
-                {-kHalf + 0.1f, kStairSlotLow, kStairSlotTo + 0.04f}, dark, 0.8f, 0.3f);
-        HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotLow, kStairSlotFrom - 0.04f}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, kStairSlotFrom},
+                {-kHalf + 0.1f, kStairSlotLow + 0.006f, kStairSlotTo + 0.04f}, dark, 0.8f, 0.3f);
+        HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotLow + 0.006f, kStairSlotFrom - 0.04f}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, kStairSlotFrom + 0.006f},
                 dark, 0.8f, 0.3f);
-        HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotLow, kStairSlotTo}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, kStairSlotTo + 0.04f},
+        HullBox(model, name("slot_lining"), {skinX + 0.005f, kStairSlotLow + 0.006f, kStairSlotTo - 0.006f}, {-kHalf + 0.1f, kStairSlotTop + 0.03f, kStairSlotTo + 0.04f},
                 dark, 0.8f, 0.3f);
         HullBox(model, name("slot_back"), {-kHalf + 0.1f, kStairSlotLow - 0.04f, kStairSlotFrom - 0.04f}, {-kHalf + 0.14f, kStairSlotTop + 0.03f, kStairSlotTo + 0.04f},
                 {0.05f, 0.05f, 0.055f}, 0.9f, 0.0f);
@@ -2474,7 +2476,7 @@ void ShipMap::BuildKind(Scene& scene, MeshLibrary& meshes)
     if (layout == nullptr)
     {
         m_placements.lockers.push_back({ToWorld({kHalf - 0.47f, kDeck, 0.75f}), glm::radians(90.0f)});
-        m_placements.ammoCrates.push_back({ToWorld({1.28f, kDeck, -2.45f}), glm::radians(-90.0f), true});
+        m_placements.ammoCrates.push_back({ToWorld(kBenchAmmo), glm::radians(180.0f), true});
     }
     else
     {
@@ -2715,7 +2717,7 @@ ModelAsset ShipMap::VisitorHull(const ShipKind& kind, const ShipHullLook& look)
     return HullModel(look, true);
 }
 
-ModelAsset ShipMap::VisitorLegs(const ShipKind& kind, const ShipHullLook& look)
+ModelAsset ShipMap::VisitorLegs(const ShipKind& kind, const ShipHullLook& look, bool feet)
 {
     const AsKind as(kind);
     ModelAsset legs;
@@ -2740,9 +2742,15 @@ ModelAsset ShipMap::VisitorLegs(const ShipKind& kind, const ShipHullLook& look)
                 legs.parts.push_back(std::move(part));
             }
         };
-        add(strut, hinge);
-        add(piston, end);
-        add(foot, end);
+        if (feet)
+        {
+            add(piston, end);
+            add(foot, end);
+        }
+        else
+        {
+            add(strut, hinge);
+        }
     }
     return legs;
 }
@@ -2969,7 +2977,7 @@ ModelAsset ShipMap::StairFlapModel(const glm::vec3& paint)
     ModelAsset model;
     model.name = "stair_flap";
     const float high = kStairSlotTop - kStairSlotLow - 0.006f;
-    HullBox(model, "stair_flap", {0.005f, 0.003f, kStairSlotFrom + 0.008f}, {0.045f, high, kStairSlotTo - 0.008f}, paint, 0.55f, 0.55f);
+    HullBox(model, "stair_flap", {0.005f, 0.011f, kStairSlotFrom + 0.014f}, {0.045f, high, kStairSlotTo - 0.014f}, paint, 0.55f, 0.55f);
     HullBox(model, "fx_stair_flap_stripe", {0.001f, high - 0.07f, kStairSlotFrom + 0.06f}, {0.006f, high - 0.03f, kStairSlotTo - 0.06f},
             {0.80f, 0.62f, 0.12f}, 0.6f, 0.3f);
     PaintedLikeHull(model);
@@ -4748,7 +4756,7 @@ void ShipAdrift::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics,
     if (layout == nullptr)
     {
         m_placements.lockers.push_back({home.Apply({kHalf - 0.47f, kDeck, 0.75f}), facing(glm::radians(90.0f)), false, lean(glm::radians(90.0f))});
-        m_placements.ammoCrates.push_back({home.Apply({1.28f, kDeck, -2.45f}), facing(glm::radians(-90.0f)), true, lean(glm::radians(-90.0f))});
+        m_placements.ammoCrates.push_back({home.Apply(kBenchAmmo), facing(glm::radians(180.0f)), true, lean(glm::radians(180.0f))});
     }
 }
 

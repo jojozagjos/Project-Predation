@@ -737,7 +737,7 @@ void AudioEngine::MixLocked(float* out, int frames)
             // Under water hardly placed at all
             const float pan = sideways * closeness * 0.85f * (1.0f - 0.7f * m_submergedMixed);
             const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
-            const float carried = voice.helmet ? 1.0f : 1.0f - m_vacuumMixed * glm::smoothstep(1.2f, 5.0f, distance);
+            const float carried = voice.helmet ? 1.0f : 1.0f - m_vacuumMixed * glm::smoothstep(0.6f, 2.6f, distance);
             left *= std::cos(angle) * falloff * carried;
             right *= std::sin(angle) * falloff * carried;
         }
@@ -751,13 +751,13 @@ void AudioEngine::MixLocked(float* out, int frames)
         // Under water or in vacuum, everything in the world dull, and quieter
         const float world = voice.helmet ? 0.0f : 1.0f;
         const float buried = voice.positioned ? std::clamp(voice.occlusionMixed - 1.0f, 0.0f, 1.0f) : 0.0f;
-        const float muffle = std::max({voice.positioned ? std::min(voice.occlusionMixed, 1.0f) : 0.0f, world * m_submergedMixed * 0.96f, world * m_vacuumMixed * 0.95f});
+        const float muffle = std::max({voice.positioned ? std::min(voice.occlusionMixed, 1.0f) : 0.0f, world * m_submergedMixed * 0.96f, world * m_vacuumMixed});
         const float corner = 18000.0f * std::pow(700.0f / 18000.0f, muffle) * (1.0f - 0.75f * buried);
         const float smooth = std::exp(-2.0f * 3.14159265f * corner / static_cast<float>(m_settings.sampleRate));
         // With no air only what is touched is heard, up through the suit: its low end
         const float touched = world * m_vacuumMixed;
         const float feltKeep = std::exp(-2.0f * 3.14159265f * 260.0f / static_cast<float>(m_settings.sampleRate));
-        const float through = 1.0f - world * (1.0f - (1.0f - 0.3f * m_submergedMixed) * (1.0f - 0.35f * m_vacuumMixed));
+        const float through = 1.0f - world * (1.0f - (1.0f - 0.3f * m_submergedMixed) * (1.0f - 0.78f * m_vacuumMixed));
         left *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
         right *= (1.0f - 0.5f * muffle) * through * (1.0f - 0.9f * buried);
         // What goes to the room

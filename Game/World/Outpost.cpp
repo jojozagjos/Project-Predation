@@ -2401,22 +2401,17 @@ private:
                     const glm::vec3 across{board.facing.z, 0.0f, -board.facing.x};
                     const glm::vec3 plate = board.at - board.facing * 0.21f - glm::vec3(0.0f, kS, 0.0f);
                     const glm::vec3 half = glm::abs(across) * (board.size.x * 0.5f) + glm::abs(board.facing) * 0.2f + glm::vec3(0.0f, board.size.y * 0.5f, 0.0f);
-                    world.Box(building.theme == House::Operations ? Finish::White : Finish::PanelDark, plate - half, plate + half, false);
+                    world.Box(Finish::PanelDark, plate - half, plate + half, false);
                 }
             }
             const glm::vec3 along{board.facing.z, 0.0f, -board.facing.x};
             const float yaw = std::atan2(board.facing.x, board.facing.z) * kDegrees;
             const glm::vec3 face = board.at + board.facing * 0.02f;
             const bool main = building.theme == House::Operations;
-            const float mark = main && m_style.mark ? 4.2f : 0.0f;
-            const float room = board.size.x - mark - 0.6f;
+            const float room = board.size.x - 0.6f;
             if (main)
             {
-                m_out.signs.push_back({"outpost_name", {}, face + along * (mark * 0.5f), yaw, room, std::min(1.35f, room * 0.12f), Sign::Style::Painted, false, m_plate});
-                if (mark > 0.0f)
-                {
-                    m_out.signs.push_back({"logo_ops", {}, face - along * ((board.size.x - mark) * 0.5f - 0.1f), yaw, mark, 0.9f, Sign::Style::Logo});
-                }
+                NameSigns(m_out.signs, face, along, yaw, board.size, m_style.mark, m_plate);
             }
             else if (!building.label.empty())
             {
@@ -3533,6 +3528,21 @@ private:
 };
 
 } // namespace
+
+void NameSigns(std::vector<KestrelStation::Sign>& signs, const glm::vec3& face, const glm::vec3& along, float yaw, const glm::vec2& board, bool mark, const Rgb& plate)
+{
+    // The mark and the name the one height, side by side in the middle of the board
+    const float high = std::clamp(board.x * 0.075f, 0.45f, 0.9f);
+    const float logo = mark ? high * 3.2f : 0.0f;
+    const float gap = mark ? 0.12f : 0.0f;
+    const float wide = board.x - 0.3f - logo - gap;
+    const float from = -(logo + gap + wide) * 0.5f;
+    if (mark)
+    {
+        signs.push_back({"logo_ops", {}, face + along * (from + logo * 0.5f), yaw, logo, high, Sign::Style::Logo});
+    }
+    signs.push_back({"outpost_name", {}, face + along * (from + logo + gap + wide * 0.5f), yaw, wide, high, Sign::Style::Painted, false, plate});
+}
 
 namespace
 {

@@ -1174,7 +1174,9 @@ SitePlan::FacilityType SitePlan::TypeOf(uint32_t seed, SiteKind kind)
 
 bool SitePlan::Dead(uint32_t seed)
 {
-    return InSpace(KindOf(seed)) && Mix(seed, 0xDEADu) % 100u < 60u;
+    // Every ship left adrift, and most stations
+    const SiteKind kind = KindOf(seed);
+    return kind == SiteKind::Drifter || kind == SiteKind::Freighter || (InSpace(kind) && Mix(seed, 0xDEADu) % 100u < 60u);
 }
 
 bool SitePlan::Underground(uint32_t seed)

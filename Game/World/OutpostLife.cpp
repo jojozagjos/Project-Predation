@@ -47,6 +47,16 @@ struct Livery
     glm::vec3 secondary;
     glm::vec3 accent;
 };
+// As the player's own ship has (PredationGame::ResetSprung)
+Suspension Legs()
+{
+    Suspension legs;
+    legs.travel = ShipMap::kGearTravel;
+    legs.stiffness = 4.6f;
+    legs.give = 0.9f;
+    return legs;
+}
+
 constexpr Livery kLiveries[] = {
     {{0.46f, 0.45f, 0.42f}, {0.12f, 0.12f, 0.12f}, {0.55f, 0.13f, 0.08f}}, {{0.2f, 0.27f, 0.32f}, {0.1f, 0.11f, 0.12f}, {0.75f, 0.7f, 0.6f}},
     {{0.42f, 0.33f, 0.16f}, {0.11f, 0.1f, 0.09f}, {0.14f, 0.14f, 0.15f}},  {{0.2f, 0.26f, 0.2f}, {0.09f, 0.1f, 0.09f}, {0.72f, 0.5f, 0.12f}},
@@ -348,6 +358,8 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
         const CinePose home{m_berths[best].at, {1.0f, 0.0f, 0.0f, 0.0f}};
         ship.hull.SetMerged(true);
         ship.legs.SetMerged(true);
+        ship.feet.SetMerged(true);
+        ship.sprung = Legs();
         MeshData shell;
         for (const ModelPart& part : hull.parts)
         {
@@ -357,16 +369,22 @@ void OutpostLife::Build(Scene& scene, MeshLibrary& meshes, PhysicsWorld& physics
                 shell.Append(hull.BuildPartMesh(part), hull.PartMatrixAt(part, nullptr, 0.0f));
             }
         }
-        ModelAsset legs = ShipMap::VisitorLegs(*kind, look);
+        ModelAsset legs = ShipMap::VisitorLegs(*kind, look, false);
+        ModelAsset feet = ShipMap::VisitorLegs(*kind, look, true);
         legs.name = hull.name + "_legs";
-        for (const ModelPart& part : legs.parts)
+        feet.name = hull.name + "_feet";
+        for (const ModelAsset* gear : {&legs, &feet})
         {
-            shell.Append(legs.BuildPartMesh(part), legs.PartMatrixAt(part, nullptr, 0.0f));
+            for (const ModelPart& part : gear->parts)
+            {
+                shell.Append(gear->BuildPartMesh(part), gear->PartMatrixAt(part, nullptr, 0.0f));
+            }
         }
         ship.hull.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(hull)), home, 0, "outpost_visitor_");
         ship.jets.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(jets)), home, 0, "outpost_visitor_jet_");
         ship.legs.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(legs)), home, 0, "outpost_visitor_leg_");
-        for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs})
+        ship.feet.Build(scene, meshes, nullptr, std::make_shared<ModelAsset>(std::move(feet)), home, 0, "outpost_visitor_foot_");
+        for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs, &ship.feet})
         {
             prop->SetFarVisible(scene);
         }
@@ -390,6 +408,7 @@ void OutpostLife::Clear(Scene& scene, PhysicsWorld& physics)
         ship.hull.Clear(scene, nullptr);
         ship.jets.Clear(scene, nullptr);
         ship.legs.Clear(scene, nullptr);
+        ship.feet.Clear(scene, nullptr);
         physics.DestroyBody(ship.body);
     }
     for (Turning& turning : m_turning)
@@ -419,6 +438,8 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
         const glm::quat faces = glm::angleAxis(glm::radians(turning.what.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
         turning.prop.Show(scene, {turning.at, faces * glm::angleAxis(round, turbine ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f))});
     }
+    const float dt = static_cast<float>(std::clamp(clock - m_clock, 0.0, 0.1));
+    m_clock = clock;
     m_blasts.clear();
     m_flying.clear();
     for (size_t b = 0; b < m_uses.size(); ++b)
@@ -429,7 +450,7 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
             Ship& ship = m_ships[m_uses[b][k]];
             const bool here = static_cast<int>(k) == visit.ship && visit.stage != Stage::Away;
             ship.shown = here && !hidden;
-            for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs})
+            for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs, &ship.feet})
             {
                 prop->SetHidden(scene, !ship.shown);
             }
@@ -437,6 +458,12 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
             const Flight flight = here ? FlightOf(visit) : Flight{};
             const glm::quat turned = glm::angleAxis(glm::radians(flight.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
             const glm::vec3 stands{berth.at.x, berth.at.y - KestrelStation::kSlabTop, berth.at.z};
+            // Down on its legs, which give under it
+            const float sag = here ? ship.sprung.Step(flight.high, dt) : 0.0f;
+            if (!here)
+            {
+                ship.sprung = Legs();
+            }
             const CinePose pose{stands + glm::vec3(0.0f, flight.high, -flight.along) - turned * ship.middle, turned};
             ship.drive = here ? flight.drive : 0.0f;
             ship.lift = here ? flight.lift : 0.0f;
@@ -447,15 +474,21 @@ void OutpostLife::Update(Scene& scene, PhysicsWorld& physics, double clock, cons
             }
             if (here)
             {
-                ship.hull.Show(scene, pose);
-                ship.jets.Show(scene, pose);
+                CinePose body = pose;
+                body.position.y += sag;
+                ship.hull.Show(scene, body);
+                ship.jets.Show(scene, body);
                 // Its legs drawn up into it
-                CinePose legs = pose;
+                CinePose legs = body;
                 legs.position += turned * glm::vec3(0.0f, 1.6f * (1.0f - flight.legs), 0.0f);
                 ship.legs.SetHidden(scene, !ship.shown || flight.legs <= 0.01f);
                 ship.legs.Show(scene, legs);
+                CinePose feet = legs;
+                feet.position -= turned * glm::vec3(0.0f, ship.sprung.reach, 0.0f);
+                ship.feet.SetHidden(scene, !ship.shown || flight.legs <= 0.01f);
+                ship.feet.Show(scene, feet);
                 const float shade = 1.0f - Smoothed((flight.high - 0.3f) / 13.0f);
-                for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs})
+                for (VehicleProp* prop : {&ship.hull, &ship.jets, &ship.legs, &ship.feet})
                 {
                     prop->SetSkyShade(scene, ship.at, shade);
                 }

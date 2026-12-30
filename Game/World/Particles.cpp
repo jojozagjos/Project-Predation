@@ -299,25 +299,6 @@ ParticleLook Particles::SuitVapour()
     return look;
 }
 
-ParticleLook Particles::SuitJet()
-{
-    ParticleLook look;
-    look.look = Sprite::Look::Soft;
-    look.colour = {0.86f, 0.9f, 0.95f};
-    look.endColour = look.colour;
-    look.alpha = 0.24f;
-    look.size = 0.022f;
-    look.endSize = 0.2f;
-    look.vary = 0.25f;
-    look.life = 0.14f;
-    look.speed = 6.0f;
-    look.spread = 0.07f;
-    look.gravity = 0.0f;
-    look.drag = 4.0f;
-    look.smear = 0.035f;
-    return look;
-}
-
 ParticleLook Particles::PadGrit(const glm::vec3& ground)
 {
     // Grit and dust blown off a pad (or the ground) by a ship's lift jets

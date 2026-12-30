@@ -49,24 +49,22 @@ function camera(name, anchor, lookAt, lookOffset, keys, lag) {
 
 // --- Taking off ------------------------------------------------------------------------------------------------------------
 // The jets spool up with her still on her legs, grit starting to blow off the pad; the weight comes off the legs (she rises a
-// hand's width as they unload); she lifts, swaying, to a hover; the legs fold; the main drive lights and she climbs away, up until
-// the sky is dark round her.
+// hand's width as they unload); she lifts, swaying, to a hover; the legs fold; the main drive lights and she climbs away over the
+// roofs.
 {
     const T = 17;
     const cine = read("ship_takeoff");
     const LIFT = 3.0;      // off the pad
     const HOVER = 15.0;    // how high she hangs before the drive
     const DRIVE = 5.0;     // the main drive takes over
-    const CLIMB = 8.4;     // up and away
     cine.duration = T;
     const where = (t) => {
         let y = 0.15 * smooth((t - 2.4) / 0.6) + (HOVER - 0.15) * smooth((t - LIFT) / 2.4);
         let z = 0;
         if (t > DRIVE) {
             const u = t - DRIVE;
-            const v = Math.max(t - CLIMB, 0);
-            z = -(3.0 * u * u + 1.6 * u * u * u + 3.2 * Math.pow(v, 4));
-            y += 0.4 * u * u + 0.25 * u * u * u + 7.0 * Math.pow(v, 4);
+            z = -(2.2 * u * u + 0.35 * u * u * u);
+            y += 0.5 * u * u + 0.3 * u * u * u;
         }
         return [y, z];
     };
@@ -115,7 +113,7 @@ function camera(name, anchor, lookAt, lookOffset, keys, lag) {
 }
 
 // --- Landing ---------------------------------------------------------------------------------------------------------------
-// Down out of the dark bow first on her jets, the sky coming up round her; over the roofs behind the pad and into a hover, swaying;
+// Down through the sky bow first on her jets, the sky coming up round her; over the roofs behind the pad and into a hover, swaying;
 // the legs come down; she sinks onto the pad, the grit blowing out from under her, the legs taking her weight (she settles a hand's
 // width on them); the jets spool down and the stair goes out.
 {
@@ -130,7 +128,7 @@ function camera(name, anchor, lookAt, lookOffset, keys, lag) {
     const where = (t) => {
         if (t < ARRIVE) {
             const left = 1 - t / ARRIVE;
-            return [HOVER + 190 * Math.pow(left, 2) + 23000 * Math.pow(left, 5), 95 * Math.pow(left, 2) + 26000 * Math.pow(left, 5)];
+            return [HOVER + 160 * Math.pow(left, 2) + 340 * Math.pow(left, 3), 95 * Math.pow(left, 2) + 700 * Math.pow(left, 3)];
         }
         // On the legs: down a little as they take her
         return [t < TOUCH ? 0.15 + (HOVER - 0.15) * (1 - smooth((t - SINK) / (TOUCH - SINK))) : 0.15 * (1 - smooth((t - TOUCH) / 0.4)), 0];

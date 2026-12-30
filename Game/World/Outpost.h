@@ -121,6 +121,8 @@ struct Layout
 
 // The crew's ship on the pad called `berth`, at the origin
 std::shared_ptr<const Layout> Generate(uint32_t seed, const glm::vec3& ground, const glm::vec3& rock, const OutpostStyle& style = OutpostStyle{}, int berth = 0);
+// The owner's mark and the place's name on a board, `along` the way it reads
+void NameSigns(std::vector<KestrelStation::Sign>& signs, const glm::vec3& face, const glm::vec3& along, float yaw, const glm::vec2& board, bool mark, const Rgb& plate);
 // The one the crew's work starts from
 constexpr uint32_t kKestrelSeed = 1201u;
 

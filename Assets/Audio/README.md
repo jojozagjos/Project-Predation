@@ -55,6 +55,7 @@ click -- each with its own envelope, pitch, filter and repeats. `sound_bake` in 
 | `flame_start`, `flame` | The flamethrower lighting, and its burning for as long as it is held on (a loop) |
 | `shot` | A round leaves a weapon with no folder of its own |
 | `dry_fire` | The trigger pulled with nothing in the magazine and nothing to reload |
+| `no_air` | The flamethrower's, where nothing burns |
 | `mag_out`, `mag_in`, `slide`, `shell_in`, `bolt_open`, `bolt_close`, `pump_back`, `pump_forward` | Through a reload, and between shots, at the moments `reload_sounds` and `cycle_sounds` in `weapons.json` name |
 | `draw`, `holster` | A weapon brought up, or put away |
 | `casing` | The brass hitting the floor, a moment after each shot |
@@ -76,7 +77,7 @@ click -- each with its own envelope, pitch, filter and repeats. `sound_bake` in 
 | `torch_on`, `torch_off` | The torch switched |
 | `dose_note` | The suit's dose meter, out in the light of a flaring sun |
 | `suit_leak`, `suit_alarm`, `suit_sealed` | Air going out of a tear, the suit's warning, and a tear closed |
-| `suit_up`, `suit_air` | Getting into the suit, and the air in its helmet (a loop) |
+| `suit_up` | Getting into the suit |
 | `heartbeat` | Badly hurt |
 
 **World**

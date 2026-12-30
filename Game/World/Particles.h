@@ -81,7 +81,6 @@ public:
     // Air getting out of a torn suit, freezing as it goes
     static ParticleLook SuitVapour();
     // Gas out of a suit's nozzle: a thin stream spreading as it goes
-    static ParticleLook SuitJet();
     static ParticleLook PadGrit(const glm::vec3& ground);
 
 private:

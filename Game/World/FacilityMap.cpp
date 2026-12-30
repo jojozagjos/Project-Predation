@@ -1565,6 +1565,11 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
     piece(shell, lo, -door, front, front + kThick, base, top);
     piece(shell, door, hi, front, front + kThick, base, top);
     piece(shell, -door, door, front, front + kThick, base + doorway.y, top);
+    if (outside)
+    {
+        // Its sill, over where the floors either side of the door meet
+        dressed(Kind::DarkSteel, -door, door, front - 0.012f, front + kThick + 0.006f, base - 0.05f, base + 0.008f);
+    }
     // Lined inside with painted plate
     constexpr float kLine = 0.012f;
     dressed(Kind::Kit, lo, lo + kLine, skin + 0.01f, front - 0.01f, base + 0.02f, top - 0.02f);

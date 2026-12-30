@@ -3,6 +3,7 @@
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Scene/Scene.h"
 #include "Game/World/Outpost.h"
+#include "Game/World/Suspension.h"
 #include "Game/World/Vehicles.h"
 
 #include <glm/vec2.hpp>
@@ -83,6 +84,8 @@ private:
         VehicleProp hull;
         VehicleProp jets;
         VehicleProp legs;
+        VehicleProp feet; // and what slides in them, on the ground
+        Suspension sprung;
         BodyHandle body;
         glm::vec3 middle{0.0f}; // of it, in its own frame
         glm::vec3 lo{0.0f};

@@ -218,7 +218,7 @@ snow have some of this game's own footsteps in them.
 | **JarredGibb, "Extractor Fan 02.wav"** (freesound.org/people/JarredGibb/sounds/219488) | `Ambience/vent_close`, `Drone/fans` |
 | **jeff25, "caisse-4.wav"** (freesound.org/people/jeff25/sounds/84446) | `Items/medkit_open`, `World/crate_open` |
 | **joe_anderson22, "Microwave Beeps"** (freesound.org/people/joe_anderson22/sounds/389214) | `Drone/wake`, `Items/keycard_accept`, `Items/tracker_beep`, `Player/suit_alarm`, `World/terminal_beep`, `World/terminal_done` |
-| **josepharaoh99, "Air Hiss"** (freesound.org/people/josepharaoh99/sounds/367125) | `Player/suit_leak`, `World/airlock_cycle`, `World/airlock_open`, `World/gas_burst` |
+| **josepharaoh99, "Air Hiss"** (freesound.org/people/josepharaoh99/sounds/367125) | `Player/suit_leak`, `Weapons/flamethrower_no_air`, `World/airlock_cycle`, `World/airlock_open`, `World/gas_burst` |
 | **kennysvoice, "AK47 SFX.mp3"** (freesound.org/people/kennysvoice/sounds/351778) | `Weapons/rifle_bolt_close`, `Weapons/rifle_bolt_open`, `Weapons/carbine_muffled`, `Weapons/draw`, `Weapons/*_draw`, `Weapons/*_mag_in`, `Weapons/*_mag_out`, `Weapons/slide`, `Weapons/*_slide`, `World/ammo_take` |
 | **KieranKeegan, "Landing_Forest_1.wav"** (freesound.org/people/KieranKeegan/sounds/422751) | `Items/land_grass` |
 | **KieranKeegan, "Rachet click"** (freesound.org/people/KieranKeegan/sounds/418850) | `Drone/grip` |
@@ -293,7 +293,7 @@ snow have some of this game's own footsteps in them.
 | **Oscar de Ávila, "Depressurization of the brakes of a train.mp3"** (freesound.org/people/Oscar%20de%20%C3%81vila/sounds/140036) | `World/airlock_cycle`, `World/gas_burst` |
 | **pagancow, "Zipper2.wav"** (freesound.org/people/pagancow/sounds/15414) | `Player/suit_up` |
 | **pagancow, "Zipper3.wav"** (freesound.org/people/pagancow/sounds/15415) | `Player/suit_up` |
-| **pengo_au, "steam_burst.wav"** (freesound.org/people/pengo_au/sounds/90143) | `Player/suit_leak` |
+| **pengo_au, "steam_burst.wav"** (freesound.org/people/pengo_au/sounds/90143) | `Player/suit_leak`, `Weapons/flamethrower_no_air` |
 | **peridactyloptrix, "Kung Fu punch 1"** (freesound.org/people/peridactyloptrix/sounds/209392) | `Weapons/impact_flesh` |
 | **peridactyloptrix, "Kung Fu punch 2"** (freesound.org/people/peridactyloptrix/sounds/209393) | `Weapons/impact_flesh` |
 | **peridactyloptrix, "Kung Fu punch 3"** (freesound.org/people/peridactyloptrix/sounds/209490) | `Weapons/impact_flesh` |
@@ -301,7 +301,7 @@ snow have some of this game's own footsteps in them.
 | **peridactyloptrix, "Kung Fu punch 5"** (freesound.org/people/peridactyloptrix/sounds/210897) | `Weapons/impact_flesh` |
 | **Phil25, "Flat Button Clicks"** (freesound.org/people/Phil25/sounds/202909) | `Items/radio_close`, `Items/radio_knob`, `Items/radio_open` |
 | **philberts, "ice_landing.wav"** (freesound.org/people/philberts/sounds/71510) | `Items/land_ice` |
-| **Planet-Leader, "FireExtinguisher.wav"** (freesound.org/people/Planet-Leader/sounds/155516) | `Player/suit_leak` |
+| **Planet-Leader, "FireExtinguisher.wav"** (freesound.org/people/Planet-Leader/sounds/155516) | `Player/suit_leak`, `Weapons/flamethrower_no_air` |
 | **qubodup, "Clean Whoosh Sound"** (freesound.org/people/qubodup/sounds/60013) | `Items/flare_throw` |
 | **qubodup, "metal_click_17.flac"** (freesound.org/people/qubodup/sounds/67605) | `Items/battery_in`, `Items/battery_out`, `World/switch` |
 | **qubodup, "Plane Loop.flac"** (freesound.org/people/qubodup/sounds/184723) | `Music/drone`, `World/engine_loop`, `World/shuttle_launch` |
@@ -314,7 +314,6 @@ snow have some of this game's own footsteps in them.
 | **ReadeOnly, "bobbiepeaches01.wav"** (freesound.org/people/ReadeOnly/sounds/85407) | `Wildlife/finch` |
 | **ReadeOnly, "bobbiepeaches02.wav"** (freesound.org/people/ReadeOnly/sounds/85408) | `Wildlife/finch` |
 | **Reitanna, "velcro2.wav"** (freesound.org/people/Reitanna/sounds/252256) | `Items/medkit_open` |
-| **RutgerMuller, "Car Air Vent.wav"** (freesound.org/people/RutgerMuller/sounds/50901) | `Player/suit_air` |
 | **RutgerMuller, "car electrical window 1 button opens.wav"** (freesound.org/people/RutgerMuller/sounds/50890) | `Drone/mast`, `Drone/wheels` |
 | **RutgerMuller, "Range Hood Air.wav"** (freesound.org/people/RutgerMuller/sounds/50751) | `Ambience/vent` |
 | **Ryding, "fotsteg i djupsnö 1.wav"** (freesound.org/people/Ryding/sounds/94322) | `Items/land_snow` |

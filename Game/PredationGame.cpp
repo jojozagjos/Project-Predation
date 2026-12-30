@@ -2314,9 +2314,19 @@ void PredationGame::OnFixedUpdate(double fixedDt)
         const bool drawn = m_weaponDraw >= 1.0f && m_weaponHolster >= 1.0f;
         weaponInput.trigger = drawn && ((raw.IsActionDown("fire") && !m_clickSpent) || m_firePressLatch || m_debugTriggerTicks > 0);
         // A burner will not burn under water, nor with no air
-        if (const WeaponDefinition* burner = EquippedWeapon(); burner != nullptr && burner->flame && Smothered(DrawnMuzzle()))
+        if (const WeaponDefinition* burner = EquippedWeapon(); burner != nullptr && burner->flame && weaponInput.trigger && Smothered(DrawnMuzzle()))
         {
+            // Its igniter, and the gas going nowhere
+            if (!m_smotheredWas)
+            {
+                PlaySound(Sounds("Weapons/flamethrower_no_air").Pick(), DrawnMuzzle(), 0.6f, 1.0f, false, true);
+            }
+            m_smotheredWas = true;
             weaponInput.trigger = false;
+        }
+        else
+        {
+            m_smotheredWas = false;
         }
         // Only where the sights would mean anything
         weaponInput.aim = drawn && (((cv_aimToggle.Get() ? m_aimToggleState : raw.IsActionDown("aim")) && !m_clickSpent) || m_debugAim) && m_body.AimHasRoom();
@@ -3893,7 +3903,8 @@ void PredationGame::OnUpdate(double dt, double alpha)
         const bool inSpace = m_screen == Screen::Playing && m_map == MapChoice::Ship && !OnGround();
         // A site in space is under the same sky as the ship beside it
         const bool hull = atSite && m_facility.Plan().InSpace();
-        const bool inShip = hull || (!atSite && (title || inSpace || m_ship.Contains(m_renderEye)));
+        // Down at an outpost, aboard her is under the same sky as outside
+        const bool inShip = hull || (!atSite && (title || inSpace || (m_ship.Contains(m_renderEye) && !(OnGround() && OutpostStanding()))));
         m_facility.ShowHull(m_scene, m_renderEye);
         ShowStation(m_lastFrameSeconds);
         m_ship.ShowFor(m_scene, m_renderEye, title);
@@ -3934,12 +3945,12 @@ void PredationGame::OnUpdate(double dt, double alpha)
             environment.sunIntensity = 1.7f;
             environment.ambientSky = {0.05f, 0.054f, 0.066f};
             environment.ambientGround = {0.032f, 0.032f, 0.036f};
-            if (hull && m_facility.InHull(m_renderEye))
+            // Into a hull's own dark, and out of it, over a moment
+            m_hullInside += ((hull && m_facility.InHull(m_renderEye) ? 1.0f : 0.0f) - m_hullInside) * (1.0f - std::exp(-2.2f * m_lastFrameSeconds));
+            if (hull)
             {
-                // More of it with the lamps out, so nobody is lost there without a flashlight
-                const float dark = HullNow().power ? 0.45f : 1.0f;
-                environment.ambientSky = glm::vec3(0.115f, 0.125f, 0.15f) * dark;
-                environment.ambientGround = glm::vec3(0.06f, 0.063f, 0.072f) * dark;
+                environment.ambientSky = glm::mix(environment.ambientSky, glm::vec3(0.022f, 0.024f, 0.029f), m_hullInside);
+                environment.ambientGround = glm::mix(environment.ambientGround, glm::vec3(0.013f, 0.0135f, 0.0155f), m_hullInside);
             }
             environment.fogColor = {0.0f, 0.0f, 0.0f};
             environment.fogStart = 5000.0f;
@@ -5039,17 +5050,22 @@ void PredationGame::OnUpdate(double dt, double alpha)
     shadows.sunFar = 1.0f - glm::smoothstep(170.0f, 330.0f, high);
     shadows.skyEnabled = cv_skyShadows.Get();
     // Diving out of the bay, no longer under the ship
+    // Seen from outside in space, with light from every side and no sky over her
+    const bool inVoid = m_skyInShip && !OnGround();
+    const bool outside = inVoid && !m_ship.Contains(m_renderEye) && !(m_facility.Built() && m_map == MapChoice::Facility && (m_facility.InHull(m_renderEye) || m_facility.Shuttle().Aboard(m_renderEye)));
+    m_skyClear += ((outside ? 1.0f : 0.0f) - m_skyClear) * (CinematicFilmed() ? 1.0f : 1.0f - std::exp(-2.2f * m_lastFrameSeconds));
     shadows.skyOpen = m_mySeat >= 0 && m_cine.Active() && m_cine.Playing().name.starts_with("ship_launch")
-                          ? (m_cine.Playing().name == "ship_launch" ? glm::smoothstep(0.1f, 0.6f, LaunchDive()) : glm::smoothstep(9.0f, 12.0f, m_cine.Time()))
-                          : 0.0f;
+                          ? 0.5f * (m_cine.Playing().name == "ship_launch" ? glm::smoothstep(0.1f, 0.6f, LaunchDive()) : glm::smoothstep(9.0f, 12.0f, m_cine.Time()))
+                          : m_skyClear;
+    shadows.farReach = inVoid ? 900.0f : 360.0f;
     app.GetSceneRenderer().SetLampShadowsEnabled(cv_lampShadows.Get());
     shadows.distance = std::clamp(cv_shadowDistance.Get(), 10.0f, 160.0f);
     // What light there is in a cave the site stands in is the same all through it
     shadows.indoorLight = glm::mix(std::clamp(cv_indoorLight.Get(), 0.0f, 1.0f), 1.0f, m_facility.InCavern(m_renderEye));
-    // In a station's rooms, enough to make out where the walls are with its power off
-    if (m_facility.Built() && m_facility.Plan().InSpace() && m_facility.InHull(m_renderEye))
+    // In a hull, all there is of it
+    if (m_facility.Built() && m_facility.Plan().InSpace() && m_map == MapChoice::Facility)
     {
-        shadows.indoorLight = 1.0f;
+        shadows.indoorLight = glm::mix(shadows.indoorLight, 1.0f, m_hullInside);
     }
     shadows.skyOnlyAt = m_facility.InCavern(m_renderEye) > 0.5f ? glm::vec3(m_facility.Plan().landing.x, m_facility.Plan().landing.z, SiteCavern::kHoleAcross) : glm::vec3(0.0f);
     shadows.sunBias = cv_sunShadowBias.Get();
@@ -5583,6 +5599,7 @@ void PredationGame::OnRender()
     }
     RampSteam(m_airSprites);
     AirlockSteam(m_airSprites);
+    JetSprites(m_airSprites);
     ExhaustSprites(m_airSprites);
     FireSprites(m_airSprites);
     GasSprites(m_airSprites);

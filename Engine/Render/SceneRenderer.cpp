@@ -37,8 +37,7 @@ constexpr uint16_t kSunFarShadowSmall = 2048;
 constexpr float kSunFarSmallUnder = 50.0f; // a shorter shadow distance than this has the small one
 // The main sun map's reach beside the shadow distance
 constexpr float kSunReach = 1.5f;
-constexpr float kSunFarDistance = 360.0f;
-constexpr float kSunFarDepthRange = 1500.0f;
+constexpr float kSunFarDepthRange = 4.2f; // of how far it reaches
 constexpr float kSunFarSmallest = 0.75f;
 constexpr float kSunNearDistance = 12.0f;
 // Not drawn into the wide map: smaller than the first from past the near one, than a door from past its reach, or indoors from past the last
@@ -468,7 +467,7 @@ void SceneRenderer::SetEnvironmentUniforms(const Environment& environment,
                                 m_shadowSettings.sunBias, sun && m_shadowSettings.sunFar > 0.0f ? 0.5f + 0.5f * m_shadowSettings.sunFar : 0.0f,
                                 m_shadowSettings.sunNormalOffset};
     const float skyParams[4] = {1.0f / static_cast<float>(std::max<uint16_t>(m_skyShadow.Resolution(), 1)),
-                                m_shadowSettings.skyBias, sky ? 1.0f - 0.5f * m_shadowSettings.skyOpen : 0.0f,
+                                m_shadowSettings.skyBias, sky ? 1.0f - m_shadowSettings.skyOpen : 0.0f,
                                 m_shadowSettings.skyNormalOffset};
     bgfx::setUniform(m_uSunNearShadowMtx, glm::value_ptr(m_sunNearShadow.TextureMatrix()));
     bgfx::setUniform(m_uSunNearShadowAxis, glm::value_ptr(m_sunNearShadow.Axis()));
@@ -919,7 +918,7 @@ void SceneRenderer::RenderShadows(bgfx::ViewId sunView, bgfx::ViewId sunNearView
     }
     if (sunFarDue)
     {
-        m_sunFarShadow.Fit(focus, environment.sunDirection, std::max(kSunFarDistance, settings.distance), kSunFarDepthRange, m_shadowAnchor);
+        m_sunFarShadow.Fit(focus, environment.sunDirection, std::max(settings.farReach, settings.distance), std::max(settings.farReach, settings.distance) * kSunFarDepthRange, m_shadowAnchor);
         m_sunFarShadow.Begin(sunFarView);
     }
     // Straight down

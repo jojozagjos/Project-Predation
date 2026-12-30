@@ -1078,6 +1078,18 @@ std::vector<Outpost::Layout::Place> PredationGame::OutpostPlaces() const
     {
         places.push_back({"lift", glm::vec2(lift.centre.x - ShipSpec::kOrigin.x, lift.centre.z - ShipSpec::kOrigin.z), {lift.out.x, lift.out.z}, 3.0f, lift.stops.front() + 1.0f});
     }
+    for (const Outpost::Layout::Berth& berth : layout->berths)
+    {
+        places.push_back({"pad", {berth.at.x, berth.at.z}, {-1.0f, 0.0f}, berth.half.x + 3.0f});
+    }
+    for (const KestrelStation::Sign& sign : layout->signs)
+    {
+        if (sign.id == "outpost_name")
+        {
+            const float yaw = glm::radians(sign.yaw);
+            places.push_back({"name", {sign.at.x, sign.at.z}, {std::sin(yaw), std::cos(yaw)}, 12.0f});
+        }
+    }
     return places;
 }
 
