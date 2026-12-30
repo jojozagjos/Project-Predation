@@ -1686,9 +1686,40 @@ void Vestibule(const FacilityLayout& layout, int floor, glm::vec2 line, glm::vec
             }
         }
     }
+    // A station's: padded between its ribs, a rail up each stretch of wall to go hand over hand by
+    if (layout.outside.hull && !small && !rolls)
+    {
+        const float skirt = base + 0.2f;
+        for (const float s : {-1.0f, 1.0f})
+        {
+            const float wall = centre + s * (half - kLine);
+            for (const float o : {(skin + 0.24f + mid - 0.62f) * 0.5f, (front - 0.24f + mid + 0.62f) * 0.5f})
+            {
+                const bool bottled = s > 0.0f && o > mid;
+                const float wide = (mid - 0.62f - skin - 0.24f) * 0.5f - 0.13f;
+                for (const glm::vec2 span : {glm::vec2(skirt, base + 1.12f), glm::vec2(base + 1.2f, top - 0.62f)})
+                {
+                    if (bottled && span.x == skirt)
+                    {
+                        continue;
+                    }
+                    dressed(Kind::DarkSteel, std::min(wall, wall - s * 0.02f), std::max(wall, wall - s * 0.02f), o - wide - 0.03f, o + wide + 0.03f, span.x - 0.03f, span.y + 0.03f);
+                    dressed(Kind::Cladding, std::min(wall - s * 0.02f, wall - s * 0.06f), std::max(wall - s * 0.02f, wall - s * 0.06f), o - wide, o + wide, span.x, span.y);
+                }
+                if (bottled)
+                {
+                    continue;
+                }
+                fitted("airlock_rail", world(wall - s * 0.06f, o, base + 1.72f), along * -s, {0.8f, 1.0f, 1.0f});
+                FacilityMap::Dressing& rail = out.dressing.back();
+                rail.rotation = rail.rotation * glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+            }
+        }
+    }
     if (outside || wayOut)
     {
-        const float over = base + doorway.y + 0.2f;
+        // Clear of the frame round the doorway
+        const float over = base + doorway.y + 0.31f;
         const bool innerFirst = outside;
         // Over the building's own way out there is a lit sign already
         if (innerFirst)
@@ -2605,7 +2636,8 @@ void Plate(Blueprint& out, Kind kind, const glm::vec3& at, const glm::vec3& faci
     out.furnishing.push_back(plate);
 }
 
-void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& out)
+// By each door, what is behind it
+void DoorSigns(const FacilityLayout& layout, const Openings& openings, Blueprint& out)
 {
     for (const FacilityLayout::Door& door : layout.doors)
     {
@@ -2635,23 +2667,33 @@ void Signage(const FacilityLayout& layout, const Openings& openings, Blueprint& 
         constexpr float kNumber = 0.05f;
         constexpr float kName = 0.028f;
         constexpr float kNote = 0.022f;
-        const float wide = std::max({Lettering::Width(number, kNumber), Lettering::Width(what, kName),
-                                     door.locked ? Lettering::Width("KEYCARD ONLY", kNote) : 0.0f}) +
-                           0.06f;
+        // In a hull the posts either side of it stand out from the wall, and it goes on the middle of one
+        const glm::vec3 wall = middle + facing * (kHalfWall + 0.001f);
+        const bool posts = layout.outside.hull && std::any_of(out.furnishing.begin(), out.furnishing.end(), [&](const FacilityMap::Dressing& thing)
+                                                              { return thing.text == "sh_frame" && glm::distance(thing.centre, wall) < 0.4f; });
+        constexpr float kPost = 0.8f;
+        constexpr float kPostWide = 0.32f;
+        const float said = std::max({Lettering::Width(number, kNumber), Lettering::Width(what, kName),
+                                     door.locked ? Lettering::Width("KEYCARD ONLY", kNote) : 0.0f});
+        const float fit = posts ? std::min((kPostWide - 0.05f) / said, 1.0f) : 1.0f;
+        const float wide = posts ? kPostWide : said + 0.06f;
         const float high = door.locked ? 0.2f : 0.15f;
-        const glm::vec3 face = middle + facing * (kHalfWall + (layout.outside.hull && door.hasDoor && layout.At(door.floor, near.x, near.y) == Cell::Corridor ? StationHalls::kSurround : 0.0f) + 0.001f);
-        const glm::vec3 at = face + along * (hole + 0.12f + wide * 0.5f) + glm::vec3(0.0f, 1.55f, 0.0f);
+        const glm::vec3 at = wall + facing * (posts ? StationHalls::kSurround : 0.0f) + along * (posts ? kPost : hole + 0.12f + wide * 0.5f) + glm::vec3(0.0f, 1.55f, 0.0f);
         Plate(out, Kind::DarkPlastic, at, facing, {wide, high, 0.012f});
         const glm::vec3 front = at + facing * 0.0135f;
         const float top = high * 0.5f;
-        Words(out, Kind::Lettering, number, kNumber, front + glm::vec3(0.0f, top - 0.025f - kNumber * 0.5f, 0.0f), facing);
-        Words(out, Kind::Lettering, what, kName, front + glm::vec3(0.0f, top - 0.025f - kNumber - 0.02f - kName * 0.5f, 0.0f), facing);
+        Words(out, Kind::Lettering, number, kNumber * fit, front + glm::vec3(0.0f, top - 0.025f - kNumber * 0.5f, 0.0f), facing);
+        Words(out, Kind::Lettering, what, kName * fit, front + glm::vec3(0.0f, top - 0.025f - kNumber - 0.02f - kName * 0.5f, 0.0f), facing);
         if (door.locked)
         {
-            Words(out, Kind::Paint, "KEYCARD ONLY", kNote, front + glm::vec3(0.0f, -top + 0.02f + kNote * 0.5f, 0.0f), facing);
+            Words(out, Kind::Paint, "KEYCARD ONLY", kNote * fit, front + glm::vec3(0.0f, -top + 0.02f + kNote * 0.5f, 0.0f), facing);
         }
     }
 
+}
+
+void Signage(const FacilityLayout& layout, Blueprint& out)
+{
     for (const FacilityLayout::Stairwell& well : layout.stairwells)
     {
         if (well.way == FacilityLayout::Stairwell::Way::Lift)
@@ -3396,11 +3438,16 @@ FacilityMap::Blueprint FacilityMap::Draw(const FacilityLayout& layout)
     }
     IndoorWindows(layout, out);
     Doors(layout, out);
-    Signage(layout, openings, out);
+    if (!layout.outside.hull)
+    {
+        DoorSigns(layout, openings, out);
+    }
+    Signage(layout, out);
     FacilityServices::Fit(layout, out);
     if (layout.outside.hull)
     {
         StationHalls::Draw(layout, out);
+        DoorSigns(layout, openings, out);
     }
     out.placements.doors.insert(out.placements.doors.end(), fittedDoors.begin(), fittedDoors.end());
     const size_t conditionFrom = out.dressing.size();

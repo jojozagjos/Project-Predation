@@ -1325,6 +1325,49 @@ TEST_CASE("Walking past a ladder, or backing into it, does not take hold of it",
     CHECK(harness.State().position.x > 1.0f);
 }
 
+TEST_CASE("With no weight the floor is pushed off from, and a ceiling takes the gas", "[player][swim]")
+{
+    PlayerHarness harness;
+    // A ceiling five metres up
+    harness.AddStaticBox({20.0f, 0.5f, 20.0f}, {0.0f, 5.5f, 0.0f});
+    WaterQuery space;
+    space.weightless = [](const glm::vec3&) { return true; };
+    harness.player.SetWater(&space);
+    harness.Spawn();
+    harness.Simulate(PlayerInput{}, 10);
+    REQUIRE(harness.State().floating);
+
+    // Off the floor and up, though it looks along it, and on no gas
+    PlayerInput push;
+    push.jump = push.jumpHeld = true;
+    harness.Simulate(push, 1);
+    push.jump = false;
+    CHECK(harness.State().velocity.y > 0.8f);
+    bool jetted = false;
+    for (int i = 0; i < 40; ++i)
+    {
+        harness.Simulate(push, 1);
+        jetted = jetted || harness.State().jetting;
+    }
+    CHECK_FALSE(jetted);
+    CHECK(harness.State().position.y > 0.8f);
+
+    // Up at the ceiling nothing to push off from, only the gas
+    PlayerInput up;
+    up.jumpHeld = true;
+    harness.Simulate(up, 400);
+    CHECK(harness.State().position.y > 3.5f);
+    const glm::vec3 held = harness.State().velocity;
+    PlayerInput kick;
+    kick.jump = true;
+    harness.Simulate(kick, 1);
+    CHECK(glm::length(harness.State().velocity - held) < 0.5f);
+    PlayerInput along;
+    along.move = {0.0f, 1.0f};
+    harness.Simulate(along, 30);
+    CHECK(harness.State().jetting);
+}
+
 TEST_CASE("Deep water is swum in: floated at its surface, dived under, swum across, and walked out of", "[player][swim]")
 {
     PlayerHarness harness;

@@ -867,6 +867,15 @@ void PredationGame::MakeNoise(NoiseKind kind, const glm::vec3& at, float reach, 
         }
         last = m_creatureClock;
     }
+    // With no air it goes no further than the plating carries it, and a voice not at all
+    if (NoAirAt(at))
+    {
+        if (kind == NoiseKind::Voice)
+        {
+            return;
+        }
+        reach *= 0.4f;
+    }
     Noise noise;
     noise.kind = kind;
     // Heard where it was made, on the floor under it

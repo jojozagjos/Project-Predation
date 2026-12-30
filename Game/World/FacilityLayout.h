@@ -465,6 +465,8 @@ struct FacilityLayout
         bool subsea = false;
         // Inside a hull, a station's or a ship's, with an outside of its own (StationOutside)
         bool hull = false;
+        // And with no weight in it: nothing loose left lying on its floors
+        bool adrift = false;
         bool standalone = true;
         // One of an outpost's, people at work in it
         bool outpost = false;

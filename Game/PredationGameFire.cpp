@@ -81,7 +81,7 @@ void PredationGame::FlamePuff(uint8_t player, const WeaponDefinition& weapon, co
     // And where it lands, or falls
     if (surface)
     {
-        if (!Drowned(to))
+        if (!Smothered(to))
         {
             m_flames.Light(to, normal, normal.y > 0.5f ? kFloorBurns : kWallBurns);
         }
@@ -89,7 +89,7 @@ void PredationGame::FlamePuff(uint8_t player, const WeaponDefinition& weapon, co
     if (!surface || normal.y <= 0.5f)
     {
         const glm::vec3 over = surface ? to + normal * 0.3f : to;
-        if (const RayHit floor = m_app->GetPhysics().RayCastStatic(over, {0.0f, -1.0f, 0.0f}, 5.0f); floor && !Drowned(floor.position))
+        if (const RayHit floor = m_app->GetPhysics().RayCastStatic(over, {0.0f, -1.0f, 0.0f}, 5.0f); floor && !Smothered(floor.position))
         {
             m_flames.Light(floor.position, floor.normal, kFloorBurns);
         }
@@ -121,7 +121,7 @@ void PredationGame::BurnThings(float dt)
             }
         }
         const bool giant = it->first == kGiantAlight && m_giant && !m_giant->Dead();
-        if (alight.left <= 0.0f || (creature == nullptr && !giant) || (creature != nullptr && Drowned(creature->Eye())))
+        if (alight.left <= 0.0f || (creature == nullptr && !giant) || (creature != nullptr && Smothered(creature->Eye())))
         {
             it = m_alight.erase(it);
             continue;
@@ -204,7 +204,7 @@ void PredationGame::UpdateWreckFires(float dt)
             {
                 near = near || glm::distance(fire, PlayerPosition(remote.id)) < kNear;
             }
-            if (!near)
+            if (!near || Smothered(fire))
             {
                 continue;
             }
@@ -327,14 +327,14 @@ void PredationGame::FireSprites(std::vector<Sprite>& out) const
         out.push_back(flame);
     };
     constexpr float kRelit = 0.73f;
-    if (m_player.State().alive && m_body.PilotPoint(at, along) && !Drowned(at) &&
+    if (m_player.State().alive && m_body.PilotPoint(at, along) && !Smothered(at) &&
         (m_weapon.IsReloading() ? !m_weapon.reloadFromEmpty || ReloadProgress() > kRelit : m_weapon.rounds > 0))
     {
         pilot();
     }
     for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
     {
-        if (avatar != nullptr && avatar->built && avatar->state.alive && avatar->body.PilotPoint(at, along) && !Drowned(at))
+        if (avatar != nullptr && avatar->built && avatar->state.alive && avatar->body.PilotPoint(at, along) && !Smothered(at))
         {
             pilot();
         }

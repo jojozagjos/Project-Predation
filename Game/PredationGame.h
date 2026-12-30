@@ -2759,13 +2759,21 @@ private:
     bool m_hullBack = false;  // its power, and so the weight, back
     uint32_t m_hullOf = 0;    // whose rooms the physics has as weightless
     bool Adrift(const glm::vec3& at) const;
+    // Whether there is no air at a place at a site
+    bool NoAirAt(const glm::vec3& at) const;
+    // Or nothing for a fire to burn on: under water too
+    bool Smothered(const glm::vec3& at) const { return Drowned(at) || NoAirAt(at); }
+    // What somebody afloat hears through their own suit
+    void HearAfloat(float dt);
+    VoiceId m_jetVoice = kInvalidVoice;
+    float m_jetHeard = 0.0f;
     void ShowAdrift(float dt);
     float m_adriftSpark = 1.0f;
     struct JetFeel
     {
         float clock = 0.0f;
-        float sounded = 0.0f;
         glm::vec3 was{0.0f};
+        glm::vec3 push{0.0f};
     };
     std::array<JetFeel, 256> m_jetClock{};
     std::array<bool, 256> m_jetsSpent{};

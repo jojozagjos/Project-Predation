@@ -533,3 +533,26 @@ TEST_CASE("Nothing of a station but its hangar is in its hangar", "[station][han
         }
     }
 }
+
+TEST_CASE("The shuttle's weight is in its cabin and nowhere round it", "[station]")
+{
+    int seen = 0;
+    for (uint32_t seed = 0; seed < 65536 && seen < 4; ++seed)
+    {
+        if (!SitePlan::Dead(seed) || SitePlan::KindOf(seed) != SitePlan::SiteKind::Hulk)
+        {
+            continue;
+        }
+        ++seen;
+        const SitePlan plan = SitePlan::Generate(seed);
+        const glm::vec3 base = plan.ShuttleBase();
+        INFO("seed " << seed);
+        CHECK_FALSE(plan.hull.Adrift(base + glm::vec3(0.0f, 1.2f, 0.0f)));
+        CHECK_FALSE(plan.hull.Adrift(base + glm::vec3(0.0f, 1.2f, -6.0f)));
+        for (const glm::vec3& round : {glm::vec3(2.9f, 1.0f, 0.0f), glm::vec3(-2.9f, 1.0f, 0.0f), glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f, 4.2f, 0.0f), glm::vec3(2.9f, 1.0f, -6.0f)})
+        {
+            CHECK(plan.hull.Adrift(base + round));
+        }
+    }
+    CHECK(seen == 4);
+}

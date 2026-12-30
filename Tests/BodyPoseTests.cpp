@@ -4685,3 +4685,44 @@ TEST_CASE("The view is punched as far as asked, and never far", "[body][view]")
     }
     CHECK(pushes > 25);
 }
+
+TEST_CASE("Afloat beside a wall the hands pull along it, ahead of the eye and never through it", "[body][pose][swim]")
+{
+    BodyHarness harness;
+    constexpr float kFace = 0.55f;
+    Transform wall{{kFace + 0.5f, 1.5f, 0.0f}};
+    harness.physics.CreateBox({0.5f, 3.0f, 40.0f}, wall, BodyMotion::Static);
+    harness.physics.OptimizeBroadPhase();
+    WaterQuery space;
+    space.weightless = [](const glm::vec3&) { return true; };
+    harness.player.SetWater(&space);
+    harness.Settle(60);
+    REQUIRE(harness.State().floating);
+
+    harness.input.move = {0.0f, 1.0f};
+    harness.Settle(90);
+    int touching = 0;
+    int seen = 0;
+    int grips = 0;
+    harness.body.TakeGrips();
+    float furthest = -1.0f;
+    constexpr int kTicks = 360;
+    for (int i = 0; i < kTicks; ++i)
+    {
+        harness.Tick();
+        grips += harness.body.TakeGrips();
+        const glm::vec3 hand = harness.Bone(harness.Rig().hand[1]);
+        const glm::vec3 from = hand - harness.View().eyePosition;
+        CHECK(hand.x < kFace - 0.02f);
+        touching += kFace - hand.x < 0.09f ? 1 : 0;
+        // Its fingers go on past the wrist
+        const float ahead = -from.z + 0.12f;
+        furthest = std::max(furthest, ahead);
+        seen += std::abs(from.x) < ahead * 1.2f && std::abs(from.y) < ahead * 0.7f ? 1 : 0;
+    }
+    INFO("touching " << touching << " seen " << seen << " grips " << grips << " furthest " << furthest << " speed " << glm::length(harness.State().velocity));
+    CHECK_FALSE(harness.State().jetting);
+    CHECK(grips >= 5);
+    CHECK(touching > kTicks / 2);
+    CHECK(seen > kTicks / 8);
+}

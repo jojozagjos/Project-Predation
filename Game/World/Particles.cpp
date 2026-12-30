@@ -307,10 +307,10 @@ ParticleLook Particles::SuitJet()
     look.endColour = look.colour;
     look.alpha = 0.24f;
     look.size = 0.022f;
-    look.endSize = 0.24f;
+    look.endSize = 0.2f;
     look.vary = 0.25f;
-    look.life = 0.2f;
-    look.speed = 6.5f;
+    look.life = 0.14f;
+    look.speed = 6.0f;
     look.spread = 0.07f;
     look.gravity = 0.0f;
     look.drag = 4.0f;
@@ -350,8 +350,9 @@ Particles::Particle& Particles::Take()
     return *last;
 }
 
-void Particles::Emit(const glm::vec3& at, const glm::vec3& direction, int count, const ParticleLook& look, float floor)
+void Particles::Emit(const glm::vec3& at, const glm::vec3& direction, int count, const ParticleLook& look, float floor, const glm::vec3& carried)
 {
+    const bool falls = !m_weightless || !m_weightless(at);
     const bool aimed = glm::length(direction) > 0.5f;
     const glm::vec3 axis = aimed ? glm::normalize(direction) : glm::vec3(0.0f, 1.0f, 0.0f);
     const glm::vec3 side = std::abs(axis.y) < 0.9f ? glm::normalize(glm::cross(axis, glm::vec3(0.0f, 1.0f, 0.0f))) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -364,7 +365,7 @@ void Particles::Emit(const glm::vec3& at, const glm::vec3& direction, int count,
         const glm::vec3 way = axis * std::cos(tilt) + (side * std::cos(round) + other * std::sin(round)) * std::sin(tilt);
         Particle particle;
         particle.at = at;
-        particle.velocity = way * look.speed * (0.5f + Random());
+        particle.velocity = way * look.speed * (0.5f + Random()) + carried;
         particle.life = look.life * (0.67f + 0.66f * Random());
         particle.scale = 1.0f + look.vary * (2.0f * Random() * Random() - 0.7f);
         particle.seed = Random() * 100.0f;
@@ -372,6 +373,12 @@ void Particles::Emit(const glm::vec3& at, const glm::vec3& direction, int count,
         particle.axis = glm::normalize(glm::vec3(Random() - 0.5f, Random() - 0.5f, Random() - 0.5f) + glm::vec3(1.0e-3f));
         particle.turned = glm::angleAxis(Random() * 6.2831853f, particle.axis);
         particle.look = look;
+        if (!falls)
+        {
+            // No weight and no air to slow it
+            particle.look.gravity = 0.0f;
+            particle.look.drag *= 0.3f;
+        }
         Take() = particle;
     }
 }

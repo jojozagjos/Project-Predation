@@ -1516,6 +1516,17 @@ bool PlayerBody::PilotPoint(glm::vec3& out, glm::vec3& along) const
     return true;
 }
 
+std::array<glm::vec3, 4> PlayerBody::Nozzles(const glm::vec3& along) const
+{
+    const glm::mat4 chest = m_pose.Global(m_rig.chest);
+    // Gas blown ahead leaves from beside the shoulders and the hips, clear of the body
+    const bool ahead = glm::dot(glm::vec3(chest[2]), along) < -0.3f;
+    const float x = ahead ? 0.27f : 0.2f;
+    const float z = ahead ? 0.0f : 0.26f;
+    const auto at = [&](float side, float y) { return glm::vec3(chest * glm::vec4(side * x, y, z, 1.0f)); };
+    return {at(-1.0f, 0.08f), at(1.0f, 0.08f), at(-1.0f, -0.26f), at(1.0f, -0.26f)};
+}
+
 // Two failures with one cause
 glm::vec3 PlayerBody::ClearOfWorld(PhysicsWorld& physics, const glm::vec3& eye, glm::vec3 wanted,
                                    float clearance) const
@@ -4619,6 +4630,89 @@ void PlayerBody::UpdateHeldBy(const PlayerState& state, const PlayerView& view, 
     }
 }
 
+void PlayerBody::UpdateGrips(const PlayerState& state, PhysicsWorld& physics, const glm::vec3& front, const glm::vec3& right, float dt)
+{
+    const glm::vec3 gained = m_floated ? state.velocity - m_floatWas : glm::vec3(0.0f);
+    m_floatWas = state.velocity;
+    m_floated = state.floating;
+    m_pushFor = state.floating ? std::min(m_pushFor + dt, 9.0f) : 9.0f;
+    const auto holdable = [](const RayHit& hit) { return hit && hit.normal.y > -0.4f; };
+    // Off at a jump and not on its jets: it has pushed off, from what is behind it
+    if (state.floating && state.alive && !state.jetting && m_pushFor > 0.6f && glm::length(gained) > 1.2f && glm::dot(gained, state.velocity) > 0.5f)
+    {
+        const glm::vec3 back = -glm::normalize(gained);
+        const glm::vec3 hips = m_pose.GlobalPosition(m_rig.pelvis);
+        float nearest = 1.3f;
+        for (const glm::vec3& way : {back, glm::normalize(back + glm::vec3(0.0f, -1.0f, 0.0f)), glm::vec3(0.0f, -1.0f, 0.0f), glm::normalize(back + right), glm::normalize(back - right)})
+        {
+            if (const RayHit hit = physics.RayCastStatic(hips, way, nearest); holdable(hit))
+            {
+                nearest = hit.distance;
+                m_pushAt = hit.position + hit.normal * m_rig.ankleHeight;
+                m_pushNormal = hit.normal;
+                m_pushFor = 0.0f;
+            }
+        }
+        m_pushed = m_pushed || m_pushFor == 0.0f;
+    }
+
+    const bool free = state.floating && state.alive && !state.jetting && m_pushFor > 0.45f && !m_hasWeapon && !m_hasHeldItem;
+    const float span = m_rig.upperArmLength + m_rig.lowerArmLength + kShoulderReach;
+    const float speed = glm::length(state.velocity);
+    const glm::vec3 going = speed > 0.15f ? state.velocity / speed : glm::vec3(0.0f);
+    constexpr float kReaches = 0.25f;
+    for (int side = 0; side < 2; ++side)
+    {
+        Grip& grip = m_floatGrip[static_cast<size_t>(side)];
+        const Grip& other = m_floatGrip[static_cast<size_t>(1 - side)];
+        const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
+        const glm::vec3 out = right * (side == kLeft ? -1.0f : 1.0f);
+        grip.wait = std::max(grip.wait - dt, 0.0f);
+        if (grip.held)
+        {
+            grip.reached = std::min(grip.reached + dt / kReaches, 1.0f);
+            const glm::vec3 to = grip.at - shoulder;
+            // Let go of once it is behind, or out of reach
+            if (!free || (grip.reached >= 1.0f && glm::length(to) > span + 0.15f) || glm::dot(to, going) < -0.15f || glm::dot(to, out) < -0.22f)
+            {
+                grip.held = false;
+                grip.wait = 0.02f;
+            }
+        }
+        else if (free && grip.wait <= 0.0f && (!other.held || other.reached > 0.7f))
+        {
+            // As far ahead as it reaches, where the eyes can see it
+            float best = 1.0e9f;
+            // From where the shoulder will be by the time the hand is there
+            const glm::vec3 then = shoulder + going * (speed * kReaches * 1.35f);
+            const glm::vec3 high(0.0f, 0.12f, 0.0f);
+            const glm::vec3 low(0.0f, -0.8f, 0.0f);
+            for (const glm::vec3& way : {out, glm::normalize(out + going * 0.6f + high), glm::normalize(out + going + high), glm::normalize(out * 0.75f + going + high), glm::normalize(out * 0.55f + going + high),
+                                         glm::normalize(out * 0.4f + going + high), glm::normalize(front + out * 0.3f + high), glm::normalize(out * 0.4f - glm::vec3(0.0f, 1.0f, 0.0f)), glm::normalize(out * 0.4f + going + low),
+                                         glm::normalize(front + out * 0.3f + low)})
+            {
+                const RayHit hit = physics.RayCastStatic(then, way, span * 0.95f);
+                const float worth = 0.4f * hit.distance - glm::dot(way, going);
+                if (holdable(hit) && hit.distance > 0.16f && worth < best)
+                {
+                    best = worth;
+                    grip.at = hit.position + hit.normal * 0.05f;
+                    grip.normal = hit.normal;
+                    grip.held = true;
+                }
+            }
+            grip.wait = 0.1f;
+            if (grip.held)
+            {
+                grip.from = m_hands[static_cast<size_t>(side)].position;
+                grip.reached = 0.0f;
+                ++m_grips;
+            }
+        }
+        grip.in = std::clamp(grip.in + (grip.held ? dt : -dt) / 0.22f, 0.0f, 1.0f);
+    }
+}
+
 void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, PhysicsWorld& physics, float dt)
 {
     // The whole body posed for swimming, in place of the posture
@@ -4657,7 +4751,10 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     const RayHit below = physics.RayCastStatic(view.eyePosition, glm::vec3(0.0f, -1.0f, 0.0f), 2.4f);
     const float nearFloor = below ? 1.0f - glm::smoothstep(0.9f, 1.9f, below.distance) : 0.0f;
     m_swimFloor += (nearFloor - m_swimFloor) * (1.0f - std::exp(-4.0f * dt));
-    lie = glm::mix(lie, 1.45f, m_swimFloor);
+    if (!state.floating)
+    {
+        lie = glm::mix(lie, 1.45f, m_swimFloor);
+    }
     // And what is over it: no steeper head down than leaves room for the legs
     const RayHit above = physics.RayCastStatic(view.eyePosition, glm::vec3(0.0f, 1.0f, 0.0f), 2.4f);
     const float roof = above ? above.position.y : 1.0e9f;
@@ -4673,7 +4770,12 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     {
         stroking = 0.0f;
         const float lean = 0.24f + 0.09f * std::sin(m_swimTread * 0.55f) + std::clamp(ahead, -1.5f, 3.0f) * 0.16f;
-        lie = glm::mix(std::max(lean, std::min(lie, lean + 0.35f)), lie, std::max(m_swimFloor, glm::smoothstep(0.6f, 1.2f, -view.pitch)));
+        lie = glm::mix(std::max(lean, std::min(lie, lean + 0.35f)), lie, glm::smoothstep(0.6f, 1.2f, -view.pitch));
+        if (below)
+        {
+            // Over as far as its legs need to clear the floor
+            lie = std::max(lie, std::acos(std::clamp((below.distance - 0.12f) / 1.55f, 0.1f, 1.0f)));
+        }
         roll = 0.07f * std::sin(m_swimTread * 0.37f + 1.0f) - std::clamp(aside, -2.0f, 2.0f) * 0.09f;
     }
     const float ease = 1.0f - std::exp(-(state.floating ? 1.6f : 3.0f) * dt);
@@ -4714,6 +4816,8 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     const glm::vec3 front = turned * glm::vec3(0.0f, 0.0f, -1.0f);
     const glm::vec3 right = turned * glm::vec3(1.0f, 0.0f, 0.0f);
 
+    UpdateGrips(state, physics, front, right, dt);
+
     // A hand or a foot kept out of the floor and the ceiling
     const auto aboveFloor = [&](glm::vec3 at)
     {
@@ -4750,7 +4854,7 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
     {
         const float sideSign = side == kLeft ? -1.0f : 1.0f;
         // Stroking: the breaststroke
-        const glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
+        glm::vec3 shoulder = m_pose.GlobalPosition(m_rig.shoulder[side]);
         const glm::vec3 stroke = shoulder + across3(AroundLoop(kArm, m_swimStroke), sideSign) * armSpan;
         const float scull = m_swimTread * 3.2f;
         const glm::vec3 tread = shoulder + front * (armSpan * 0.62f) - up * (armSpan * 0.3f) +
@@ -4759,7 +4863,19 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         const float slow = m_swimTread * 0.7f + sideSign * 0.9f;
         const glm::vec3 loose = shoulder + front * (armSpan * (0.6f + 0.05f * std::sin(slow))) - up * (armSpan * (0.36f + 0.06f * std::cos(slow * 0.8f))) +
                                 right * (sideSign * armSpan * (0.3f + 0.05f * std::sin(slow * 1.3f)));
-        const glm::vec3 hand = aboveFloor(glm::mix(glm::mix(tread, loose, m_swimAdrift), stroke, m_swimStroking));
+        const Grip& grip = m_floatGrip[static_cast<size_t>(side)];
+        const float gripped = glm::smoothstep(0.0f, 1.0f, grip.in);
+        const float there = glm::smoothstep(0.0f, 1.0f, grip.reached);
+        const glm::vec3 onto = glm::mix(grip.from, grip.at, there) + grip.normal * (0.1f * std::sin(glm::pi<float>() * there));
+        const glm::vec3 hand = glm::mix(aboveFloor(glm::mix(glm::mix(tread, loose, m_swimAdrift), stroke, m_swimStroking)), onto, gripped);
+        // The shoulder goes with a hand that reaches for something
+        if (const float over = glm::distance(hand, shoulder) - armSpan * 0.985f; over > 0.0f && gripped > 0.0f)
+        {
+            shoulder += glm::normalize(hand - shoulder) * std::min(over, kShoulderReach) * gripped;
+            glm::mat4 moved = m_pose.Global(m_rig.shoulder[side]);
+            moved[3] = glm::vec4(shoulder, 1.0f);
+            m_pose.SetGlobal(m_skeleton, m_rig.shoulder[side], moved);
+        }
         // The elbows out and up, behind the hands, as they pull
         const glm::vec3 elbowPole =
             glm::normalize(glm::mix(right * sideSign - up * 0.5f, right * sideSign - front * 0.5f, m_swimStroking));
@@ -4767,13 +4883,19 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         const glm::vec3 elbowHinge = glm::cross(arm.jointPosition - shoulder, arm.endPosition - arm.jointPosition);
         m_pose.SetGlobal(m_skeleton, m_rig.upperArm[side], SegmentFrame(m_rig.upperArm[side], shoulder, arm.jointPosition, elbowHinge));
         m_pose.SetGlobal(m_skeleton, m_rig.lowerArm[side], SegmentFrame(m_rig.lowerArm[side], arm.jointPosition, arm.endPosition, elbowHinge));
-        m_pose.SetGlobal(m_skeleton, m_rig.hand[side],
-                         SegmentFrame(m_rig.hand[side], arm.endPosition, arm.endPosition + (arm.endPosition - arm.jointPosition), elbowHinge));
+        // Laid along what it has hold of
+        glm::vec3 fingers = glm::normalize(arm.endPosition - arm.jointPosition);
+        if (gripped > 0.0f)
+        {
+            const glm::vec3 flat = fingers - grip.normal * glm::dot(fingers, grip.normal) + front * 0.35f - grip.normal * (0.35f * glm::dot(front, grip.normal));
+            fingers = glm::normalize(glm::mix(fingers, glm::normalize(flat + glm::vec3(1.0e-5f)), gripped * there));
+        }
+        m_pose.SetGlobal(m_skeleton, m_rig.hand[side], SegmentFrame(m_rig.hand[side], arm.endPosition, arm.endPosition + fingers, elbowHinge));
         m_hands[static_cast<size_t>(side)].position = arm.endPosition;
         // The palms down, treading water, sculling it
         const glm::vec3 treadPalm = glm::normalize(glm::mix(glm::vec3(0.0f, -1.0f, 0.0f), glm::normalize(front * 0.4f - up * 0.7f - right * (sideSign * 0.5f)), m_swimAdrift));
         const glm::vec3 strokePalm = glm::normalize(front * 0.7f + right * (sideSign * 0.7f) - up * 0.2f);
-        m_palmFace[static_cast<size_t>(side)] = glm::normalize(glm::mix(treadPalm, strokePalm, m_swimStroking));
+        m_palmFace[static_cast<size_t>(side)] = glm::normalize(glm::mix(glm::mix(treadPalm, strokePalm, m_swimStroking), -grip.normal, gripped * 0.98f));
     }
     // Something in its hands
     if (m_hasWeapon || m_hasHeldItem)
@@ -4799,7 +4921,10 @@ void PlayerBody::UpdateSwim(const PlayerState& state, const PlayerView& view, Ph
         const float swing = m_swimTread * 0.6f + (side == kLeft ? 0.0f : 2.1f);
         const glm::vec3 trailing = hip - up * (legSpan * (side == kLeft ? 0.83f : 0.74f)) - front * (legSpan * (0.24f + 0.05f * std::sin(swing))) +
                                    right * (sideSign * legSpan * (0.1f + 0.03f * std::cos(swing)));
-        const glm::vec3 foot = aboveFloor(glm::mix(glm::mix(treading, trailing, m_swimAdrift), kick, m_swimStroking));
+        // Both feet on what it pushes off from, the legs straightening as it goes, then let trail
+        const float planted = glm::smoothstep(0.0f, 0.07f, m_pushFor) * (1.0f - glm::smoothstep(0.2f, 0.5f, m_pushFor));
+        const glm::vec3 foot = glm::mix(aboveFloor(glm::mix(glm::mix(treading, trailing, m_swimAdrift), kick, m_swimStroking)),
+                                        m_pushAt + right * (sideSign * 0.13f), planted);
         // The knees down and out as the heels come up
         const glm::vec3 kneePole =
             glm::normalize(glm::mix(front + right * (sideSign * 0.6f), front * 0.8f + right * (sideSign * 0.6f), m_swimStroking));

@@ -1286,7 +1286,14 @@ bool SitePlan::Hull::Adrift(const glm::vec3& point, bool back) const
 
 namespace
 {
-// The damaged part of a hull: a few rooms side by side, well back from the way in
+// The shuttle keeps its own weight, in its cabin and its nose and nowhere round it
+void HoldCabin(SitePlan& plan)
+{
+    const glm::vec3 base = plan.ShuttleBase();
+    plan.hull.held.emplace_back(base + glm::vec3(-2.2f, 0.45f, -5.2f), base + glm::vec3(2.2f, 3.4f, 3.4f));
+    plan.hull.held.emplace_back(base + glm::vec3(-1.6f, 0.45f, -7.6f), base + glm::vec3(1.6f, 2.6f, -5.2f));
+}
+
 // The whole of a dead station: no weight in any of it till its power is back
 std::vector<std::pair<glm::vec3, glm::vec3>> AdriftRooms(const FacilityLayout& building, const SitePlan::Hull& hull)
 {
@@ -1467,7 +1474,7 @@ void LayShip(SitePlan& plan)
     // No weight anywhere about her but where her own holds, and in the shuttle
     constexpr float kRound = 90.0f;
     hull.adrift.emplace_back(hull.at + ship.low - glm::vec3(kRound + kOff), hull.at + ship.high + glm::vec3(kRound));
-    hull.held.emplace_back(plan.ShuttleBase() + glm::vec3(-3.6f, -0.6f, -6.8f), plan.ShuttleBase() + glm::vec3(3.6f, 4.6f, 3.4f));
+    HoldCabin(plan);
     std::vector<size_t> rooms;
     for (size_t k = 0; k < ship.rooms.size(); ++k)
     {
@@ -1531,6 +1538,7 @@ SitePlan SitePlan::GenerateHull(uint32_t seed)
     FacilityLayout building = FacilityLayout::Generate(Mix(seed, 1u), options);
     building.outside = FacilityLayout::Outside{};
     building.outside.hull = true;
+    building.outside.adrift = Dead(seed);
     building.outside.surface = "ship_panel";
     building.outside.cladding = {0.2f, 0.205f, 0.212f};
     building.outside.windows = FacilityLayout::Outside::Windows::None;
@@ -1560,7 +1568,7 @@ SitePlan SitePlan::GenerateHull(uint32_t seed)
     {
         plan.hull.adrift = plan.hull.restored = AdriftRooms(plan.buildings.front(), plan.hull);
         // The shuttle keeps its own
-        plan.hull.held.emplace_back(plan.ShuttleBase() + glm::vec3(-3.6f, -0.6f, -6.8f), plan.ShuttleBase() + glm::vec3(3.6f, 4.6f, 3.4f));
+        HoldCabin(plan);
     }
     return plan;
 }

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/quaternion.hpp>
@@ -44,13 +45,15 @@ class Particles
 {
 public:
     // A burst of `count`, from `at`, about `direction`
-    void Emit(const glm::vec3& at, const glm::vec3& direction, int count, const ParticleLook& look, float floor = -1.0e9f);
+    void Emit(const glm::vec3& at, const glm::vec3& direction, int count, const ParticleLook& look, float floor = -1.0e9f, const glm::vec3& carried = glm::vec3(0.0f));
     // One laid along its direction, its foot at `at`
     void Lay(const glm::vec3& at, const glm::vec3& direction, float length, const ParticleLook& look);
     // `floorUnder`: how high the ground is under a point, for what falls past the edge of something
     void Update(float dt, const std::function<float(const glm::vec3&)>& floorUnder = {});
     void Sprites(std::vector<Sprite>& out, const std::function<glm::vec3(const glm::vec3&)>& light, const glm::vec3& eye) const;
     void Clear();
+    // Where nothing falls: asked of each burst as it is thrown
+    void SetWeightless(std::function<bool(const glm::vec3&)> weightless) { m_weightless = std::move(weightless); }
     size_t Alive() const { return m_pool.size(); }
     // Where the drops that mark things landed since this was last asked
     std::vector<glm::vec3> TakeStains();
@@ -101,6 +104,7 @@ private:
     };
     Particle& Take();
     float Random();
+    std::function<bool(const glm::vec3&)> m_weightless;
     std::vector<Particle> m_pool;
     std::vector<glm::vec3> m_stains;
     uint32_t m_seed = 0xC0FFEEu;

@@ -29,6 +29,8 @@ public:
     // An airlock's air going from one side's to the other's, and its bolts drawing back before a door opens, seconds
     static constexpr float kAirlockCycle = 5.0f;
     static constexpr float kAirlockBolts = 0.45f;
+    // No air on either side of its airlocks: only the bolts to draw
+    void SetNoAir(bool none) { m_noAir = none; }
     // An airlock's control beside one of its doors, on one side of the wall it is in
     struct Station
     {
@@ -286,6 +288,7 @@ private:
 
     std::vector<Door> m_doors;
     std::vector<Chamber> m_chambers;
+    bool m_noAir = false;
     float m_clock = 0.0f; // For the airlocks' lights
     bool m_haveKeycard = false;
     std::vector<Pickup> m_pickups;

@@ -1012,7 +1012,7 @@ void WorldObjects::UpdateAirlocks(Scene& scene, InteractionSystem& interactions,
                                  : door.angle != door.closedYaw || door.air > 0.999f ? glm::vec3(0.16f, 2.2f, 0.4f)
                                                                                     : glm::vec3(2.4f, 0.1f, 0.05f);
         const bool thrown = waiting || door.target != door.closedYaw;
-        const float inside = door.outside ? other.air : door.air;
+        const float inside = m_noAir ? 0.0f : door.outside ? other.air : door.air;
         for (Station& station : door.stations)
         {
             if (station.parts.empty())
@@ -1055,7 +1055,7 @@ void WorldObjects::UpdateAirlocks(Scene& scene, InteractionSystem& interactions,
     }
     for (Chamber& chamber : m_chambers)
     {
-        const bool cycling = m_doors[static_cast<size_t>(chamber.inner)].openIn >= 0.0f || m_doors[static_cast<size_t>(chamber.outer)].openIn >= 0.0f;
+        const bool cycling = !m_noAir && (m_doors[static_cast<size_t>(chamber.inner)].openIn >= 0.0f || m_doors[static_cast<size_t>(chamber.outer)].openIn >= 0.0f);
         chamber.turning += std::clamp((cycling ? 1.0f : 0.0f) - chamber.turning, -2.5f * dt, 5.0f * dt);
         if (MeshRenderer* renderer = scene.GetMeshRenderer(chamber.lamp))
         {
@@ -1246,7 +1246,7 @@ void WorldObjects::SetDoorOpen(int index, bool open, InteractionSystem& interact
                 return;
             }
             door->target = door->closedYaw;
-            door->openIn = kAirlockBolts + kAirlockCycle * (1.0f - door->air);
+            door->openIn = kAirlockBolts + (m_noAir ? 0.0f : kAirlockCycle * (1.0f - door->air));
             return;
         }
     }

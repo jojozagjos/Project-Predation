@@ -420,6 +420,12 @@ public:
     glm::vec3 MuzzlePoint() const;
     // Where a burner's pilot flame is, if that is what is held and shown
     bool PilotPoint(glm::vec3& out, glm::vec3& along) const;
+    // Where the gas comes out of its pack, blown out `along`: high and low on either side
+    std::array<glm::vec3, 4> Nozzles(const glm::vec3& along) const;
+    // How many times a hand has taken hold of something, afloat, since this was last asked
+    int TakeGrips() { return std::exchange(m_grips, 0); }
+    // And whether its legs have pushed off
+    bool TakePush() { return std::exchange(m_pushed, false); }
     // Where the weapon is held
     glm::vec3 WeaponOrigin() const { return m_weaponTransform.position; }
     // The point on the weapon the carry tuning actually places
@@ -819,6 +825,27 @@ private:
     // Swimming: how far over the body lies, how far it leans to the side
     float m_swimLie = 0.0f;
     float m_swimAdrift = 0.0f; // with no weight rather than in water
+    // Afloat, a hand on something it pulls itself along by
+    struct Grip
+    {
+        glm::vec3 at{0.0f};
+        glm::vec3 normal{0.0f, 1.0f, 0.0f};
+        glm::vec3 from{0.0f};
+        bool held = false;
+        float reached = 1.0f; // from where it was to there
+        float in = 0.0f;
+        float wait = 0.0f;
+    };
+    std::array<Grip, 2> m_floatGrip;
+    int m_grips = 0;
+    bool m_pushed = false;
+    // And its feet on what they push off from
+    glm::vec3 m_pushAt{0.0f};
+    glm::vec3 m_pushNormal{0.0f, 1.0f, 0.0f};
+    float m_pushFor = 9.0f;
+    glm::vec3 m_floatWas{0.0f};
+    bool m_floated = false;
+    void UpdateGrips(const PlayerState& state, PhysicsWorld& physics, const glm::vec3& front, const glm::vec3& right, float dt);
     float m_swimRoll = 0.0f;
     float m_swimStroking = 0.0f;
     float m_swimStroke = 0.0f;

@@ -85,6 +85,69 @@ PredationGame::HullState PredationGame::HullNow() const
     return now;
 }
 
+bool PredationGame::NoAirAt(const glm::vec3& at) const
+{
+    if (m_map != MapChoice::Facility || !m_facility.Built() || m_facility.Shuttle().Aboard(at))
+    {
+        return false;
+    }
+    const bool in = m_facility.Indoors(at) || m_facility.Sealed(at);
+    return m_facility.Plan().InSpace() ? !in || !HullNow().air : m_facility.GetLook().airless && !in;
+}
+
+void PredationGame::HearAfloat(float dt)
+{
+    const PlayerState& me = m_player.State();
+    const float bump = m_player.TakeBump();
+    const int grips = m_body.TakeGrips();
+    const bool pushed = m_body.TakePush();
+    const bool there = me.floating && me.alive && m_screen == Screen::Playing;
+    AudioEngine& audio = m_app->GetAudio();
+    // Its gas, felt through the pack
+    m_jetHeard += ((there && me.jetting ? 1.0f : 0.0f) - m_jetHeard) * (1.0f - std::exp(-(me.jetting ? 22.0f : 9.0f) * dt));
+    if (m_jetVoice != kInvalidVoice && !audio.IsPlaying(m_jetVoice))
+    {
+        m_jetVoice = kInvalidVoice;
+    }
+    if (m_jetHeard > 0.02f && m_jetVoice == kInvalidVoice)
+    {
+        AudioEngine::PlayDesc desc;
+        desc.sound = Sounds("Player/suit_leak").Pick();
+        desc.loop = true;
+        desc.positioned = false;
+        desc.helmet = true;
+        desc.gain = 0.0f;
+        desc.pitch = 1.35f;
+        m_jetVoice = desc.sound != kInvalidSound ? audio.Play(desc) : kInvalidVoice;
+    }
+    if (m_jetVoice != kInvalidVoice)
+    {
+        audio.SetVoiceGain(m_jetVoice, 0.2f * m_jetHeard * std::clamp(cv_effectsVolume.Get(), 0.0f, 2.0f));
+        if (m_jetHeard <= 0.02f)
+        {
+            audio.Stop(m_jetVoice);
+            m_jetVoice = kInvalidVoice;
+        }
+    }
+    if (!there)
+    {
+        return;
+    }
+    // A glove closing on something, boots leaving it, and what it runs into: through the suit, dull
+    if (grips > 0)
+    {
+        PlaySound(Sounds("Items/land_metal").Pick(), me.position, 0.1f, 0.6f + 0.12f * Random01(), false, true);
+    }
+    if (pushed)
+    {
+        PlaySound(Sounds("Player/land").Pick(), me.position, 0.3f, 0.7f + 0.08f * Random01(), false, true);
+    }
+    if (bump > 0.9f)
+    {
+        PlaySound(Sounds("Player/land").Pick(), me.position, std::min(0.12f * bump, 0.5f), 0.6f + 0.1f * Random01(), false, true);
+    }
+}
+
 bool PredationGame::Adrift(const glm::vec3& at) const
 {
     return !m_hullWeight && m_facility.Built() && m_facility.Plan().hull.Adrift(at, m_hullBack);
@@ -110,11 +173,13 @@ void PredationGame::UpdateHull(float dt)
         PRED_LOG_INFO(Gameplay, "Weight is back");
     }
     m_hullSettling = std::max(m_hullSettling - dt, 0.0f);
+    m_world.SetNoAir(m_map == MapChoice::Facility && m_facility.Built() && m_facility.Plan().InSpace() && !HullNow().air);
     if (weight != m_hullWeight || back != m_hullBack || (there && !weight && m_hullOf != m_facility.Seed()))
     {
         const bool returned = ship && back && !m_hullBack && m_hullOf == m_facility.Seed();
         m_hullWeight = weight;
         m_hullBack = back;
+        m_particles.SetWeightless(weight ? std::function<bool(const glm::vec3&)>{} : [this](const glm::vec3& at) { return Adrift(at); });
         if (returned)
         {
             PRED_LOG_INFO(Gameplay, "Weight is back aboard");
@@ -195,13 +260,14 @@ void PredationGame::ShowAdrift(float dt)
         }
     }
     // The jets of each suit afloat
-    const auto jets = [&](const PlayerState& state, const glm::vec3& at, JetFeel& feel)
+    const auto jets = [&](const PlayerState& state, const PlayerBody& body, JetFeel& feel)
     {
-        auto& [clock, sounded, was] = feel;
+        auto& [clock, was, push] = feel;
         if (!state.jetting || !state.alive)
         {
             clock = 0.0f;
             was = state.velocity;
+            push = glm::vec3(0.0f);
             return;
         }
         clock -= dt;
@@ -213,34 +279,26 @@ void PredationGame::ShowAdrift(float dt)
         constexpr float kEvery = 0.012f;
         const int due = std::min(1 + static_cast<int>(-clock / kEvery), 5);
         clock = kEvery;
-        const glm::vec3 facing{std::sin(state.yaw), 0.0f, -std::cos(state.yaw)};
-        const glm::vec3 across{std::cos(state.yaw), 0.0f, std::sin(state.yaw)};
         // Blown out against the push: the way it is speeding up, or going
-        glm::vec3 push = state.velocity - was;
-        push = glm::length(push) > 0.02f ? glm::normalize(push) : glm::length(state.velocity) > 0.05f ? glm::normalize(state.velocity) : facing;
+        const glm::vec3 facing{std::sin(state.yaw), 0.0f, -std::cos(state.yaw)};
+        const glm::vec3 gained = state.velocity - was;
+        const glm::vec3 now = glm::length(gained) > 0.02f ? glm::normalize(gained) : glm::length(state.velocity) > 0.05f ? glm::normalize(state.velocity) : facing;
+        push = glm::length(push) > 0.5f ? glm::normalize(glm::mix(push, now, 0.35f) + glm::vec3(1.0e-5f)) : now;
         was = state.velocity;
+        // Out of the pack as it is lying now, and going along with it
         const ParticleLook look = Particles::SuitJet();
-        const bool own = &state == &m_player.State() && m_cameraMode == CameraMode::FirstPerson;
-        for (const float side : {-1.0f, 1.0f})
+        for (const glm::vec3& nozzle : body.Nozzles(-push))
         {
-            // Four nozzles: by the shoulders and by the hips, the lower ones seen past your own sides
-            const glm::vec3 low = own ? m_renderEye + facing * 0.34f + across * (side * 0.42f) - glm::vec3(0.0f, 0.34f, 0.0f) : at + glm::vec3(0.0f, 0.15f, 0.0f) - facing * 0.2f + across * (side * 0.26f);
-            const glm::vec3 high = own ? low + glm::vec3(0.0f, 0.12f, 0.0f) - facing * 0.2f : at + glm::vec3(0.0f, 0.62f, 0.0f) - facing * 0.24f + across * (side * 0.24f);
-            m_particles.Emit(low, glm::normalize(-push + across * (side * 0.12f)), due * 2, look);
-            m_particles.Emit(high, glm::normalize(-push + across * (side * 0.12f)), due, look);
+            m_particles.Emit(nozzle, -push, due, look, -1.0e9f, state.velocity);
         }
-        sounded += kEvery * static_cast<float>(due);
-        if (sounded < 0.09f)
-        {
-            return;
-        }
-        sounded = 0.0f;
-                PlayNamed("Player/suit_leak", at, 0.1f, 1.7f + 0.1f * unit(), true);
     };
-    jets(m_player.State(), m_player.State().position, m_jetClock[LocalPlayerId()]);
+    jets(m_player.State(), m_body, m_jetClock[LocalPlayerId()]);
     for (const std::unique_ptr<RemoteAvatar>& avatar : m_avatars)
     {
-        jets(avatar->state, avatar->drawn, m_jetClock[avatar->id]);
+        if (avatar->built)
+        {
+            jets(avatar->state, avatar->body, m_jetClock[avatar->id]);
+        }
     }
 }
 

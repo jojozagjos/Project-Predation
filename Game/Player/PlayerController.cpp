@@ -418,27 +418,47 @@ void PlayerController::StepFloat(const PlayerInput& input, float dt)
     const float level = std::cos(input.pitch);
     const glm::vec3 look{std::sin(input.yaw) * level, std::sin(input.pitch), -std::cos(input.yaw) * level};
     const glm::vec3 side{std::cos(input.yaw), 0.0f, std::sin(input.yaw)};
+    // The press that pushed off does not go on as the jets
+    m_kickHeld = m_kickHeld && input.jumpHeld;
     glm::vec3 way = look * input.move.y + side * input.move.x;
-    way.y += (input.jumpHeld ? 1.0f : 0.0f) - (input.crouchDown ? 1.0f : 0.0f);
+    way.y += (input.jumpHeld && !m_kickHeld ? 1.0f : 0.0f) - (input.crouchDown ? 1.0f : 0.0f);
     if (glm::length(way) > 1.0f)
     {
         way = glm::normalize(way);
     }
-    // Whether there is something in reach to push off or hold on to
+    // The floor, a wall or a thing in reach of the hands, never a ceiling
     const glm::vec3 middle = m_state.position + glm::vec3(0.0f, m_config.swimEyeHeight, 0.0f);
     bool reach = false;
-    for (const glm::vec3& out : {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f),
-                                 glm::vec3(0.0f, 0.0f, -1.0f), look})
+    float nearest = 0.76f;
+    glm::vec3 off{0.0f, 1.0f, 0.0f};
+    for (const glm::vec3& out : {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, -1.0f), look})
     {
-        reach = reach || (m_physics != nullptr && m_physics->RayCastStatic(middle, out, 0.95f));
+        const RayHit hit = m_physics != nullptr ? m_physics->RayCastStatic(middle, out, nearest) : RayHit{};
+        if (hit && hit.normal.y > -0.5f)
+        {
+            reach = true;
+            nearest = hit.distance;
+            off = hit.normal;
+        }
     }
     const bool pushing = glm::length(way) > 0.05f;
-    // Kicked off from what is in reach, the way it looks or is sent
-    if (reach && input.jump && !input.crouchDown)
+    // The legs reach further down than the hands
+    bool footing = reach;
+    if (!reach && m_physics != nullptr)
     {
-        const glm::vec3 kick = glm::length(input.move) > 0.1f ? glm::normalize(look * input.move.y + side * input.move.x) : look;
+        const RayHit under = m_physics->RayCastStatic(middle, {0.0f, -1.0f, 0.0f}, 1.75f);
+        footing = under && under.normal.y > 0.5f;
+        off = footing ? under.normal : off;
+    }
+    // Pushed off from it with the legs, the way it looks or is sent, always away from it
+    if (footing && input.jump && !input.crouchDown)
+    {
+        constexpr float kAway = 0.35f;
+        glm::vec3 kick = glm::length(input.move) > 0.1f ? glm::normalize(look * input.move.y + side * input.move.x) : look;
+        kick = glm::normalize(kick + off * std::max(kAway - glm::dot(kick, off), 0.0f));
         m_state.velocity += kick * std::max(m_config.floatKick - glm::dot(m_state.velocity, kick), 0.0f);
         m_kickedFor = 0.7f;
+        m_kickHeld = true;
     }
     m_kickedFor = std::max(m_kickedFor - dt, 0.0f);
     const float speed = reach ? m_config.floatPull * (input.sprint ? 1.4f : 1.0f) : m_config.floatJets;
@@ -449,7 +469,7 @@ void PlayerController::StepFloat(const PlayerInput& input, float dt)
         // Pulled along by the hands, and slowed by them
         velocity += (way * speed - velocity) * (1.0f - std::exp(-(pushing ? 2.2f : 0.6f) * dt));
     }
-    else if (pushing && m_fit[SuitFit::Jets] > 0.5f)
+    else if (pushing && m_kickedFor < 0.35f && m_fit[SuitFit::Jets] > 0.5f)
     {
         // The suit's jets, and going on at whatever that came to; what goes any other way is taken off as well
         const float most = std::max(glm::length(velocity), speed);
@@ -480,7 +500,13 @@ void PlayerController::StepFloat(const PlayerInput& input, float dt)
     const glm::vec3 moved = (m_state.position - m_prevPosition) / std::max(dt, 1.0e-4f);
     if (glm::length(moved) < glm::length(velocity))
     {
+        m_bumped = std::max(m_bumped, glm::length(velocity) - glm::length(moved));
         m_state.velocity = moved;
+        // Caught on an edge of what it goes along, the hands ease it out round it
+        if (reach && pushing && m_kickedFor <= 0.0f && glm::length(moved) < 0.35f * glm::length(velocity) && glm::dot(off, way) > -0.5f)
+        {
+            m_state.velocity += off * 0.45f;
+        }
     }
     m_debug.targetSpeed = speed;
     m_debug.horizontalSpeed = glm::length(glm::vec2(m_state.velocity.x, m_state.velocity.z));

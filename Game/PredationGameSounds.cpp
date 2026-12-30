@@ -811,7 +811,10 @@ void PredationGame::UpdateAmbience(float dt)
     const float air = (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed && !m_groundStation)) || (airless && under < 0.5f) || above ? 0.0f : 1.0f;
     const float blows = airless || above || (m_map == MapChoice::Ship && !(m_campaignOpen && m_campaign.landed && !m_groundStation)) ? 0.0f : 1.0f;
     const bool brokenOpen = airless && (m_facility.InRuin(m_renderEye) || (m_openAir > 0.05f && m_airRushes.empty()));
-    m_earInVacuum = air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen) && !riding;
+    // Inside a hull that holds none as well
+    const bool hollow = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Plan().InSpace() && NoAirAt(m_renderEye);
+    m_earInVacuum = ((air < 0.5f && (m_zoneIndoor < 0.5f || brokenOpen)) || hollow) && !riding;
+    const float inAir = hollow ? 0.0f : 1.0f;
     audio.SetVacuum(inGame > 0.5f ? (m_earInVacuum ? 1.0f : airless ? AirlockEmptied(m_renderEye) : 0.0f) : 0.0f);
     // Under water, the open air above is hardly there
     const float sealed = m_map == MapChoice::Facility && m_facility.Built() && m_facility.Sealed(m_renderEye) ? 1.0f : 0.0f;
@@ -819,10 +822,10 @@ void PredationGame::UpdateAmbience(float dt)
     const float surfaced = (1.0f - m_underwater) * m_weatherHeard;
     const float dulled = (1.0f - 0.9f * m_underwater) * m_weatherHeard;
     const float targets[kAmbienceLoops] = {
-        m_zoneIndoor * (1.0f - m_zoneTight) * (1.0f - cabin),                 // the room (not the shuttle's cabin)
-        m_zoneIndoor * (1.0f - m_zoneTight) * 0.8f * (1.0f - cabin) + 0.1f * (1.0f - under) * air * surfaced, // air in the ducts, faint outside
+        m_zoneIndoor * (1.0f - m_zoneTight) * (1.0f - cabin) * inAir,                 // the room (not the shuttle's cabin)
+        m_zoneIndoor * (1.0f - m_zoneTight) * 0.8f * (1.0f - cabin) * inAir + 0.1f * (1.0f - under) * air * surfaced, // air in the ducts, faint outside
         ((1.0f - shut) + 0.04f * shut) * windiness * air * blows * surfaced, // wind, a breath of it indoors
-        m_zoneTight,                                                          // inside the vent itself
+        m_zoneTight * inAir,                                                          // inside the vent itself
         rain * (1.0f - heavy) * outside * dulled,
         rain * heavy * outside * dulled,                                      // heavy rain
         rain * under * (1.0f - cabin) * roofOver * 0.45f * m_weatherHeard,    // on the roof over you, the top floor's

@@ -113,6 +113,7 @@ struct Round
     bool wall = true;   // stands against a wall
     bool inner = true;
     bool afloat = false; // in the water, whatever is loose washed away
+    bool adrift = false; // with no weight
     bool hull = false;   // aboard a ship or a station
     bool hot = false;    // a drum that gives off radiation
 };
@@ -720,7 +721,7 @@ void Beside(Maker& m, Fitting kind, const Round& round, Draws& draw)
     // Papers let fall in front of where somebody worked
     const auto papers = [&]
     {
-        if (!round.afloat && round.condition != Condition::Kept && round.condition != Condition::Burnt && draw.Chance(hurried ? 0.3f : 0.1f))
+        if (!round.afloat && !round.adrift && round.condition != Condition::Kept && round.condition != Condition::Burnt && draw.Chance(hurried ? 0.3f : 0.1f))
         {
             m.Model("papers_floor", {(draw.Unit() - 0.5f) * 1.2f, 0.0f, -back - 0.35f - 0.4f * draw.Unit()}, draw.Unit() * glm::two_pi<float>());
         }
@@ -912,6 +913,7 @@ Round RoundOf(const FacilityLayout& layout, const FacilityLayout::Fitted& fitted
     round.wall = fitted.wall;
     round.afloat = layout.flooded >= fitted.floor;
     round.hull = layout.outside.hull;
+    round.adrift = layout.outside.adrift;
     // Its own +z and +x, in cells
     const glm::ivec2 behind{static_cast<int>(std::lround(std::sin(fitted.yaw))), static_cast<int>(std::lround(std::cos(fitted.yaw)))};
     const glm::ivec2 across{behind.y, -behind.x};

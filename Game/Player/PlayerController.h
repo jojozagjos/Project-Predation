@@ -75,6 +75,8 @@ public:
     void SetLadders(const std::vector<Ladder>* ladders) { m_ladders = ladders; }
     // The water there is to swim in
     void SetWater(const WaterQuery* water) { m_water = water; }
+    // How hard it has met something, afloat, since this was last asked
+    float TakeBump() { return std::exchange(m_bumped, 0.0f); }
     // Where nobody tires; kept by the caller
     void SetRestful(const RestQuery* restful) { m_restful = restful; }
     void Respawn(const glm::vec3& footPosition);
@@ -142,6 +144,8 @@ private:
     bool m_attached = false;
     bool m_letGo = false; // by what held it, and not down yet
     float m_kickedFor = 0.0f; // since pushing off, afloat
+    bool m_kickHeld = false;  // by a press still held down
+    float m_bumped = 0.0f;
     float m_letGoFor = 0.0f;
     // Just out of the water
     bool m_standFromWater = false;

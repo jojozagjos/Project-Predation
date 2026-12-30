@@ -255,6 +255,10 @@ struct Dresser
 
     void Papers(const glm::vec3& at, int count, float spread)
     {
+        if (layout.outside.adrift)
+        {
+            return;
+        }
         // Under a flood over the head
         const float lowest = FacilityMap::ToWorld(layout, 0, {0.5f, 0.5f}).y;
         const int storey = static_cast<int>(std::lround((at.y - lowest) / FacilityLayout::kStorey));
@@ -416,7 +420,7 @@ struct Dresser
                 Model("scene_spill", at(*face, random.Range(-0.4f, 0.4f), random.Range(0.7f, 1.3f)), random.Range(0.0f, glm::two_pi<float>()));
             }
         }
-        if (random.Chance(hurried ? 0.85f : 0.3f))
+        if (random.Chance(hurried ? 0.85f : 0.3f) && !layout.outside.adrift)
         {
             if (const Face* face = against([&](const Face& other) { return is(other, {P::Lobby, P::Quarters, P::DiveLocker}); }))
             {
@@ -459,7 +463,7 @@ struct Dresser
                 Papers(OnFloor(cell), random.Int(1, 2), 0.5f);
             }
             // The ceiling's skin come away over a spot, and what fell under it
-            if (random.Chance(0.1f))
+            if (random.Chance(0.1f) && !layout.outside.adrift)
             {
                 const glm::vec3 at = OnFloor(cell, 0.8f);
                 Stain(Kind::Ceiling, at + glm::vec3(0.0f, ClearOver(cell.first, cell.second), 0.0f), Down(), random.Range(0.6f, 1.1f), random.Range(0.5f, 0.9f), {0.42f, 0.41f, 0.4f}, 0.3f);
@@ -476,13 +480,13 @@ struct Dresser
             {
                 Papers(OnFloor(cell), random.Int(1, 4), 0.6f);
             }
-            if (random.Chance(0.15f))
+            if (random.Chance(0.15f) && !layout.outside.adrift)
             {
                 // A bag, dropped
                 Model("scene_bag", OnFloor(cell), random.Range(0.0f, glm::two_pi<float>()));
                 Dye();
             }
-            if (random.Chance(0.08f))
+            if (random.Chance(0.08f) && !layout.outside.adrift)
             {
                 // A chair knocked over
                 Model("chair_fallen", OnFloor(cell, 0.7f), random.Range(0.0f, glm::two_pi<float>()));

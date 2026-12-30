@@ -2313,8 +2313,8 @@ void PredationGame::OnFixedUpdate(double fixedDt)
         // Not until the weapon is out
         const bool drawn = m_weaponDraw >= 1.0f && m_weaponHolster >= 1.0f;
         weaponInput.trigger = drawn && ((raw.IsActionDown("fire") && !m_clickSpent) || m_firePressLatch || m_debugTriggerTicks > 0);
-        // A burner will not burn under water
-        if (const WeaponDefinition* burner = EquippedWeapon(); burner != nullptr && burner->flame && Drowned(DrawnMuzzle()))
+        // A burner will not burn under water, nor with no air
+        if (const WeaponDefinition* burner = EquippedWeapon(); burner != nullptr && burner->flame && Smothered(DrawnMuzzle()))
         {
             weaponInput.trigger = false;
         }
@@ -3759,6 +3759,7 @@ void PredationGame::OnUpdate(double dt, double alpha)
     m_body.SetHeldBy(m_player.Hold().Held() ? std::optional(m_player.Hold().Pose()) : std::nullopt);
     m_body.Update(m_scene, posed, bodyView, m_player.Config(), app.GetPhysics(), deltaSeconds);
     m_bodyPosedAt = m_player.View().renderPosition;
+    HearAfloat(deltaSeconds);
     laps.Mark("Update: own body");
 
     UpdateSpectating();
